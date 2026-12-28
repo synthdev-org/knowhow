@@ -59,6 +59,9 @@ export const PARKED_NEXT_ATTEMPT_AT = "9999-12-31T23:59:59.999Z";
  */
 export const CLAIM_LEASE_MS = 5 * 60 * 1000;
 
+/** Mirrors indexing's `DocumentVisibility` (not re-exported by its barrel); structurally assignable to `IndexDocumentInput.visibility`. */
+export type PushVisibility = "org" | "private";
+
 /**
  * The full persisted shape of one push-inbox row, as read back from storage.
  * `receivedAt` is DB-stamped (`DEFAULT now()`) — callers never construct it,
@@ -94,6 +97,17 @@ export interface PushInboxRow {
    *  `IngestSourcedPushEvent` for a source registered with a scopes
    *  allow-list predicate, and re-checked at delivery. */
   readonly scopes: readonly string[] | null;
+  /** spec-shared-memory.md finding 10: the visibility the producer pushed. `null`
+   *  for every webhook row and for rows written before migration 0012 (both mean org). */
+  readonly visibility: PushVisibility | null;
+  /** Owning subject (`user:<uuid>`) the producer pushed; `null` when none. Never copied into event metadata. */
+  readonly ownerSubject: string | null;
+  /** Share stamp (`user:<uuid>`, the sharer) the producer pushed; `null` when never shared. */
+  readonly sharedBy: string | null;
+  /** ISO 8601 time of the share; `null` when never shared. */
+  readonly sharedAt: string | null;
+  /** ISO 8601 expiry the producer pushed (spec-shared-memory.md note TTL); `null` = never expires (every webhook row). */
+  readonly expiresAt: string | null;
 }
 
 /** The shape callers construct to enqueue a new row — everything DB-stamped
@@ -107,6 +121,12 @@ export interface PushInboxEnqueueInput {
   readonly event: SyncEvent;
   /** Omitted/`null` = no override (the webhook path). */
   readonly scopes?: readonly string[] | null;
+  /** Omitted/`null` = none pushed (the webhook path). */
+  readonly visibility?: PushVisibility | null;
+  readonly ownerSubject?: string | null;
+  readonly sharedBy?: string | null;
+  readonly sharedAt?: string | null;
+  readonly expiresAt?: string | null;
 }
 
 /** Optional `claimDue` tuning. Omitted (every webhook call) = uncapped, the
@@ -319,6 +339,12 @@ export interface PushInboxStore {
    *  note, spec-agent-notes.md R20c). Delete-event rows are never touched.
    *  Returns the number removed; idempotent. */
   deleteUpsertsForDocument(tenantId: string, containerRef: string, source: string, sourceId: string): Promise<number>;
+
+  /** Deletes every pending or parked UPSERT row of `source` whose document id starts with `sourceIdPrefix`
+   *  (matched literally, never as a LIKE pattern), scoped to one tenant and container: how forget-all drops the
+   *  caller's not-yet-indexed notes (R20c companion). Delete rows are never touched. Optional `visibility` narrows to rows pushed with that
+   *  visibility (member removal drops only the private ones). Returns the number removed; idempotent. */
+  deleteUpsertsForPrefix(tenantId: string, containerRef: string, source: string, sourceIdPrefix: string, visibility?: string): Promise<number>;
 
   /** Deletes PARKED rows of `source` received strictly before `receivedBefore`,
    *  across all tenants (a background retention sweep, like

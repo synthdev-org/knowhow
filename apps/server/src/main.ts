@@ -60,13 +60,16 @@ import { createSyncMetrics } from "./sync-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
 import { allowedRootsFor, loadCodeRootsConfig } from "./config/code-roots.config.js";
-import { agentNotesSourcedPushSource } from "@knowhow/agent-notes";
+import { agentNotesSourcedPushSource, RuntimeNotePusher } from "@knowhow/agent-notes";
 import { loadAgentNotesConfig } from "./config/agent-notes.config.js";
 import { createCredentialDefaultScopesApplied, createCredentialDefaultScopesIssued, createProjectsResourceReadHook, createSearchAnnotationHooks } from "./search-observability.js";
-import { loadUnverifiedSources, recordResultsReturned, seedResultSourceLabels } from "./search-result-source-observability.js";
+import { loadUnverifiedSources, recordResultsReturned, seedCursorRejectedLabels, seedResultSourceLabels } from "./search-result-source-observability.js";
 import { loadProjectsConfig } from "./config/projects.config.js";
-import { createAgentKeyRejectedCounter, createAgentNotesTelemetry, MAX_SAMPLED_TENANTS, registerAgentNotesGauges } from "./agent-notes-runtime/agent-notes-metrics.js";
-import { startAgentNotesListener } from "./agent-notes-runtime/compose-agent-notes.js";
+import { createMemoryWritePort } from "./agent-notes-runtime/memory-write-port.js";
+import { composeMemoryCosting } from "./agent-notes-runtime/compose-memory-costing.js";
+import { composeObservationsScheduler } from "./agent-notes-runtime/compose-observations.js";
+import { createAccountsMemberCounters, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
+import { composeAgentNotesExpiryScheduler, composeAgentNotesLimiters, composeAgentNotesUseCases, consoleNotesLogger, startAgentNotesListener } from "./agent-notes-runtime/compose-agent-notes.js";
 import { withAgentNotesContextDefaults } from "./agent-notes-runtime/context-defaults.js";
 import { loadProjectsGithubConfig } from "./config/projects-github.config.js";
 import { loadProjectsCredentialedConfig } from "./config/projects-credentialed.config.js";
@@ -157,9 +160,9 @@ import {
   // GetConfluencePageReport.
   GetDocumentSummaries,
   PgDocumentCatalog,
+  PgNoteCorpusReader,
   PgDocumentStore,
   PgIndexQuery,
-  PgVectorStore,
   type Chunker,
   type ContextDefaults,
   type DocumentIngest,
@@ -167,7 +170,6 @@ import {
   type GraphStore,
   type IndexQuery,
   type Tokenizer,
-  type VectorStore,
 } from "@knowhow/indexing";
 
 // --- docs/plans/plan-code-ast-analysis.md Phase 3 real import —
@@ -316,10 +318,10 @@ import {
   PgSyncStateStore,
   RetryConnectorSync,
   RunDueSyncs,
+  TriggerFullSync,
   SYSTEM_CLOCK,
   SYSTEM_RANDOM_SOURCE,
   StaticConnectorInstanceSource,
-  TriggerFullSync,
   type BackfillThrottle,
   type Connector,
   type ConnectorRegistry,
@@ -520,6 +522,9 @@ import {
   ListAccountOAuthClients,
   RevokeAccountOAuthClient,
   RemoveMember,
+  DeleteAgentNoteByRef,
+  type AgentNoteDeleter,
+  type MemberNotePurger,
   RequestPasswordReset,
   ResetPassword,
   ResolveSession,
@@ -532,6 +537,7 @@ import {
   RevokeWebhookToken,
   SYSTEM_CLOCK as ACCOUNTS_SYSTEM_CLOCK,
   UpdateAccountWebhookContainer,
+  MemberNotePurgeIncompleteError,
   UpdateEnrichmentLayerConfig,
   UpdateWikiConfluenceExportConfig,
   createAccountsServer,
@@ -726,6 +732,10 @@ interface AccountsHttpWiringDeps {
   agentKeyLister: PgAgentKeyLister;
   agentKeyRevoker: PgAgentKeyRevoker;
   agentNotesEnabled: boolean;
+  /** plan-agent-memory.md Phase 4: per-tenant costing settings routes and admin screen; always composed. */
+  memoryCosting?: NonNullable<ReturnType<typeof composeMemoryCosting>>["http"];
+  /** spec-shared-memory.md R15/D6: undefined unless AGENT_NOTES_ENABLED. Plain ports adapted from agent-notes at the composition root. */
+  agentNotesAdmin?: { purgeMemberNotes: MemberNotePurger; deleter: AgentNoteDeleter };
   webhookTokenIssuer: PgWebhookTokenIssuer;
   webhookTokenLister: PgWebhookTokenLister;
   webhookTokenRevoker: PgWebhookTokenRevoker;
@@ -939,15 +949,19 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     const changeRole = new ChangeRole({ userRepository: accountsUserRepository });
     // plan-agent-notes.md Phase 2 — agent-key management wrappers (inert until Phase 3
     // wires the notes endpoint: nothing resolves an agent_note_key yet).
-    const issueAgentKey = new IssueAgentKey({ agentKeyIssuer: deps.agentKeyIssuer, agentKeyRevoker: deps.agentKeyRevoker, userRepository: accountsUserRepository });
+    const issueAgentKey = new IssueAgentKey({ agentKeyIssuer: deps.agentKeyIssuer, agentKeyRevoker: deps.agentKeyRevoker, userRepository: accountsUserRepository, issuedCounter: createAgentKeyIssuedCounter(metrics.getMeter("@knowhow/accounts")) });
     const listAgentKeys = new ListAgentKeys({ agentKeyLister: deps.agentKeyLister });
-    const revokeAgentKey = new RevokeAgentKey({ agentKeyRevoker: deps.agentKeyRevoker, agentKeyLister: deps.agentKeyLister });
-    const revokeAllAgentKeysForUser = new RevokeAllAgentKeysForUser({ agentKeyUserRevoker: deps.agentKeyRevoker });
+    const agentKeyRevokedCounter = createAgentKeyRevokedCounter(metrics.getMeter("@knowhow/accounts"));
+    const revokeAgentKey = new RevokeAgentKey({ agentKeyRevoker: deps.agentKeyRevoker, agentKeyLister: deps.agentKeyLister, revoked: agentKeyRevokedCounter });
+    const revokeAllAgentKeysForUser = new RevokeAllAgentKeysForUser({ agentKeyUserRevoker: deps.agentKeyRevoker, revoked: agentKeyRevokedCounter });
+    const accountsMemberCounters = createAccountsMemberCounters(metrics.getMeter("@knowhow/accounts"));
     const removeMember = new RemoveMember({
       userRepository: accountsUserRepository,
       sessionStore: accountsSessionStore,
       revokeAgentKeys: revokeAllAgentKeysForUser,
-      agentKeyRevokeAllFailures: metrics.getMeter("@knowhow/accounts").createCounter("agent_key_revoke_all_failed_total"),
+      ...(deps.agentNotesAdmin && { purgeMemberNotes: deps.agentNotesAdmin.purgeMemberNotes, memberNotePurgeFailures: accountsMemberCounters.notePurgeFailures }),
+      agentKeyRevokeAllFailures: accountsMemberCounters.keyRevokeAllFailures,
+      memberRemoved: accountsMemberCounters.memberRemoved,
     });
     const revokeInvitation = new RevokeInvitation({ invitationRepository: accountsInvitationRepository });
     const requestPasswordReset = new RequestPasswordReset({
@@ -1120,8 +1134,9 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       getEnrichmentLayerConfig,
       updateEnrichmentLayerConfig,
       indexingPolicy,
-      agentKeys: { issueAgentKey, listAgentKeys, revokeAgentKey },
+      agentKeys: { issueAgentKey, listAgentKeys, revokeAgentKey, ...(deps.agentNotesAdmin && { deleteAgentNote: new DeleteAgentNoteByRef({ deleter: deps.agentNotesAdmin.deleter, adminDeletes: accountsMemberCounters.adminDeletes }) }) },
       agentNotesEnabled: deps.agentNotesEnabled,
+      ...(deps.memoryCosting && { memoryCosting: deps.memoryCosting }),
       projects: deps.projectsManagement,
       ...(deps.conventionRuleAdmin && {
         conventionRules: {
@@ -1301,11 +1316,11 @@ async function main(): Promise<void> {
 
   // Load every module's config namespace up front (rule 13: each loader
   // reads only its own prefix).
-  const _llmUsageConfig = loadLlmUsageConfig();
+  loadLlmUsageConfig();
   const llmProviderConfig = loadLlmProviderConfig();
   const embeddingConfig = loadEmbeddingConfig();
   const rerankingConfig = loadRerankingConfig();
-  const _enrichmentConfig = loadEnrichmentConfig();
+  loadEnrichmentConfig();
   const identityConfig = loadIdentityConfig();
   const indexingConfig = loadIndexingConfig();
   // plan-workstream-7 D6 (Phase 3, inert): log the observable dedup identity once. The
@@ -1465,8 +1480,18 @@ async function main(): Promise<void> {
   // (isAllowedHost/createJwks/fetchImpl) give the real production SSRF guard.
   const oauthTokenVerifier = new JwksOAuthTokenVerifier();
   const oauthResolver: IdentityResolver = new OAuthResolver(oauthClientStore, oauthTokenVerifier, tenantResolver, oauthResolutionFailures);
+  // One agent-key resolver instance (and rejected counter) for the notes listener and /mcp. It is registered on /mcp
+  // only under AGENT_NOTES_MCP_WRITE_ENABLED: flag off, a knk_ token there stays an unknown credential (401).
+  const agentKeyResolver = new AgentKeyResolver(
+    new PgAgentKeyStore(pools.default),
+    tenantResolver,
+    createAgentKeyRejectedCounter(metrics.getMeter("@knowhow/identity")),
+    Date.now,
+    createAgentKeyResolvedCounter(metrics.getMeter("@knowhow/identity")),
+  );
   const mcpIdentityResolver: IdentityResolver = new DispatchingIdentityResolver({
     api_key: apiKeyResolver,
+    ...(agentNotesConfig.mcpWriteEnabled ? { agent_note_key: agentKeyResolver } : {}),
     ...(identityConfig.oauthEnabled ? { oauth: oauthResolver } : {}),
   });
 
@@ -1631,7 +1656,6 @@ async function main(): Promise<void> {
   // deliverable 6) but has no in-process caller until the Phase-4 read path.
   const pgDocumentStore = new PgDocumentStore(pools, tenantResolver);
   const documentStore: DocumentStore = pgDocumentStore;
-  const _vectorStore: VectorStore = new PgVectorStore(pools, tenantResolver);
 
   // Layer 4's `GraphStore` adapter (docs/plans/plan-phase-5.md "The AGE
   // GraphStore adapter" decision point): commits to Apache AGE, not the
@@ -1665,7 +1689,12 @@ async function main(): Promise<void> {
   // Read-only project tier (plan-project-onboarding.md Phase 4), shared by the ingest resolver and the store's re-stamping
   // paths so neither can widen what a project switched off. Always wired, whatever PROJECTS_ENABLED says.
   const projectPolicyLookup = toProjectPolicyLookup(new PgProjectStore({ pools, tenantResolver }));
-  const containerIndexingPolicyStore = new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: projectPolicyLookup });
+  const containerIndexingPolicyStore = new PgContainerIndexingPolicyStore(pools, tenantResolver, {
+    projectPolicy: projectPolicyLookup,
+    onEnrichmentBlocked: createEnrichmentBlockedCounter(metrics.getMeter("@knowhow/indexing")),
+    // eslint-disable-next-line no-console
+    onStampError: createPolicyStampErrorHandler(metrics.getMeter("@knowhow/indexing"), console.error),
+  });
 
   // The single `DocumentIngest` implementation (freeze #2). Exposed via
   // indexing/'s barrel; consumed below at d.8 as connectors/runtime's
@@ -1976,14 +2005,8 @@ async function main(): Promise<void> {
   // IntervalScheduler adapter below.
   const runDueSyncs = new RunDueSyncs(connectorRuntimeDeps);
 
-  // TriggerFullSync — the ops/scheduler-triggered PUBLIC entry point
-  // (docs/plans/plan-phase-3.md "App use cases and their entry-point
-  // status"). No in-process caller exists yet in this repo (no ops
-  // CLI/admin surface has been built) — this is the entry point the M1 E2E
-  // test drives directly, exactly like the Phase-2 exit-demonstration
-  // harness drove `DocumentIngestService` directly before it had an
-  // in-process caller either.
-  const _triggerFullSync = new TriggerFullSync(connectorRuntimeDeps);
+  // TriggerFullSync has no in-process caller yet; construct it so the shared deps wiring stays asserted (main.test.ts).
+  new TriggerFullSync(connectorRuntimeDeps);
 
   // docs/specs/spec-connector-health.md Decision 3 (plan-deliver-connector-
   // health.md WP5) — RetryConnectorSync constructs its own internal
@@ -2088,7 +2111,22 @@ async function main(): Promise<void> {
   // flag off so already-queued notes drain and parked rows still age out. Only the listener below is gated.
   // purgeParked/listPendingContainerRefs are cross-tenant and run on pushInboxStore's existing elevated role.
   const agentNotesTelemetry = createAgentNotesTelemetry(metrics.getMeter("@knowhow/agent-notes"));
-  const ingestSourcedPushEvent = new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] });
+  // connectors_push_rejected_total{source,reason}: closed enums (registered source or `unknown`; 4 reasons), seeded at 0. A rejected push was only an exception before.
+  const connectorsPushRejectedCounter = metrics.getMeter("@knowhow/connectors-webhook").createCounter("connectors_push_rejected_total", {
+    description: "Sourced push events rejected at ingest, by registered source (unknown if unregistered) and reason",
+  });
+  for (const source of [agentNotesSourcedPushSource.source, "unknown"]) {
+    for (const reason of ["unregistered_source", "container_mismatch", "scopes_rejected", "visibility_missing"]) connectorsPushRejectedCounter.add(0, { source, reason });
+  }
+  const ingestSourcedPushEvent = new IngestSourcedPushEvent({
+    pushInboxStore,
+    sources: [agentNotesSourcedPushSource],
+    onRejected: (source, reason) => {
+      connectorsPushRejectedCounter.add(1, { source, reason });
+      // eslint-disable-next-line no-console
+      console.warn("push_inbox.rejected", { source, reason });
+    },
+  });
   const agentNotesInboxStatus = new PushInboxStatusReader({
     pushInboxStore,
     source: agentNotesSourcedPushSource.source,
@@ -2103,13 +2141,27 @@ async function main(): Promise<void> {
     onPurgeFailed: agentNotesTelemetry.parkedPurgeFailed,
   });
   const agentNotesDocumentCatalog = new PgDocumentCatalog(pools, tenantResolver);
+  // Read-side visibility counters, zero-initialised; mcp-server (search/fetch/related) and wiki (wiki/export/admin) report once per request via plain callbacks.
+  // memory_viewer_missing_total counts only alertable failures (a member credential without a member id, a rejected wire viewer);
+  // an expected org-only read is the viewer_kind="none" series of memory_visibility_reads_total, not a "missing" viewer.
+  const memoryInstruments = createMemoryVisibilityInstruments(metrics.getMeter("@knowhow/search"));
+  const memoryToolInstruments = createMemoryToolInstruments(metrics.getMeter("@knowhow/mcp-server"));
+  const onMemoryVisibilityRead = (surface: (typeof MEMORY_SURFACES)[number], viewerKind: "member" | "none"): void => {
+    memoryInstruments.reads.add(1, { surface, viewer_kind: viewerKind });
+  };
+  // rls_backstop is a constant false: the RLS second variable is not shipped (spec-shared-memory.md finding 9).
+  registerAgentNotesConfigInfo(metrics.getMeter("@knowhow/agent-notes"), { rlsBackstop: false, mcpWriteEnabled: agentNotesConfig.mcpWriteEnabled, viewerMode: "member_id", defaultTtlSet: agentNotesConfig.defaultTtlDays !== undefined });
+  // Effective Phase 3 lifecycle config in one line (no tenant ids, no secrets); the default TTL is reported as none|set, never the number.
+  // eslint-disable-next-line no-console
+  console.info("agent_notes.lifecycle_config", { expiryEnabled: agentNotesConfig.enabled && agentNotesConfig.expiryEnabled, intervalMs: agentNotesConfig.expiryIntervalMs, batch: agentNotesConfig.expiryBatch, defaultTtlDays: agentNotesConfig.defaultTtlDays === undefined ? "none" : agentNotesConfig.defaultTtlDays, forgetAllEnabled: agentNotesConfig.enabled });
+  // eslint-disable-next-line no-console
+  console.info("agent-notes: config", { rls_backstop: "off", viewer_mode: "member_id", mcp_write_enabled: agentNotesConfig.mcpWriteEnabled ? "on" : "off", expiry_scheduler: schedulerInfoState(agentNotesConfig), memory_tools_registered: agentNotesConfig.mcpWriteEnabled ? "yes" : "no", agent_key_on_mcp: agentNotesConfig.mcpWriteEnabled ? "yes" : "no" });
+  const agentNotesTenantLister = new PgTenantLister(pools.default);
   registerAgentNotesGauges(metrics.getMeter("@knowhow/agent-notes"), {
     sampleInbox: async () => {
-      // Bounded before querying (the gauge callback drops the rest anyway), and one summarizeBySource per tenant
+      // One summarizeBySource per tenant
       // yields both pending and oldest instead of two queries.
-      const refs = (await pushInboxStore.listPendingContainerRefs())
-        .filter((r) => r.containerRef === agentNotesSourcedPushSource.containerRef)
-        .slice(0, MAX_SAMPLED_TENANTS);
+      const refs = (await pushInboxStore.listPendingContainerRefs()).filter((r) => r.containerRef === agentNotesSourcedPushSource.containerRef);
       return Promise.all(
         refs.map(async (r) => {
           const { pending, oldestReceivedAt } = await pushInboxStore.summarizeBySource(r.tenantId, agentNotesSourcedPushSource.source);
@@ -2122,8 +2174,19 @@ async function main(): Promise<void> {
       );
     },
     onSampleFailed: agentNotesTelemetry.gaugeSampleFailed,
-    recentTenants: agentNotesTelemetry.recentTenants,
-    noteCount: (tenantId) => agentNotesDocumentCatalog.count(tenantId, agentNotesSourcedPushSource.source),
+    expiredBacklog: async (tenantId) => {
+      // One writer-side page, oldest first: the count is capped at EXPIRED_BACKLOG_CAP and the first row gives the oldest age.
+      const page = await agentNotesDocumentCatalog.listExpired(tenantId, agentNotesSourcedPushSource.source, { now: new Date().toISOString(), limit: EXPIRED_BACKLOG_CAP });
+      const first = page.items[0];
+      return { count: page.items.length, oldestAgeSeconds: first === undefined ? 0 : Math.max(0, (Date.now() - new Date(first.expiresAt).getTime()) / 1000) };
+    },
+    listTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
+    noteCount: async (tenantId) => {
+      // writer-side total minus the org-only (null viewer) count = private; no new port method needed
+      const total = await agentNotesDocumentCatalog.countAll(tenantId, agentNotesSourcedPushSource.source);
+      const org = await agentNotesDocumentCatalog.count(tenantId, agentNotesSourcedPushSource.source, null);
+      return { org, private: Math.max(0, total - org) };
+    },
   });
 
   // plan-webhook-completion.md Phase 3/4 — the manifest-reconciliation
@@ -2171,8 +2234,10 @@ async function main(): Promise<void> {
     },
   );
   const connectorsWebhookInboxParkedCounter = connectorsWebhookMeter.createCounter("connectors_webhook_inbox_parked_total", {
-    description: "connector_push_inbox rows parked, labeled by reason (failures_ceiling: indexing keeps failing; scopes_rejected: delivery-time scopes check, never retried)",
+    description: "connector_push_inbox rows parked, labeled by reason (failures_ceiling: indexing keeps failing; scopes_rejected: delivery-time scopes check, never retried; visibility_missing: delivery-time visibility/owner check, never retried)",
   });
+  const connectorsPushDeliverLagHistogram = createDeliverLagHistogram(connectorsWebhookMeter);
+  const onPushDeleteDelivered = createDeleteDeliveredInstruments(connectorsWebhookMeter);
   const connectorsPushDeliveryTimeoutsCounter = connectorsWebhookMeter.createCounter("connectors_push_delivery_timeouts_total", {
     description: "sourced push rows whose per-row ingest timeout fired (hung embedding/LLM/AGE), labeled by source",
   });
@@ -2290,11 +2355,13 @@ async function main(): Promise<void> {
       connectorsWebhookInboxParkedCounter.add(1, { source: pushSourceOf(containerRef), reason });
       if (containerRef === agentNotesSourcedPushSource.containerRef) {
         // eslint-disable-next-line no-console
-        console.warn("agent-notes: a note was parked after repeated delivery failures; its author sees state=parked", { tenantId });
+        console.warn("agent-notes: a note was parked; its author sees state=parked", { tenantId, reason });
       }
     },
     sourcedSources: [agentNotesSourcedPushSource],
     purgeParked: purgeParkedPushEvents,
+    onDeliverLag: (seconds, source, visibility) => connectorsPushDeliverLagHistogram.record(seconds, { source, visibility }),
+    onDeleteDelivered: onPushDeleteDelivered,
     onTickCapped: () => agentNotesTelemetry.tickCapped(),
     onDeliveryTimeout: (source) => connectorsPushDeliveryTimeoutsCounter.add(1, { source }),
     onDeliveryOutcome: (source, outcome) => connectorsPushDeliveriesCounter.add(1, { source, outcome }),
@@ -2483,19 +2550,58 @@ async function main(): Promise<void> {
   // AGENT_NOTES_ENABLED (default OFF): flag off constructs and starts nothing. The agent_note_key resolver is built
   // only here and handed only to this listener: /mcp resolves api_key/oauth through its own dispatcher, so an agent
   // key presented there is just an unknown api_key token (401), and an api_key presented here is the wrong kind (401).
+  // One use-case set shared by the listener and the MCP memory adapter (R19 parity, one count cache).
+  // plan-agent-memory.md Phase 4: per-tenant costing settings, always constructed.
+  const memoryCosting = composeMemoryCosting({ config: agentNotesConfig, pools, tenantResolver, usageQuery, usageSummary: getUsageSummary, meter: metrics.getMeter("@knowhow/agent-notes") });
+  const agentNotesUseCases = composeAgentNotesUseCases({
+    tenantSettings: memoryCosting.tenantNoteSettings,
+    config: agentNotesConfig,
+    ingest: ingestSourcedPushEvent,
+    inboxStatus: agentNotesInboxStatus,
+    documentCatalog: agentNotesDocumentCatalog,
+    metrics: agentNotesTelemetry.metrics,
+  });
+  const agentNotesLimiters = composeAgentNotesLimiters(agentNotesConfig);
+  // Expiry sweep (spec-shared-memory.md Phase 3): constructed and started only with the listener flag AND AGENT_NOTES_EXPIRY_ENABLED.
+  const agentNotesExpiryScheduler = composeAgentNotesExpiryScheduler({
+    config: agentNotesConfig,
+    ingest: ingestSourcedPushEvent,
+    inboxStatus: agentNotesInboxStatus,
+    documentCatalog: agentNotesDocumentCatalog,
+    metrics: agentNotesTelemetry.metrics,
+    listActiveTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
+  });
+  agentNotesExpiryScheduler?.start();
+  registerAgentNotesSchedulerInfo(metrics.getMeter("@knowhow/agent-notes"), schedulerInfoState(agentNotesConfig));
+  // Observations (beliefs) job, plan-agent-memory.md Phase 5: constructed and started only with all three flags (notes, admin settings, job).
+  const observationsMeter = metrics.getMeter("@knowhow/agent-notes");
+  const noteCorpusReader = new PgNoteCorpusReader(pools, tenantResolver);
+  const observationsScheduler = composeObservationsScheduler({
+    config: agentNotesConfig,
+    costing: memoryCosting,
+    corpusReader: noteCorpusReader,
+    beliefLookup: noteCorpusReader,
+    ingest: documentIngest,
+    models: { general: chatModel, indexing: indexingChatModel },
+    instruments: createObservationInstruments(observationsMeter),
+    listActiveTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
+    logger: consoleNotesLogger,
+  });
+  observationsScheduler?.start();
+  registerObservationsSchedulerInfo(observationsMeter, observationsSchedulerState(agentNotesConfig));
+  // eslint-disable-next-line no-console
+  console.info("agent_notes.observations_config", { scheduler: observationsSchedulerState(agentNotesConfig), intervalMs: agentNotesConfig.observationsJobIntervalMs });
   if (agentNotesConfig.enabled) {
-    const agentKeyResolver = new AgentKeyResolver(
-      new PgAgentKeyStore(pools.default),
-      tenantResolver,
-      createAgentKeyRejectedCounter(metrics.getMeter("@knowhow/identity")),
-    );
     startAgentNotesListener({
+      limiters: agentNotesLimiters,
       config: agentNotesConfig,
       ingest: ingestSourcedPushEvent,
       inboxStatus: agentNotesInboxStatus,
       documentCatalog: agentNotesDocumentCatalog,
       agentKeyResolver,
       metrics: agentNotesTelemetry.metrics,
+      useCases: agentNotesUseCases,
+      onMemberIdMissing: () => memoryInstruments.viewerMissing.add(1, { surface: "list", reason: "member_credential_without_member_id" }),
     });
   }
 
@@ -2957,8 +3063,10 @@ async function main(): Promise<void> {
 
   const searchCursorRejectedCounter = searchMeter.createCounter("search_cursor_rejected_total", {
     description:
-      "Continuation pages rejected as an invalid cursor, by reason (filter_hash|rerank_scale|rerank_window|query|malformed). A spike right after a deploy or switch flip (e.g. SEARCH_INCLUDE_SUMMARIES, rerank config) is in-flight cursors being invalidated, not a bug; malformed is client error/tampering",
+      "Continuation pages rejected as an invalid cursor, by reason (filter_hash|rerank_scale|rerank_window|query|malformed) and has_viewer (true|false: a filter_hash rejection with has_viewer=true points at a viewer change between pages). A spike right after a deploy or switch flip (e.g. SEARCH_INCLUDE_SUMMARIES, rerank config) is in-flight cursors being invalidated, not a bug; malformed is client error/tampering",
   });
+
+  seedCursorRejectedLabels(searchCursorRejectedCounter);
 
   // plan-rag-gaps-2026-12.md Phases 1, 2, 4, 5: annotation counters (closed label sets, INV-X2; counters and logs only, no alert rule).
   const searchAnnotationHooks = createSearchAnnotationHooks(searchMeter);
@@ -3002,7 +3110,12 @@ async function main(): Promise<void> {
           },
         }
       : {}),
-    onCursorRejected: (reason) => searchCursorRejectedCounter.add(1, { reason }),
+    onCursorRejected: (reason, { hasViewer }) => {
+      searchCursorRejectedCounter.add(1, { reason, has_viewer: String(hasViewer) });
+      // A viewer mismatch surfaces as filter_hash; this log is the only way to tell the cause. Never log the viewer value.
+      // eslint-disable-next-line no-console
+      console.debug("search.cursor_rejected", { event: "search.cursor_rejected", reason, hasViewer });
+    },
     onScopeAnnotation: searchAnnotationHooks.onScopeAnnotation,
     onAnnotationDegraded: searchAnnotationHooks.onAnnotationDegraded,
     onInjectionSuspected,
@@ -3190,6 +3303,17 @@ async function main(): Promise<void> {
     projectsResourceMinAccessLevel: mcpServerConfig.projectsResourceMinAccessLevel,
     onProjectsResourceRead,
     onStrictScopeRejected: () => searchAnnotationHooks.onStrictScope("rejected_invalid"),
+    onVisibilityRead: onMemoryVisibilityRead,
+    onViewerMissing: (surface: (typeof MEMORY_SURFACES)[number], reason: "wire_viewer_rejected") => memoryInstruments.viewerMissing.add(1, { surface, reason }),
+    ...(agentNotesConfig.mcpWriteEnabled
+      ? {
+          memoryWrite: createMemoryWritePort({ useCases: agentNotesUseCases, limiters: agentNotesLimiters, metrics: agentNotesTelemetry.metrics, logger: consoleNotesLogger, onVisibilityRead: onMemoryVisibilityRead }),
+          onMemoryToolCall: memoryToolInstruments.onCall,
+          onMemoryToolDuration: memoryToolInstruments.onDuration,
+          // eslint-disable-next-line no-console
+          memoryLog: (level: "warn" | "error", event: string, fields: Record<string, unknown>) => console[level](event, fields),
+        }
+      : {}),
     // eslint-disable-next-line no-console
     auditLog: (event: string, fields: Record<string, unknown>) => console.info(event, fields),
   };
@@ -3300,6 +3424,7 @@ async function main(): Promise<void> {
     structureStore: wikiStructureStore,
     wikiIngressStore,
     identityResolver: wikiRequestResolver,
+    onVisibilityRead: (surface) => onMemoryVisibilityRead(surface, "none"),
     // WIKI_ANSWER_SYNTHESIS_ENABLED (Phase 3) — boot-time kill switch,
     // default `false` until manually verified in a real environment
     // ("Compatibility & rollout").
@@ -3422,6 +3547,7 @@ async function main(): Promise<void> {
       onPageOutcome: (outcome) =>
         wikiConfluenceExportPagesTotalCounter.add(1, outcome.kind === "failed" ? { outcome: outcome.kind, reason: outcome.reason } : { outcome: outcome.kind }),
       onRunOutcome: (outcome) => wikiConfluenceExportRunsTotalCounter.add(1, { outcome }),
+      onVisibilityRead: (surface) => onMemoryVisibilityRead(surface, "none"),
     });
 
     // Cross-tenant tenant discovery for the scheduler's own per-tick "lists
@@ -3571,6 +3697,20 @@ async function main(): Promise<void> {
     agentKeyLister,
     agentKeyRevoker,
     agentNotesEnabled: agentNotesConfig.enabled,
+    memoryCosting: memoryCosting.http,
+    ...(agentNotesConfig.enabled && {
+      agentNotesAdmin: {
+        purgeMemberNotes: {
+          execute: async ({ tenantId, targetUserId }) => {
+            // System actor: private notes only, org notes stay. Anything short of a complete queueing fails so the removal reports it and a retry finishes.
+            const r = await agentNotesUseCases.forgetAll.execute({ tenantId, authorUuid: targetUserId, confirm: true, privateOnly: true });
+            if (!r.ok) throw new Error(`member note purge failed: ${r.error.kind}`);
+            if (r.value.remaining === true) throw new MemberNotePurgeIncompleteError(r.value.requested);
+          },
+        },
+        deleter: { deleteByRef: (tenantId, sourceId) => new RuntimeNotePusher(ingestSourcedPushEvent, () => new Date()).push(tenantId, { type: "delete", sourceId }) },
+      },
+    }),
     webhookContainerAdmin,
     webhookContainerStore,
     webhookTokenIssuer,

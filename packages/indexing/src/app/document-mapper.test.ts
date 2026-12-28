@@ -39,6 +39,11 @@ describe("mapInputToDocument", () => {
     expect(document.assertedAt).toBe("2024-03-01T00:00:00Z");
   });
 
+  it("carries expiresAt onto the Document, and omits it when absent so a reindex keeps the stored expiry", () => {
+    expect(mapInputToDocument(makeInput({ expiresAt: "2026-02-01T00:00:00.000Z" }), "2024-03-01T00:00:00Z").expiresAt).toBe("2026-02-01T00:00:00.000Z");
+    expect(mapInputToDocument(makeInput(), "2024-03-01T00:00:00Z")).not.toHaveProperty("expiresAt");
+  });
+
   it("carries the trimmed containerKey onto the Document, and omits it when absent or blank", () => {
     expect(mapInputToDocument(makeInput({ containerKey: "  chaptered " }), "2024-03-01T00:00:00Z").containerKey).toBe("chaptered");
     expect(mapInputToDocument(makeInput(), "2024-03-01T00:00:00Z")).not.toHaveProperty("containerKey");

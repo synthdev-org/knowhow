@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { ARM_CONCURRENCY } from "@knowhow/search";
 
-import { parseScaleArgs, percentile, randomUnitVector, recallAtExactSize } from "./dense-arm-scale-check.js";
+import { assignVisibility, parseScaleArgs, percentile, randomUnitVector, recallAtExactSize } from "./dense-arm-scale-check.js";
 
 describe("parseScaleArgs", () => {
   it("defaults to 50k/200k/500k", () => {
@@ -25,6 +25,9 @@ describe("parseScaleArgs", () => {
       efSearch: [],
       iterativeScan: [],
       armConcurrency: ARM_CONCURRENCY,
+      visibility: false,
+      privatePct: 20,
+      owners: 20,
       jsonPath: "o.json",
     });
   });
@@ -75,5 +78,28 @@ describe("randomUnitVector", () => {
     const v = randomUnitVector(384);
     expect(v).toHaveLength(384);
     expect(Math.sqrt(v.reduce((s, x) => s + x * x, 0))).toBeCloseTo(1, 6);
+  });
+});
+
+describe("visibility flags (OQ5)", () => {
+  it("parses --visibility (boolean), --private-pct, --owners and --read-role", () => {
+    const a = parseScaleArgs(["--visibility", "--private-pct", "30", "--owners", "5", "--read-role", "knowhow_ro", "--reps", "2"]);
+    expect(a).toMatchObject({ visibility: true, privatePct: 30, owners: 5, readRole: "knowhow_ro", reps: 2 });
+    expect(parseScaleArgs([]).readRole).toBeUndefined();
+  });
+
+  it("rejects an out-of-range pct and a role name that is not plain", () => {
+    expect(() => parseScaleArgs(["--private-pct", "101"])).toThrow(/1\.\.100/);
+    expect(() => parseScaleArgs(["--read-role", "x; DROP"])).toThrow(/role name/);
+  });
+});
+
+describe("assignVisibility", () => {
+  it("seeds 20% private spread over 20 owners, the rest org with no owner", () => {
+    const docs = Array.from({ length: 1000 }, (_, i) => assignVisibility(i, 20, 20));
+    const priv = docs.filter((d) => d.visibility === "private");
+    expect(priv).toHaveLength(200);
+    expect(new Set(priv.map((d) => d.ownerSubject)).size).toBe(20);
+    expect(docs.filter((d) => d.visibility === "org").every((d) => d.ownerSubject === null)).toBe(true);
   });
 });

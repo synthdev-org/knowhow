@@ -170,6 +170,7 @@ class AgentKeyLifecycleLaw extends Law {
             if (failKeys) throw new Error("identity down");
             for (const k of this.keys) if (k.user === Number(i.userId.slice(1)) && k.status === "active") k.status = "revoked";
             this.revokedAll.add(u);
+            return 0;
           },
         };
         const sessionStore = {

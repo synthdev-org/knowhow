@@ -51,7 +51,7 @@ import {
   WebhookTokenResolver,
   type PgPool as IdentityPgPool,
 } from "@knowhow/identity";
-import { IngestPushEvent, PgPushInboxStore, type PgPool as RuntimePgPool, type TenantPoolMap } from "@knowhow/connectors-runtime";
+import { IngestPushEvent, PgPushInboxStore, type TenantPoolMap } from "@knowhow/connectors-runtime";
 
 import { ReceiveWebhook } from "../../app/receive-webhook.js";
 import { PgWebhookContainerStore } from "../postgres/pg-webhook-container-store.js";
@@ -73,6 +73,9 @@ const RUNTIME_MIGRATIONS = [
   path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0010_connector_sync_state_run_counts.sql"),
   path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0005_create_connector_push_inbox.sql"),
   path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0011_push_inbox_scopes.sql"),
+  path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0012_push_inbox_visibility.sql"),
+  path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0013_push_inbox_shared.sql"),
+  path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0014_push_inbox_expires_at.sql"),
 ];
 const WEBHOOK_MIGRATIONS = [
   path.join(CURRENT_DIR, "../postgres/migrations/0001_webhook_container.sql"),

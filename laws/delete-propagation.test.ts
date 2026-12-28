@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 import type { Tx } from "@quodlex/lexlegis/pg";
-import { it } from "vitest";
+import { afterAll, expect, it } from "vitest";
 
 import { DeleteDocument } from "../packages/indexing/src/app/delete-document.ts";
 import type { DocumentWrite } from "../packages/indexing/src/domain/dtos.ts";
@@ -30,6 +30,10 @@ const sourceIdOf = (doc: Doc): string => (doc.startsWith("note-") ? `agent-notes
 const EMBEDDING = Array.from({ length: 384 }, (_, i) => i / 1000);
 const LEVELS = ["public", "internal", "restricted", "confidential"] as const;
 const factOf = (sensitivity: (typeof LEVELS)[number]) => ({ scopes: ["global"], scopeSource: "inherited" as const, assertedAt: "2026-01-01T00:00:00Z", trustTier: 2 as const, sensitivity, epistemicStatus: "stated" as const, components: [] as string[] });
+
+// Liveness (a law that never deletes, or never deletes a note document, would pass vacuously): ids proven absent after a delete,
+// of which the ones belonging to agent-notes documents, and runs where a bystander tenant's rows were verified intact.
+const live = { staleChecked: 0, staleNotes: 0, survivorsChecked: 0, runs: 0 };
 
 interface Seed {
   tag: string;
@@ -157,6 +161,7 @@ class DeletePropagationLaw extends Law {
   }
 
   async check(c: C) {
+    live.runs++;
     c.verify(this.errors.length === 0, this.errors.join("; "));
     const nb = this.bystander.length;
     c.verify((await this.count("SELECT count(*) n FROM documents WHERE tenant_id = $1", [this.other])) === DOCS.length, "another tenant's document was deleted");
@@ -168,12 +173,15 @@ class DeletePropagationLaw extends Law {
       const stale = [...this.everIds.get(d)!].filter((id) => !cur || (!cur.chunks.includes(id) && !cur.props.includes(id)));
       if (stale.length) {
         const ids = [stale];
+        live.staleChecked += stale.length;
+        if (d.startsWith("note-")) live.staleNotes += stale.length;
         c.verify((await this.count("SELECT count(*) n FROM chunks WHERE id = ANY($1::uuid[])", ids)) === 0, `chunks of deleted/replaced ${d} remain`);
         c.verify((await this.count("SELECT count(*) n FROM propositions WHERE id = ANY($1::uuid[])", ids)) === 0, `propositions of deleted/replaced ${d} remain`);
         c.verify((await this.count("SELECT count(*) n FROM embeddings WHERE source_id = ANY($1::uuid[])", ids)) === 0, `embeddings of deleted/replaced ${d} remain`);
         c.verify((await this.count("SELECT count(*) n FROM fact_context WHERE subject_id = ANY($1::uuid[])", ids)) === 0, `fact_context of deleted/replaced ${d} remain`);
       }
       if (cur) {
+        live.survivorsChecked++;
         const all = [...cur.chunks, ...cur.props];
         c.verify((await this.count("SELECT count(*) n FROM chunks WHERE id = ANY($1::uuid[])", [cur.chunks])) === cur.chunks.length, `a surviving chunk of ${d} was lost`);
         c.verify((await this.count("SELECT count(*) n FROM embeddings WHERE source_id = ANY($1::uuid[])", [all])) === all.length, `a surviving embedding of ${d} was lost`);
@@ -197,6 +205,14 @@ class DeletePropagationLaw extends Law {
 const gate = testDatabaseGate();
 if (gate.ok) {
   lawTest(() => new DeletePropagationLaw());
+  afterAll(() => {
+    // Skipped when a --law filter kept this law from running.
+    if (live.runs > 0) {
+      expect(live.staleChecked).toBeGreaterThan(0);
+      expect(live.staleNotes).toBeGreaterThan(0);
+      expect(live.survivorsChecked).toBeGreaterThan(0);
+    }
+  });
 } else {
   it.skip(`delete propagation law NOT RUN (needs a dedicated test database): ${gate.reason}`, () => {});
 }

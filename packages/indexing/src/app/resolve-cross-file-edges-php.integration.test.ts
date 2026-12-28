@@ -31,7 +31,6 @@ import { CodeAnalysisWorkerRunner } from "../adapters/code-analysis/code-analysi
 import { PgCodeResolutionCursorStore } from "../adapters/postgres/pg-code-resolution-cursor-store.js";
 import { PgDocumentStore } from "../adapters/postgres/pg-document-store.js";
 import { PgContainerIndexingPolicyStore } from "../adapters/postgres/pg-container-indexing-policy-store.js";
-import { PgEnrichmentLayerConfigStore } from "../adapters/postgres/pg-enrichment-layer-config-store.js";
 import type { TenantPoolMap } from "../adapters/postgres/pg-pool.js";
 import { DefaultChunker } from "../domain/chunking/default-chunker.js";
 import type { Tokenizer } from "../domain/ports.js";
@@ -58,7 +57,7 @@ const MIGRATIONS = [
   "0020_add_document_ingest_fingerprint.sql",
   "0021_create_container_indexing_policy.sql",
   "0022_create_tenant_indexing_default.sql",
-  "0023_add_document_container_policy_stamp.sql",
+  "0023_add_document_container_policy_stamp.sql", "0027_documents_visibility.sql", "0028_documents_expires_at.sql", "0029_create_memory_costing_settings.sql",
   "0024_create_entity_document_provenance.sql",
 ].map((f) => path.join(CURRENT_DIR, "../adapters/postgres/migrations", f));
 
@@ -105,6 +104,7 @@ async function dropAllTables(client: Client): Promise<void> {
   await client.query("DROP TABLE IF EXISTS code_resolution_cursor, cross_tenant_link_backup CASCADE;");
   await client.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;"); // FK-references fact_context; must drop first
   await client.query("DROP TABLE IF EXISTS enrichment_layer_config CASCADE;");
+  await client.query("DROP TABLE IF EXISTS memory_costing_settings CASCADE;");
   await client.query("DROP TABLE IF EXISTS communities CASCADE;");
   await client.query("DROP TABLE IF EXISTS links CASCADE;");
   await client.query("DROP TABLE IF EXISTS entities CASCADE;");
@@ -134,7 +134,6 @@ describe("indexing/app — ResolveCrossFileEdges + PhpCrossFileResolver (real Po
 
   const documentStore = new PgDocumentStore(pools, tenantResolver);
   const graphStore = new AgeGraphStore(pools, tenantResolver);
-  const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore(pools, tenantResolver);
   const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore(pools, tenantResolver);
   const cursorStore = new PgCodeResolutionCursorStore(pools, tenantResolver);
   const codeParser = new TreeSitterCodeParser();

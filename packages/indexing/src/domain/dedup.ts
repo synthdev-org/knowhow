@@ -34,6 +34,10 @@ export function computeIngestFingerprint(inputs: FingerprintInputs): string {
   // Appended only when non-empty after trim (same normalisation as storage/policy), so key-less documents keep their existing stamps.
   const containerKey = normalizeContainerKey(inputs.containerKey);
   if (containerKey !== undefined) fields.push(containerKey);
+  // Appended only when private, so org/absent documents keep their existing stamps; a share/unshare or owner change must not dedup-skip.
+  if (inputs.visibility === "private") fields.push("private", inputs.ownerSubject ?? "");
+  // Appended only when stamped, so unshared documents keep their stamps; a re-share (new sharedAt) must write.
+  if (inputs.sharedBy || inputs.sharedAt) fields.push("shared", inputs.sharedBy ?? "", inputs.sharedAt ?? "");
   return createHash("sha256").update(JSON.stringify(fields), "utf8").digest("hex");
 }
 

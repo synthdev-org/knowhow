@@ -15,7 +15,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import { tenantIsolationRlsDdl, TENANT_ISOLATION_POLICY_NAME } from "./rls-template.js";
+import {
+  tenantIsolationRlsDdl,
+  TENANT_ISOLATION_POLICY_NAME,
+  SET_LOCAL_SUBJECT_SQL,
+} from "./rls-template.js";
 
 describe("tenantIsolationRlsDdl", () => {
   it("emits the exact four-statement DDL, newline-joined, for a schema-qualified table", () => {
@@ -59,5 +63,11 @@ describe("tenantIsolationRlsDdl", () => {
     const ddl = tenantIsolationRlsDdl("connectors.sync_state");
 
     expect(ddl).toContain(`CREATE POLICY ${TENANT_ISOLATION_POLICY_NAME} ON connectors.sync_state`);
+  });
+});
+
+describe("SET_LOCAL_SUBJECT_SQL", () => {
+  it("is the transaction-local parameterized set_config, byte-pinned", () => {
+    expect(SET_LOCAL_SUBJECT_SQL).toBe("SELECT set_config('app.subject', $1, true)");
   });
 });

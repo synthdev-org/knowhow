@@ -21,7 +21,7 @@ import {
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
-  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore,
   PgIndexQuery,
   PgRaptorStore,
   RaptorScheduler,

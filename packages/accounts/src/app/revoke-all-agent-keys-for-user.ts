@@ -3,11 +3,14 @@
 
 import type { AgentKeyUserRevoker } from "@knowhow/identity";
 
+import type { MetricCounter } from "../domain/authentication-method.js";
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
 import type { Role } from "../domain/role.js";
 
 export interface RevokeAllAgentKeysForUserDeps {
   agentKeyUserRevoker: AgentKeyUserRevoker;
+  /** `agent_key_revoked_total{actor=member_removal}`, added by the number of keys revoked. */
+  revoked?: MetricCounter;
 }
 
 export interface RevokeAllAgentKeysForUserInput {
@@ -22,7 +25,8 @@ export class RevokeAllAgentKeysForUser {
 
   async execute(input: RevokeAllAgentKeysForUserInput): Promise<void> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "AgentKey");
-    await this.deps.agentKeyUserRevoker.revokeAllForUser({ tenantId: input.tenantId, userId: input.targetUserId });
+    const count = await this.deps.agentKeyUserRevoker.revokeAllForUser({ tenantId: input.tenantId, userId: input.targetUserId });
+    if (count > 0) this.deps.revoked?.add(count, { actor: "member_removal" });
     console.info("accounts: agent keys revoked for user", { tenantId: input.tenantId, userId: input.targetUserId });
   }
 }

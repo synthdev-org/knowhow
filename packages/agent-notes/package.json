@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@knowhow/secret-shapes": "workspace:*",
+    "@knowhow/injection-shapes": "workspace:*",
     "@knowhow/indexing": "workspace:*",
     "@knowhow/connectors-runtime": "workspace:*",
     "@knowhow/identity": "workspace:*",

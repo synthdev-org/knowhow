@@ -273,6 +273,11 @@ export async function buildDocumentWrite(
     chunks.push(await buildChunkWrite(chunk, document, contextDefaults, deps, layerConfig, degradeSignal));
   }
 
+  return { ...documentFields(document, layerConfig), chunks };
+}
+
+/** The document-level columns of a `DocumentWrite` (everything but `chunks`), with the nullable-field defaults applied. */
+function documentFields(document: Document, layerConfig: PipelinePolicy): Omit<DocumentWrite, "chunks"> {
   return {
     source: document.source,
     sourceID: document.sourceID,
@@ -280,9 +285,13 @@ export async function buildDocumentWrite(
     title: document.title,
     content: document.content,
     metadata: document.metadata,
-    chunks,
     containerKey: document.containerKey ?? null,
     llmEnrichment: llmAllowed(layerConfig),
+    visibility: document.visibility ?? "org",
+    ownerSubject: document.ownerSubject ?? null,
+    sharedBy: document.sharedBy ?? null,
+    sharedAt: document.sharedAt ?? null,
+    ...(document.expiresAt !== undefined ? { expiresAt: document.expiresAt } : {}),
   };
 }
 

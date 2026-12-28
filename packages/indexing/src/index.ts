@@ -113,8 +113,13 @@ export type {
   ConflictAdmin,
   DocumentCatalog,
   HitSourceLookup,
+  NoteCorpusReader,
+  NoteCorpusEntry,
+  BeliefDocumentLookup,
   HitSourceLookupRef,
   DocumentCatalogEntry,
+  DocumentCatalogExpiredRequest,
+  ExpiredDocument,
   DocumentCatalogListRequest,
   DocumentIngest,
   DocumentStore,
@@ -127,6 +132,10 @@ export type {
   EnrichmentLayerConfigAdmin,
   EnrichmentLayerConfigResolver,
   EnrichmentLayerConfigView,
+  MemoryCostingAdmin,
+  MemoryCostingResolver,
+  MemoryCostingRunRecorder,
+  MemoryCostingView,
   GraphStore,
   IndexQuery,
   IndexingActivityCounts,
@@ -297,6 +306,22 @@ export { PgConflictAdmin, ConflictAlreadyResolvedError, MalformedConflictCursorE
 // same (pool map, TenantResolver) constructor convention as every other
 // Postgres adapter in this package.
 export { PgEnrichmentLayerConfigStore } from "./adapters/postgres/pg-enrichment-layer-config-store.js";
+// Shared-memory costing settings (plan-agent-memory.md P4-4): pure validator + types, and the Pg store behind both ports.
+export {
+  DEFAULT_MEMORY_COSTING,
+  MEMORY_COSTING_FIELDS,
+  MODEL_TIERS,
+  SPEND_PERIODS,
+  MemoryCostingValidationError,
+  validateMemoryCostingPatch,
+  type MemoryCostingLastRun,
+  type MemoryCostingPatch,
+  type MemoryCostingSettings,
+  type MemoryCostingValidation,
+  type ModelTier,
+  type SpendPeriod,
+} from "./domain/memory-costing.js";
+export { PgMemoryCostingStore } from "./adapters/postgres/pg-memory-costing-store.js";
 
 // Per-container indexing policy (additive, docs/plans/plan-container-
 // indexing-policy.md Phase 1): pure resolver + its Postgres store implementing
@@ -313,7 +338,7 @@ export {
 } from "./domain/container-indexing-policy.js";
 export type { LlmSkippedEvent, LlmSkippedLayer } from "./app/ingest-pipeline.js";
 export { ProjectAwarePolicyResolver, type ProjectAwarePolicyResolverDeps } from "./app/project-aware-policy-resolver.js";
-export { PgContainerIndexingPolicyStore } from "./adapters/postgres/pg-container-indexing-policy-store.js";
+export { PgContainerIndexingPolicyStore, type StampErrorContext } from "./adapters/postgres/pg-container-indexing-policy-store.js";
 
 // PgRaptorStore (additive, Layer 3) — the RaptorStore port's Postgres
 // implementation, same (pool map, TenantResolver) constructor convention as
@@ -444,6 +469,7 @@ export { GetIndexingActivity, type GetIndexingActivityDeps } from "./app/get-ind
 export { MalformedDocumentCatalogCursorError, PgDocumentCatalog } from "./adapters/postgres/pg-document-catalog.js";
 // PgHitSourceLookup (docs/plans/plan-agent-notes.md Phase 4) - search/'s unverified-source marking read.
 export { MAX_HIT_SOURCE_LOOKUP_REFS, PgHitSourceLookup } from "./adapters/postgres/pg-hit-source-lookup.js";
+export { PgNoteCorpusReader } from "./adapters/postgres/pg-note-corpus-reader.js";
 export { PgIndexingActivityReader } from "./adapters/postgres/pg-indexing-activity-reader.js";
 export { ListDocumentRefs, type ListDocumentRefsDeps } from "./app/list-document-refs.js";
 // GetDocumentSummaries (additive, docs/plans/plan-manage-confluence-
@@ -487,3 +513,6 @@ export {
 export { ParseCodeFilesOffLoop, type ParseCodeFilesOffLoopDeps } from "./app/parse-code-files-off-loop.js";
 export { TenantUnusableError } from "./app/tenant-usability.js";
 export { MissingReindexMetadataError } from "./app/document-mapper.js";
+
+// Read-surface registries (spec-shared-memory.md finding 1): the leak law enumerates these, never a hand list.
+export { BELIEF_DOCUMENT_LOOKUP_SURFACE, DOCUMENT_CATALOG_SURFACE, HIT_SOURCE_LOOKUP_SURFACE, INDEX_QUERY_SURFACE, NOTE_CORPUS_READER_SURFACE, type ReadSurfaceClass } from "./domain/read-surfaces.js";

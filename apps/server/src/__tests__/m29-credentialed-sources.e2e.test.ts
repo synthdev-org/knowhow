@@ -61,7 +61,7 @@ import { composeProjectsRuntime } from "../projects-runtime/compose-projects-run
 import { ConfluenceDocumentPurger } from "../projects-runtime/confluence-document-purger.js";
 import { GitHubIssuesDocumentPurger } from "../projects-runtime/github-issues-document-purger.js";
 import { createConfluenceGuard, HostNotAllowedError } from "../projects-runtime/guarded-fetch.js";
-import { PROJECT_CAPABLE_SOURCES, toContainerPolicyClearer } from "../projects-runtime/project-policy-wiring.js";
+import { PROJECT_CAPABLE_SOURCES } from "../projects-runtime/project-policy-wiring.js";
 import { SlackDocumentPurger } from "../projects-runtime/slack-document-purger.js";
 import { buildDeps } from "./support/accounts-server-deps.js";
 import { startFakeCredentialedSources, type FakeCredentialedSources } from "./support/fake-credentialed-sources.js";

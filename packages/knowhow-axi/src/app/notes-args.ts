@@ -43,6 +43,7 @@ const REMEMBER_OPTIONS = {
   "no-commit": { type: "boolean" },
   disputes: { type: "string", multiple: true },
   "no-similar": { type: "boolean" },
+  "ttl-days": { type: "string" },
 } as const;
 
 const NOTES_OPTIONS = {
@@ -69,6 +70,8 @@ function parseRemember(rest: string[]): NotesParseResult {
   if (sources !== 1) return err('"remember" needs exactly one of --body, --body-file or "-" (stdin)');
   if (v.commit !== undefined && v["no-commit"]) return err('"--commit" and "--no-commit" cannot be combined');
   if (v.repo !== undefined && noteScopeFor(v.repo) === undefined) return err(`"--repo" must be a lowercase slug such as org/repo, got "${v.repo}"`);
+  const ttlDays = v["ttl-days"] === undefined ? undefined : Number(v["ttl-days"]);
+  if (ttlDays !== undefined && !(Number.isInteger(ttlDays) && ttlDays >= 1)) return err(`"--ttl-days" must be a whole number of days, at least 1, got "${v["ttl-days"]}"`);
   const body: RememberArgs["body"] =
     v.body !== undefined ? { kind: "inline", text: v.body } : v["body-file"] !== undefined ? { kind: "file", path: v["body-file"] } : { kind: "stdin" };
   return {
@@ -88,16 +91,26 @@ function parseRemember(rest: string[]): NotesParseResult {
         noCommit: v["no-commit"] ?? false,
         disputes: v.disputes ?? [],
         noSimilar: v["no-similar"] ?? false,
+        ...(ttlDays !== undefined && { ttlDays }),
       },
     },
   };
 }
 
+const FORGET_OPTIONS = { ...COMMON, all: { type: "boolean" }, confirm: { type: "boolean" } } as const;
+
 function parseForget(rest: string[]): NotesParseResult {
-  const { values: v, positionals } = parseArgs({ args: rest, options: COMMON, allowPositionals: true, strict: true });
+  const { values: v, positionals } = parseArgs({ args: rest, options: FORGET_OPTIONS, allowPositionals: true, strict: true });
   if (v.help) return { kind: "help", text: helpTextFor("forget") };
-  if (positionals.length !== 1) return err('"forget" requires exactly one key');
-  return { kind: "command", value: { subcommand: "forget", flags: flagsOf(v), options: { json: v.json }, args: { key: positionals[0] } } };
+  const command = (args: ForgetArgs): NotesParseResult => ({ kind: "command", value: { subcommand: "forget", flags: flagsOf(v), options: { json: v.json }, args } });
+  if (v.all) {
+    if (positionals.length > 0) return err('"forget --all" takes no key: pass either a key or --all --confirm');
+    if (!v.confirm) return err('"forget --all" deletes every note you own and needs --confirm');
+    return command({ all: true });
+  }
+  if (v.confirm) return err('"--confirm" only goes with --all');
+  if (positionals.length !== 1) return err('"forget" requires exactly one key, or --all --confirm');
+  return command({ key: positionals[0] });
 }
 
 // #lizard forgives

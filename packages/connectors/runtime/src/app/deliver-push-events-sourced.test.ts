@@ -9,7 +9,7 @@ import { IntervalScheduler } from "../adapters/scheduler/interval-scheduler.js";
 import { PARKED_NEXT_ATTEMPT_AT } from "../domain/push-inbox-store.js";
 import type { SourcedPushSource } from "../domain/sourced-push-source.js";
 import type { SyncEvent } from "../domain/spi.js";
-import { DeliverPushEvents, SCOPES_REJECTED_ERROR } from "./deliver-push-events.js";
+import { DeliverPushEvents, SCOPES_REJECTED_ERROR, VISIBILITY_REJECTED_ERROR } from "./deliver-push-events.js";
 import { IngestSourcedPushEvent } from "./ingest-sourced-push-event.js";
 import { fakeDocumentIngest, fakePushInboxStore, fixedRandomSource, makePushInboxRow } from "./test-support.js";
 
@@ -54,6 +54,93 @@ function build(rows: ReturnType<typeof makePushInboxRow>[], extra: Record<string
 }
 
 afterEach(() => vi.useRealTimers());
+
+describe("DeliverPushEvents sourced rows: visibility and owner", () => {
+  const VIS_NOTES: SourcedPushSource = { ...NOTES, visibilityAllowed: (v, o) => (v === "org" || v === "private") && !!o };
+
+  it("passes the pushed visibility and owner into indexDocument, never into metadata", async () => {
+    const { deliver, documentIngest } = build([noteRow(1, { visibility: "private", ownerSubject: "user:u1" })], { sourcedSources: [VIS_NOTES] });
+    await deliver.execute();
+    expect(documentIngest.indexDocumentCalls).toHaveLength(1);
+    expect(documentIngest.indexDocumentCalls[0]).toMatchObject({ visibility: "private", ownerSubject: "user:u1", metadata: {} });
+  });
+
+  it.each([
+    ["null visibility", { visibility: null, ownerSubject: "user:u1" }],
+    ["invalid visibility", { visibility: "group" as never, ownerSubject: "user:u1" }],
+    ["missing owner", { visibility: "private" as const, ownerSubject: null }],
+  ])("parks a row with %s and never indexes it", async (_l, o) => {
+    const { deliver, documentIngest, rows, onRowParked } = build([noteRow(1, o)], { sourcedSources: [VIS_NOTES] });
+    await deliver.execute();
+    expect(documentIngest.indexDocumentCalls).toHaveLength(0);
+    expect(rows.get("n1")).toMatchObject({ nextAttemptAt: PARKED_NEXT_ATTEMPT_AT, lastError: VISIBILITY_REJECTED_ERROR });
+    expect(onRowParked).toHaveBeenCalledWith(NOTES_TENANT, REF, "visibility_missing");
+  });
+
+  it("passes the share stamp into indexDocument and hands sharedBy to the validator", async () => {
+    const visibilityAllowed = vi.fn(() => true);
+    const sharedAt = "2026-12-27T10:00:00.000Z";
+    const { deliver, documentIngest } = build([noteRow(1, { visibility: "org", ownerSubject: "user:u1", sharedBy: "user:u1", sharedAt })], { sourcedSources: [{ ...NOTES, visibilityAllowed }] });
+    await deliver.execute();
+    expect(documentIngest.indexDocumentCalls[0]).toMatchObject({ sharedBy: "user:u1", sharedAt });
+    expect(visibilityAllowed).toHaveBeenCalledWith("org", "user:u1", "a/1", "user:u1");
+  });
+
+  it("passes expiresAt into indexDocument, and omits it when the row has none", async () => {
+    const expiresAt = "2027-01-01T00:00:00.000Z";
+    const { deliver, documentIngest } = build([noteRow(1, { visibility: "org", ownerSubject: "user:u1", expiresAt }), noteRow(2, { visibility: "org", ownerSubject: "user:u1" })], { sourcedSources: [VIS_NOTES] });
+    await deliver.execute();
+    expect(documentIngest.indexDocumentCalls[0]).toMatchObject({ expiresAt });
+    expect(documentIngest.indexDocumentCalls[1]).not.toHaveProperty("expiresAt");
+  });
+
+  it("parks a row whose validator rejects the share stamp", async () => {
+    const { deliver, documentIngest, rows } = build([noteRow(1, { visibility: "org", ownerSubject: "user:u1", sharedBy: "user:u2", sharedAt: "2026-12-27T10:00:00.000Z" })], {
+      sourcedSources: [{ ...NOTES, visibilityAllowed: (_v: string, o: string | null, _s: string, by?: string | null) => by == null || by === o }],
+    });
+    await deliver.execute();
+    expect(documentIngest.indexDocumentCalls).toHaveLength(0);
+    expect(rows.get("n1")).toMatchObject({ lastError: VISIBILITY_REJECTED_ERROR });
+  });
+
+  it("fires the lag callback once per delivered upsert with source and visibility, and not on failure or park", async () => {
+    const onDeliverLag = vi.fn();
+    const now = () => new Date(1000 + 1 + 90_000);
+    const ok = build([noteRow(1, { visibility: "org", ownerSubject: "user:u1" })], { sourcedSources: [VIS_NOTES], onDeliverLag }, now);
+    await ok.deliver.execute();
+    expect(onDeliverLag).toHaveBeenCalledTimes(1);
+    expect(onDeliverLag).toHaveBeenCalledWith(90, "agent-notes", "org");
+
+    onDeliverLag.mockClear();
+    const parked = build([noteRow(2, { visibility: null })], { sourcedSources: [VIS_NOTES], onDeliverLag }, now);
+    await parked.deliver.execute();
+    const documentIngest = fakeDocumentIngest({ indexDocumentImpl: async () => { throw new Error("boom"); } });
+    const failing = build([noteRow(3, { visibility: "org", ownerSubject: "user:u1" })], { sourcedSources: [VIS_NOTES], onDeliverLag, documentIngest }, now);
+    await failing.deliver.execute();
+    expect(onDeliverLag).not.toHaveBeenCalled();
+  });
+});
+
+describe("DeliverPushEvents delete delivery metric", () => {
+  it("fires onDeleteDelivered (not the upsert lag) once per delivered delete, and not when the delete fails", async () => {
+    const onDeleteDelivered = vi.fn();
+    const onDeliverLag = vi.fn();
+    const now = () => new Date(1000 + 1 + 45_000);
+    const del = noteRow(1, { event: { type: "delete", sourceId: "a/1" }, visibility: "private", scopes: null });
+    const ok = build([del], { sourcedSources: [NOTES], onDeleteDelivered, onDeliverLag }, now);
+    await ok.deliver.execute();
+    expect(ok.documentIngest.deleteDocumentCalls).toHaveLength(1);
+    expect(onDeleteDelivered).toHaveBeenCalledWith(45, "agent-notes", "private");
+    expect(onDeliverLag).not.toHaveBeenCalled();
+
+    onDeleteDelivered.mockClear();
+    const documentIngest = fakeDocumentIngest();
+    documentIngest.deleteDocument = async () => { throw new Error("boom"); };
+    const failing = build([del], { sourcedSources: [NOTES], onDeleteDelivered, documentIngest }, now);
+    await failing.deliver.execute();
+    expect(onDeleteDelivered).not.toHaveBeenCalled();
+  });
+});
 
 describe("DeliverPushEvents sourced rows", () => {
   it("claims at most 20 notes rows per tick and still delivers another tenant's webhook row", async () => {

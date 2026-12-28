@@ -214,6 +214,8 @@ type CallSite =
   | 'search_answer_synthesis'      // enrichment's AnswerSynthesizer arm — plan-complete-wiki.md
   | 'conventions_naming'           // enrichment's ConventionAnalyst arm — spec-codebase-conventions.md (amended 2026-12-18)
   | 'conventions_discovery'        // same arm, open-ended idiom discovery
+  | 'observations_grouping'        // observations job, grouping step — spec-shared-memory.md (amended 2026-12-27)
+  | 'observations_belief'          // observations job, belief-writing step
 
 // InstrumentedChatModel implements ChatModel by wrapping one RawChatModel:
 //   1. call raw.generateRaw(prompt, opts), timing start-to-finish
@@ -597,6 +599,9 @@ target docs, recorded here.
   `enrichment/` arm that sets them (`ConventionAnalyst`) lands in Phase 3, so until then no row carries them.
   `conventions/` budgets by a call-count cap plus a pre-call token estimate and does **not** read usage back
   (`ChatModel` returns only data; widening it is rejected, ADR 0011); the ledger by `call_site` remains the audit record.
+  **Amended (2026-12-27, `docs/plans/plan-agent-memory.md` Phase 4):** `observations_grouping` and `observations_belief` are added
+  (additive; no CHECK, so no migration) so the admin panel shows observations cost separately; mirrored in `accounts/`'s `CallSiteDto`
+  and reserved in the consumer guard until the Phase 5 job exists.
 - **Whether `cost_usd = NULL` rows should block a release.** Left unresolved here: an operational
   question (does an unpriced-model scan gate a deploy, the way `spec-indexing.md`'s
   model-mismatch scan does for embeddings) rather than an architecture one. Revisit once
@@ -609,3 +614,17 @@ target docs, recorded here.
   likely default — but this is a deployment/ops decision, not an architectural one, and doesn't
   block implementing the emission code above (spans/metrics emitted with no collector configured
   simply go nowhere, per the OTel SDK's own no-op-on-missing-exporter behavior — not an error).
+
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 4, P4-1; `spec-shared-memory.md` "Phase 4 decisions")
+
+- `CallSite` gains two additive literals, `observations_grouping` and `observations_belief` (P4-D4). The column is
+  TEXT without a CHECK, so there is no migration. Memory spend is `summarize(groupBy: call_site)` filtered to those
+  two sites; a `null` `costUsd` (unpriced model) is never counted as 0, the budget guard then falls back to the
+  per-run token cap and the panel shows "unpriced". No vendor price claim is used anywhere. Nothing emits these
+  call sites until Phase 5.
+
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 5, P5-1; `spec-shared-memory.md` "Phase 5 decisions")
+
+- Call sites `observations_grouping` and `observations_belief` now have their consumer: the Phase 5 beliefs job (P5-D7), through
+  `InstrumentedChatModel` like every call. Model errors count in `memory_observations_llm_calls_total{outcome=error}`. Beliefs themselves are never
+  sent to a model (source `agent-beliefs` is LLM-forbidden, P5-D2); the job's input is note evidence of one visibility class (P5-D8).

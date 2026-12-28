@@ -484,6 +484,18 @@ target is the only one. Decided as a hard error (forcing an explicit successor) 
 silent auto-promotion of another member, since an unannounced role change is the more surprising
 failure mode of the two (Decision log #7).
 
+**Amended (2026-12-27, `spec-shared-memory.md` R15, `plan-agent-memory.md` Phase 0; proposed, not built) — private notes and
+the key screen.** `RemoveMember` also deletes the removed member's `private` notes: a hook in
+`remove-member.ts` beside `revokeAgentKeys`, through a new purge port (`PrivateNotePurger`, owned by
+`agent-notes/`, wrapped like the key revoker, optional so existing tests stay valid). It runs
+independently of the key and session revokes (all attempted, all settle, then rethrow), is
+idempotent so a repeated removal finishes it, and a failure is counted
+(`private_note_purge_failed_total`, same shape as `agent_key_revoke_all_failures_total`) and logged
+with `failed_step` (`purge`, `keys`, `sessions`); success logs `deleted_count` and adds to
+`memory_member_removal_private_deleted_total` and `agent_notes_member_purge_duration_seconds`
+(register: `spec-shared-memory.md` finding 11; `memberId` in logs only, never a label).
+The agent-key screen shows each key's `memory_write` capability. *(Amended 2026-12-27, P2-01: the capability is chosen at issue time, default off (read-only), and is not editable afterwards; a different capability means issuing a new key. `spec-shared-memory.md` Phase 2 decision 3.)*
+
 **Amended (2026-12-23, `spec-agent-notes.md` R9a, plan Phase 0) — `RemoveMember` and agent keys.**
 `RemoveMember` runs `updateStatus` (suspended) **first** (the last-admin check is atomic inside
 it, so a refused removal leaves keys untouched), then revokes all of the user's agent keys
@@ -491,7 +503,7 @@ it, so a refused removal leaves keys untouched), then revokes all of the user's 
 session revoke run **independently**: both are attempted, both settle, then any failure is
 rethrown, so a key-revoke failure can never leave a removed member's session alive. A failed
 revoke-all is returned to the admin as an error saying the removal must be repeated (the
-operation is idempotent), counted (`agent_key_revoke_all_failed_total`) and logged; the 90-day
+operation is idempotent), counted (`agent_key_revoke_all_failures_total`) and logged; the 90-day
 key expiry is the backstop. The key revoker is an optional dependency so existing `RemoveMember`
 tests stay valid. `IssueAgentKey` **commits the insert, then re-checks** that the user is still
 active and revokes the new key if not, closing the race where a late issue outlives revoke-all
@@ -1193,3 +1205,27 @@ token. Source config is size capped (at most 30 keys, strings at most 2000 chara
 replace sends `{config: {token}}` and keeps the stored target. **Audit:** `project_source_added` carries `credentialSet` and
 `project_source_updated` carries `credentialReplaced` (booleans read from `config.token`, so every credentialed descriptor names its
 secret field `token`); no audit line holds a value. Probe failures return a generic validation error, rate limited per tenant.
+
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 3, P3-1; `spec-shared-memory.md` P3-D8)
+
+- **R15 (as built, P3-14).** `RemoveMember` gains a third independent step beside key and session revocation: purge
+  the member's `private` notes through an `accounts/`-owned `MemberNotePurger` port (`domain/agent-note-ports.ts`;
+  the composition root implements it with agent-notes' `ForgetAllNotes` in `privateOnly` mode). The three steps settle
+  together; `org` notes are kept; idempotent. A failure increments `member_note_purge_failures_total`, is logged, and
+  `RemoveMember` throws `MemberNotePurgeFailedError` after the other steps ran (the suspension stands; repeat the
+  removal to finish). The step is absent when agent notes are off.
+- **D6 (as built).** `DeleteAgentNoteByRef` behind `DELETE /api/accounts/agent-notes/{authorUuid}/{key}` (204, no
+  body; 404 when agent notes are off), CASL `delete` on subject `AgentNote`, admins only, through the
+  `AgentNoteDeleter` port (a delete event pushed through the runtime inbox). It never reads the note, so an admin can
+  remove a private note without seeing it. It logs `accounts.agent_note_deleted_by_admin` with tenant, author and key,
+  never a body; there is no counter. The earlier `/api/accounts/memory/notes` route and `MemoryNote` subject were
+  not used. Decisions: `spec-shared-memory.md` "Phase 3 as built".
+
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 4, P4-1; `spec-shared-memory.md` "Phase 4 decisions")
+
+- New CASL subject `MemoryCosting` (P4-D7): `read` for admin and member, `manage` admin only. Use cases
+  `GetMemoryCosting` (settings plus the read-only spend/last-run readout) and `SetMemoryCosting` wrap indexing's
+  `MemoryCostingAdmin` and an `llm-usage`-backed `MemorySpendReader` port owned by `accounts/`; the tenant comes
+  from the session, never the body. Routes `GET`/`PUT /api/accounts/memory-costing`, always mounted by `apps/server` (the `OBSERVATIONS_ADMIN_ENABLED` flag was removed 2026-12-28; the `memoryCosting` group stays optional at the package level, and absent it the routes 404); the session payload gains `observationsEnabled`.
+- Validation at the wrapper: closed model-tier enum, integer micro-USD, `daily|monthly`, `alertPercent` 1-99, and
+  a TTL is rejected while the expiry sweep is off (P4-D6). A change logs `memory_costing.settings_changed` (P4-D9).

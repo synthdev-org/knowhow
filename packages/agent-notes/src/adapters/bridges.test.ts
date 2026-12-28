@@ -13,33 +13,58 @@ const UUID = "11111111-1111-4111-8111-111111111111";
 describe("RuntimeNotePusher", () => {
   it("sends an upsert to the reserved source and container with receipt-time assertedAt and the scopes override", async () => {
     const execute = vi.fn(async () => undefined);
-    await new RuntimeNotePusher({ execute }, () => new Date("2026-12-23T10:00:00Z")).push(TENANT, { type: "upsert", sourceId: `${UUID}/k`, title: "T", content: "C", format: "markdown", scopes: ["note:r"] });
+    await new RuntimeNotePusher({ execute, dropUpsertsForPrefix: vi.fn() }, () => new Date("2026-12-23T10:00:00Z")).push(TENANT, { type: "upsert", sourceId: `${UUID}/k`, title: "T", content: "C", format: "markdown", scopes: ["note:r"], visibility: "private", ownerSubject: `user:${UUID}` });
     expect(execute).toHaveBeenCalledWith(
       TENANT,
       AGENT_NOTES_SOURCE,
       AGENT_NOTES_CONTAINER_REF,
       { type: "upsert", document: { sourceId: `${UUID}/k`, sourceUrl: null, title: "T", content: "C", format: "markdown", assertedAt: "2026-12-23T10:00:00.000Z", metadata: {} } },
-      { scopes: ["note:r"] },
+      // Owner and visibility ride as options (own columns); `metadata` stays empty so a body cannot carry the owner.
+      { scopes: ["note:r"], visibility: "private", ownerSubject: `user:${UUID}` },
     );
+  });
+
+  it("passes the share stamps as options only when present", async () => {
+    const execute = vi.fn(async (..._args: unknown[]) => undefined);
+    const ev = { type: "upsert" as const, sourceId: `${UUID}/k`, title: "T", content: "C", format: "markdown" as const, scopes: ["note:_"], visibility: "org" as const, ownerSubject: `user:${UUID}` };
+    await new RuntimeNotePusher({ execute, dropUpsertsForPrefix: vi.fn() }).push(TENANT, { ...ev, sharedBy: `user:${UUID}`, sharedAt: "2026-12-27T00:00:00.000Z" });
+    expect(execute.mock.calls[0]![4]).toEqual({ scopes: ["note:_"], visibility: "org", ownerSubject: `user:${UUID}`, sharedBy: `user:${UUID}`, sharedAt: "2026-12-27T00:00:00.000Z" });
+    await new RuntimeNotePusher({ execute, dropUpsertsForPrefix: vi.fn() }).push(TENANT, ev);
+    expect(execute.mock.calls[1]![4]).not.toHaveProperty("sharedBy");
   });
 
   it("sends a delete without scopes", async () => {
     const execute = vi.fn(async () => undefined);
-    await new RuntimeNotePusher({ execute }).push(TENANT, { type: "delete", sourceId: `${UUID}/k` });
+    await new RuntimeNotePusher({ execute, dropUpsertsForPrefix: vi.fn() }).push(TENANT, { type: "delete", sourceId: `${UUID}/k` });
     expect(execute).toHaveBeenCalledWith(TENANT, AGENT_NOTES_SOURCE, AGENT_NOTES_CONTAINER_REF, { type: "delete", sourceId: `${UUID}/k` });
   });
 
   it("times out a hung runtime call (rule 12) and propagates a runtime rejection", async () => {
-    const hung = new RuntimeNotePusher({ execute: () => new Promise<void>(() => undefined) }, undefined, 10);
+    const hung = new RuntimeNotePusher({ execute: () => new Promise<void>(() => undefined), dropUpsertsForPrefix: vi.fn() }, undefined, 10);
     await expect(hung.push(TENANT, { type: "delete", sourceId: "a/k" })).rejects.toThrow(/timed out/);
-    const failing = new RuntimeNotePusher({ execute: async () => Promise.reject(new Error("db")) });
+    const failing = new RuntimeNotePusher({ execute: async () => Promise.reject(new Error("db")), dropUpsertsForPrefix: vi.fn() });
     await expect(failing.push(TENANT, { type: "delete", sourceId: "a/k" })).rejects.toThrow("db");
+  });
+
+  it("drops pending upserts under the caller's literal uuid prefix in the reserved source and container", async () => {
+    const dropUpsertsForPrefix = vi.fn(async () => 3);
+    expect(await new RuntimeNotePusher({ execute: vi.fn(), dropUpsertsForPrefix }).dropUpsertsForAuthor(TENANT, UUID)).toBe(3);
+    expect(dropUpsertsForPrefix).toHaveBeenCalledWith(TENANT, AGENT_NOTES_SOURCE, AGENT_NOTES_CONTAINER_REF, `${UUID}/`, undefined);
+    await new RuntimeNotePusher({ execute: vi.fn(), dropUpsertsForPrefix }).dropUpsertsForAuthor(TENANT, UUID, "private");
+    expect(dropUpsertsForPrefix).toHaveBeenLastCalledWith(TENANT, AGENT_NOTES_SOURCE, AGENT_NOTES_CONTAINER_REF, `${UUID}/`, "private");
   });
 
   it("registers the reserved source with the module's scopes allow-list", () => {
     expect(agentNotesSourcedPushSource).toMatchObject({ source: "agent-notes", containerRef: "agent-notes" });
     expect(agentNotesSourcedPushSource.scopesAllowed(["note:repo"])).toBe(true);
     expect(agentNotesSourcedPushSource.scopesAllowed(["global"])).toBe(false);
+    const allowed = agentNotesSourcedPushSource.visibilityAllowed!;
+    expect(allowed("private", `user:${UUID}`, `${UUID}/k`)).toBe(true);
+    expect(allowed("org", `user:${UUID}`, `${UUID}/k`)).toBe(true);
+    for (const [v, o] of [["private", null], ["private", "apikey:1"], ["shared", `user:${UUID}`], ["", `user:${UUID}`]] as const) expect(allowed(v, o, `${UUID}/k`)).toBe(false);
+    // F6: an owner that is not the source id's author prefix is rejected.
+    expect(allowed("private", `user:${UUID}`, "22222222-2222-4222-8222-222222222222/k")).toBe(false);
+    expect(allowed("private", `user:${UUID}`, `${UUID}x/k`)).toBe(false);
   });
 });
 
@@ -55,63 +80,143 @@ describe("RuntimeNoteInboxStatus", () => {
 });
 
 describe("IndexingNoteCatalog", () => {
+  const entry = (visibility: "org" | "private" = "org") => ({ sourceId: "agent-notes:a/k", title: "T", visibility, updatedAt: "u" });
   const base = () => ({
-    count: vi.fn(async () => 3),
+    count: vi.fn(async () => 2),
+    countAll: vi.fn(async () => 3),
+    listExpired: vi.fn(async () => ({ items: [] })),
     exists: vi.fn(async () => true),
-    find: vi.fn(async () => ({ sourceId: "a/k", title: null, updatedAt: "2026-01-01T00:00:00.000Z" })),
-    list: vi.fn(async () => ({ items: [{ sourceId: "agent-notes:a/k", title: "T", updatedAt: "u" }], nextCursor: "c" })),
+    find: vi.fn(async () => ({ sourceId: "a/k", title: null, visibility: "private" as const, updatedAt: "2026-01-01T00:00:00.000Z" })),
+    findContent: vi.fn(async () => null),
+    list: vi.fn(async () => ({ items: [entry("private")], nextCursor: "c" })),
   });
+  const V = `user:${UUID}`;
 
-  it("scopes every call to the agent-notes source and turns an author into a literal `uuid/` prefix", async () => {
+  it("the cap count is writer-side (every note through countAll, never the viewer-scoped count) and a literal `uuid/` prefix scopes an author", async () => {
     const d = base();
     const c = new IndexingNoteCatalog(d);
     await c.count(TENANT);
     await c.count(TENANT, UUID);
-    await c.exists(TENANT, "a/k");
-    expect(d.count).toHaveBeenNthCalledWith(1, TENANT, "agent-notes", undefined);
-    expect(d.count).toHaveBeenNthCalledWith(2, TENANT, "agent-notes", `agent-notes:${UUID}/`);
-    expect(d.exists).toHaveBeenCalledWith(TENANT, "agent-notes", "agent-notes:a/k");
+    expect(d.countAll).toHaveBeenNthCalledWith(1, TENANT, "agent-notes", undefined);
+    expect(d.countAll).toHaveBeenNthCalledWith(2, TENANT, "agent-notes", `agent-notes:${UUID}/`);
+    expect(d.count).not.toHaveBeenCalled();
+  });
+
+  it("countVisible is the viewer-scoped count; a null viewer counts org only", async () => {
+    const d = base();
+    const c = new IndexingNoteCatalog(d);
+    expect(await c.countVisible(TENANT, UUID, UUID)).toBe(2);
+    await c.countVisible(TENANT, null);
+    expect(d.count).toHaveBeenNthCalledWith(1, TENANT, "agent-notes", V, `agent-notes:${UUID}/`);
+    expect(d.count).toHaveBeenNthCalledWith(2, TENANT, "agent-notes", null, undefined);
+    expect(d.countAll).not.toHaveBeenCalled();
   });
 
   it("qualifies ids on the way in (the runtime stores `{containerRef}:{sourceId}`) and unqualifies list items", async () => {
     const d = base();
     const c = new IndexingNoteCatalog(d);
-    await c.find(TENANT, "a/k");
-    expect(d.find).toHaveBeenCalledWith(TENANT, "agent-notes", "agent-notes:a/k");
-    expect((await c.list(TENANT, { order: "newest", limit: 1 })).items[0]!.sourceId).toBe("a/k");
+    await c.find(TENANT, "a/k", null);
+    expect(d.find).toHaveBeenCalledWith(TENANT, "agent-notes", "agent-notes:a/k", null);
+    expect((await c.list(TENANT, { viewer: null, order: "newest", limit: 1 })).items[0]!.sourceId).toBe("a/k");
   });
 
-  it("find tolerates a null title and returns null when absent", async () => {
+  it("readBody qualifies the id, reads as the caller, and maps a null title to empty", async () => {
     const d = base();
-    expect(await new IndexingNoteCatalog(d).find(TENANT, "a/k")).toEqual({ title: "", updatedAt: "2026-01-01T00:00:00.000Z" });
+    d.findContent.mockResolvedValueOnce({ title: null, content: "C", visibility: "private" } as never);
+    expect(await new IndexingNoteCatalog(d).readBody(TENANT, "a/k", UUID)).toEqual({ title: "", content: "C", visibility: "private" });
+    expect(d.findContent).toHaveBeenCalledWith(TENANT, "agent-notes", "agent-notes:a/k", V);
+    expect(await new IndexingNoteCatalog(d).readBody(TENANT, "a/k", null)).toBeNull();
+    expect(d.findContent).toHaveBeenLastCalledWith(TENANT, "agent-notes", "agent-notes:a/k", null);
+  });
+
+  it("exists and find read as the caller's member id (user:<uuid>), a null viewer as nobody", async () => {
+    const d = base();
+    const c = new IndexingNoteCatalog(d);
+    await c.exists(TENANT, "a/k", UUID);
+    await c.find(TENANT, "a/k", UUID);
+    await c.exists(TENANT, "a/k", null);
+    expect(d.exists).toHaveBeenNthCalledWith(1, TENANT, "agent-notes", "agent-notes:a/k", V);
+    expect(d.find).toHaveBeenCalledWith(TENANT, "agent-notes", "agent-notes:a/k", V);
+    expect(d.exists).toHaveBeenNthCalledWith(2, TENANT, "agent-notes", "agent-notes:a/k", null);
+  });
+
+  it("the team list passes the caller as viewer without an author prefix (org plus the caller's own private)", async () => {
+    const d = base();
+    await new IndexingNoteCatalog(d).list(TENANT, { viewer: UUID, order: "newest", limit: 1 });
+    const req = (d.list.mock.calls[0] as unknown as [string, string, Record<string, unknown>])[2];
+    expect(req).toEqual({ viewer: V, order: "newest", limit: 1 });
+  });
+
+  it("find and readBody carry expiresAt when the row has one", async () => {
+    const d = base();
+    d.find.mockResolvedValueOnce({ sourceId: "a/k", title: "T", visibility: "org", updatedAt: "2026-01-01T00:00:00.000Z", expiresAt: "2026-02-01T00:00:00.000Z" } as never);
+    expect(await new IndexingNoteCatalog(d).find(TENANT, "a/k", null)).toMatchObject({ expiresAt: "2026-02-01T00:00:00.000Z" });
+    d.findContent.mockResolvedValueOnce({ title: "T", content: "C", visibility: "org", expiresAt: "2026-02-01T00:00:00.000Z" } as never);
+    expect(await new IndexingNoteCatalog(d).readBody(TENANT, "a/k", null)).toMatchObject({ expiresAt: "2026-02-01T00:00:00.000Z" });
+  });
+  it("listExpired reads writer-side for the notes source, unqualifies ids and maps nextCursor to hasMore+cursor", async () => {
+    const d = base();
+    d.listExpired.mockResolvedValueOnce({ items: [{ sourceId: "agent-notes:a/k", visibility: "private", expiresAt: "e" }], nextCursor: "n" } as never);
+    const page = await new IndexingNoteCatalog(d).listExpired(TENANT, { now: "2027-01-01T00:00:00Z", limit: 5, cursor: "c" });
+    expect(d.listExpired).toHaveBeenCalledWith(TENANT, "agent-notes", { now: "2027-01-01T00:00:00Z", limit: 5, cursor: "c" });
+    expect(page).toEqual({ items: [{ sourceId: "a/k", visibility: "private", expiresAt: "e" }], hasMore: true, cursor: "n" });
+    expect(await new IndexingNoteCatalog(base()).listExpired(TENANT, { now: "x", limit: 1 })).toEqual({ items: [], hasMore: false });
+  });
+
+  it("find tolerates a null title, carries visibility and returns null when absent", async () => {
+    const d = base();
+    expect(await new IndexingNoteCatalog(d).find(TENANT, "a/k", null)).toEqual({ title: "", updatedAt: "2026-01-01T00:00:00.000Z", visibility: "private" });
     d.find.mockResolvedValueOnce(null as never);
-    expect(await new IndexingNoteCatalog(d).find(TENANT, "a/k")).toBeNull();
+    expect(await new IndexingNoteCatalog(d).find(TENANT, "a/k", null)).toBeNull();
   });
 
-  it("list maps nextCursor to hasMore+cursor and passes the author prefix, order and cursor", async () => {
+  it("list maps nextCursor to hasMore+cursor, carries visibility, and passes the author prefix and order", async () => {
     const d = base();
-    const page = await new IndexingNoteCatalog(d).list(TENANT, { authorUuid: UUID, order: "oldest", limit: 5, cursor: "x" });
-    expect(d.list).toHaveBeenCalledWith(TENANT, "agent-notes", { authorPrefix: `agent-notes:${UUID}/`, order: "oldest", limit: 5, cursor: "x" });
-    expect(page).toEqual({ items: [{ sourceId: "a/k", title: "T", updatedAt: "u" }], hasMore: true, cursor: "c" });
+    const c = new IndexingNoteCatalog(d);
+    const page = await c.list(TENANT, { viewer: UUID, authorUuid: UUID, order: "oldest", limit: 5 });
+    expect(d.list).toHaveBeenCalledWith(TENANT, "agent-notes", { viewer: V, authorPrefix: `agent-notes:${UUID}/`, order: "oldest", limit: 5 });
+    expect(page.items).toEqual([{ sourceId: "a/k", title: "T", updatedAt: "u", visibility: "private" }]);
+    expect(page.hasMore).toBe(true);
+    // The cursor handed on is bound to the viewer; the inner one is stripped before the catalog sees it.
+    await c.list(TENANT, { viewer: UUID, authorUuid: UUID, order: "oldest", limit: 5, cursor: page.cursor! });
+    expect(d.list).toHaveBeenLastCalledWith(TENANT, "agent-notes", expect.objectContaining({ cursor: "c" }));
     d.list.mockResolvedValueOnce({ items: [] } as never);
-    expect((await new IndexingNoteCatalog(d).list(TENANT, { order: "newest", limit: 5 })).hasMore).toBe(false);
+    expect((await c.list(TENANT, { viewer: null, order: "newest", limit: 5 })).hasMore).toBe(false);
+  });
+
+  it("a cursor minted for one viewer (or author, or order) is refused for another before the catalog is called", async () => {
+    const d = base();
+    const c = new IndexingNoteCatalog(d);
+    const a = await c.list(TENANT, { viewer: UUID, order: "newest", limit: 1 });
+    d.list.mockClear();
+    for (const other of [{ viewer: "22222222-2222-4222-8222-222222222222" }, { viewer: null }, { viewer: UUID, authorUuid: UUID }, { viewer: UUID, order: "oldest" as const }]) {
+      await expect(c.list(TENANT, { order: "newest", limit: 1, ...other, cursor: a.cursor! })).rejects.toBeInstanceOf(InvalidNoteCursorError);
+    }
+    await expect(c.list(TENANT, { viewer: UUID, order: "newest", limit: 1, cursor: "no-dot" })).rejects.toBeInstanceOf(InvalidNoteCursorError);
+    expect(d.list).not.toHaveBeenCalled();
   });
 
   it("maps a cursor the catalog did not mint to InvalidNoteCursorError, other errors pass through", async () => {
     const { MalformedDocumentCatalogCursorError } = await import("@knowhow/indexing");
     const d = base();
+    const c = new IndexingNoteCatalog(d);
+    const { cursor } = await c.list(TENANT, { viewer: null, order: "newest", limit: 1 });
     d.list.mockRejectedValueOnce(new MalformedDocumentCatalogCursorError());
-    await expect(new IndexingNoteCatalog(d).list(TENANT, { order: "newest", limit: 1, cursor: "bad" })).rejects.toBeInstanceOf(InvalidNoteCursorError);
+    await expect(c.list(TENANT, { viewer: null, order: "newest", limit: 1, cursor: cursor! })).rejects.toBeInstanceOf(InvalidNoteCursorError);
     d.list.mockRejectedValueOnce(new Error("db"));
-    await expect(new IndexingNoteCatalog(d).list(TENANT, { order: "newest", limit: 1 })).rejects.toThrow("db");
+    await expect(c.list(TENANT, { viewer: null, order: "newest", limit: 1 })).rejects.toThrow("db");
   });
 });
 
 describe("AgentKeyAuthenticator", () => {
-  const principal = (subject: string) => ({ ok: true as const, principal: { tenantId: TENANT, accessLevel: "public" as const, subject }, displayName: "Ada" });
+  const principal = (subject: string, memberId?: string) => ({
+    ok: true as const,
+    principal: { tenantId: TENANT, accessLevel: "public" as const, subject, ...(memberId === undefined ? {} : { memberId }) },
+    displayName: "Ada",
+  });
 
   it("offers only the agent_note_key kind and returns tenant, bare uuid author and display name", async () => {
-    const resolve = vi.fn(async () => principal(`user:${UUID}`));
+    const resolve = vi.fn(async () => principal(`user:${UUID}`, UUID));
     expect(await new AgentKeyAuthenticator({ resolve }).authenticate("knk_x")).toEqual({ ok: true, tenantId: TENANT, authorUuid: UUID, displayName: "Ada" });
     expect(resolve).toHaveBeenCalledWith({ kind: "agent_note_key", token: "knk_x" });
   });
@@ -119,8 +224,19 @@ describe("AgentKeyAuthenticator", () => {
   it("passes the resolver's failure reasons through, and refuses a subject it cannot attribute", async () => {
     expect(await new AgentKeyAuthenticator({ resolve: async () => ({ ok: false, reason: "tenant_unusable" }) }).authenticate("k")).toEqual({ ok: false, reason: "tenant_unusable" });
     expect(await new AgentKeyAuthenticator({ resolve: async () => ({ ok: false, reason: "unauthenticated" }) }).authenticate("k")).toEqual({ ok: false, reason: "unauthenticated" });
-    for (const bad of ["apikey:1", `user:${UUID}/x`, "user:not-a-uuid", ""]) {
-      expect(await new AgentKeyAuthenticator({ resolve: async () => principal(bad) }).authenticate("k")).toEqual({ ok: false, reason: "unauthenticated" });
+    for (const bad of ["apikey:1", `${UUID}/x`, "not-a-uuid", ""]) {
+      const missing = vi.fn();
+      expect(await new AgentKeyAuthenticator({ resolve: async () => principal(`user:${UUID}`, bad) }, missing).authenticate("k")).toEqual({ ok: false, reason: "unauthenticated" });
+      expect(missing).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it("fails closed on a principal without memberId, even when the subject looks like user:<uuid>", async () => {
+    expect(await new AgentKeyAuthenticator({ resolve: async () => principal(`user:${UUID}`) }).authenticate("k")).toEqual({ ok: false, reason: "unauthenticated" });
+  });
+
+  it("uses memberId, not the subject, as the author", async () => {
+    const other = "22222222-2222-4222-8222-222222222222";
+    expect(await new AgentKeyAuthenticator({ resolve: async () => principal(`user:${other}`, UUID) }).authenticate("k")).toMatchObject({ ok: true, authorUuid: UUID });
   });
 });

@@ -105,7 +105,7 @@ beforeAll(async () => {
     await pool.query(readFileSync(migrationPath, "utf-8"));
   }
   await pool.query(readFileSync(MIGRATION_0020, "utf-8"));
-  for (const m of ["0021_create_container_indexing_policy", "0022_create_tenant_indexing_default", "0023_add_document_container_policy_stamp"]) {
+  for (const m of ["0021_create_container_indexing_policy", "0022_create_tenant_indexing_default", "0023_add_document_container_policy_stamp", "0027_documents_visibility", "0028_documents_expires_at", "0029_create_memory_costing_settings"]) {
     await pool.query(readFileSync(path.join(CURRENT_DIR, `migrations/${m}.sql`), "utf-8"));
   }
 });
@@ -283,5 +283,28 @@ describe("indexing/adapters/postgres — ingest dedup plumbing", () => {
         migrator.release();
       }
     });
+  });
+
+  it("flips visibility org -> private -> org through writeDocument and reads it back, and row_matches follows", async () => {
+    const id = `flip-${randomUUID()}`;
+    const read = async () =>
+      (await pool.query<{ visibility: string; owner_subject: string | null }>(
+        "SELECT visibility, owner_subject FROM documents WHERE tenant_id = $1 AND source_id = $2",
+        [TENANT, id],
+      )).rows[0]!;
+
+    await store.writeDocument(TENANT, write(id));
+    expect(await read()).toEqual({ visibility: "org", owner_subject: null });
+
+    await store.writeDocument(TENANT, write(id, { visibility: "private", ownerSubject: "user:a" }));
+    expect(await read()).toEqual({ visibility: "private", owner_subject: "user:a" });
+    const doc = write(id);
+    const st = (await store.getStoredDocument(TENANT, "confluence", id))!;
+    expect(st).toMatchObject({ visibility: "private", ownerSubject: "user:a" });
+    expect((await store.getDedupState(TENANT, "confluence", id, { ...incomingOf(doc), visibility: "org", ownerSubject: null }, 2000))!.rowMatches).toBe(false);
+    expect((await store.getDedupState(TENANT, "confluence", id, { ...incomingOf(doc), visibility: "private", ownerSubject: "user:a" }, 2000))!.rowMatches).toBe(true);
+
+    await store.writeDocument(TENANT, write(id));
+    expect(await read()).toEqual({ visibility: "org", owner_subject: null });
   });
 });

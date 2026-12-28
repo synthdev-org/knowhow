@@ -288,6 +288,51 @@ holds:
   backdated `created_at` values, proving the plain (non-RLS, no `dbTarget` routing) query returns
   the correct set. No new E2E — this port has no caller reachable from a public entry point.
 
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 0, P0-3/P0-9): `app.subject` fails closed
+
+Normative text for private memory (`spec-shared-memory.md`, "Phase 0 findings" items 9 and 10).
+Not built.
+
+- **Second setting.** Every module's tenant-scoped helper (`indexing`, `wiki`, `llm-usage`,
+  `connectors/runtime`, `connectors/webhook`, `projects`) issues a second
+  `SELECT set_config('app.subject', $1, true)` (the `is_local = true` form, so `SET LOCAL`
+  semantics, never bare `SET`) right after `SET_LOCAL_TENANT_ID_SQL`. Order is fixed: tenant,
+  subject, then `statement_timeout`. A caller with no viewer passes `null`, which sets the empty
+  string; it never skips the call in a way that lets a pooled connection keep an older value (the
+  setting is transaction-local, so nothing carries over). Only `indexing`'s helper needs the value
+  for reads in Phase 1; the others issue it for uniformity and take `null`. A shared
+  `SET_LOCAL_SUBJECT_SQL` constant lives beside `SET_LOCAL_TENANT_ID_SQL` in `rls-template.ts`.
+- **Second policy.** A RESTRICTIVE policy, not a replacement. The canonical `tenant_isolation`
+  policy and `tenantIsolationRlsDdl` are unchanged. A new helper in `rls-template.ts` emits
+  `CREATE POLICY subject_visibility ... AS RESTRICTIVE FOR SELECT USING (visibility = 'org' OR
+  owner_subject = NULLIF(current_setting('app.subject', true), ''))`. The `true` argument returns
+  NULL for an unset setting instead of raising; NULLIF maps empty to NULL; NULL matches no owner,
+  so an unset subject yields the `org` rows only, never an error and never all rows. Never
+  `IS NULL OR`, `IS NOT DISTINCT FROM` or `COALESCE(..., true)`.
+- **Byte-equality test (required).** `rls-template.test.ts` pins the new helper's DDL string
+  byte for byte, as it does for `tenantIsolationRlsDdl`, and a second test asserts the
+  `tenantIsolationRlsDdl` output did not change.
+- **Writer and background path (RETRACTED 2026-12-27, review finding).** The earlier claim that a
+  `FOR SELECT` restrictive policy leaves `INSERT`/`UPDATE`/`DELETE` under `tenant_isolation` alone, and
+  that primary-key addressing avoids the check, was wrong. In Postgres a SELECT policy also governs
+  `UPDATE`/`DELETE` whenever `WHERE` or `RETURNING` reads a column, and `INSERT ... ON CONFLICT DO UPDATE`.
+  With `app.subject` empty, `DeliverPushEvents`, reindex, expiry and the Phase 3 member purge would see no
+  private rows: updates and deletes would silently affect 0 rows, a share/unshare upsert of an existing
+  private `source_id` would fail or duplicate, and `deleteOlderForSource` would not supersede older private
+  rows (breaking the ordering law). Decision: the restrictive policy is a read-side backstop only. It
+  applies `TO` a dedicated read role that read-path transactions `SET LOCAL ROLE` to (`SELECT` only
+  grants); writers keep the owner connection role, which the policy does not name. The SQL predicate stays
+  authoritative. A bypass role for readers is still rejected. Phase 1 entry gate, with RLS on and a
+  non-superuser role: tests for `UPDATE`, `DELETE`, `ON CONFLICT DO UPDATE` and `deleteOlderForSource` of a
+  private row with an empty subject must pass, and a read-role `SELECT` of a foreign private row must
+  return nothing. If the read-role split proves too invasive, drop the RLS backstop; the predicate and law
+  carry the guarantee.
+- **Cost (OQ5), P1-01 2026-12-27.** Measured on `knowhow_test` for the SQL arms only; the RLS arm was NOT
+  measured (no non-superuser role). The SQL predicate stays the authoritative control, visibility and
+  owner are denormalised onto `chunks`/`embeddings` (`spec-shared-memory.md` finding 9), and the restrictive
+  policy ships only if an operator reruns with `--read-role` and `rls-denorm` stays within about 2x.
+  `agent_notes_config_info{rls_backstop}` is `off` until then.
+
 ## Decision log
 
 | # | Question | Decision |
@@ -420,3 +465,9 @@ holds:
 - Picking the caller-identity/auth mechanism — out of scope here; it's `identity/`'s and
   `spec-identity.md`'s concern (see Open questions, "Caller-identity system," resolved above).
   This spec only consumes the `Principal.tenantId` that system produces.
+
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 4, P4-1; `spec-shared-memory.md` "Phase 4 decisions")
+
+- `memory_costing_settings` is tenant-scoped under the existing tenant RLS policy through `indexing/`'s
+  tenant-scoped helper (tenant, subject, timeout order unchanged); it has no subject predicate, because settings
+  are tenant-level, not viewer-level. Tenant B can never read or write tenant A's row.

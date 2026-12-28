@@ -11,7 +11,6 @@ import { RerankerCapacityExceededError, type Reranker } from "@knowhow/reranking
 import { describe, expect, it, vi } from "vitest";
 
 import { computeFilterHash, decodeCursor, encodeCursor, InvalidCursorError } from "../domain/cursor.js";
-import { SearchUnavailable } from "../domain/degradation.js";
 import { toHardFilterContext, type QueryContext } from "../domain/query-context.js";
 import { type QueryClassification, type QueryClassifier, QueryPlanner } from "../domain/query-planner.js";
 import { RankingPolicy, type RankingContext } from "../domain/ranking-policy.js";
@@ -170,6 +169,7 @@ describe("Search — faithful propagation", () => {
     await search.execute("IndexQuery.searchCandidates()", FULL_QUERY_CONTEXT, { limit: 20 });
 
     const expectedRequest: SearchCandidatesRequest = {
+      viewer: null,
       tenantId: FULL_QUERY_CONTEXT.tenantId,
       vector: VECTOR_384,
       queryText: "IndexQuery.searchCandidates()",
@@ -2008,7 +2008,7 @@ describe("Search — onQueryOutcome (query-outcome callback)", () => {
     });
 
     const page1 = await search.execute("query", FULL_QUERY_CONTEXT, { limit: 1 });
-    const page2 = await search.execute("query", FULL_QUERY_CONTEXT, { cursor: page1.nextCursor, limit: 1 });
+    await search.execute("query", FULL_QUERY_CONTEXT, { cursor: page1.nextCursor, limit: 1 });
 
     expect(onQueryOutcome).toHaveBeenCalledTimes(2); // once per execute, never more
     const first = onQueryOutcome.mock.calls[0]?.[0];
@@ -2204,7 +2204,19 @@ describe("Search — sourceTypes cursor guard (A12)", () => {
         cursor: first.nextCursor,
       }),
     ).rejects.toThrow(InvalidCursorError);
-    expect(onCursorRejected).toHaveBeenCalledExactlyOnceWith("filter_hash");
+    expect(onCursorRejected).toHaveBeenCalledExactlyOnceWith("filter_hash", { hasViewer: false });
+  });
+
+  it("rejects a cursor minted for another viewer and reports hasViewer without the viewer value", async () => {
+    const first = await makeSearch({ indexQuery: iq() }).search.execute("q", { ...NO_CALLER_CONTEXT, viewer: "a" }, { limit: 2 });
+    const onCursorRejected = vi.fn();
+    await expect(
+      makeSearch({ indexQuery: iq(), onCursorRejected }).search.execute("q", { ...NO_CALLER_CONTEXT, viewer: "b" }, {
+        limit: 2,
+        cursor: first.nextCursor,
+      }),
+    ).rejects.toThrow(InvalidCursorError);
+    expect(onCursorRejected).toHaveBeenCalledExactlyOnceWith("filter_hash", { hasViewer: true });
   });
 
   it("reports a garbage cursor as malformed and still throws when the callback throws", async () => {
@@ -2213,7 +2225,7 @@ describe("Search — sourceTypes cursor guard (A12)", () => {
     });
     const { search } = makeSearch({ onCursorRejected });
     await expect(search.execute("q", NO_CALLER_CONTEXT, { cursor: "not-a-real-cursor" })).rejects.toThrow(InvalidCursorError);
-    expect(onCursorRejected).toHaveBeenCalledExactlyOnceWith("malformed");
+    expect(onCursorRejected).toHaveBeenCalledExactlyOnceWith("malformed", { hasViewer: false });
   });
 
   it("keeps default-set cursors byte-compatible with the pre-A12 hash", async () => {

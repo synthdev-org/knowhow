@@ -61,7 +61,7 @@ const NARROW_VIEWPORT_QUERY = "(max-width: 768px)";
  * authorization boundary — this is a convenience, not the enforcement point. */
 const NAV_GROUPS: ReadonlyArray<{
   heading?: string;
-  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto; feature?: "projects" | "conventionRules" | "agentNotes" }>;
+  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto; feature?: "projects" | "conventionRules" | "agentNotes" | "observations" }>;
 }> = [
   { items: [{ label: "Home", href: "/admin" }] },
   {
@@ -81,6 +81,7 @@ const NAV_GROUPS: ReadonlyArray<{
       { label: "Indexing features", href: "/admin/indexing" },
       { label: "LLM enrichment policy", href: "/admin/indexing-policy" },
       { label: "LLM Usage", href: "/admin/llm-usage" },
+      { label: "Memory costing", href: "/admin/memory-costing", feature: "observations" },
     ],
   },
   {
@@ -212,6 +213,8 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
   const [conventionRulesEnabled, setConventionRulesEnabled] = useState(false);
   // Same shown-only-when-on rule: AGENT_NOTES_ENABLED defaults off.
   const [agentNotesEnabled, setAgentNotesEnabled] = useState(false);
+  // Same shown-only-when-on rule: the memory-costing routes exist only when observations are wired.
+  const [observationsEnabled, setObservationsEnabled] = useState(false);
 
   const loadSessionRole = useCallback(async () => {
     try {
@@ -220,6 +223,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
       setProjectsEnabled(session.projectsEnabled !== false);
       setConventionRulesEnabled(session.conventionRulesEnabled === true);
       setAgentNotesEnabled(session.agentNotesEnabled === true);
+      setObservationsEnabled(session.observationsEnabled === true);
     } catch {
       setViewerRole(null);
     }
@@ -307,6 +311,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
         .filter((item) => item.feature !== "projects" || projectsEnabled)
         .filter((item) => item.feature !== "conventionRules" || conventionRulesEnabled)
         .filter((item) => item.feature !== "agentNotes" || agentNotesEnabled)
+        .filter((item) => item.feature !== "observations" || observationsEnabled)
         .map((item) => {
           const active = pathname === item.href;
           return (

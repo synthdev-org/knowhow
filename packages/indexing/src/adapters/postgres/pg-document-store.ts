@@ -22,6 +22,7 @@ import type { TenantResolver } from "@knowhow/tenancy";
 import type {
   CodeContainerFile,
   CodeContainerRef,
+  ChunkWrite,
   CodeLanguageDistributionEntry,
   DocumentRef,
   DocumentSourceSummary,
@@ -43,7 +44,7 @@ import { withTenantScopedConnection } from "./tenant-scoped.js";
 // container_key is btrim'd here, the ONE choke point (review pass 2 #3), so ' foo ' is stored as 'foo'
 // and matches a 'foo' policy in the guard below, resolve() and the stamp SQL; '' becomes NULL (key-less).
 const UPSERT_DOCUMENT_SQL = `
-  INSERT INTO documents (tenant_id, source, source_id, source_url, title, content, metadata, ingest_fingerprint, container_key, llm_enrichment)
+  INSERT INTO documents (tenant_id, source, source_id, source_url, title, content, metadata, ingest_fingerprint, container_key, llm_enrichment, visibility, owner_subject, shared_by, shared_at, expires_at)
   -- Monotonic toward off (insert AND update): an in-flight ingest that resolved the policy before a
   -- concurrent set(llmEnrichment=false) / tenant-default flip must not stamp the row true. Authority is
   -- the container policy row, else the tenant default, else true.
@@ -51,7 +52,7 @@ const UPSERT_DOCUMENT_SQL = `
     (SELECT p.llm_enrichment FROM container_indexing_policy p WHERE p.tenant_id = $1 AND p.source = $2 AND p.container_key = NULLIF(btrim($9::text), '')),
     (SELECT t.llm_enrichment_default FROM tenant_indexing_default t WHERE t.tenant_id = $1),
     true
-  ))
+  ), $12, $13, $14, $15::timestamptz, $16::timestamptz)
   ON CONFLICT (tenant_id, source, source_id)
   DO UPDATE SET
     source_url = EXCLUDED.source_url,
@@ -65,6 +66,12 @@ const UPSERT_DOCUMENT_SQL = `
     -- a row first stamped off by a transient fail-closed ingest.
     container_key = COALESCE(EXCLUDED.container_key, documents.container_key),
     llm_enrichment = CASE WHEN $11::boolean THEN documents.llm_enrichment WHEN EXCLUDED.container_key IS NULL AND documents.container_key IS NOT NULL THEN documents.llm_enrichment AND EXCLUDED.llm_enrichment ELSE EXCLUDED.llm_enrichment END,
+    visibility = EXCLUDED.visibility,
+    owner_subject = EXCLUDED.owner_subject,
+    -- A content rewrite of an already-org row sends no stamp: keep the first one (a private-to-org move still stamps; anything else clears).
+    shared_by = CASE WHEN EXCLUDED.visibility = 'org' AND documents.visibility = 'org' AND EXCLUDED.shared_by IS NULL THEN documents.shared_by ELSE EXCLUDED.shared_by END,
+    shared_at = CASE WHEN EXCLUDED.visibility = 'org' AND documents.visibility = 'org' AND EXCLUDED.shared_at IS NULL THEN documents.shared_at ELSE EXCLUDED.shared_at END,
+    expires_at = COALESCE(EXCLUDED.expires_at, documents.expires_at),
     updated_at = now()
   RETURNING id, xmin::text AS row_version
 `;
@@ -157,7 +164,7 @@ const SELECT_DOCUMENT_SOURCE_IDS_SQL = `
 `;
 
 const SELECT_STORED_DOCUMENT_SQL = `
-  SELECT content, title, source_url, metadata, container_key, llm_enrichment
+  SELECT content, title, source_url, metadata, container_key, llm_enrichment, visibility, owner_subject, shared_by, shared_at
   FROM documents
   WHERE tenant_id = $1 AND source = $2 AND source_id = $3
 `;
@@ -268,7 +275,9 @@ const SELECT_DEDUP_STATE_SQL = `
          (sha256(convert_to(d.content, 'UTF8')) = decode($4, 'hex')
            AND d.title IS NOT DISTINCT FROM $5
            AND d.source_url IS NOT DISTINCT FROM $6
-           AND d.metadata = $7::jsonb) AS row_matches,
+           AND d.metadata = $7::jsonb
+           AND d.visibility = $8
+           AND d.owner_subject IS NOT DISTINCT FROM $9) AS row_matches,
          (SELECT count(*) FROM chunks c WHERE c.document_id = d.id)::int AS chunk_count
   FROM documents d
   WHERE d.tenant_id = $1 AND d.source = $2 AND d.source_id = $3
@@ -281,7 +290,7 @@ const CONFIRM_INGEST_SQL = `
 `;
 
 const TOUCH_UNCHANGED_SQL = `
-  UPDATE documents SET updated_at = now()
+  UPDATE documents SET updated_at = now(), expires_at = COALESCE($4::timestamptz, expires_at)
   WHERE tenant_id = $1 AND id = $2 AND ingest_fingerprint = $3
   RETURNING id
 `;
@@ -307,6 +316,10 @@ interface StoredDocumentRow {
   metadata: Record<string, unknown>;
   container_key: string | null;
   llm_enrichment: boolean;
+  visibility: "org" | "private";
+  owner_subject: string | null;
+  shared_by: string | null;
+  shared_at: Date | string | null;
 }
 
 interface CodeContainerFileRow {
@@ -381,6 +394,89 @@ async function insertFactContextRow(
   return rows[0]!.id;
 }
 
+function documentParams(tenantID: string, doc: DocumentWrite): unknown[] {
+  return [
+    tenantID,
+    doc.source,
+    doc.sourceID,
+    doc.sourceUrl,
+    doc.title,
+    doc.content,
+    JSON.stringify(doc.metadata),
+    doc.ingestFingerprint ?? null,
+    doc.containerKey ?? null,
+    doc.llmEnrichment ?? true,
+    doc.keepStoredStamp ?? false,
+    doc.visibility ?? "org",
+    doc.ownerSubject ?? null,
+    doc.sharedBy ?? null,
+    doc.sharedAt ?? null,
+    doc.expiresAt ?? null,
+  ];
+}
+
+async function upsertDocumentRow(client: PgConnection, tenantID: string, doc: DocumentWrite): Promise<{ documentId: string; rowVersion: string }> {
+  const { rows } = await client.query<{ id: string; row_version: string }>(UPSERT_DOCUMENT_SQL, documentParams(tenantID, doc));
+  const row = rows.at(0);
+  if (row === undefined) throw new Error("document upsert returned no row");
+  return { documentId: row.id, rowVersion: row.row_version };
+}
+
+/**
+ * Re-ingestion cleanup: capture current chunk AND proposition ids -> delete polymorphic rows (both tables, both subject
+ * types) -> delete the chunks themselves (cascades to propositions via a real FK). A brand-new document has no existing
+ * chunks, so this is a harmless no-op on first ingestion.
+ */
+async function deleteStaleChunkRows(client: PgConnection, documentId: string): Promise<void> {
+  const { rows: staleChunkRows } = await client.query<{ id: string }>(SELECT_CHUNK_IDS_FOR_DOCUMENT_SQL, [documentId]);
+  const staleChunkIds = staleChunkRows.map((row) => row.id);
+
+  let stalePropositionIds: string[] = [];
+  if (staleChunkIds.length > 0) {
+    const { rows: stalePropositionRows } = await client.query<{ id: string }>(SELECT_PROPOSITION_IDS_FOR_CHUNKS_SQL, [staleChunkIds]);
+    stalePropositionIds = stalePropositionRows.map((row) => row.id);
+  }
+
+  await deletePolymorphicRows(client, [...staleChunkIds, ...stalePropositionIds]);
+  await client.query(DELETE_STALE_CHUNKS_SQL, [documentId]);
+}
+
+/** One chunk's row, embedding and fact_context, then each of its propositions (Layer 2, additive). */
+async function insertChunkRows(client: PgConnection, tenantID: string, documentId: string, chunk: ChunkWrite): Promise<void> {
+  await client.query(INSERT_CHUNK_SQL, [
+    chunk.id,
+    tenantID,
+    documentId,
+    chunk.content,
+    chunk.chunkIndex,
+    chunk.tokenCount,
+    JSON.stringify(chunk.metadata),
+  ]);
+
+  await insertEmbeddingRow(client, tenantID, "chunk", chunk.id, chunk.embedding, chunk.embeddingModel);
+  await insertFactContextRow(client, tenantID, "chunk", chunk.id, chunk.factContext);
+
+  for (const proposition of chunk.propositions) {
+    await insertPropositionRows(client, tenantID, documentId, chunk.id, proposition);
+  }
+}
+
+async function insertPropositionRows(
+  client: PgConnection,
+  tenantID: string,
+  documentId: string,
+  chunkId: string,
+  proposition: ChunkWrite["propositions"][number],
+): Promise<void> {
+  await client.query(INSERT_PROPOSITION_SQL, [proposition.id, tenantID, chunkId, documentId, proposition.content]);
+  await insertEmbeddingRow(client, tenantID, "proposition", proposition.id, proposition.embedding, proposition.embeddingModel);
+  const factContextId = await insertFactContextRow(client, tenantID, "proposition", proposition.id, proposition.factContext);
+  if (proposition.supersedesRef !== undefined) {
+    await resolveAndInsertSupersession(client, tenantID, factContextId, proposition.supersedesRef);
+  }
+}
+
+
 export class PgDocumentStore implements DocumentStore, IngestDedupStore {
   constructor(
     private readonly pools: TenantPoolMap,
@@ -410,6 +506,8 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
         incoming.title,
         incoming.sourceUrl,
         JSON.stringify(incoming.metadata),
+        incoming.visibility ?? "org",
+        incoming.ownerSubject ?? null,
       ]);
       const row = rows[0];
       if (row === undefined) {
@@ -432,10 +530,10 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
     });
   }
 
-  async touchUnchanged(tenantID: string, documentId: string, fingerprint: string, timeoutMs: number): Promise<boolean> {
+  async touchUnchanged(tenantID: string, documentId: string, fingerprint: string, timeoutMs: number, expiresAt?: string | null): Promise<boolean> {
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
       await applyStatementTimeout(client, timeoutMs);
-      const { rows } = await client.query(TOUCH_UNCHANGED_SQL, [tenantID, documentId, fingerprint]);
+      const { rows } = await client.query(TOUCH_UNCHANGED_SQL, [tenantID, documentId, fingerprint, expiresAt ?? null]);
       return rows.length > 0;
     });
   }
@@ -444,99 +542,16 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
       // 1. Upsert the documents row on (tenant_id, source, source_id) — the
       // idempotency key (plan-phase-2.md "IndexDocument — upsert, idempotent").
-      const { rows: upserted } = await client.query<{ id: string; row_version: string }>(UPSERT_DOCUMENT_SQL, [
-        tenantID,
-        doc.source,
-        doc.sourceID,
-        doc.sourceUrl,
-        doc.title,
-        doc.content,
-        JSON.stringify(doc.metadata),
-        doc.ingestFingerprint ?? null,
-        doc.containerKey ?? null,
-        doc.llmEnrichment ?? true,
-        doc.keepStoredStamp ?? false,
-      ]);
-      const documentId = upserted[0]!.id;
-
-      // 2. Ordered re-ingestion cleanup (spec-indexing.md "Cleanup caveat"):
-      // capture current chunk AND proposition ids -> delete polymorphic rows
-      // (both tables, both subject types) -> delete the chunks themselves
-      // (cascades to propositions via a real FK). A brand-new document has
-      // no existing chunks, so this is a harmless no-op on first ingestion.
-      const { rows: staleChunkRows } = await client.query<{ id: string }>(
-        SELECT_CHUNK_IDS_FOR_DOCUMENT_SQL,
-        [documentId],
-      );
-      const staleChunkIds = staleChunkRows.map((row) => row.id);
-
-      let stalePropositionIds: string[] = [];
-      if (staleChunkIds.length > 0) {
-        const { rows: stalePropositionRows } = await client.query<{ id: string }>(
-          SELECT_PROPOSITION_IDS_FOR_CHUNKS_SQL,
-          [staleChunkIds],
-        );
-        stalePropositionIds = stalePropositionRows.map((row) => row.id);
-      }
-
-      await deletePolymorphicRows(client, [...staleChunkIds, ...stalePropositionIds]);
-      await client.query(DELETE_STALE_CHUNKS_SQL, [documentId]);
-
-      // 3. Insert the freshly-computed chunks, their embeddings
-      // (source_type='chunk', source_id=chunk.id), one fact_context row per
-      // chunk (subject_type='chunk', subject_id=chunk.id), and — Layer 2,
-      // additive — each chunk's own propositions (their rows, embeddings,
-      // fact_context, and any resolved in-text supersession). Every chunk id
-      // (and proposition id) was already generated app-side before this
-      // transaction started (plan-phase-2.md "Compute-then-persist ordering"
-      // step 1), so no row is ever inserted before the row it references.
+      const { documentId, rowVersion } = await upsertDocumentRow(client, tenantID, doc);
+      // 2. Ordered re-ingestion cleanup (spec-indexing.md "Cleanup caveat").
+      await deleteStaleChunkRows(client, documentId);
+      // 3. Insert the freshly-computed chunks and their derived rows. Every chunk id (and proposition id) was already
+      // generated app-side before this transaction started (plan-phase-2.md "Compute-then-persist ordering" step 1), so
+      // no row is ever inserted before the row it references.
       for (const chunk of doc.chunks) {
-        await client.query(INSERT_CHUNK_SQL, [
-          chunk.id,
-          tenantID,
-          documentId,
-          chunk.content,
-          chunk.chunkIndex,
-          chunk.tokenCount,
-          JSON.stringify(chunk.metadata),
-        ]);
-
-        await insertEmbeddingRow(client, tenantID, "chunk", chunk.id, chunk.embedding, chunk.embeddingModel);
-        await insertFactContextRow(client, tenantID, "chunk", chunk.id, chunk.factContext);
-
-        for (const proposition of chunk.propositions) {
-          await client.query(INSERT_PROPOSITION_SQL, [
-            proposition.id,
-            tenantID,
-            chunk.id,
-            documentId,
-            proposition.content,
-          ]);
-
-          await insertEmbeddingRow(
-            client,
-            tenantID,
-            "proposition",
-            proposition.id,
-            proposition.embedding,
-            proposition.embeddingModel,
-          );
-
-          const propositionFactContextId = await insertFactContextRow(
-            client,
-            tenantID,
-            "proposition",
-            proposition.id,
-            proposition.factContext,
-          );
-
-          if (proposition.supersedesRef !== undefined) {
-            await resolveAndInsertSupersession(client, tenantID, propositionFactContextId, proposition.supersedesRef);
-          }
-        }
+        await insertChunkRows(client, tenantID, documentId, chunk);
       }
-
-      return { documentId, chunksIndexed: doc.chunks.length, rowVersion: upserted[0]!.row_version };
+      return { documentId, chunksIndexed: doc.chunks.length, rowVersion };
     });
   }
 
@@ -601,6 +616,10 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
         metadata: row.metadata,
         containerKey: row.container_key,
         llmEnrichment: row.llm_enrichment,
+        visibility: row.visibility,
+        ownerSubject: row.owner_subject,
+        sharedBy: row.shared_by,
+        sharedAt: row.shared_at === null ? null : new Date(row.shared_at).toISOString(),
       };
     });
   }

@@ -92,6 +92,7 @@ export {
   IngestSourcedPushEvent,
   SourcedPushRejectedError,
   type IngestSourcedPushEventDeps,
+  type SourcedPushRejectReason,
 } from "./app/ingest-sourced-push-event.js";
 export { PushInboxStatusReader, type PushInboxStatusReaderDeps } from "./app/push-inbox-status-reader.js";
 export {
@@ -239,7 +240,7 @@ export { ForgetContainerSyncState, type ForgetContainerSyncStateDeps } from "./a
 // phase, calls IngestPushEvent; DeliverPushEvents is wired onto the
 // scheduler adapter the same way RunDueSyncs already is) -------------------
 export { IngestPushEvent, type IngestPushEventDeps } from "./app/ingest-push-event.js";
-export { DeliverPushEvents, SCOPES_REJECTED_ERROR, type DeliverPushEventsDeps } from "./app/deliver-push-events.js";
+export { DeliverPushEvents, SCOPES_REJECTED_ERROR, VISIBILITY_REJECTED_ERROR, type DeliverPushEventsDeps } from "./app/deliver-push-events.js";
 
 // -- Manifest-reconciliation domain model + port (plan-webhook-completion.md
 // Phase 3; spec-webhook-connector.md decision log #5) -----------------------

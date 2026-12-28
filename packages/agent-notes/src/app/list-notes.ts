@@ -2,7 +2,7 @@
 // #lizard forgives global
 // ListNotes (R23): index metadata only, never bodies. `mine` is the caller's namespace, `team` is tenant-wide.
 import { InvalidNoteCursorError, type NoteCatalog } from "../domain/ports.js";
-import { fail, ok, type Result } from "../domain/types.js";
+import { fail, ok, type NoteVisibility, type Result } from "../domain/types.js";
 import { DEFAULT_NOTES_LIMITS, type NotesLimits } from "./config.js";
 
 export const DEFAULT_LIST_LIMIT = 20;
@@ -22,6 +22,7 @@ export interface NoteListItem {
   title: string;
   author: string;
   updatedAt: string;
+  visibility: NoteVisibility;
 }
 
 export interface NoteListing {
@@ -49,9 +50,10 @@ export class ListNotes {
     try {
       const { catalog } = this.deps;
       const [countTotal, countMine, page] = await Promise.all([
-        catalog.count(input.tenantId),
-        catalog.count(input.tenantId, input.authorUuid),
+        catalog.countVisible(input.tenantId, input.authorUuid),
+        catalog.countVisible(input.tenantId, input.authorUuid, input.authorUuid),
         catalog.list(input.tenantId, {
+          viewer: input.authorUuid,
           ...(scope === "mine" && { authorUuid: input.authorUuid }),
           order: "newest",
           limit,
@@ -60,7 +62,7 @@ export class ListNotes {
       ]);
       const items = page.items.slice(0, limit).map((i): NoteListItem => {
         const slash = i.sourceId.indexOf("/");
-        return { id: i.sourceId, key: i.sourceId.slice(slash + 1), title: i.title, author: i.sourceId.slice(0, slash), updatedAt: i.updatedAt };
+        return { id: i.sourceId, key: i.sourceId.slice(slash + 1), title: i.title, author: i.sourceId.slice(0, slash), updatedAt: i.updatedAt, visibility: i.visibility };
       });
       return ok({
         countTotal,

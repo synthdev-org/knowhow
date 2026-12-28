@@ -45,6 +45,8 @@ const TABLES_AND_MIGRATIONS: Array<{ table: string; migration: string }> = [
   // cross-tenant-leakage audit/remediation toolchain) — added this stage,
   // same template.
   { table: "cross_tenant_link_backup", migration: "migrations/0018_create_cross_tenant_link_backup.sql" },
+  // memory_costing_settings (0029, spec-shared-memory.md P4-D1), same template.
+  { table: "memory_costing_settings", migration: "migrations/0029_create_memory_costing_settings.sql" },
 ];
 
 describe("indexing/'s tables' RLS DDL", () => {

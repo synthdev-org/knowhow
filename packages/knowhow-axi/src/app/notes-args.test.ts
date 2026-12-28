@@ -9,6 +9,11 @@ const ok = (r: ReturnType<typeof parseNotesCommand>) => {
 };
 
 describe("parseNotesCommand remember", () => {
+  it("--ttl-days parses to a whole number and rejects anything else", () => {
+    expect((ok(parseNotesCommand("remember", ["k", "--title", "T", "--body", "B", "--ttl-days", "30"])) as { args: { ttlDays?: number } }).args.ttlDays).toBe(30);
+    for (const bad of ["0", "1.5", "abc"]) expect(parseNotesCommand("remember", ["k", "--title", "T", "--body", "B", "--ttl-days", bad]).kind).toBe("error");
+  });
+
   it("parses every flag", () => {
     const v = ok(
       parseNotesCommand("remember", [
@@ -58,6 +63,31 @@ describe("parseNotesCommand remember", () => {
 
   it("--help returns the help text before any validation", () => {
     expect(parseNotesCommand("remember", ["--help"])).toEqual({ kind: "help", text: REMEMBER_HELP });
+  });
+});
+
+describe("parseNotesCommand forget --all", () => {
+  it("--all --confirm parses to the bulk form, with the common flags", () => {
+    const v = ok(parseNotesCommand("forget", ["--all", "--confirm", "--json", "--notes-url", "https://n.example"]));
+    expect(v).toMatchObject({ subcommand: "forget", args: { all: true }, options: { json: true }, flags: { notesUrl: "https://n.example" } });
+    expect(v.args).not.toHaveProperty("key");
+  });
+
+  it.each([
+    ["--all alone needs --confirm", ["--all"]],
+    ["--confirm alone is meaningless", ["--confirm"]],
+    ["a key with --confirm", ["k", "--confirm"]],
+    ["a key with --all", ["k", "--all", "--confirm"]],
+    ["nothing at all", []],
+  ])("rejects %s", (_name, argv) => {
+    const r = parseNotesCommand("forget", argv);
+    expect(r.kind).toBe("error");
+    if (r.kind === "error") expect(r.message).toMatch(/^knowhow-axi: /);
+  });
+
+  it("a single key stays the key form, and the help documents --all --confirm", () => {
+    expect(ok(parseNotesCommand("forget", ["a/b"])).args).toEqual({ key: "a/b" });
+    expect(FORGET_HELP).toContain("forget --all --confirm");
   });
 });
 

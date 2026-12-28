@@ -5,7 +5,18 @@ import { describe, expect, it } from "vitest";
 
 import type { TenantResolver } from "@knowhow/tenancy";
 
-import { likePrefix, MalformedDocumentCatalogCursorError, PgDocumentCatalog } from "./pg-document-catalog.js";
+import {
+  COUNT_ALL_DOCUMENTS_SQL,
+  COUNT_DOCUMENTS_SQL,
+  DOCUMENT_EXISTS_SQL,
+  FIND_DOCUMENT_SQL,
+  LIST_DOCUMENTS_NEWEST_SQL,
+  LIST_EXPIRED_DOCUMENTS_SQL,
+  LIST_DOCUMENTS_OLDEST_SQL,
+  likePrefix,
+  MalformedDocumentCatalogCursorError,
+  PgDocumentCatalog,
+} from "./pg-document-catalog.js";
 import type { PgPool, PgPoolClient } from "./pg-pool.js";
 
 const TENANT = "11111111-1111-1111-1111-111111111111";
@@ -24,7 +35,7 @@ function make(responder: (sql: string, params?: unknown[]) => unknown[]) {
   return { catalog: new PgDocumentCatalog({ default: pool }, resolver), calls };
 }
 
-const row = (n: number) => ({ id: `00000000-0000-0000-0000-00000000000${n}`, source_id: `a/k${n}`, title: `t${n}`, updated_at: `2026-12-23 10:00:0${n}.123456+00` });
+const row = (n: number) => ({ id: `00000000-0000-0000-0000-00000000000${n}`, source_id: `a/k${n}`, title: `t${n}`, visibility: "org", updated_at: `2026-12-23 10:00:0${n}.123456+00` });
 const isList = (sql: string) => /ORDER BY/.test(sql);
 
 describe("likePrefix", () => {
@@ -37,31 +48,31 @@ describe("likePrefix", () => {
 describe("PgDocumentCatalog", () => {
   it("count returns a number and passes the escaped prefix", async () => {
     const { catalog, calls } = make((sql) => (/count\(\*\)/.test(sql) ? [{ n: "7" }] : []));
-    await expect(catalog.count(TENANT, "agent-notes", "u_1/")).resolves.toBe(7);
-    expect(calls.find((c) => /count\(\*\)/.test(c.sql))!.params).toEqual([TENANT, "agent-notes", "u\\_1/%"]);
+    await expect(catalog.count(TENANT, "agent-notes", "user:v", "u_1/")).resolves.toBe(7);
+    expect(calls.find((c) => /count\(\*\)/.test(c.sql))!.params).toEqual([TENANT, "agent-notes", "u\\_1/%", "user:v"]);
   });
 
   it("exists is true only when a row comes back", async () => {
-    expect(await make((sql) => (/SELECT 1/.test(sql) ? [{}] : [])).catalog.exists(TENANT, "agent-notes", "a/k")).toBe(true);
-    expect(await make(() => []).catalog.exists(TENANT, "agent-notes", "a/k")).toBe(false);
+    expect(await make((sql) => (/SELECT 1/.test(sql) ? [{}] : [])).catalog.exists(TENANT, "agent-notes", "a/k", null)).toBe(true);
+    expect(await make(() => []).catalog.exists(TENANT, "agent-notes", "a/k", null)).toBe(false);
   });
 
   it("find returns the entry with an ISO update time, or null when absent", async () => {
-    const hit = make((sql) => (/source_id = \$3 LIMIT 1/.test(sql) && /title/.test(sql) ? [{ source_id: "a/k", title: "T", updated_at: "2026-12-23 10:00:01.5+00" }] : []));
-    await expect(hit.catalog.find(TENANT, "agent-notes", "a/k")).resolves.toEqual({ sourceId: "a/k", title: "T", updatedAt: "2026-12-23T10:00:01.500Z" });
-    expect(hit.calls.find((c) => /LIMIT 1/.test(c.sql))!.params).toEqual([TENANT, "agent-notes", "a/k"]);
-    await expect(make(() => []).catalog.find(TENANT, "agent-notes", "a/k")).resolves.toBeNull();
+    const hit = make((sql) => (/source_id = \$3 AND/.test(sql) && /title/.test(sql) ? [{ source_id: "a/k", title: "T", visibility: "private", updated_at: "2026-12-23 10:00:01.5+00" }] : []));
+    await expect(hit.catalog.find(TENANT, "agent-notes", "a/k", null)).resolves.toEqual({ sourceId: "a/k", title: "T", visibility: "private", updatedAt: "2026-12-23T10:00:01.500Z" });
+    expect(hit.calls.find((c) => /LIMIT 1/.test(c.sql))!.params).toEqual([TENANT, "agent-notes", "a/k", null]);
+    await expect(make(() => []).catalog.find(TENANT, "agent-notes", "a/k", null)).resolves.toBeNull();
   });
 
   it("list overfetches by one, trims, and mints a cursor the next call accepts", async () => {
     const { catalog, calls } = make((sql) => (isList(sql) ? [row(3), row(2), row(1)] : []));
-    const page = await catalog.list(TENANT, "agent-notes", { order: "newest", limit: 2 });
+    const page = await catalog.list(TENANT, "agent-notes", { viewer: null, order: "newest", limit: 2 });
     expect(page.items.map((i) => i.sourceId)).toEqual(["a/k3", "a/k2"]);
     expect(page.items[0]!.updatedAt).toBe("2026-12-23T10:00:03.123Z");
     expect(page.nextCursor).toBeDefined();
-    expect(calls.find((c) => isList(c.sql))!.params!.at(-1)).toBe(3);
+    expect(calls.find((c) => isList(c.sql))!.params![5]).toBe(3);
 
-    await catalog.list(TENANT, "agent-notes", { order: "newest", limit: 2, cursor: page.nextCursor });
+    await catalog.list(TENANT, "agent-notes", { viewer: null, order: "newest", limit: 2, cursor: page.nextCursor });
     const second = calls.filter((c) => isList(c.sql))[1]!.params!;
     expect(second[3]).toBe("2026-12-23 10:00:02.123456+00");
     expect(second[4]).toBe(row(2).id);
@@ -69,14 +80,81 @@ describe("PgDocumentCatalog", () => {
 
   it("list has no nextCursor on a short page and uses ascending SQL for oldest", async () => {
     const { catalog, calls } = make((sql) => (isList(sql) ? [row(1)] : []));
-    const page = await catalog.list(TENANT, "agent-notes", { order: "oldest", limit: 5 });
+    const page = await catalog.list(TENANT, "agent-notes", { viewer: null, order: "oldest", limit: 5 });
     expect(page.nextCursor).toBeUndefined();
-    expect(calls.find((c) => isList(c.sql))!.sql).toMatch(/ORDER BY updated_at ASC/);
+    expect(calls.find((c) => isList(c.sql))!.sql).toMatch(/ORDER BY d\.updated_at ASC/);
   });
 
   it("rejects a malformed cursor before touching the database", async () => {
     const { catalog, calls } = make(() => []);
-    await expect(catalog.list(TENANT, "agent-notes", { order: "newest", limit: 2, cursor: "nope" })).rejects.toBeInstanceOf(MalformedDocumentCatalogCursorError);
+    await expect(catalog.list(TENANT, "agent-notes", { viewer: null, order: "newest", limit: 2, cursor: "nope" })).rejects.toBeInstanceOf(MalformedDocumentCatalogCursorError);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("PgDocumentCatalog viewer predicate (SQL text pins)", () => {
+  const VIEWER = /\(d\.visibility = 'org' OR d\.owner_subject = \$\d+::text\)/;
+
+  it.each([
+    ["count", COUNT_DOCUMENTS_SQL],
+    ["exists", DOCUMENT_EXISTS_SQL],
+    ["find", FIND_DOCUMENT_SQL],
+    ["list newest", LIST_DOCUMENTS_NEWEST_SQL],
+    ["list oldest", LIST_DOCUMENTS_OLDEST_SQL],
+  ])("%s carries the viewer predicate, never a null-widening form", (_name, sql) => {
+    expect(sql).toMatch(VIEWER);
+    expect(sql).not.toMatch(/owner_subject[^)]*(IS\s+(NOT\s+)?NULL|COALESCE|IS NOT DISTINCT FROM)/i);
+    expect(sql).not.toMatch(/COALESCE\([^)]*(visibility|owner_subject)/i);
+  });
+
+  it("countAll is the one writer-side statement and names no viewer column", () => {
+    expect(COUNT_ALL_DOCUMENTS_SQL).not.toMatch(/visibility|owner_subject/);
+  });
+
+  it("every member read binds the viewer, a null viewer included", async () => {
+    const { catalog, calls } = make((sql) => (/count\(\*\)/.test(sql) ? [{ n: "1" }] : []));
+    await catalog.count(TENANT, "agent-notes", null);
+    await catalog.exists(TENANT, "agent-notes", "a/k", "user:a");
+    await catalog.list(TENANT, "agent-notes", { viewer: null, order: "newest", limit: 2 });
+    const withParams = calls.filter((c) => (c.params?.length ?? 0) > 1);
+    expect(withParams[0]!.params).toEqual([TENANT, "agent-notes", null, null]);
+    expect(withParams[1]!.params).toEqual([TENANT, "agent-notes", "a/k", "user:a"]);
+    expect(withParams[2]!.params![6]).toBeNull();
+  });
+
+  it("countAll binds no viewer", async () => {
+    const { catalog, calls } = make(() => [{ n: "9" }]);
+    await expect(catalog.countAll(TENANT, "agent-notes", "u/")).resolves.toBe(9);
+    expect(calls.find((c) => (c.params?.length ?? 0) > 1)!.params).toEqual([TENANT, "agent-notes", "u/%"]);
+  });
+
+  describe("listExpired (writer side)", () => {
+    const exp = (n: number) => ({ id: `00000000-0000-0000-0000-00000000000${n}`, source_id: `a/k${n}`, visibility: "private", expires_at: `2026-12-23 10:00:0${n}.123456+00` });
+
+    it("names no viewer column and selects no body", () => {
+      expect(LIST_EXPIRED_DOCUMENTS_SQL).not.toMatch(/visibility\s*=|owner_subject|COALESCE|content/i);
+      expect(LIST_EXPIRED_DOCUMENTS_SQL).not.toMatch(/\bd\.(content|title)\b/);
+    });
+
+    it("pages by overfetch, mints a microsecond cursor, and the cursor resumes after the last row", async () => {
+      const { catalog, calls } = make(() => [exp(1), exp(2), exp(3)]);
+      const first = await catalog.listExpired(TENANT, "agent-notes", { now: "2027-01-01T00:00:00Z", limit: 2 });
+      expect(first.items.map((i) => i.sourceId)).toEqual(["a/k1", "a/k2"]);
+      expect(first.items[0]).toEqual({ sourceId: "a/k1", visibility: "private", expiresAt: "2026-12-23T10:00:01.123Z" });
+      expect(first.nextCursor).toBeDefined();
+      expect(calls.find((c) => c.params?.length === 6)!.params).toEqual([TENANT, "agent-notes", "2027-01-01T00:00:00Z", null, null, 3]);
+      await catalog.listExpired(TENANT, "agent-notes", { now: "2027-01-01T00:00:00Z", limit: 2, cursor: first.nextCursor! });
+      const p = calls.filter((c) => c.params?.length === 6)[1]!.params!;
+      expect(p[3]).toBe("2026-12-23 10:00:02.123456+00");
+      expect(p[4]).toBe("00000000-0000-0000-0000-000000000002");
+    });
+
+    it("last page has no cursor; a foreign or malformed cursor is a client error", async () => {
+      const { catalog } = make(() => [exp(1)]);
+      await expect(catalog.listExpired(TENANT, "agent-notes", { now: "2027-01-01T00:00:00Z", limit: 2 })).resolves.toEqual({
+        items: [{ sourceId: "a/k1", visibility: "private", expiresAt: "2026-12-23T10:00:01.123Z" }],
+      });
+      await expect(catalog.listExpired(TENANT, "agent-notes", { now: "x", limit: 2, cursor: "garbage" })).rejects.toBeInstanceOf(MalformedDocumentCatalogCursorError);
+    });
   });
 });

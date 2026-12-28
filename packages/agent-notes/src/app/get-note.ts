@@ -2,11 +2,11 @@
 // GetNote (R24): the caller's own note state. Never reads another author's namespace.
 import { validateKey } from "../domain/grammar.js";
 import type { NoteCatalog, NoteInboxStatus } from "../domain/ports.js";
-import { fail, ok, type Result } from "../domain/types.js";
+import { fail, ok, type NoteVisibility, type Result } from "../domain/types.js";
 import { DEFAULT_NOTES_LIMITS, noteSourceId, type NotesLimits } from "./config.js";
 
 export type NoteState =
-  | { state: "indexed"; title: string; updatedAt: string }
+  | { state: "indexed"; title: string; updatedAt: string; visibility: NoteVisibility }
   | { state: "pending" }
   | { state: "parked"; reason?: string }
   | { state: "absent" };
@@ -23,8 +23,8 @@ export class GetNote {
       const inbox = await this.deps.inbox.statusOf(input.tenantId, sourceId);
       if (inbox.state === "parked") return ok({ state: "parked", ...(inbox.reason !== undefined && { reason: inbox.reason }) });
       if (inbox.state === "pending") return ok({ state: "pending" });
-      const found = await this.deps.catalog.find(input.tenantId, sourceId);
-      return ok(found ? { state: "indexed", title: found.title, updatedAt: found.updatedAt } : { state: "absent" });
+      const found = await this.deps.catalog.find(input.tenantId, sourceId, input.authorUuid);
+      return ok(found ? { state: "indexed", title: found.title, updatedAt: found.updatedAt, visibility: found.visibility } : { state: "absent" });
     } catch {
       return fail({ kind: "unavailable", retryAfterS: (this.deps.limits ?? DEFAULT_NOTES_LIMITS).retryAfterS, retryable: true });
     }

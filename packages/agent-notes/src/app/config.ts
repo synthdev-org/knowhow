@@ -14,7 +14,13 @@ export interface NotesLimits {
   caps: NoteCaps;
   /** Estimated-token budget of one rendered note (R20a). */
   chunkTokenBudget: number;
+  /** Days a note lives when `ttlDays` is not given on remember; unset = never expires. Config-driven, read at the composition root. */
+  defaultTtlDays?: number;
 }
+
+/** Upper bound of a per-note `ttlDays`. */
+export const MAX_TTL_DAYS = 3650;
+export const DAY_MS = 86_400_000;
 
 export const DEFAULT_NOTES_LIMITS: NotesLimits = {
   tenantCap: 5000,
@@ -30,8 +36,12 @@ export interface NotesLogger {
   /** Never pass a body or a secret. */
   warn(event: string, fields: Record<string, unknown>): void;
   info(event: string, fields: Record<string, unknown>): void;
+  /** Per-item detail (one line per note); optional so existing loggers stay valid. */
+  debug?(event: string, fields: Record<string, unknown>): void;
 }
 
 export const noopLogger: NotesLogger = { warn: () => undefined, info: () => undefined };
+
+export const ownerSubjectOf = (authorUuid: string): string => `user:${authorUuid}`;
 
 export const noteSourceId = (authorUuid: string, key: string): string => `${authorUuid}/${key}`;

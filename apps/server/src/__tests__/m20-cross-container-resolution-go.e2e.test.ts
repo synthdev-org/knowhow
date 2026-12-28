@@ -63,7 +63,7 @@ import {
   DocumentIngestService,
   PgCodeResolutionCursorStore,
   PgDocumentStore,
-  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore,
   PgIndexQuery,
   ResolveCrossFileEdges,
   TenantCandidateIndexBuilder,
@@ -198,7 +198,6 @@ describe("m20 — cross-container resolution (Go): index two containers -> resol
     // ingest/resolution construction (same as m14/m18). ---
     const documentStore = new PgDocumentStore({ default: pool }, tenantResolver);
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
-    const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
     const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
     const codeParser = new TreeSitterCodeParser();
     await codeParser.preloadLanguage("go");

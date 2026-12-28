@@ -17,6 +17,9 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   { role: "admin", action: "read", subject: "AgentKey", allowed: true },
   { role: "admin", action: "revoke", subject: "AgentKey", allowed: true },
   { role: "admin", action: "manage", subject: "AgentKey", allowed: true },
+  // spec-shared-memory.md D6 — admin delete-by-ref only.
+  { role: "member", action: "delete", subject: "AgentNote", allowed: false },
+  { role: "admin", action: "delete", subject: "AgentNote", allowed: true },
   { role: "member", action: "read", subject: "Member", allowed: true },
   { role: "member", action: "invite", subject: "Member", allowed: false },
   { role: "member", action: "changeRole", subject: "Member", allowed: false },
@@ -60,6 +63,8 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   // same shape as `read TenantSettings` above.
   { role: "member", action: "read", subject: "EnrichmentLayerConfig", allowed: true },
   { role: "member", action: "manage", subject: "EnrichmentLayerConfig", allowed: false },
+  { role: "member", action: "read", subject: "MemoryCosting", allowed: true },
+  { role: "member", action: "manage", subject: "MemoryCosting", allowed: false },
   { role: "member", action: "read", subject: "IndexingPolicy", allowed: true },
   { role: "member", action: "manage", subject: "IndexingPolicy", allowed: false },
   { role: "member", action: "read", subject: "Project", allowed: true },
@@ -87,6 +92,8 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   { role: "admin", action: "manage", subject: "OAuthClient", allowed: true },
   { role: "admin", action: "read", subject: "EnrichmentLayerConfig", allowed: true },
   { role: "admin", action: "manage", subject: "EnrichmentLayerConfig", allowed: true },
+  { role: "admin", action: "read", subject: "MemoryCosting", allowed: true },
+  { role: "admin", action: "manage", subject: "MemoryCosting", allowed: true },
   { role: "admin", action: "read", subject: "IndexingPolicy", allowed: true },
   { role: "admin", action: "manage", subject: "IndexingPolicy", allowed: true },
   { role: "admin", action: "read", subject: "Project", allowed: true },

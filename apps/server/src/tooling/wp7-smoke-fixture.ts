@@ -58,7 +58,6 @@ import {
 } from "@knowhow/accounts";
 import {
   ClearConnectorQuarantine,
-  ConnectorError,
   DeliverPushEvents,
   ListConnectorHealth,
   PgPushInboxStore,

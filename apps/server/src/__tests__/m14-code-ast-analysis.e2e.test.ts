@@ -47,7 +47,7 @@ import {
   DocumentIngestService,
   PgCodeResolutionCursorStore,
   PgDocumentStore,
-  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore,
   PgIndexQuery,
   ResolveCrossFileEdges,
   type ContextDefaults,
@@ -175,7 +175,6 @@ describe("m14 — code AST analysis: index -> resolve cross-file edges -> knowho
     // main.ts's own d.7 (ingest) and d.9b2 (resolution) construction. ---
     const documentStore = new PgDocumentStore({ default: pool }, tenantResolver);
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
-    const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
     const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
     const codeParser = new TreeSitterCodeParser();
     await codeParser.preloadLanguage("typescript");

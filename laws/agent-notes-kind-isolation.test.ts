@@ -1,7 +1,7 @@
 // lexlegis law: credential-kind isolation and uniform rejection on the notes endpoint (spec-agent-notes.md R6, R9c).
 // The REAL notes HTTP listener (createNotesServer, real AgentKeyAuthenticator + AgentKeyResolver, real FailureLimiter) runs
 // on a loopback socket over in-memory stores that count every token-hash lookup. The other surfaces are the REAL /mcp edge
-// (extractCredential + DispatchingIdentityResolver + ApiKeyResolver; OAuth-shaped tokens have no resolver wired) and the
+// (extractCredential + DispatchingIdentityResolver + ApiKeyResolver; OAuth-shaped tokens have no resolver wired, and a knk_ token is now classified agent_note_key but, with no resolver registered for that kind, is still rejected) and the
 // REAL WebhookTokenResolver. Client IPs come from X-Forwarded-For with trustedProxyCount 1; the failure limiter runs on
 // a fake clock that only the law advances (no sleeps).
 // Model: tokens {kind: agent|api|hook|oauth|garbage|none, state: active|revoked|expired}, per-IP failure bucket
@@ -9,7 +9,7 @@
 // Properties, for every presentation of every kind from a random IP:
 //  - the notes endpoint accepts exactly active unexpired agent_note_key tokens; api_key, webhook_token, OAuth-shaped,
 //    garbage knk_ and missing credentials all get 401 (R6, notes side);
-//  - an agent key is rejected on /mcp and on the webhook resolver, while a live api key / webhook token is accepted on its
+//  - an agent key is rejected on /mcp (while no agent_note_key resolver is registered; P2-10 wires one) and on the webhook resolver, while a live api key / webhook token is accepted on its
 //    own surface (R6, other side);
 //  - every 401 on the notes endpoint is byte-identical (status, headers except Date, body): no oracle between unknown,
 //    revoked, expired, wrong kind or missing (R9c);

@@ -30,10 +30,14 @@ export class AgentKeyResolver implements IdentityResolver {
     /** `agent_key_rejected_total{reason=expired|revoked|unknown}` */
     private readonly rejected: Counter,
     private readonly now: () => number = Date.now,
+    /** `agent_key_resolved_total{memory_write}`: the denominator for the rejection ratio. */
+    private readonly resolved?: Counter,
   ) {}
 
-  private reject(reason: "expired" | "revoked" | "unknown"): AgentKeyResolved {
+  /** `found` is set only when (the stored record has no key id; the owning user identifies it)  a stored record matched; the unknown case is counted, never logged (attacker-controlled, would flood). */
+  private reject(reason: "expired" | "revoked" | "unknown", found?: { tenantId: string; userId: string }): AgentKeyResolved {
     this.rejected.add(1, { reason });
+    if (found) console.warn("identity.agent_key_rejected", { reason, tenantId: found.tenantId, userId: found.userId });
     return { ok: false, reason: "unauthenticated" };
   }
 
@@ -52,10 +56,10 @@ export class AgentKeyResolver implements IdentityResolver {
       return this.reject("unknown");
     }
     if (record.status !== "active") {
-      return this.reject("revoked");
+      return this.reject("revoked", record);
     }
     if (Date.parse(record.expiresAt) <= this.now()) {
-      return this.reject("expired");
+      return this.reject("expired", record);
     }
     if (!(await isTenantUsable(this.tenantResolver, record.tenantId))) {
       return { ok: false, reason: "tenant_unusable" };
@@ -66,9 +70,17 @@ export class AgentKeyResolver implements IdentityResolver {
       console.warn("identity: agent key last_used_at best-effort write failed", { err: String(err) });
     });
 
+    this.resolved?.add(1, { memory_write: String(record.memoryWrite) });
     return {
       ok: true,
-      principal: { tenantId: record.tenantId, accessLevel: "public", subject: `user:${record.userId}` },
+      principal: {
+        tenantId: record.tenantId,
+        accessLevel: "public",
+        subject: `user:${record.userId}`,
+        memberId: record.userId,
+        memoryWrite: record.memoryWrite,
+        displayName: record.displayName,
+      },
       displayName: record.displayName,
     };
   }

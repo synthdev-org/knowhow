@@ -93,6 +93,17 @@ export const DEDUP_STATE_TIMEOUT_MS = 2000;
  * chunk (and, for Layer 4, that chunk's entity/relationship contribution) is
  * still indexed, degraded.
  */
+/** The note sources (notes and derived beliefs) indexing rejects a write without visibility (never default a note to org); private needs an owner. */
+const NOTE_SOURCES: ReadonlySet<string> = new Set(["agent-notes", "agent-beliefs"]);
+function assertVisibilityValid(input: IndexDocumentInput): void {
+  if (NOTE_SOURCES.has(input.source) && input.visibility === undefined) {
+    throw new Error("index document: a note-source write requires an explicit visibility");
+  }
+  if (input.visibility === "private" && !input.ownerSubject) {
+    throw new Error("index document: a private document requires ownerSubject");
+  }
+}
+
 export class IndexDocument {
   constructor(private readonly deps: IndexDocumentDeps) {}
 
@@ -104,6 +115,7 @@ export class IndexDocument {
 
     await assertTenantUsable(this.deps.tenantResolver, input.tenantId, "index document");
 
+    assertVisibilityValid(input);
     const document = mapInputToDocument(input, assertedAt);
 
     // docs/plans/plan-code-ast-analysis.md Phase 3 — "one parse, two
@@ -168,12 +180,16 @@ export class IndexDocument {
           chunkerId: dedup.chunkerId,
           salt: dedup.salt,
           containerKey: input.containerKey,
+          visibility: input.visibility,
+          ownerSubject: input.ownerSubject,
+          sharedBy: input.sharedBy,
+          sharedAt: input.sharedAt,
         });
         const state = await dedup.store.getDedupState(
           input.tenantId,
           document.source,
           document.sourceID,
-          { contentSha256: contentHash, title: document.title, sourceUrl: document.sourceUrl, metadata: document.metadata },
+          { contentSha256: contentHash, title: document.title, sourceUrl: document.sourceUrl, metadata: document.metadata, visibility: input.visibility ?? "org", ownerSubject: input.ownerSubject ?? null },
           DEDUP_STATE_TIMEOUT_MS,
         );
         lookupSeconds = (performance.now() - lookupStart) / 1000;
@@ -195,8 +211,8 @@ export class IndexDocument {
     }
 
     try {
-      if (skippable !== undefined) {
-        if (await this.touch(input.tenantId, skippable.documentId, fingerprint!)) {
+      if (skippable !== undefined && dedup !== undefined && fingerprint !== undefined) {
+        if (await this.touch(dedup.store, input.tenantId, skippable.documentId, fingerprint, input.expiresAt)) {
           decision = "unchanged_skip";
           return { documentId: skippable.documentId, chunksIndexed: skippable.chunkCount };
         }
@@ -295,9 +311,9 @@ export class IndexDocument {
   }
 
   /** Fails open: `false` sends the delivery down the full write. */
-  private async touch(tenantId: string, documentId: string, fingerprint: string): Promise<boolean> {
+  private async touch(store: IngestDedupStore, tenantId: string, documentId: string, fingerprint: string, expiresAt?: string | null): Promise<boolean> {
     try {
-      return await this.deps.dedup!.store.touchUnchanged(tenantId, documentId, fingerprint, DEDUP_STATE_TIMEOUT_MS);
+      return await store.touchUnchanged(tenantId, documentId, fingerprint, DEDUP_STATE_TIMEOUT_MS, ...(expiresAt != null ? [expiresAt] as const : []));
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error("indexing: ingest dedup touch failed, indexing normally", { tenantId, documentId, error: error instanceof Error ? error.name : "UnknownError" });

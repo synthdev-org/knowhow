@@ -74,6 +74,18 @@ describe("knowhow-axi remember/forget/notes against a fake notes server", () => 
     noKey(r);
   });
 
+  it("remember and list surface visibility from the server", async () => {
+    const { url } = await fake((req, res) =>
+      req.method === "PUT"
+        ? json(res, 202, { status: "accepted", key: "k", visibility: "private" })
+        : json(res, 200, { count_total: 1, count_mine: 1, items: [{ id: "1", key: "k", title: "T", author: "u", updated_at: "now", visibility: "org" }], has_more: false }),
+    );
+    const put = await run(["remember", "k", "--title", "T", "--body", "b", "--no-similar", "--json"], base(url));
+    expect(JSON.parse(put.stdout)).toMatchObject({ visibility: "private" });
+    const list = await run(["notes", "--json"], base(url));
+    expect((JSON.parse(list.stdout) as { items: Array<{ visibility?: string }> }).items[0].visibility).toBe("org");
+  });
+
   it("remember reads the body from stdin with '-', and --json prints JSON", async () => {
     const { url, seen } = await fake((_req, res) => json(res, 202, { status: "accepted", key: "k" }));
     const r = await run(["remember", "k", "--title", "T", "--no-similar", "--json", "-"], base(url), "piped body\n");
@@ -89,6 +101,19 @@ describe("knowhow-axi remember/forget/notes against a fake notes server", () => 
     expect(decode(r.stdout)).toMatchObject({ error_code: "validation", field: "body" });
     expect(r.stderr.trim().split("\n")).toHaveLength(1);
     expect(seen).toHaveLength(0);
+  });
+
+  it("forget --all --confirm issues one DELETE /v1/notes?confirm=true and prints the TOON result; --all alone is exit 64 with no request", async () => {
+    const { url, seen } = await fake((_req, res) => json(res, 202, { status: "accepted", requested: 2, pending_dropped: 0 }));
+    const r = await run(["forget", "--all", "--confirm"], base(url));
+    expect(r.code).toBe(0);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ method: "DELETE", url: "/v1/notes?confirm=true", auth: `Bearer ${KEY}` });
+    expect(decode(r.stdout)).toMatchObject({ status: "accepted", requested: 2, pending_dropped: 0 });
+    noKey(r);
+    const refused = await run(["forget", "--all"], base(url));
+    expect(refused.code).toBe(64);
+    expect(seen).toHaveLength(1);
   });
 
   it("401 is exit 11 with the fixed text; the structured error is on stdout, one line on stderr", async () => {

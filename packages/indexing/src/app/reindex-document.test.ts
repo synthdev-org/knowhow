@@ -116,6 +116,28 @@ function baseInput(overrides: Partial<IndexDocumentInput> = {}): IndexDocumentIn
   };
 }
 
+describe("ReindexDocument visibility", () => {
+  it("preserves a stored private visibility and owner", async () => {
+    const input = baseInput();
+    const doc = mapInputToDocument(input, "2024-03-01T00:00:00.000Z");
+    const documentStore = fakeDocumentStore({
+      content: doc.content, title: doc.title, sourceUrl: doc.sourceUrl, metadata: doc.metadata,
+      visibility: "private", ownerSubject: "user:a",
+    });
+    const useCase = new ReindexDocument({
+      chunker: makeChunker(),
+      enricher: fakeEnricher({ summary: "s", intent: "i", questions: ["q?"] }),
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore,
+      graphStore: fakeGraphStore(),
+      containerIndexingPolicyResolver: fakePolicyResolver(),
+    });
+    await useCase.execute("tenant-1", "confluence", "page-1");
+    expect(documentStore.writes[0]!.doc).toMatchObject({ visibility: "private", ownerSubject: "user:a" });
+  });
+});
+
 describe("ReindexDocument", () => {
   it("throws DocumentNotFound when no document is currently indexed for the key", async () => {
     const documentStore = fakeDocumentStore(null);

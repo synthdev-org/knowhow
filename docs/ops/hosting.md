@@ -399,13 +399,21 @@ queued notes still index after a rollback.
   `agent-notes`; if one exists, remove or migrate it (the reserved ref is dispatched to the notes defaults before the
   webhook lookup, so such a row would be shadowed).
 - **Operator check (replaces a metric alert; there is none in this repo).** Read the gauges
-  `agent_notes_inbox_pending` and `agent_notes_oldest_pending_age_seconds` (per tenant). Healthy: pending near 0 and the
+  `agent_notes_inbox_pending` (sum) and `agent_notes_oldest_pending_age_seconds` (max), fleet aggregates with no tenant label since 2026-12-28 (the tenant is in the logs). Healthy: pending near 0 and the
   oldest age under about 120 s (60 s drain tick plus indexing). Pending that keeps growing, or an oldest age over
   15 minutes, means the drain is stuck or notes are parked: look for the warn log `agent-notes: a note was parked` and
   `connectors_webhook_inbox_parked_total{container_ref="agent-notes"}`; an author sees the same through
   `GET /v1/notes/{key}` (`state: parked`). `push_inbox_parked_purged_total{source="agent-notes"}` counts rows aged out at
-  7 days. `agent_notes_note_count` is sampled for recently active tenants only. A sustained
-  `agent_notes_rate_limited_total{scope="ip"}` is a brute-force signal.
+  7 days. `agent_notes_note_count{visibility}` is summed over every tenant (each scrape reads at most 200; a truncation is logged as `agent_notes.gauge_tenants_truncated`, past that the sums are a lower bound). A sustained
+  `agent_notes_rate_limited_total{scope="ip"}` is a brute-force signal; `scope` is `credential` (notes listener, per key), `member` (MCP memory tools, per member), `tenant` or `ip`.
+- **Observability additions (2026-12-28; closed labels, no tenant label, seeded at 0).** `indexing_policy_stamp_errors_total{scope=container|tenant_default}`:
+  a policy re-stamp stopped early, so documents may keep a stale `llm_enrichment` until the next ingest or edit (the `indexing: policy stamping incomplete`
+  log carries tenant and container). `search_cursor_rejected_total` gains `has_viewer`; `filter_hash` with `has_viewer=true` points at a viewer change between
+  pages. `agent_key_revoked_total{actor=self|admin|member_removal}` (member_removal adds the number of keys revoked). `memory_share_total{direction,outcome}`
+  (applied, noop, refused, not_found, pending, unavailable): `refused` is the secret tripwire or a forbidden source, `unavailable` is infrastructure down.
+  `memory_budget_stop_total` gains `job`. `member_note_purge_failures_total`, `agent_key_revoke_all_failures_total`, `memory_admin_delete_total{outcome}` and
+  `accounts_member_removed_total{notes_cleanup}` are seeded at 0. Not built: a private-results-returned counter (the hit-source lookup returns no visibility, so
+  it would need a widened `HitSourceLookup` port and SQL).
 - **Enable on dogfood (owner runs these; nothing here was run by the build).** In order:
   1. Confirm the build is deployed and `CONNECTORS_RUNTIME_SCHEDULER_TICK_INTERVAL_MS` is at its 60 s default.
   2. Run the pre-enable `webhook_container` check above for every tenant.
@@ -428,6 +436,58 @@ queued notes still index after a rollback.
   and revisit the feature (is the marking suppressing use, are keys at `public`, is retrieval ranking notes too low).
   Not yet reviewed.
 - **Rollback.** Set the flag false and restart: the listener is not started, documents stay indexed and searchable.
+- **Memory costing settings (plan-agent-memory.md Phase 4, always on since 2026-12-28; the `OBSERVATIONS_ADMIN_ENABLED` flag was removed).** The server mounts `GET/PUT /api/accounts/memory-costing` and `GET
+  /api/accounts/memory-costing/spend` plus the admin screen, and builds the per-tenant settings store, the budget guard and the
+  per-tenant default note TTL seam (the `AGENT_NOTES_DEFAULT_TTL_DAYS` env stays the fallback).
+  The settings do not run the observations job (Phase 5); observations stay off per tenant until an admin turns them on.
+  Counters, closed labels, no tenant label, seeded at 0: `memory_budget_stop_total{job,reason}`
+  (`period_limit` is the spend limit being reached; `memory_spend_limit_reached_total` was removed 2026-12-28 as its duplicate; `period_limit`, `run_token_cap`, `unpriced_no_cap`, `unpriced_limit`, `spend_unreadable`) and `memory_settings_changed_total{field}`; each settings
+  change also writes an `accounts.memory_costing_changed` audit log line. Alert on a rising `memory_budget_stop_total{reason="spend_unreadable"}`.
+  Phase 4 observability follow-up (all closed enums, no tenant label, seeded at 0): `memory_budget_checks_total{job,decision}` (ok, stop: the
+  denominator of the stop counters), `memory_budget_alert_total{job}` (at most once per process per tenant and period: the dedupe is in memory), `memory_budget_unpriced_ok_total{job}` (a call admitted on the token cap
+  alone, no money limit enforced), `memory_budget_check_duration_seconds{job}` (the ledger read before each call), `memory_costing_requests_total{route,outcome}`
+  (get, put, spend; ok, validation, forbidden, unauthenticated, unavailable; a refused call is `memory_costing_requests_total{outcome="forbidden"}`; `memory_costing_settings_denied_total` was removed 2026-12-28, its `action` was 1:1 with `route`),
+  `memory_costing_updates_total` (one per request; `memory_settings_changed_total` counts field edits), `memory_spend_readout_unpriced_total`,
+  `memory_costing_store_errors_total{op}` and `memory_costing_store_duration_seconds{op}` (get, set, resolve), and
+  `agent_notes_tenant_ttl_fallback_total{reason}` (error, out_of_range). The tenant lives only in logs: WARN `memory.budget_stop` (tenantId, reason,
+  spendMicroUsd, limitMicroUsd, period, runTokensSoFar, perRunTokenCap), ERROR `memory.budget_spend_unreadable` (errorClass, message), WARN
+  `memory.budget_unpriced_ok`, INFO `memory.budget_alert`, WARN `accounts.memory_costing_denied` and `accounts.memory_costing_rejected` (field name
+  only, never the value), INFO `memory_costing.composed` at startup (flag state, so "routes 404" differs from "misconfigured"), and the audit line
+  `accounts.memory_costing_changed`. The Phase 5 job metrics are built; see "Beliefs job" below.
+- **Lifecycle flags (plan-agent-memory.md Phase 3, all off by default).** `AGENT_NOTES_DEFAULT_TTL_DAYS` (positive integer;
+  unset means notes never expire; setting it without `AGENT_NOTES_EXPIRY_ENABLED=true` refuses to boot), `AGENT_NOTES_EXPIRY_ENABLED` (literal `true`, needs `AGENT_NOTES_ENABLED`; starts the
+  sweep), `AGENT_NOTES_EXPIRY_INTERVAL_MS` (default 3600000) and `AGENT_NOTES_EXPIRY_BATCH` (default 100 deletes per
+  tenant per tick). Check: the startup line `agent-notes: config` shows `expiry_scheduler=running|idle_listener_off|idle_expiry_off`, the
+  startup line `agent_notes.lifecycle_config` shows the effective expiry/TTL/forget-all config (the default TTL as `none` or the number, never per tenant), and the
+  gauge `agent_notes_expiry_scheduler_info{state}` says the same (it proves the flag only: a running scheduler is alive only while
+  `time() - agent_notes_expiry_last_tick_timestamp_seconds` stays under a few intervals; `agent_notes_expiry_ticks_total{outcome=ok|list_failed|skipped_overlap}`
+  counts ticks, and `agent_notes_expiry_tick_errors_total{where}` counts errors that escaped a sweep). Watch `agent_notes_expiry_sweep_total{outcome}` (a rising
+  `error` or `partial` means a tenant failed; the next tick retries), `agent_notes_expiry_sweep_duration_seconds` and
+  `agent_notes_expired_total{visibility}` (deletes queued, not erased). Erasure lag: `agent_notes_expired_pending_count` and
+  `agent_notes_oldest_expired_age_seconds` as fleet aggregates over every tenant (sum and max; each tenant's count caps at 1000), `agent_notes_expiry_deferred_total{reason=inbox_full|batch_cap}`
+  (a sweep that cannot keep up), `agent_notes_expiry_errors_total{stage=catalog|backlog|push}`, and for queued-to-erased time
+  `connectors_push_inbox_deletes_delivered_total{source,visibility}` with `connectors_push_inbox_delete_lag_seconds`. Forget-all:
+  `agent_notes_forget_all_total{outcome,source=user|member_removal}` (a `member_removal` error or partial leaves a departed person's private notes),
+  `agent_notes_forget_all_notes_requested`, `agent_notes_forget_all_pending_dropped_total`; accounts adds
+  `accounts_member_removed_total{notes_cleanup=ok|partial|error|skipped_flag_off}` and a WARN `accounts.member_removed_cleanup_incomplete`. TTL use:
+  `agent_notes_ttl_applied_total{source=explicit|default|none}` and the `default_ttl=none|set` label on `agent_notes_config_info`.
+  Logs: one INFO `agent_notes.expire_tick` per tick, one INFO `agent_notes.expire_tenant` per tenant that expired something, WARN
+  `agent_notes.expire_failed` (error class only), DEBUG per note; WARN `agent_notes.forget_all_denied` and `agent_notes.forget_all_failed`; the
+  `agent_notes.write` forget-all line carries `via=http|mcp|member_removal`. There is no alert rule in this repo: alert on
+  `agent_notes_expired_pending_count` growing and on a stale last-tick timestamp yourself. An expired note stays readable until the sweep deletes it, and is never
+  deleted while the sweep is off. Migrations `0028_documents_expires_at` (indexing) and `0014_push_inbox_expires_at` (runtime) are additive.
+- **Costing settings (plan-agent-memory.md Phase 4, always on).** The server exposes
+  `/api/accounts/memory-costing`, the admin nav entry and the session field `observationsEnabled`.
+  Settings live per tenant in `memory_costing_settings` (migration `0029_memory_costing_settings`, additive).
+  The env `AGENT_NOTES_DEFAULT_TTL_DAYS` remains the fallback when a tenant has no TTL. Metrics (closed enums, no
+  tenant label): `memory_budget_stop_total{job,reason}`,
+  `memory_settings_changed_total{field}`. Audit: INFO `memory_costing.settings_changed` (tenant, user id, changed
+  fields, before/after). Spend is read from the `llm-usage` ledger (call sites `observations_*`); there is no spend gauge.
+- **Erasure is bounded.** After a forget, forget-all, expiry or member-removal purge has drained, the note is absent from
+  every read path and has no chunk or embedding row. PostgreSQL keeps dead tuples (and their index entries) until
+  autovacuum reclaims them, WAL and replicas keep the bytes for a while, and backups keep them until rotation. Only
+  `just db-backup` (manual) exists, so rotation is the operator's job. An `org` note already exported to Confluence stays
+  there. Do not tell a tenant a note is permanently erased. Not measured on this store.
 - **No bulk purge or bulk key revoke product path exists in v1** (per-note `forget` needs the author's key; per-user
   revoke is in the admin screen; Q4 records the gap). Operator runbook, run on the dogfood database by hand: to delete
   every note for a tenant, `DELETE FROM documents WHERE tenant_id = $1 AND source = 'agent-notes'` (stored `source_id` values read `agent-notes:<author uuid>/<key>`) through the
@@ -551,3 +611,32 @@ environment; retained for reference, not active.**
   come later; nothing here precludes them).
 - **High availability / multi-node scaling** — deliberately out of scope; the growth path
   in Decision 1 is the answer to "what when it outgrows one box."
+
+- **Beliefs job (plan-agent-memory.md Phase 5; flags `OBSERVATIONS_JOB_ENABLED` and `OBSERVATIONS_ADMIN_ENABLED` removed 2026-12-28).** With `AGENT_NOTES_ENABLED=true` a scheduler starts and, per tenant with `observationsEnabled` on (default off, set in the admin panel), writes
+  belief documents (source `agent-beliefs`, origin `agent_belief`) within the budget set there. With `AGENT_NOTES_ENABLED` off, no timer and no port exists.
+  `OBSERVATIONS_JOB_INTERVAL_MS` sets the tick period; each tenant's own `minIntervalMinutes` still applies. Counters and histograms, closed labels, no tenant,
+  owner or note label, seeded at 0: `memory_observations_runs_total{outcome}` (ok, stopped_budget, error, skipped_disabled, skipped_interval),
+  `memory_observations_run_duration_seconds`, `memory_observations_run_tokens`,
+  `memory_observations_llm_calls_total{call_site,outcome}` (call_site `observations_grouping`, `observations_belief`; outcome ok, error),
+  `memory_observations_groups_total{result}` (written, skipped_unchanged, deleted, rejected),
+  `memory_observations_evidence_dropped_total{reason}` (forgotten, disputed, expired, owner_gone), `memory_observations_rejected_total{reason}`
+  (schema, secret, injection, size, evidence), `memory_observations_ticks_total{outcome}` (ok, skipped_overlap, list_failed),
+  `memory_observations_tick_errors_total{where}` (list, tenant), gauges `memory_observations_last_tick_timestamp_seconds` and
+  `memory_observations_scheduler_info{state}` (running, idle_listener_off). Observability follow-up:
+  `memory_observations_run_duration_seconds{outcome}` (ok, stopped_budget, error; skipped runs are not recorded), `memory_observations_llm_calls_total` gains `tier`
+  (general, indexing), `memory_observations_llm_call_duration_seconds{call_site,outcome}`, `memory_observations_tokens_total{call_site}` (estimated, about 4 chars per token; the ledger holds actuals),
+  `memory_observations_corpus_notes` (size a run read), `memory_observations_stage_errors_total{stage}` (settings, corpus, beliefs_list, grouping, upsert, delete, recorder; a `recorder` failure means
+  `lastRunAt` did not advance and the min-interval throttle is bypassed), `memory_observations_tick_duration_seconds`, `memory_observations_tenants_per_tick`, gauge
+  `memory_observations_last_success_timestamp_seconds` (last run that completed; absent until the first one after a start, like the tick gauge and the expiry heartbeat, so alert on a stale value rather than 0; the tick gauge advances even when every tenant errors). `groups_total` gains `refused_visibility`
+  (a model broke the visibility partition; should stay 0), `discarded` (cluster under two refs) and `truncated` (cut by clusterSizeCap); `evidence_dropped_total` gains `visibility_changed` and
+  now counts one (belief, note) pair when the belief is removed (before, a note was re-counted every run). Logs: INFO `observations.run_summary` (DEBUG when a run wrote, deleted, rejected and
+  failed nothing), WARN `observations.reply_rejected` (reason, callSite, visibility, groupSize; never the reply), WARN `observations.group_refused`, WARN `observations.llm_call_failed`
+  (error class and tier only), WARN `observations.corpus_page_guard`, and `observations.run_failed` carries `stage`. Not built, on purpose: a per-tenant spend or tenants-enabled gauge
+  (cost and cardinality, see the spec P4-D10), `memory_beliefs_count` and stale-age gauges (need a new indexing count port and sampled-gauge plumbing; a follow-up), a config-info gauge
+  (`scheduler_info` and the startup log already carry the flags), and the `llm_errors_total` and `notes_processed_total` counters (removed 2026-12-28 as duplicates: use `llm_calls_total{outcome=error}` and the `corpus_notes` histogram; `run_summary` logs carry the per-run `llmErrors` and `notesProcessed`). Alert also on a stale
+  `memory_observations_last_success_timestamp_seconds`. Budget stops use the Phase 4
+  `memory_budget_stop_total{reason}`; spend by call site is read from the `llm-usage` ledger and the admin screen, not a counter. Logs: INFO
+  `agent_notes.observations_config` at startup, INFO `agent_notes.observations_tick` per tick (tenants, written, deleted, budget-stopped tenants,
+  duration), WARN `memory.observations_run_stopped` (tenantId, reason, notesProcessed). Alert on `memory_observations_runs_total{outcome="error"}`
+  rising, a stale `memory_observations_last_tick_timestamp_seconds`, and `memory_observations_rejected_total` spikes (a model emitting secrets or injection text).
+  Not run against a live Prometheus or a real model. A private belief of a removed member is deleted on the next run, not at removal. Enabling is the owner's call (the plan's Step A measurement). Rollback: unset the flag; existing beliefs stay searchable until deleted.

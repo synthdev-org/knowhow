@@ -78,6 +78,13 @@ const remember = (over: Partial<RememberArgs> = {}): RememberArgs => ({
 const out = (r: { stdout?: string }): Record<string, unknown> => decode(r.stdout ?? "") as Record<string, unknown>;
 
 describe("executeRemember", () => {
+  it("echoes the server's visibility and describes private versus org in the note", async () => {
+    const d = deps({ reply: { status: 202, body: { status: "accepted", key: "payments/retry", visibility: "private" } } });
+    const body = out(await executeRemember(remember({}), d.deps));
+    expect(body.visibility).toBe("private");
+    expect(String(body.visibility_note)).toContain("private note is visible only to you");
+  });
+
   it("PUTs the note and prints a bounded success with the visibility floor and next steps", async () => {
     const d = deps();
     const r = await executeRemember(remember({ repo: "acme/pay", tags: ["a"], paths: ["src/x.ts"] }), d.deps);
@@ -270,6 +277,27 @@ describe("every command maps the spec's error table", () => {
     }
   });
 
+  it("forget --all sends DELETE /v1/notes?confirm=true and reports requested, dropped and the next step", async () => {
+    const d = deps({ reply: { status: 202, body: { status: "accepted", requested: 3, pending_dropped: 1 } } });
+    const r = await executeForget({ all: true }, d.deps);
+    expect(d.calls).toHaveLength(1);
+    expect(d.calls[0]).toMatchObject({ method: "DELETE", path: "/v1/notes", query: { confirm: "true" } });
+    expect(r.exitCode ?? 0).toBe(0);
+    expect(out(r)).toEqual({ status: "accepted", requested: 3, pending_dropped: 1, suggested_next: ["knowhow-axi notes  (the list empties as deletion completes)"] });
+  });
+
+  it("forget --all surfaces remaining with the repeat command, and rejects a malformed 202", async () => {
+    const more = await executeForget({ all: true }, deps({ reply: { status: 202, body: { status: "accepted", requested: 1, pending_dropped: 0, remaining: true, retry_after_s: 5 } } }).deps);
+    expect(out(more)).toMatchObject({ remaining: true, suggested_next: ["knowhow-axi forget --all --confirm  (repeat to finish)"] });
+    const bad = await executeForget({ all: true }, deps({ reply: { status: 202, body: { status: "accepted" } } }).deps);
+    expect(out(bad)).toMatchObject({ error_code: "bad_response" });
+  });
+
+  it("forget --all maps a 400 confirm_required to a usage-class error", async () => {
+    const r = await executeForget({ all: true }, deps({ reply: { status: 400, body: { error_code: "confirm_required", message: "pass ?confirm=true", field: "confirm" } } }).deps);
+    expect(out(r)).toMatchObject({ error_code: "confirm_required", field: "confirm", retryable: false });
+  });
+
   it("401 text names the Agent keys page", async () => {
     const r = await executeForget({ key: "a" }, deps({ reply: { status: 401, body: { error_code: "unauthenticated", message: "x" } } }).deps);
     expect(out(r).message).toBe("key unknown, revoked or expired; check the Agent keys page");
@@ -356,6 +384,18 @@ describe("executeNotes", () => {
     expect(body).toMatchObject({ count_total: 2, count_mine: 1, cap_author: 500, has_more: false, visibility_floor: "internal" });
     expect(body.items).toEqual([{ key: "a", title: "Mine", updated_at: "2026-12-23T00:00:00Z" }]);
     expect(body.suggested_next).toContain("knowhow-axi notes --team");
+  });
+
+  it("shows each note's visibility and ignores an unknown value", async () => {
+    const items = [
+      { id: "1", key: "a", title: "A", author: OWN, updated_at: "now", visibility: "private" },
+      { id: "2", key: "b", title: "B", author: OWN, updated_at: "now", visibility: "bogus" },
+    ];
+    const body = out(await executeNotes({ team: false }, deps({ reply: listing({ items }) }).deps));
+    expect(body.items).toEqual([
+      { key: "a", title: "A", updated_at: "now", visibility: "private" },
+      { key: "b", title: "B", updated_at: "now" },
+    ]);
   });
 
   it("an empty listing is definitive and suggests remember", async () => {

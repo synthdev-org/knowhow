@@ -56,7 +56,6 @@ import {
   PgPushInboxStore,
   qualifySourceId,
   TRANSIENT_FAILURE_QUARANTINE_CEILING,
-  type PgPool as RuntimePgPool,
   type TenantPoolMap,
 } from "@knowhow/connectors-runtime";
 import {
@@ -85,6 +84,9 @@ const RUNTIME_MIGRATIONS = [
   path.join(CURRENT_DIR, "../../../../packages/connectors/runtime/src/adapters/postgres/migrations/0010_connector_sync_state_run_counts.sql"),
   path.join(CURRENT_DIR, "../../../../packages/connectors/runtime/src/adapters/postgres/migrations/0005_create_connector_push_inbox.sql"),
   path.join(CURRENT_DIR, "../../../../packages/connectors/runtime/src/adapters/postgres/migrations/0011_push_inbox_scopes.sql"),
+  path.join(CURRENT_DIR, "../../../../packages/connectors/runtime/src/adapters/postgres/migrations/0012_push_inbox_visibility.sql"),
+  path.join(CURRENT_DIR, "../../../../packages/connectors/runtime/src/adapters/postgres/migrations/0013_push_inbox_shared.sql"),
+  path.join(CURRENT_DIR, "../../../../packages/connectors/runtime/src/adapters/postgres/migrations/0014_push_inbox_expires_at.sql"),
   path.join(CURRENT_DIR, "../../../../packages/connectors/runtime/src/adapters/postgres/migrations/0006_create_connector_manifest_reconciliation.sql"),
   path.join(CURRENT_DIR, "../../../../packages/connectors/runtime/src/adapters/postgres/migrations/0007_manifest_reconciliation_deleted_count.sql"),
 ];

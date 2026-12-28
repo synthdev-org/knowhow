@@ -130,6 +130,8 @@ export interface WikiEdgeDeps {
   wikiIngressStore: WikiIngressStore;
   structureStore: Pick<StructureStore, "getTenantConfig">;
   identityResolver: IdentityResolver;
+  /** `memory_visibility_reads_total{surface="wiki",viewer_kind="none"}` — spec-shared-memory.md finding 11. */
+  onVisibilityRead?(surface: "wiki"): void;
 }
 
 /**
@@ -185,6 +187,9 @@ export async function resolveWikiRequest(headers: RequestHeaders, url: URL, deps
     throw new WikiAuthError(resolved.reason);
   }
 
+  // spec-shared-memory.md findings 5/10: the wiki ingress subject (`wiki:<key>`) is never a viewer, so this context
+  // deliberately sets no `viewer` key: org-visible rows only. Do not add one (laws/wiki-export-no-viewer.test.ts).
+  deps.onVisibilityRead?.("wiki");
   return {
     tenantId: resolved.principal.tenantId,
     accessLevel: resolved.principal.accessLevel,

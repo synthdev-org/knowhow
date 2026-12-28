@@ -65,6 +65,49 @@ export interface WireQueryContext {
    * module's named INVALID_ARGUMENT, not zod's generic error. Honoured by `knowhow_search` only (fetch/related ignore it).
    */
   scope_mode?: unknown;
+  /** spec-shared-memory.md finding 10: the viewer comes ONLY from the principal; any of these three on the wire is rejected. */
+  viewer?: unknown;
+  owner?: unknown;
+  visibility?: unknown;
+}
+
+const FORBIDDEN_WIRE_KEYS = ["viewer", "owner", "visibility"] as const;
+
+export type MemorySurface = "search" | "fetch" | "related";
+
+/** Optional metric callbacks (closed enums only; no member/owner/ref label). Best-effort, wired at the composition root. */
+export interface MemoryReadHooks {
+  onViewerMissing?: (surface: MemorySurface, reason: "wire_viewer_rejected") => void;
+  onVisibilityRead?: (surface: MemorySurface, viewerKind: "member" | "none") => void;
+}
+
+/** `buildQueryContext` plus the memory metrics; a rejected wire viewer is counted, then rethrown. */
+export function buildObservedQueryContext(
+  surface: MemorySurface,
+  identity: ResolvedIdentityForQuery,
+  wire: WireQueryContext | undefined,
+  forSearch: boolean,
+  hooks: MemoryReadHooks,
+): QueryContext {
+  let ctx: QueryContext;
+  try {
+    ctx = buildQueryContext(identity, wire, forSearch);
+  } catch (cause) {
+    if (FORBIDDEN_WIRE_KEYS.some((k) => wire?.[k] !== undefined)) {
+      try {
+        hooks.onViewerMissing?.(surface, "wire_viewer_rejected");
+      } catch {
+        // telemetry is best-effort
+      }
+    }
+    throw cause;
+  }
+  try {
+    hooks.onVisibilityRead?.(surface, ctx.viewer == null ? "none" : "member");
+  } catch {
+    // telemetry is best-effort
+  }
+  return ctx;
 }
 
 /** The two fields a resolved caller identity supplies — the only source of `tenantId`/`accessLevel` for `buildQueryContext`. */
@@ -74,6 +117,12 @@ export interface ResolvedIdentityForQuery {
   tenantId: string;
   accessLevel: AccessLevel;
   scopes?: string[];
+  /** The authenticated member's id (`Principal.memberId`); becomes `QueryContext.viewer`. Absent = org-only reads. */
+  memberId?: string;
+  /** `Principal.memoryWrite`: the member key's write capability. Read only by the memory tool handlers. */
+  memoryWrite?: boolean;
+  /** `Principal.displayName`: the key's display name, the note author stamp. */
+  displayName?: string;
 }
 
 /**
@@ -164,6 +213,9 @@ function validateStrictScopes(scopes: readonly string[] | undefined): void {
  * function used to apply directly.
  */
 export function buildQueryContext(identity: ResolvedIdentityForQuery, wire: WireQueryContext | undefined, forSearch = true): QueryContext {
+  for (const key of FORBIDDEN_WIRE_KEYS) {
+    if (wire?.[key] !== undefined) throw invalidArgument(`query_context.${key} is not accepted: the viewer is resolved server-side`);
+  }
   // `knowhow_fetch`/`knowhow_related` document that they ignore scope_mode, so it is neither validated nor carried for them.
   const scopeMode = forSearch ? validateScopeMode(wire?.scope_mode) : undefined;
   const scopes = wire?.scopes ?? identity.scopes; // INV-S8: explicit replaces the credential default, never merged
@@ -171,6 +223,7 @@ export function buildQueryContext(identity: ResolvedIdentityForQuery, wire: Wire
   return {
     tenantId: identity.tenantId,
     accessLevel: identity.accessLevel,
+    viewer: identity.memberId !== undefined ? `user:${identity.memberId}` : null,
     scopes,
     ...(scopeMode !== undefined ? { scopeMode } : {}),
     asOf: wire?.as_of ?? new Date().toISOString(),

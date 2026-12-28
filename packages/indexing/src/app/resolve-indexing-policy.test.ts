@@ -21,4 +21,14 @@ describe("resolveIndexingPolicy", () => {
     expect(result.unresolved).toBe(false);
     expect(result.policy).toMatchObject({ llmEnrichment: false, layer2Enabled: false, layer4Enabled: false });
   });
+
+  it("counts the block at the caller: once for a forbidden source asked to enrich, never for an allowed source or an already-off policy", async () => {
+    const on = { llmEnrichment: true, layer2Enabled: true, layer4Enabled: true, layer2Requested: true, layer4Requested: true, resolvedFrom: { llmEnrichment: "tenant" as const, layer2Enabled: "tenant" as const, layer4Enabled: "tenant" as const } };
+    const off = { ...on, llmEnrichment: false, layer2Enabled: false, layer4Enabled: false };
+    const blocked: string[] = [];
+    await resolveIndexingPolicy({ resolve: async () => on }, { ...REQ, source: "agent-notes" }, (s) => blocked.push(s));
+    await resolveIndexingPolicy({ resolve: async () => on }, REQ, (s) => blocked.push(s));
+    await resolveIndexingPolicy({ resolve: async () => off }, { ...REQ, source: "conventions" }, (s) => blocked.push(s));
+    expect(blocked).toEqual(["agent-notes"]);
+  });
 });

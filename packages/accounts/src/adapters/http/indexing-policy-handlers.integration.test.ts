@@ -117,7 +117,6 @@ describe("indexing-policy routes — real Postgres round-trip", () => {
       await setupClient.query(readFileSync(path.join(MIGRATION_DIR, m), "utf-8"));
     }
     const tenantResolver: TenantResolver = { resolve: async () => ({ ok: true, dbTarget: null }) };
-    const layerConfig = { resolve: async () => ({ layer2Enabled: true, layer4Enabled: true }) };
     const admin = new PgContainerIndexingPolicyStore({ default: pool } as unknown as ConstructorParameters<typeof PgContainerIndexingPolicyStore>[0], tenantResolver);
     const auditLog = vi.fn();
     const resolveSession = { execute: async () => ({ ok: true as const, userId: "u1", tenantId, role, sessionId: "s1" }) };

@@ -8,8 +8,9 @@ import {
 } from "@knowhow/connectors-runtime";
 import { withTimeout } from "@knowhow/timeouts";
 
-import type { NoteInboxStatus, NotePusher, NoteSyncEvent } from "../../domain/ports.js";
-import { AGENT_NOTES_CONTAINER_REF, AGENT_NOTES_SOURCE, agentNotesScopesAllowed } from "../../domain/scope.js";
+import type { NoteVisibility } from "../../domain/types.js";
+import type { NoteInboxStatus, NotePendingUpserts, NotePusher, NoteSyncEvent } from "../../domain/ports.js";
+import { AGENT_NOTES_CONTAINER_REF, AGENT_NOTES_SOURCE, agentNotesScopesAllowed, agentNotesVisibilityAllowed } from "../../domain/scope.js";
 
 export const NOTES_REMOTE_TIMEOUT_MS = 5000;
 
@@ -18,16 +19,22 @@ export const agentNotesSourcedPushSource: SourcedPushSource = {
   source: AGENT_NOTES_SOURCE,
   containerRef: AGENT_NOTES_CONTAINER_REF,
   scopesAllowed: agentNotesScopesAllowed,
+  visibilityAllowed: agentNotesVisibilityAllowed,
 };
 
-export class RuntimeNotePusher implements NotePusher {
+export class RuntimeNotePusher implements NotePusher, NotePendingUpserts {
   constructor(
     // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
-    private readonly ingest: Pick<IngestSourcedPushEvent, "execute">,
+    private readonly ingest: Pick<IngestSourcedPushEvent, "execute" | "dropUpsertsForPrefix">,
     // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly now: () => Date = () => new Date(),
     private readonly timeoutMs: number = NOTES_REMOTE_TIMEOUT_MS,
   ) {}
+
+  /** The prefix is `<authorUuid>/`, matched literally by the store; the uuid comes from the authenticated caller. */
+  dropUpsertsForAuthor(tenantId: string, authorUuid: string, visibility?: NoteVisibility): Promise<number> {
+    return withTimeout(this.ingest.dropUpsertsForPrefix(tenantId, AGENT_NOTES_SOURCE, AGENT_NOTES_CONTAINER_REF, `${authorUuid}/`, visibility), this.timeoutMs, "agent-notes drop pending");
+  }
 
   async push(tenantId: string, event: NoteSyncEvent): Promise<void> {
     const call =
@@ -50,7 +57,15 @@ export class RuntimeNotePusher implements NotePusher {
                 metadata: {},
               },
             },
-            { scopes: event.scopes },
+            // The owner travels as an option (its own column), never in `metadata`, so a body or metadata cannot spoof it.
+            {
+              scopes: event.scopes,
+              visibility: event.visibility,
+              ownerSubject: event.ownerSubject,
+              ...(event.sharedBy !== undefined && { sharedBy: event.sharedBy }),
+              ...(event.sharedAt !== undefined && { sharedAt: event.sharedAt }),
+              ...(event.expiresAt !== undefined && { expiresAt: event.expiresAt }),
+            },
           );
     await withTimeout(call, this.timeoutMs, "agent-notes push");
   }

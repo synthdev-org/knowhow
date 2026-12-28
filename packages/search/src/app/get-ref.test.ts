@@ -55,6 +55,7 @@ describe("GetRef", () => {
 
     expect(result).toBe(chunkDetail);
     const expectedRequest: GetDetailRequest = {
+      viewer: null,
       tenantId: QUERY_CONTEXT.tenantId,
       ref: { type: "chunk", id: "c1" },
       accessLevel: QUERY_CONTEXT.accessLevel,
@@ -172,6 +173,7 @@ describe("GetRef", () => {
       expect(result).toBe(detail);
       expect(indexQuery.getAggregateDetail).toHaveBeenCalledWith({
         tenantId: QUERY_CONTEXT.tenantId,
+        viewer: null,
         ref: { type: "summary", id: UUID },
         accessLevel: QUERY_CONTEXT.accessLevel,
       });

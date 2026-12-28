@@ -18,6 +18,21 @@ import type { GetRelated, QueryContext, SearchOpts, SearchResult } from "@knowho
 import type { AccessLevel, IdentityResolver } from "@knowhow/identity";
 
 import type { DetailResult } from "../domain/detail-types.js";
+import type {
+  MemoryCaller,
+  MemoryDeniedReason,
+  MemoryForgetAck,
+  MemoryForgetAllAck,
+  MemoryListing,
+  MemoryNoteFields,
+  MemoryResult,
+  MemoryShareAck,
+  MemoryTool,
+  MemoryToolOutcome,
+  MemoryVisibility,
+  MemoryWriteAck,
+} from "../domain/memory-wire.js";
+import type { MemoryReadHooks } from "../domain/query-context.js";
 import type { ToonEncoderPort } from "../domain/toon-encoder.js";
 import type { FetchToolDeps } from "./fetch-tool.js";
 
@@ -76,6 +91,22 @@ export interface ProjectCatalogPort {
 
 /** Closed label set for `mcp_projects_resource_read_total{outcome}` (INV-X2). */
 export type ProjectsResourceOutcome = "ok" | "denied" | "unavailable";
+
+/**
+ * spec-shared-memory.md Phase 2 decision 11: the write edge into agent-notes/, as plain DTOs (rule 10). Implemented by an
+ * adapter at the composition root over agent-notes/app; this module imports nothing from agent-notes. The caller is built
+ * from the resolved principal only; no method takes an owner, viewer or tenant argument.
+ */
+export interface MemoryWritePort {
+  remember(caller: MemoryCaller, input: { key: string; fields: MemoryNoteFields; visibility?: MemoryVisibility; ttlDays?: number }): Promise<MemoryResult<MemoryWriteAck>>;
+  share(caller: MemoryCaller, input: { key: string }): Promise<MemoryResult<MemoryShareAck>>;
+  unshare(caller: MemoryCaller, input: { key: string }): Promise<MemoryResult<MemoryShareAck>>;
+  forget(caller: MemoryCaller, input: { key: string }): Promise<MemoryResult<MemoryForgetAck>>;
+  /** Every note the caller owns, never anyone else's; the caller is the only input. */
+  forgetAll(caller: MemoryCaller, input: { confirm: true }): Promise<MemoryResult<MemoryForgetAllAck>>;
+  /** The caller's own namespace only. */
+  list(caller: MemoryCaller, input: { limit?: number; cursor?: string }): Promise<MemoryResult<MemoryListing>>;
+}
 
 export interface McpServerDeps {
   search: SearchQueryPort;
@@ -177,6 +208,18 @@ export interface McpServerDeps {
   onProjectsResourceRead?: (outcome: ProjectsResourceOutcome, reason?: string) => void;
   /** A strict-mode request rejected at the wire (too many scopes, malformed tag) before reaching search/. Feeds `search_strict_scope_total{outcome=rejected_invalid}`. */
   onStrictScopeRejected?: () => void;
+  /** Feeds `memory_viewer_missing_total{surface,reason}`; fires when a wire viewer/owner/visibility is rejected. */
+  onViewerMissing?: MemoryReadHooks["onViewerMissing"];
+  /** Feeds `memory_visibility_reads_total{surface,viewer_kind}`; one call per read tool request that built a context. */
+  onVisibilityRead?: MemoryReadHooks["onVisibilityRead"];
   /** Phase 3: audit trail, one info record per read (subject, outcome, result count; never names or tags). */
   auditLog?: (event: "projects_resource_read", fields: { subject: string; outcome: ProjectsResourceOutcome; count: number }) => void;
+  /** Phase 2: absent = the four memory tools are not registered. */
+  memoryWrite?: MemoryWritePort;
+  /** Feeds `mcp_memory_tool_calls_total{tool,outcome,denied_reason}`; one call per memory tool call. */
+  onMemoryToolCall?: (tool: MemoryTool, outcome: MemoryToolOutcome, deniedReason?: MemoryDeniedReason) => void;
+  /** Feeds `mcp_memory_tool_duration_seconds{tool,outcome}`. */
+  onMemoryToolDuration?: (tool: MemoryTool, seconds: number, outcome: MemoryToolOutcome) => void;
+  /** Structured log sink for memory tool denials and failures (ids only, never note text or key material). */
+  memoryLog?: (level: "warn" | "error", event: string, fields: Record<string, unknown>) => void;
 }

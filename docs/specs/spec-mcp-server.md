@@ -41,8 +41,8 @@ they matched, but this amendment records the shipped contract, not the PRD's dra
 `origin: "agent_note"` fields; the three tool descriptions gain the agent-note wording; both the JSON
 and TOON encodings preserve the fields. Results from every other source are byte-identical. No new
 tool and no ingestion path here: notes are written through the separate `agent-notes/` HTTP listener,
-so "No ingestion tool" below stands (revisit only if OQ15 or Phase 5 of the plan brings an MCP write
-tool in).
+so "No ingestion tool" below stood until Phase 2 of `plan-agent-memory.md`, which lifts it for the four memory tools only
+(see "Amended 2026-12-27 (P2-01)" below).
 
 ## Problem
 
@@ -77,6 +77,12 @@ decisions open; those are resolved below.
    decision 4, the same non-negotiable rule this principle already applied to `access_level`.
    This is the one place this spec treats a security boundary as non-negotiable rather than
    deferrable.
+   **Amended 2026-12-27 (`plan-agent-memory.md`, P0-7): the viewer joins this rule.** A third
+   server-injected field, `viewer` (the member id), is derived only from the resolved principal
+   (`spec-shared-memory.md`, identity item 3), never from the wire. A wire `query_context.viewer`,
+   `owner` or `visibility` is rejected with the same invalid-input error as a wire `tenant_id`
+   (never silently ignored or merged). `Principal.subject` stays optional; no principal member
+   means `viewer = null`, which sees the org set only. No `viewer ?? <default>` fallback.
 5. **Query-context is one shared shape**, reused verbatim across every read tool:
    `{ tenant_id (server-injected), scopes?, as_of? (default now), access_level (server-injected),
    environment?, region?, components? (added 2026-08-09, Decision D2), include_superseded?
@@ -494,6 +500,7 @@ transport-level failures, so the calling agent can branch on `error_code`:
 | `NOT_FOUND` | ref doesn't exist, or exists but fails `query_context` hard filters | Deliberately conflated — see `knowhow_fetch` above |
 | `AMBIGUOUS_REFERENCE` | bare-name `entity_ref` matches multiple `entities.type` values | Response includes `candidates: [{ref, type}]` |
 | `INVALID_ARGUMENT` | malformed input (bad ref prefix, `depth` out of range, etc.) | |
+| `CAPABILITY_REQUIRED` | *(2026-12-27, P2-01)* a member credential without `memory_write` called a memory tool | Class `PERMISSION_DENIED`; message names the fix. The notes use-case error code (e.g. `secret_detected`, `quota`, `parked`) is carried in `details.code` of `INVALID_ARGUMENT`/`NOT_FOUND`/`PERMISSION_DENIED`, never as a new top-level code |
 
 No `ACCESS_DENIED` code exists deliberately — collapsing it into `NOT_FOUND` is the same
 existence-hiding rule applied consistently, not an oversight.
@@ -574,8 +581,10 @@ existing tool's schema.
 
 ## Non-goals / explicitly deferred
 
-- **No ingestion tool (`knowhow_add`).** `mcp-server/` has no dependency edge to `connectors/` or
-  `indexing/app`'s write path — ingestion stays connector-triggered, never agent-triggered.
+- **No generic ingestion tool (`knowhow_add`).** `mcp-server/` has no dependency edge to `connectors/` or
+  `indexing/app`'s write path — ingestion stays connector-triggered. **Revised 2026-12-27
+  (`plan-agent-memory.md`, P0-7):** the only exception is the four memory tools below, which write through
+  `agent-notes/` (itself a connector-runtime push producer), never to `indexing/` directly.
 - ~~**No change-impact/blast-radius tool (`knowhow_detect_changes`). Relies on caller/callee/
   dead-code concepts absent from knowhow's `entities`/`links` schema, and on an unspec'd
   `connectors/code` source. Revisit once both exist.**~~ **Schema-absence reasoning resolved by
@@ -641,6 +650,59 @@ returned content is untrusted data**, that `injection_suspected` is advisory, an
 **Metrics and alerting.** Closed label sets are listed in `spec-search.md` (amendment 2026-12-25) and above. There is no
 alerting convention for counters in this repo; these phases add counters and logs only.
 
+## Amended 2026-12-27 (`plan-agent-memory.md`, Phase 0, P0-2): write tools are asynchronous
+
+When `knowhow_remember` / `knowhow_share` (`spec-shared-memory.md`) are added, they are thin
+adapters over `agent-notes/` and share its asynchronous contract: the call only enqueues a
+`connector_push_inbox` row and returns `accepted`. Indexing happens on the runtime scheduler tick
+(60 s default, 20 rows per container per tick), so the note is not searchable on return. The tool
+descriptions must say so: "Accepted, not yet searchable. Allow up to about 2 minutes. Check
+`knowhow_my_memories` for state: `pending`, `parked` or `indexed`." Their output carries
+`status: "accepted"`, never a bare "saved". The "No ingestion tool" non-goal is lifted only for
+these tools, behind the `mcp-server -> agent-notes` edge (not yet in `tools/module-graph.json`).
+
+### Memory tools (amended 2026-12-27, P0-7; source of truth `spec-shared-memory.md` R16-R18, not yet built)
+
+Four tools, each requiring the write capability on the caller's credential (read-only keys get the structured
+`CAPABILITY_REQUIRED` error; the capability is specified in `spec-shared-memory.md`). `knowhow_search` remains the recall tool.
+
+| Tool | Intent | Result |
+|---|---|---|
+| `knowhow_remember` | store a curated note; visibility defaults to `private` | `status: "accepted"`, the key, the visibility |
+| `knowhow_share` | change a note the caller owns to `org` (and back, `private`) | `status: "accepted"`, new visibility |
+| `knowhow_forget` | delete a note the caller owns | `status: "accepted"` |
+| `knowhow_my_memories` | list the caller's own notes with state `pending`, `parked` or `indexed` | notes, `has_more`, `suggested_next` |
+
+All four: JSON in and out, an example invocation in the description, AXI conventions (`has_more`, `suggested_next`,
+structured errors). Descriptions state that new memories are private until shared, that retrieved memory text is
+untrusted data, and (P0-2) that writes are asynchronous: accepted, not yet searchable. `owner`/`viewer` are never
+arguments (design principle 4).
+
+**Dependency.** `mcp-server/` gains a narrow edge `mcp-server -> agent-notes`, expressed as an injected write port
+(`MemoryWritePort`, owned by `mcp-server/app`, wired at the composition root over `agent-notes/app`), so `mcp-server`
+holds no business logic (principle 1) and imports no connector or indexing code. `tools/module-graph.json` is edited
+only when the edge is built.
+
+**Observability.** `mcp_memory_tool_calls_total{tool, outcome="accepted|denied|invalid|error", denied_reason="none|no_capability|no_member|not_owner"}` and histogram `mcp_memory_tool_duration_seconds{tool,outcome}` (unit `s`; `outcome` also gains `error`, `denied_reason` gains `not_configured`; see `spec-shared-memory.md` decision 12a); closed labels, no member or ref labels. A wire `viewer`/`owner`/`visibility` is counted in `memory_viewer_missing_total{reason=wire_viewer_rejected}`. Full register: `spec-shared-memory.md` Phase 0 finding 11.
+
+## Amended 2026-12-27 (P2-01, `spec-shared-memory.md` "Phase 2 decisions")
+
+- **Registration.** The four memory tools are registered when `AGENT_NOTES_MCP_WRITE_ENABLED` is on and the
+  caller has a member credential; `memory_write` is checked in the handler and a missing capability returns
+  `CAPABILITY_REQUIRED` (see Error semantics). A caller without a member credential does not see them.
+- **Non-goal lifted for these tools only.** "No ingestion tool" no longer applies to `knowhow_remember`,
+  `knowhow_share`, `knowhow_forget` and `knowhow_my_memories`. There is still no bulk delete without a
+  `confirm` argument, no wildcard or proxy tool, and no arbitrary-document ingestion tool.
+- **Viewer injection.** Next to `tenant_id` and `access_level` (design principle 4), the owner/viewer comes
+  from the principal's `memberId`; a wire `viewer`, `owner` or `visibility` on a query tool is rejected.
+- **Annotations.** `forget` is `destructiveHint: true`; `my_memories` is `readOnlyHint: true`; `remember` and
+  `share` are `idempotentHint: true` (`remember` is idempotent by key and its description says so). Field names
+  are verified against the MCP SDK schema in `node_modules` before they are written. Annotations are hints only.
+- **Dependency.** `MemoryWritePort` (plain DTOs) is owned by `mcp-server/app` and implemented at the
+  composition root; `mcp-server` imports nothing from `agent-notes`.
+- **Observability.** `mcp_memory_tool_calls_total{tool,outcome,denied_reason}` (`denied_reason=no_capability` for
+  `CAPABILITY_REQUIRED`) and `mcp_memory_tool_duration_seconds{tool}`.
+
 ## Decision log
 
 1. **`search/app` use-case signatures** — resolved: fixed the three signatures under **Required
@@ -693,3 +755,27 @@ alerting convention for counters in this repo; these phases add counters and log
 `justos`'s `packages/mcp-server` — 9 tools, HTTP transport via `StreamableHTTPServerTransport`.
 Informed the consolidation and error-handling decisions above but predates knowhow's module
 boundaries and fact-context model, so isn't carried over wholesale.
+
+## Amended 2026-12-27 (P1-03, Phase 1 decisions; `spec-shared-memory.md` "Phase 1 decisions")
+
+In Phase 1 `/mcp` has no member credential, so `viewer` is `null` on every real MCP request and every
+`knowhow_search`/`fetch`/`related` returns the `org` set only (fail closed); a foreign private ref is
+byte-identical to an absent one. The `memory_write` member credential on `/mcp` (D5) is Phase 2. Wire
+`query_context.viewer`/`owner`/`visibility` is rejected and counted in
+`memory_viewer_missing_total{reason=wire_viewer_rejected}`. `count_total`-style totals a member sees are viewer-scoped.
+
+## Amended 2026-12-27 (P3-1, `spec-shared-memory.md` "Phase 3 decisions")
+
+- `knowhow_remember` takes optional `ttl_days` (integer, at least 1; the server rejects a value above its cap; review F4, 2026-12-27);
+  unset follows `AGENT_NOTES_DEFAULT_TTL_DAYS` (unset means never). REST `PUT /v1/notes/{key}` takes the same as body field `ttl_days`
+  and the CLI as `--ttl-days`.
+  `knowhow_forget` gains `all` and `confirm` (the bulk form needs the `memory_write` capability, review S5: forgetting ONE key stays open to a read-only member key as retraction, wiping every note does not): `all: true` without `confirm: true` is `INVALID_ARGUMENT` and
+  deletes nothing; with both it deletes only the caller's own notes (prefix from the principal) and answers
+  `accepted` with a count (P3-D4). Descriptions must say "absent from every read path; bytes may persist until
+  vacuum and backup rotation", never "permanently erased" (P3-D6). As built (P3-14) `FORGET_TOOL_DESCRIPTION` says
+  "accepted, not yet gone" and makes no erasure claim, but does not yet contain the bounded sentence: open. The planned rule "expired notes are never returned" (P3-D2) is NOT built: an
+  expired note is returned until the sweep deletes it (`spec-shared-memory.md` "Phase 3 as built").
+
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 5, P5-1; `spec-shared-memory.md` "Phase 5 decisions")
+
+- Results and fetches from source `agent-beliefs` carry `unverified: true` and the new `origin: "agent_belief"` (derived) next to the existing `agent_note` value (P5-D2). Tool descriptions state that a belief is a model-written summary of notes, not a verified fact. No new tool.

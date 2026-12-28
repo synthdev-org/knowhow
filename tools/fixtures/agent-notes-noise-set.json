@@ -1,0 +1,41 @@
+{
+  "notes": [
+    {"id": "retry-a", "text": "Payments service retries failed charges three times with exponential backoff starting at 200ms."},
+    {"id": "retry-b", "text": "Charge failures in the payments service are retried 3 times; backoff is exponential from 200ms."},
+    {"id": "retry-c", "text": "Remember: payments charge retry policy is exponential backoff, 200ms base, three attempts."},
+    {"id": "deploy-a", "text": "Production deploys run through the release pipeline and need a green staging smoke test first."},
+    {"id": "deploy-b", "text": "Before a production deploy the staging smoke test must be green; the release pipeline enforces it."},
+    {"id": "deploy-c", "text": "Release pipeline blocks production deploys unless the staging smoke test passed."},
+    {"id": "cache-a", "text": "Session cache entries in redis expire after 30 minutes of inactivity."},
+    {"id": "cache-b", "text": "Redis session cache TTL is 30 minutes idle time."},
+    {"id": "page-old", "text": "Search results page size is 20 items by default."},
+    {"id": "page-new", "text": "Search results page size default changed: it is now 50 items by default."},
+    {"id": "lock-old", "text": "Migration lock timeout is 5 seconds before the migrate command gives up."},
+    {"id": "lock-new", "text": "Migration lock timeout was raised: the migrate command now waits 30 seconds for the lock."},
+    {"id": "log-a", "text": "Structured logs use JSON lines with a request id field on every entry."},
+    {"id": "queue-a", "text": "The webhook inbox is drained by a scheduler every minute, parked events need manual redelivery."},
+    {"id": "auth-a", "text": "API keys are hashed with sha256 before storage and shown to the user once."},
+    {"id": "emb-a", "text": "Embeddings use a 384 dimension local model, vectors are stored in pgvector."},
+    {"id": "ttl-a", "text": "Agent notes expire after the tenant default ttl unless the author sets one."},
+    {"id": "rls-a", "text": "Every tenant table has row level security keyed on the tenant id setting."}
+  ],
+  "duplicateClusters": [
+    {"id": "retry", "notes": ["retry-a", "retry-b", "retry-c"]},
+    {"id": "deploy", "notes": ["deploy-a", "deploy-b", "deploy-c"]},
+    {"id": "cache", "notes": ["cache-a", "cache-b"]}
+  ],
+  "conflicts": [
+    {"notes": ["page-old", "page-new"], "newer": "page-new"},
+    {"notes": ["lock-old", "lock-new"], "newer": "lock-new"}
+  ],
+  "questions": [
+    {"q": "how many times are payments charges retried and with what backoff", "answer": ["retry-a", "retry-b", "retry-c"]},
+    {"q": "what must pass before a production deploy", "answer": ["deploy-a", "deploy-b", "deploy-c"]},
+    {"q": "how long does a redis session cache entry live", "answer": ["cache-a", "cache-b"]},
+    {"q": "what is the default search results page size", "answer": ["page-new"]},
+    {"q": "how long does the migrate command wait for the lock", "answer": ["lock-new"]},
+    {"q": "what format are the structured logs", "answer": ["log-a"]},
+    {"q": "how are API keys stored", "answer": ["auth-a"]},
+    {"q": "what embedding dimension and where are vectors stored", "answer": ["emb-a"]}
+  ]
+}

@@ -19,6 +19,7 @@ export class ListLinks {
     return this.deps.indexQuery.listLinks({
       tenantId: queryContext.tenantId,
       accessLevel: queryContext.accessLevel,
+      viewer: queryContext.viewer ?? null,
       asOf: queryContext.asOf,
       updatedSince: listOpts.updatedSince,
       limit: listOpts.limit,

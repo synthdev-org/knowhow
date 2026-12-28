@@ -11,17 +11,25 @@ export interface NotesAuthenticator {
   authenticate(token: string): Promise<NotesAuthResult>;
 }
 
-const USER_SUBJECT = /^user:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export class AgentKeyAuthenticator implements NotesAuthenticator {
-  constructor(private readonly resolver: Pick<AgentKeyResolver, "resolve">) {}
+  constructor(
+    private readonly resolver: Pick<AgentKeyResolver, "resolve">,
+    /** Fired when a valid agent key resolves without a valid memberId (the alertable viewer-resolution failure). */
+    private readonly onMemberIdMissing?: () => void,
+  ) {}
 
   async authenticate(token: string): Promise<NotesAuthResult> {
     const resolved = await this.resolver.resolve({ kind: "agent_note_key", token });
     if (!resolved.ok) return { ok: false, reason: resolved.reason };
-    const uuid = USER_SUBJECT.exec(resolved.principal.subject)?.[1];
-    // A subject we cannot attribute is never accepted as an author (R8).
-    if (!uuid) return { ok: false, reason: "unauthenticated" };
+    // Author comes from the resolver-set memberId, never parsed from the subject (shared-memory finding 3);
+    // a principal without a valid one is never accepted as an author (R8), fail closed.
+    const uuid = resolved.principal.memberId;
+    if (!uuid || !UUID.test(uuid)) {
+      this.onMemberIdMissing?.();
+      return { ok: false, reason: "unauthenticated" };
+    }
     return { ok: true, tenantId: resolved.principal.tenantId, authorUuid: uuid, displayName: resolved.displayName };
   }
 }

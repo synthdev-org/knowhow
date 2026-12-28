@@ -19,6 +19,7 @@ export class ListEntities {
     return this.deps.indexQuery.listEntities({
       tenantId: queryContext.tenantId,
       accessLevel: queryContext.accessLevel,
+      viewer: queryContext.viewer ?? null,
       asOf: queryContext.asOf,
       updatedSince: listOpts.updatedSince,
       limit: listOpts.limit,

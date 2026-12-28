@@ -34,12 +34,11 @@ import {
   TriggerFullSync,
   type Connector,
   type ConnectorInstanceConfig,
-  type ConnectorRegistry,
 } from "@knowhow/connectors-runtime";
 import type { Embedder } from "@knowhow/embedding";
 import type { AnswerSynthesizer } from "@knowhow/enrichment";
 import { LlmEnricher } from "@knowhow/enrichment";
-import { AgeGraphStore, DefaultChunker, DocumentIngestService, PgContainerIndexingPolicyStore, PgIndexQuery, PgDocumentStore, PgEnrichmentLayerConfigStore } from "@knowhow/indexing";
+import { AgeGraphStore, DefaultChunker, DocumentIngestService, PgContainerIndexingPolicyStore, PgIndexQuery, PgDocumentStore } from "@knowhow/indexing";
 import { InstrumentedChatModel, LmStudioChatModel } from "@knowhow/llm-provider";
 import { PgUsageRecorder, RecordUsage } from "@knowhow/llm-usage";
 import { QueryPlanner, RankingPolicy, Search, SynthesizeAnswer } from "@knowhow/search";
@@ -142,7 +141,6 @@ describe("M22 container indexing policy — a flagged container's full sync neve
       trace.getTracer("m22-e2e"),
       metrics.getMeter("m22-e2e"),
     );
-    const layerStore = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
     policyStore = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
 
     const graphStore = new AgeGraphStore({ default: pool }, tenantResolver);

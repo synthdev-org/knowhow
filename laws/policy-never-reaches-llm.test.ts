@@ -26,7 +26,9 @@ import { ReindexDocument } from "../packages/indexing/src/app/reindex-document.t
 const TENANT = "11111111-1111-1111-1111-111111111111";
 const CONTAINERS = ["c1", "c2"] as const;
 const DOCS = ["d1", "d2", "d3"] as const;
-const SOURCES = ["confluence", "slack", "github", "code"] as const;
+const SOURCES = ["confluence", "slack", "github", "code", "agent-notes", "agent-beliefs", "conventions"] as const;
+// Hard-override sources: an independent oracle, deliberately NOT imported; enrichment-guard-pins.test.ts asserts it equals LLM_FORBIDDEN_SOURCE_LIST.
+const FORBIDDEN_SOURCES: ReadonlySet<string> = new Set(["agent-notes", "agent-beliefs", "conventions"]);
 const TRI = ["true", "false", "inherit"] as const;
 const CODE_ANALYSIS: CodeFileAnalysis = {
   units: [{ content: "function foo() {}", symbol: { kind: "function", name: "foo", qualifiedName: "acme/repo:main:src/a.ts#foo", localCalls: [] } }],
@@ -130,6 +132,7 @@ class PolicyNeverReachesLlmLaw extends Law {
   }
 
   private modelAllows(containerKey: string | undefined, source: string): boolean {
+    if (FORBIDDEN_SOURCES.has(source)) return false;
     if (this.resolverDown) return false;
     const container = containerKey === undefined ? undefined : this.container[containerKey];
     if (containerKey !== undefined && source === "code") {
@@ -203,6 +206,7 @@ class PolicyNeverReachesLlmLaw extends Law {
             metadata: isCode ? { language: "typescript", path: "src/a.ts", repo: "acme/repo", branch: "main" } : {},
             contextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" },
             ...(containerKey !== undefined ? { containerKey } : {}),
+            ...(source === "agent-notes" || source === "agent-beliefs" ? { visibility: "org" as const } : {}),
           };
           this.llmCalls = 0;
           this.graphUpserts = 0;

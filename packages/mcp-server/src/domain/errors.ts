@@ -1,6 +1,6 @@
 // Structured MCP tool errors (spec-mcp-server.md "Error semantics";
 // docs/plans/plan-phase-4.md "F. mcp-server — tools, resources, identifiers,
-// errors, JSON"). Exactly three codes exist, no more:
+// errors, JSON"). Exactly four codes exist, no more:
 //
 //   NOT_FOUND           — ref absent OR present-but-hard-filtered (a
 //                          confidential document's mere EXISTENCE must not
@@ -8,6 +8,13 @@
 //   AMBIGUOUS_REFERENCE — a bare-name entity match resolved to >1 candidate.
 //   INVALID_ARGUMENT    — bad ref prefix, depth/limit out of range, a
 //                          malformed cursor.
+//   CAPABILITY_REQUIRED — a member credential lacks `memory_write` (or is not
+//                          a member / not the note's owner) on a memory tool
+//                          (spec-shared-memory.md Phase 2 decision 2). The
+//                          notes use-case codes (possible_secret,
+//                          limit_reached, unavailable, inbox_backlog) are NOT
+//                          codes: they ride in `details.code` of one of the
+//                          codes above.
 //
 // There is deliberately NO `ACCESS_DENIED` anywhere in this module — that is
 // normative, not an oversight (see domain/auth-error.ts for the SEPARATE,
@@ -20,8 +27,10 @@
 // `TimeoutError`) is NOT one of these three codes and is deliberately left
 // to propagate past this module's handlers — genuine backend unavailability
 // is a transport-level failure, not a fourth structured tool-error code
-// (spec-mcp-server.md's error table is closed; nothing here widens it).
-export type ToolErrorCode = "NOT_FOUND" | "AMBIGUOUS_REFERENCE" | "INVALID_ARGUMENT";
+// (spec-mcp-server.md's error table is closed at four codes).
+export type ToolErrorCode = "NOT_FOUND" | "AMBIGUOUS_REFERENCE" | "INVALID_ARGUMENT" | "CAPABILITY_REQUIRED";
+
+export type CapabilityDeniedReason = "no_capability" | "no_member" | "not_owner" | "not_configured";
 
 export class McpToolError extends Error {
   constructor(
@@ -40,6 +49,21 @@ export function notFound(message = "not found"): McpToolError {
 
 export function invalidArgument(message: string): McpToolError {
   return new McpToolError("INVALID_ARGUMENT", message);
+}
+
+export function capabilityRequired(deniedReason: CapabilityDeniedReason, message: string): McpToolError {
+  return new McpToolError("CAPABILITY_REQUIRED", message, { denied_reason: deniedReason });
+}
+
+// A notes use-case failure carried as `details.code` under an existing code
+// (e.g. possible_secret, limit_reached, unavailable, inbox_backlog).
+export function notesFailure(
+  code: "INVALID_ARGUMENT" | "NOT_FOUND",
+  noteCode: string,
+  message: string,
+  extra: Record<string, unknown> = {},
+): McpToolError {
+  return new McpToolError(code, message, { code: noteCode, ...extra });
 }
 
 export function ambiguousReference(

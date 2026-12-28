@@ -20,7 +20,19 @@ import type { TenantResolver } from "@knowhow/tenancy";
 import type { GraphNode } from "../../domain/dtos.js";
 import type { GraphStore } from "../../domain/ports.js";
 import type { TenantPoolMap } from "./pg-pool.js";
-import { PgIndexQuery, SEARCH_CANDIDATES_ANN_SQL, SEARCH_CANDIDATES_SQL } from "./pg-index-query.js";
+import {
+  LEXICAL_CANDIDATES_SQL,
+  LIST_DOCUMENTS_SQL,
+  PgIndexQuery,
+  RELATED_ENTITIES_FOR_SQL,
+  SEARCH_CANDIDATES_ANN_SQL,
+  SEARCH_CANDIDATES_SQL,
+  SELECT_CHUNK_DETAIL_SQL,
+  SELECT_DOCUMENT_DETAIL_SQL,
+  SELECT_PROPOSITION_DETAIL_SQL,
+  SELECT_SUMMARY_MEMBER_CHUNKS_SQL,
+} from "./pg-index-query.js";
+import { VIEWER_FILTER_SQL, viewerFilterSql } from "./viewer-filter.js";
 
 function poisonedPools(): TenantPoolMap {
   return {
@@ -61,7 +73,7 @@ describe("PgIndexQuery.relatedEntitiesFor — empty-refs short-circuit (never to
 
   it("returns {} without acquiring a connection when refs is empty", async () => {
     await expect(
-      indexQuery.relatedEntitiesFor({ tenantId: TENANT_ID, refs: [], accessLevel: "public" }),
+      indexQuery.relatedEntitiesFor({ viewer: null, tenantId: TENANT_ID, refs: [], accessLevel: "public" }),
     ).resolves.toEqual({});
   });
 });
@@ -77,6 +89,7 @@ describe("PgIndexQuery.neighbors — depth-1-relational vs. depth>1-delegates-to
     // is asserted never touched at all.
     await expect(
       indexQuery.neighbors({
+        viewer: null,
         tenantId: TENANT_ID,
         entityID: "e1",
         depth: 1,
@@ -99,6 +112,7 @@ describe("PgIndexQuery.neighbors — depth-1-relational vs. depth>1-delegates-to
     const indexQuery = new PgIndexQuery(poisonedPools(), poisonedTenantResolver(), graphStore);
 
     const result = await indexQuery.neighbors({
+      viewer: null,
       tenantId: TENANT_ID,
       entityID: "e1",
       depth: 2,
@@ -149,6 +163,7 @@ describe("PgIndexQuery.searchCandidates — source_type selection short-circuit"
 
     await expect(
       indexQuery.searchCandidates({
+        viewer: null,
         tenantId: TENANT_ID,
         vector: [0, 0, 0],
         queryText: "",
@@ -176,6 +191,7 @@ describe("PgIndexQuery.searchCandidates — source_type selection short-circuit"
 
     await expect(
       indexQuery.searchCandidates({
+        viewer: null,
         tenantId: TENANT_ID,
         vector: [0, 0, 0],
         queryText: "",
@@ -238,6 +254,7 @@ describe("PgIndexQuery.searchCandidates — lexical arm short-circuits (never is
   function request(queryText: string, sourceTypes: Array<"chunk" | "proposition" | "summary" | "community"> = ["chunk", "proposition"]) {
     return {
       tenantId: TENANT_ID,
+      viewer: null,
       vector: [0, 0, 0],
       queryText,
       sourceTypes,
@@ -382,6 +399,7 @@ describe("PgIndexQuery.searchCandidates — hnsw.ef_search (plan-workstream-5.md
   const okTenantResolver: TenantResolver = { resolve: async () => ({ ok: true, dbTarget: null }) };
   const req = {
     tenantId: TENANT_ID,
+    viewer: null,
     vector: [0, 0, 0],
     queryText: "",
     sourceTypes: ["chunk" as const],
@@ -561,18 +579,20 @@ describe("PgIndexQuery document sensitivity gate (doc: fetch and listDocuments)"
       tenantId: TENANT_ID,
       ref: { type: "document", id: DOC_ID },
       accessLevel: "internal",
+      viewer: null,
       asOf: "2026-01-01T00:00:00Z",
     } as never);
     expect(detail).toBeNull();
     const call = gated(calls);
     expect(call.sql).toContain("ELSE 3");
     expect(call.sql).toContain("<= $3");
-    expect(call.params).toEqual([DOC_ID, TENANT_ID, 1]);
+    expect(call.params).toEqual([DOC_ID, TENANT_ID, 1, null]);
   });
 
   it("listDocuments applies the same gate with the rank as $5", async () => {
     const calls: Array<{ sql: string; params?: unknown[] }> = [];
     await recording(calls).listDocuments({
+      viewer: null,
       tenantId: TENANT_ID,
       accessLevel: "public",
       asOf: "2026-01-01T00:00:00Z",
@@ -640,6 +660,7 @@ describe("PgIndexQuery.searchCandidates — llmEnrichment stamp mapping (fail cl
 
   const request = {
     tenantId: TENANT_ID,
+    viewer: null,
     vector: [0, 0, 0],
     queryText: "",
     sourceTypes: ["chunk" as const],
@@ -709,14 +730,14 @@ describe("PgIndexQuery.searchCandidates — strict scope mode (plan-rag-gaps-202
   const run = async (opts: object, extra: object) => {
     const calls: Array<{ sql: string; params?: unknown[] }> = [];
     const q = new PgIndexQuery(recordingPools(calls), okTenantResolver, poisonedGraphStore(), true, opts);
-    await q.searchCandidates({ ...base, ...extra });
+    await q.searchCandidates({ viewer: null, ...base, ...extra });
     return calls.filter((c) => c.sql.includes("fact_context"));
   };
   const predicateCount = (sql: string) => sql.split("$12::text[] IS NULL").length - 1;
 
   it("binds the caller's tags as one text[] parameter and puts the predicate in each chunk and proposition arm, dense default", async () => {
     const [dense] = await run({}, { scopes: ["project:a", "x' OR 1=1 --", "%", "\\"], scopeMode: "strict" });
-    expect(dense!.params!.length).toBe(12);
+    expect(dense!.params!.length).toBe(13);
     expect(dense!.params![11]).toEqual(["project:a", "x' OR 1=1 --", "%", "\\"]);
     expect(predicateCount(dense!.sql)).toBe(3); // chunk + proposition filters, plus the summary arm's exclusion
     expect(dense!.sql).not.toContain("1=1");
@@ -764,7 +785,97 @@ describe("PgIndexQuery.searchCandidates — strict scope mode (plan-rag-gaps-202
 
   it("rejects strict mode with no scopes instead of running unscoped", async () => {
     const q = new PgIndexQuery(recordingPools([]), okTenantResolver, poisonedGraphStore(), true, {});
-    await expect(q.searchCandidates({ ...base, scopeMode: "strict" })).rejects.toThrow(/strict/);
-    await expect(q.searchCandidates({ ...base, scopeMode: "strict", scopes: [] })).rejects.toThrow(/strict/);
+    await expect(q.searchCandidates({ viewer: null, ...base, scopeMode: "strict" })).rejects.toThrow(/strict/);
+    await expect(q.searchCandidates({ viewer: null, ...base, scopeMode: "strict", scopes: [] })).rejects.toThrow(/strict/);
+  });
+});
+
+// spec-shared-memory.md R5/R8, findings 1 and 10: the viewer predicate is in every arm and detail statement, and is
+// never written in a form that could widen scope when the viewer is missing.
+describe("PgIndexQuery viewer predicate (SQL text pins)", () => {
+  const OWNED_STATEMENTS: Array<[string, string, number]> = [
+    ["dense arms", SEARCH_CANDIDATES_SQL, 2],
+    ["dense ANN arms", SEARCH_CANDIDATES_ANN_SQL, 2],
+    ["lexical arms", LEXICAL_CANDIDATES_SQL, 2],
+    ["chunk detail", SELECT_CHUNK_DETAIL_SQL, 1],
+    ["proposition detail", SELECT_PROPOSITION_DETAIL_SQL, 1],
+    ["document detail", SELECT_DOCUMENT_DETAIL_SQL, 1],
+    ["aggregate member chunks", SELECT_SUMMARY_MEMBER_CHUNKS_SQL, 1],
+    ["related entities", RELATED_ENTITIES_FOR_SQL, 1],
+    ["list documents", LIST_DOCUMENTS_SQL, 1],
+  ];
+
+  it("the shared predicate compares to the viewer and nothing else", () => {
+    expect(VIEWER_FILTER_SQL).toBe("((d.visibility = 'org' OR d.owner_subject = $13::text)\n    AND (d.expires_at IS NULL OR d.expires_at > now()))");
+  });
+
+  it.each(OWNED_STATEMENTS)("%s carry the viewer predicate", (_name, sql, times) => {
+    const predicates = sql.match(/\(\w+\.visibility = 'org' OR \w+\.owner_subject = \$\d+::text\)/g) ?? [];
+    expect(predicates).toHaveLength(times);
+  });
+
+  it("the search arms use the one shared constant, not a copy", () => {
+    expect(SEARCH_CANDIDATES_SQL.split(VIEWER_FILTER_SQL)).toHaveLength(3);
+    expect(LEXICAL_CANDIDATES_SQL.split(VIEWER_FILTER_SQL)).toHaveLength(3);
+  });
+
+  it.each(OWNED_STATEMENTS)("%s never test a viewer column with IS NULL, COALESCE or IS NOT DISTINCT FROM", (_name, sql) => {
+    const touching = sql.split("\n").filter((line) => /owner_subject|\.visibility/.test(line));
+    expect(touching.length).toBeGreaterThan(0);
+    for (const line of touching) expect(line).not.toMatch(/IS\s+(NOT\s+)?NULL|COALESCE|IS NOT DISTINCT FROM/i);
+  });
+
+  it("viewerFilterSql binds the given alias and parameter", () => {
+    expect(viewerFilterSql("x", "$4")).toBe("((x.visibility = 'org' OR x.owner_subject = $4::text)\n    AND (x.expires_at IS NULL OR x.expires_at > now()))");
+  });
+
+  describe("viewer is bound as a parameter on every read", () => {
+    const base = { tenantId: TENANT_ID, accessLevel: "public" as const, asOf: "2026-01-01T00:00:00Z" };
+    function recorder(rows: unknown[] = []) {
+      const calls: Array<{ sql: string; params?: unknown[] }> = [];
+      const pools = {
+        default: {
+          connect: async () => ({
+            query: async (sql: string, params?: unknown[]) => {
+              calls.push({ sql, params });
+              return { rows };
+            },
+            release: () => {},
+          }),
+        },
+      } as unknown as TenantPoolMap;
+      const q = new PgIndexQuery(pools, { resolve: async () => ({ ok: true as const, dbTarget: null }) } as TenantResolver, poisonedGraphStore());
+      return { q, calls };
+    }
+    const find = (calls: Array<{ sql: string; params?: unknown[] }>, needle: string) => calls.find((c) => c.sql.includes(needle))!;
+
+    it.each([["user:a"], [null]])("searchCandidates binds viewer %s as $13", async (viewer) => {
+      const { q, calls } = recorder();
+      await q.searchCandidates({ ...base, viewer, vector: [0, 0, 0], queryText: "", sourceTypes: ["chunk"], includeSuperseded: false, includeExpired: false, limit: 5 });
+      expect(find(calls, "base_score").params![12]).toBe(viewer);
+    });
+
+    it("getDetail binds the viewer for document, chunk and proposition", async () => {
+      const { q, calls } = recorder();
+      for (const type of ["document", "chunk", "proposition"] as const) {
+        await q.getDetail({ ...base, viewer: "user:a", ref: { type, id: "x" }, includeSuperseded: false, includeExpired: false });
+      }
+      expect(find(calls, "SELECT d.id, d.source").params).toEqual(["x", TENANT_ID, 0, "user:a"]);
+      expect(find(calls, "SELECT c.id, c.document_id").params).toEqual(["x", TENANT_ID, "user:a"]);
+      expect(find(calls, "SELECT p.id, p.chunk_id").params).toEqual(["x", TENANT_ID, "user:a"]);
+    });
+
+    it("a denied detail row is null, identical to an absent one", async () => {
+      const { q } = recorder([]);
+      await expect(q.getDetail({ ...base, viewer: null, ref: { type: "chunk", id: "x" }, includeSuperseded: false, includeExpired: false })).resolves.toBeNull();
+    });
+
+    it("relatedEntitiesFor and listDocuments bind the viewer", async () => {
+      const { q, calls } = recorder();
+      await q.relatedEntitiesFor({ ...base, viewer: "user:a", refs: [{ type: "chunk", id: "x" }] });
+      await q.listDocuments({ ...base, viewer: null, limit: 2 });
+      expect(find(calls, "unnest($2::uuid[]").params!.at(-1)).toBe("user:a");
+      expect(find(calls, "SELECT d.id, d.title").params!.at(-1)).toBeNull();
+    });
   });
 });

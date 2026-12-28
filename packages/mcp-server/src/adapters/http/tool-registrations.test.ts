@@ -30,7 +30,7 @@ import { context as otelContext, ROOT_CONTEXT, SpanStatusCode, trace as otelTrac
 import type { Context, ContextManager, Span } from "@opentelemetry/api";
 import { decode } from "@toon-format/toon";
 
-import { ambiguousReference, invalidArgument, notFound } from "../../domain/errors.js";
+import { ambiguousReference, capabilityRequired, invalidArgument, notesFailure, notFound } from "../../domain/errors.js";
 import type { ResolvedIdentityForQuery } from "../../domain/query-context.js";
 import type { McpServerDeps } from "../../app/ports.js";
 import { toonEncoder, ToonInputTooLargeError } from "../toon-encoding.js";
@@ -90,6 +90,29 @@ describe("toToolResult", () => {
     };
     expect(body.error_code).toBe("AMBIGUOUS_REFERENCE");
     expect(body.candidates).toEqual(candidates);
+  });
+
+  it.each(["json", "toon"] as const)("emits CAPABILITY_REQUIRED with denied_reason and notes details in %s", async (responseFormat) => {
+    const result = await toToolResult(
+      async () => {
+        throw capabilityRequired("no_capability", "memory_write required");
+      },
+      { responseFormat, toonEncodingEnabled: true },
+    );
+    expect(result.isError).toBe(true);
+    const body = (responseFormat === "toon" ? decode(result.content[0].text) : JSON.parse(result.content[0].text)) as Record<string, unknown>;
+    expect(body).toMatchObject({ error_code: "CAPABILITY_REQUIRED", denied_reason: "no_capability" });
+  });
+
+  it.each(["json", "toon"] as const)("emits a notes failure as details.code under INVALID_ARGUMENT in %s", async (responseFormat) => {
+    const result = await toToolResult(
+      async () => {
+        throw notesFailure("INVALID_ARGUMENT", "limit_reached", "too many");
+      },
+      { responseFormat, toonEncodingEnabled: true },
+    );
+    const body = (responseFormat === "toon" ? decode(result.content[0].text) : JSON.parse(result.content[0].text)) as Record<string, unknown>;
+    expect(body).toMatchObject({ error_code: "INVALID_ARGUMENT", code: "limit_reached" });
   });
 
   it("rethrows an error that is not an McpToolError, rather than swallowing it", async () => {
@@ -594,6 +617,25 @@ describe("registerTools", () => {
       expect(result.isError).toBe(true);
       const textContent = (result.content as Array<{ type: string; text?: string }>).find((block) => block.type === "text");
       expect(textContent?.text).toContain("Input validation error");
+    } finally {
+      await close();
+    }
+  });
+
+  it.each(["viewer", "owner", "visibility"])("does not silently strip query_context.%s: every tool rejects it", async (key) => {
+    const { client, close } = await connectedClient(baseDeps());
+    try {
+      const qc = { [key]: "user:x" };
+      const calls = [
+        { name: "knowhow_search", arguments: { query: "q", query_context: qc } },
+        { name: "knowhow_fetch", arguments: { ref: "chunk:00000000-0000-4000-8000-000000000001", query_context: qc } },
+        { name: "knowhow_related", arguments: { entity_ref: "e1", entity_type: "t", query_context: qc } },
+      ];
+      for (const call of calls) {
+        const result = await client.callTool(call);
+        expect(result.isError, call.name).toBe(true);
+        expect(JSON.stringify(result.content)).toContain("INVALID_ARGUMENT");
+      }
     } finally {
       await close();
     }

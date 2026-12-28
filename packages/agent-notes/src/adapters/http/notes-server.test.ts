@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_NOTES_LIMITS } from "../../app/config.js";
+import { ForgetAllNotes } from "../../app/forget-all-notes.js";
 import { ForgetNote } from "../../app/forget-note.js";
 import { GetNote } from "../../app/get-note.js";
 import { ListNotes } from "../../app/list-notes.js";
@@ -14,7 +15,7 @@ import { FakeNotes, ME, OTHER, TENANT } from "../../app/test-support.js";
 import { InvalidNoteCursorError } from "../../domain/ports.js";
 import type { NotesAuthResult } from "../identity/agent-key-authenticator.js";
 import { FailureLimiter } from "./failure-limiter.js";
-import type { NotesMetrics } from "./notes-metrics.js";
+import type { NotesMetrics } from "../../domain/notes-metrics.js";
 import { createNotesServer, EXPECTED_SEARCHABLE_WITHIN_S, type NotesServerOptions } from "./notes-server.js";
 import { TokenBucketRateLimiter } from "./rate-limiter.js";
 
@@ -28,7 +29,9 @@ const tokens: Record<string, NotesAuthResult> = {
 function metricsSpy() {
   const m = {
     accepted: vi.fn(), forgotten: vi.fn(), rejected: vi.fn(), rateLimited: vi.fn(), limitReached: vi.fn(), inboxBacklog: vi.fn(),
-    secretRejected: vi.fn(), pushError: vi.fn(), disputesWritten: vi.fn(), anchoredWritten: vi.fn(), tenantSeen: vi.fn(),
+    shared: vi.fn(), secretRejected: vi.fn(), pushError: vi.fn(), disputesWritten: vi.fn(), anchoredWritten: vi.fn(), tenantSeen: vi.fn(),
+    forgetAll: vi.fn(), expirySweepRun: vi.fn(), expirySweepDuration: vi.fn(), expired: vi.fn(),
+    forgetAllRequested: vi.fn(), forgetAllPendingDropped: vi.fn(), ttlApplied: vi.fn(), ttlFallback: vi.fn(), expiryTick: vi.fn(), expiryTickError: vi.fn(), expiryLastTick: vi.fn(), expiryDeferred: vi.fn(), expiryError: vi.fn(),
   };
   return m satisfies NotesMetrics;
 }
@@ -39,7 +42,7 @@ afterEach(async () => {
   closers = [];
 });
 
-async function start(opts: { fake?: FakeNotes; options?: NotesServerOptions; credential?: { capacity: number }; tenant?: { capacity: number }; failure?: { capacity: number }; now?: () => number } = {}) {
+async function start(opts: { fake?: FakeNotes; options?: NotesServerOptions; credential?: { capacity: number }; tenant?: { capacity: number }; failure?: { capacity: number }; now?: () => number} = {}) {
   const fake = opts.fake ?? new FakeNotes();
   const metrics = metricsSpy();
   const authenticate = vi.fn(async (token: string): Promise<NotesAuthResult> => tokens[token] ?? { ok: false, reason: "unauthenticated" });
@@ -47,7 +50,8 @@ async function start(opts: { fake?: FakeNotes; options?: NotesServerOptions; cre
   const deps = {
     authenticator: { authenticate },
     remember: new RememberNote({ pusher: fake, catalog: fake, inbox: fake }),
-    forget: new ForgetNote({ pusher: fake }),
+    forget: new ForgetNote({ pusher: fake, catalog: fake }),
+    forgetAll: new ForgetAllNotes({ pusher: fake, pending: fake, catalog: fake, inbox: fake, metrics }),
     getNote: new GetNote({ catalog: fake, inbox: fake }),
     listNotes: new ListNotes({ catalog: fake }),
     credentialLimiter: new TokenBucketRateLimiter({ capacity: opts.credential?.capacity ?? 100, refillPerSecond: 1 }, now),
@@ -75,14 +79,36 @@ describe("PUT /v1/notes/{key}", () => {
     const t = await start();
     const r = await t.call("PUT", "/v1/notes/payments/retry-policy", { body: note({ repo: "acme/pay", paths: ["src/a.ts"], disputes: [] }) });
     expect(r.status).toBe(202);
-    expect(r.json).toMatchObject({ status: "accepted", key: "payments/retry-policy", expected_searchable_within_s: EXPECTED_SEARCHABLE_WITHIN_S, visibility_floor: "internal" });
+    expect(r.json).toMatchObject({ status: "accepted", key: "payments/retry-policy", expected_searchable_within_s: EXPECTED_SEARCHABLE_WITHIN_S, visibility: "private", visibility_floor: "internal" });
     expect(r.json.next).toContain("knowhow-axi forget payments/retry-policy");
     expect(t.fake.pushed).toHaveLength(1);
     expect(t.fake.pushed[0]!.event).toMatchObject({ type: "upsert", sourceId: `${ME}/payments/retry-policy`, scopes: ["note:acme/pay"] });
-    expect(t.metrics.accepted).toHaveBeenCalledTimes(1);
+    expect(t.metrics.accepted).toHaveBeenCalledWith("private");
     expect(t.metrics.anchoredWritten).toHaveBeenCalledTimes(1);
     expect(t.metrics.disputesWritten).not.toHaveBeenCalled();
     expect(t.metrics.tenantSeen).toHaveBeenCalledWith(TENANT);
+  });
+
+  it("ttl_days in the body is a per-note lifetime, not a note field: it reaches RememberNote and a bad value is a 422", async () => {
+    const t = await start();
+    const ok = await t.call("PUT", "/v1/notes/life/ttl", { body: note({ ttl_days: 7 }) });
+    expect(ok.status).toBe(202);
+    expect(t.fake.pushed).toHaveLength(1);
+    expect(t.fake.pushed[0]!.event).toMatchObject({ expiresAt: expect.any(String) });
+    const bad = await t.call("PUT", "/v1/notes/life/bad", { body: note({ ttl_days: 0 }) });
+    expect(bad.status).toBe(422);
+    expect(t.fake.pushed).toHaveLength(1);
+  });
+
+  it("202 reports private and counts it as private; owner comes from the credential, not the body", async () => {
+    const t = await start();
+    const r = await t.call("PUT", "/v1/notes/k", { token: "knk_other", body: note() });
+    expect(r).toMatchObject({ status: 202, json: { visibility: "private" } });
+    expect(t.fake.pushed[0]!.event).toMatchObject({ visibility: "private", ownerSubject: `user:${OTHER}` });
+    expect(t.metrics.accepted).toHaveBeenCalledWith("private");
+    const spoof = await t.call("PUT", "/v1/notes/k2", { body: note({ visibility: "org" }) });
+    expect(spoof).toMatchObject({ status: 422, json: { error_code: "unknown_field", field: "visibility" } });
+    expect(t.fake.pushed).toHaveLength(1);
   });
 
   it("counts a dispute and decodes a percent-encoded key", async () => {
@@ -206,13 +232,82 @@ describe("PUT /v1/notes/{key}", () => {
   });
 });
 
+describe("DELETE /v1/notes?confirm=true (forget all)", () => {
+  it("202 queues deletes for the caller's own notes only; another member's and tenant's notes are untouched", async () => {
+    const t = await start();
+    t.fake.seed(TENANT, `${ME}/a`);
+    t.fake.seed(TENANT, `${ME}/b`);
+    t.fake.seed(TENANT, `${OTHER}/c`);
+    t.fake.seed("tenant-b", `${ME}/d`);
+    const r = await t.call("DELETE", "/v1/notes?confirm=true");
+    expect(r).toMatchObject({ status: 202, json: { status: "accepted", requested: 2, pending_dropped: 0 } });
+    expect(r.json.remaining).toBeUndefined();
+    expect(t.fake.pushed.map((p) => `${p.tenantId}|${(p.event as { sourceId: string }).sourceId}`).sort()).toEqual([`${TENANT}|${ME}/a`, `${TENANT}|${ME}/b`]);
+    expect(t.metrics.forgetAll).toHaveBeenCalledWith("ok", "user");
+  });
+
+  it("a second credential only reaches its own namespace (cross-credential isolation)", async () => {
+    const t = await start();
+    t.fake.seed(TENANT, `${ME}/a`);
+    t.fake.seed(TENANT, `${OTHER}/c`);
+    const r = await t.call("DELETE", "/v1/notes?confirm=true", { token: "knk_other" });
+    expect(r.json.requested).toBe(1);
+    expect(t.fake.pushed.map((p) => (p.event as { sourceId: string }).sourceId)).toEqual([`${OTHER}/c`]);
+  });
+
+  it.each(["", "?confirm=false", "?confirm=1", "?confirm=TRUE", "?confirm="])("400 confirm_required for %j, nothing touched", async (qs) => {
+    const t = await start();
+    t.fake.seed(TENANT, `${ME}/a`);
+    const r = await t.call("DELETE", `/v1/notes${qs}`);
+    expect(r).toMatchObject({ status: 400, json: { error_code: "confirm_required", field: "confirm", retryable: false } });
+    expect(t.fake.pushed).toHaveLength(0);
+    expect(t.fake.dropCalls).toHaveLength(0);
+    expect(t.metrics.forgetAll).toHaveBeenCalledWith("denied", "user");
+  });
+
+  it("reports remaining and a retry hint when the inbox guard stops the run", async () => {
+    const t = await start();
+    t.fake.seedMany(TENANT, ME, 3);
+    t.fake.pending.set(TENANT, DEFAULT_NOTES_LIMITS.inboxMax - 1);
+    const r = await t.call("DELETE", "/v1/notes?confirm=true");
+    expect(r).toMatchObject({ status: 202, json: { requested: 1, remaining: true } });
+    expect(r.json.retry_after_s).toBeGreaterThan(0);
+  });
+
+  it("503 unavailable when nothing could be queued", async () => {
+    const t = await start();
+    t.fake.failDrop = true;
+    const r = await t.call("DELETE", "/v1/notes?confirm=true");
+    expect(r).toMatchObject({ status: 503, json: { error_code: "unavailable", retryable: true } });
+  });
+
+  it("keeps the request order: an unauthenticated call is 401 and touches nothing; a blocked IP is refused before the key lookup", async () => {
+    const t = await start({ failure: { capacity: 1 } });
+    t.fake.seed(TENANT, `${ME}/a`);
+    expect((await t.call("DELETE", "/v1/notes?confirm=true", { token: "knk_bad" })).status).toBe(401);
+    const blocked = await t.call("DELETE", "/v1/notes?confirm=true", { token: GOOD });
+    expect(blocked.status).toBe(429);
+    expect(t.authenticate).toHaveBeenCalledTimes(1);
+    expect(t.fake.pushed).toHaveLength(0);
+  });
+
+  it("is rate limited per credential and per tenant like every other route", async () => {
+    const c = await start({ credential: { capacity: 1 } });
+    expect((await c.call("DELETE", "/v1/notes?confirm=true")).status).toBe(202);
+    expect((await c.call("DELETE", "/v1/notes?confirm=true")).status).toBe(429);
+    const t = await start({ tenant: { capacity: 1 } });
+    expect((await t.call("DELETE", "/v1/notes?confirm=true")).status).toBe(202);
+    expect((await t.call("DELETE", "/v1/notes?confirm=true", { token: "knk_other" })).status).toBe(429);
+  });
+});
+
 describe("DELETE, GET", () => {
   it("DELETE is 202 even for an absent key and only ever targets the caller's namespace", async () => {
     const t = await start();
     const r = await t.call("DELETE", "/v1/notes/payments/nope");
     expect(r).toMatchObject({ status: 202, json: { status: "accepted", key: "payments/nope" } });
     expect(t.fake.pushed[0]!.event).toEqual({ type: "delete", sourceId: `${ME}/payments/nope` });
-    expect(t.metrics.forgotten).toHaveBeenCalledTimes(1);
+    expect(t.metrics.forgotten).toHaveBeenCalledWith("unknown");
     const other = await t.call("DELETE", "/v1/notes/payments/nope", { token: "knk_other" });
     expect(other.status).toBe(202);
     expect(t.fake.pushed[1]!.event).toEqual({ type: "delete", sourceId: `${OTHER}/payments/nope` });
@@ -225,7 +320,7 @@ describe("DELETE, GET", () => {
     fake.parked.set(`${ME}/c`, "delivery_failed");
     fake.seed(TENANT, `${OTHER}/d`);
     const t = await start({ fake });
-    expect((await t.call("GET", "/v1/notes/a")).json).toEqual({ key: "a", state: "indexed", title: "Title A", updated_at: "2026-01-01T00:00:00Z" });
+    expect((await t.call("GET", "/v1/notes/a")).json).toEqual({ key: "a", state: "indexed", title: "Title A", updated_at: "2026-01-01T00:00:00Z", visibility: "org" });
     expect((await t.call("GET", "/v1/notes/b")).json).toEqual({ key: "b", state: "pending" });
     expect((await t.call("GET", "/v1/notes/c")).json).toEqual({ key: "c", state: "parked", reason: "delivery_failed" });
     const absent = await t.call("GET", "/v1/notes/d");
@@ -241,11 +336,28 @@ describe("DELETE, GET", () => {
     expect(mine.status).toBe(200);
     expect(mine.json).toMatchObject({ count_total: 5, count_mine: 3, cap_tenant: 5000, cap_author: 500, has_more: true, visibility_floor: "internal" });
     expect(mine.json.items).toHaveLength(2);
-    expect(mine.json.items[0]).toEqual({ id: expect.stringContaining(ME), key: expect.any(String), title: expect.any(String), author: ME, updated_at: expect.any(String) });
+    expect(mine.json.items[0]).toEqual({ id: expect.stringContaining(ME), key: expect.any(String), title: expect.any(String), author: ME, updated_at: expect.any(String), visibility: "org" });
     const next = await t.call("GET", `/v1/notes?limit=2&cursor=${mine.json.cursor}`);
     expect(next.json.items).toHaveLength(1);
     const team = await t.call("GET", "/v1/notes?scope=team&limit=100");
     expect(team.json.items).toHaveLength(5);
+  });
+
+  it("team list and count_total never include another member's private note; each item shows its visibility", async () => {
+    const fake = new FakeNotes();
+    fake.seed(TENANT, `${ME}/mine`, "mine", "2026-01-01T00:00:00Z", "private");
+    fake.seed(TENANT, `${OTHER}/hers`, "hers", "2026-01-02T00:00:00Z", "private");
+    fake.seed(TENANT, `${OTHER}/shared`, "shared", "2026-01-03T00:00:00Z", "org");
+    const t = await start({ fake });
+    const team = await t.call("GET", "/v1/notes?scope=team");
+    expect(team.json.count_total).toBe(2);
+    expect(team.json.items.map((i: { id: string; visibility: string }) => [i.id, i.visibility])).toEqual([[`${OTHER}/shared`, "org"], [`${ME}/mine`, "private"]]);
+    expect(await t.call("GET", `/v1/notes/${"hers"}`)).toMatchObject({ json: { state: "absent" } });
+    const hers = await t.call("GET", "/v1/notes?scope=team", { token: "knk_other" });
+    expect(hers.json.items.map((i: { id: string }) => i.id)).toEqual([`${OTHER}/shared`, `${OTHER}/hers`]);
+    // A's cursor is a 422 for B
+    const page = await t.call("GET", "/v1/notes?scope=team&limit=1");
+    expect(await t.call("GET", `/v1/notes?scope=team&limit=1&cursor=${encodeURIComponent(page.json.cursor)}`, { token: "knk_other" })).toMatchObject({ status: 422, json: { field: "cursor" } });
   });
 
   it("an empty listing is a definitive empty state with a suggested remember", async () => {
@@ -372,6 +484,7 @@ describe("rate limits (R18) and routing", () => {
     const m = await t.call("PUT", "/v1/notes", { body: note() });
     expect(m.status).toBe(405);
     expect(m.headers.get("allow")).toBe("GET");
+    expect((await t.call("POST", "/v1/notes", { body: "{}" })).status).toBe(405);
     expect((await t.call("PATCH", "/v1/notes/k", { body: note() })).status).toBe(405);
     expect(await t.call("GET", "/health", { token: null })).toMatchObject({ status: 200, json: { status: "ok" } });
   });

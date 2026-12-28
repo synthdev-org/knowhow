@@ -158,6 +158,8 @@ export function defineAbilityFor(role: Role): AppAbility {
   // FactConflict`/`read ConnectorHealth`/`read LlmUsage`
   // above.
   can("read", "EnrichmentLayerConfig");
+  // plan-agent-memory.md Phase 4: shared-memory costing settings and spend are visibility for members; writes are admin-only below.
+  can("read", "MemoryCosting");
   // docs/plans/plan-container-indexing-policy.md Phase 4: which containers are
   // kept away from LLMs is informational for members, same shape as above.
   can("read", "IndexingPolicy");
@@ -170,6 +172,8 @@ export function defineAbilityFor(role: Role): AppAbility {
   can("revoke", "AgentKey");
   if (role === "admin") {
     can("manage", "AgentKey");
+    // spec-shared-memory.md D6: delete any member's note by ref (admin only; never reads the body).
+    can("delete", "AgentNote");
     can("invite", "Member");
     can("changeRole", "Member");
     can("remove", "Member");
@@ -192,6 +196,8 @@ export function defineAbilityFor(role: Role): AppAbility {
     // docs/plans/plan-improve-code-indexing.md Phase 3 — gates
     // UpdateEnrichmentLayerConfig.
     can("manage", "EnrichmentLayerConfig");
+    // plan-agent-memory.md Phase 4 - gates UpdateMemoryCosting.
+    can("manage", "MemoryCosting");
     // docs/plans/plan-container-indexing-policy.md Phase 4 — gates
     // Set/DeleteContainerIndexingPolicy and SetTenantIndexingDefault.
     can("manage", "IndexingPolicy");

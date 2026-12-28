@@ -74,6 +74,15 @@ describe("extractCredential", () => {
     });
   });
 
+  it("classifies a knk_ token as agent_note_key, ahead of the JWT discriminator", () => {
+    expect(extractCredential({ authorization: "Bearer knk_abc-123_x" })).toEqual({ kind: "agent_note_key", token: "knk_abc-123_x" });
+    expect(extractCredential({ authorization: "Bearer knk_a.b.c" })).toEqual({ kind: "agent_note_key", token: "knk_a.b.c" });
+  });
+
+  it("does not treat a token merely containing knk_ as an agent key", () => {
+    expect(extractCredential({ authorization: "Bearer xknk_abc" })).toEqual({ kind: "api_key", token: "xknk_abc" });
+  });
+
   it("parses a Bearer authorization header carrying an adversarial dotted-but-not-JWT-shaped token into an api_key Credential, not oauth", () => {
     expect(extractCredential({ authorization: "Bearer a.b.c.d" })).toEqual({ kind: "api_key", token: "a.b.c.d" });
   });

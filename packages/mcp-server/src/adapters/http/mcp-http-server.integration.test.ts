@@ -14,11 +14,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { decode } from "@toon-format/toon";
 import type { IdentityResolver } from "@knowhow/identity";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createMcpServer } from "./mcp-http-server.js";
 import { toonEncoder } from "../toon-encoding.js";
-import type { McpServerDeps } from "../../app/ports.js";
+import type { McpServerDeps, MemoryWritePort } from "../../app/ports.js";
 
 const VALID_TOKEN = "valid-test-token";
 const REAL_TENANT = "tenant-real";
@@ -536,5 +536,48 @@ describe("createMcpServer — transport integration", () => {
     } finally {
       await client.close();
     }
+  });
+  // plan-agent-memory.md P2-11: the memory tools over the real HTTP transport; only the MemoryWritePort and identity are faked.
+  describe("memory tools over the real transport", () => {
+    const READ_ONLY = "knk_read_only";
+    const WRITER = "knk_writer";
+    const remember = vi.fn(async (_caller: unknown, input: { key: string }) => ({ ok: true as const, value: { status: "accepted" as const, key: input.key, visibility: "private" as const, replaced: false } }));
+    const memberResolver: IdentityResolver = {
+      resolve: async (credential) => {
+        const token = "token" in credential ? credential.token : undefined;
+        if (token !== READ_ONLY && token !== WRITER) return { ok: false, reason: "unauthenticated" };
+        return { ok: true, principal: { tenantId: REAL_TENANT, accessLevel: "public", subject: "agent-key", memberId: "m1", displayName: "Ann", memoryWrite: token === WRITER } };
+      },
+    };
+
+    const callRemember = async (token: string) => {
+      const { server, close: closeServer } = createMcpServer(buildDeps({ identityResolver: memberResolver, memoryWrite: { remember } as unknown as MemoryWritePort }));
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const client = new Client({ name: "test-client", version: "0.0.0" });
+      try {
+        await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+        return await client.callTool({ name: "knowhow_remember", arguments: { key: "k/one", title: "T", body: "B" } });
+      } finally {
+        await client.close();
+        await closeServer();
+      }
+    };
+
+    it("a read-only key's knowhow_remember returns a structured isError and never reaches the port", async () => {
+      remember.mockClear();
+      const result = await callRemember(READ_ONLY);
+      expect(result.isError).toBe(true);
+      const parsed = JSON.parse((result.content as Array<{ text: string }>)[0]!.text) as { error_code: string };
+      expect(parsed.error_code).toBe("CAPABILITY_REQUIRED");
+      expect(remember).not.toHaveBeenCalled();
+    });
+
+    it("a memory_write key's knowhow_remember reaches the port and is acknowledged as private", async () => {
+      remember.mockClear();
+      const result = await callRemember(WRITER);
+      expect(result.isError).not.toBe(true);
+      expect(JSON.parse((result.content as Array<{ text: string }>)[0]!.text)).toMatchObject({ status: "accepted", key: "k/one", visibility: "private" });
+      expect(remember).toHaveBeenCalledTimes(1);
+    });
   });
 });

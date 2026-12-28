@@ -33,7 +33,7 @@ const TABLES = [
   "webhook_container", "connector_sync_state", "connector_push_inbox",
   "wiki.confluence_export_config",
   "documents", "fact_context", "fact_conflicts", "fact_supersessions",
-  "enrichment_layer_config", "container_indexing_policy", "tenant_indexing_default",
+  "enrichment_layer_config", "memory_costing_settings", "container_indexing_policy", "tenant_indexing_default",
 ];
 const SNAPSHOT_SQL = TABLES.map((t) => `SELECT tenant_id::text AS tenant, '${t}' || x.ctid::text || to_jsonb(x)::text AS row FROM ${t} x WHERE tenant_id = ANY($1::uuid[])`).join(" UNION ALL ");
 

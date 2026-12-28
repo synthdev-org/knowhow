@@ -8,7 +8,7 @@
 // `search/app` call is even constructed — the http layer that calls this
 // must map that thrown error straight to a 401/403 response and never
 // proceed to route the request into the MCP transport.
-import type { Credential, IdentityResolver, Principal } from "@knowhow/identity";
+import { AGENT_KEY_PREFIX, type Credential, type IdentityResolver, type Principal } from "@knowhow/identity";
 
 import { McpAuthError, resolvePrincipal } from "../../domain/auth-error.js";
 
@@ -39,8 +39,8 @@ export function isJwtShaped(token: string): boolean {
 
 /**
  * Normalizes an `Authorization: Bearer <token>` header into a `Credential`
- * — `oauth` when the token is JWT-shaped (see `isJwtShaped`), `api_key`
- * otherwise. Returns `undefined` for a missing/malformed header — never
+ * — `agent_note_key` for a `knk_` token, `oauth` when JWT-shaped
+ * (see `isJwtShaped`), `api_key` otherwise. Returns `undefined` for a missing/malformed header — never
  * guesses.
  */
 export function extractCredential(headers: RequestHeaders): Credential | undefined {
@@ -55,6 +55,11 @@ export function extractCredential(headers: RequestHeaders): Credential | undefin
   const token = match[1];
   if (token === undefined || token.length === 0) {
     return undefined;
+  }
+  // `knk_` member keys carry no dots, so the JWT discriminator is unaffected; without a registered
+  // agent_note_key resolver the dispatcher still answers 401.
+  if (token.startsWith(AGENT_KEY_PREFIX)) {
+    return { kind: "agent_note_key", token };
   }
   return isJwtShaped(token) ? { kind: "oauth", token } : { kind: "api_key", token };
 }

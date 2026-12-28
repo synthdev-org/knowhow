@@ -194,10 +194,15 @@ describe("discoverModuleMigrations", () => {
         filename: "0006_api_key_default_scopes.sql",
         path: path.join(IDENTITY_MIGRATIONS_DIR, "0006_api_key_default_scopes.sql"),
       },
+      {
+        module: "identity",
+        filename: "0007_agent_key_memory_write.sql",
+        path: path.join(IDENTITY_MIGRATIONS_DIR, "0007_agent_key_memory_write.sql"),
+      },
     ]);
   });
 
-  it("discovers indexing/'s real twenty-six migrations on disk, sorted by filename (Phase 2: documents/chunks/embeddings/fact_context; Layer 2/plan-phase-5.md: propositions/fact_supersessions; Layer 3/plan-phase-5.md: summaries; Layer 4/plan-phase-5.md: entities/links/communities/graph_tenant_resolution; spec-reconciliation.md: fact_conflicts + its narrowed_fact_id column; Decision D1/docs/plans/plan-context-intelligence.md WP3: fact_context.recurrence; Decision D2/WP4: fact_context.components; docs/plans/plan-improve-code-indexing.md Phase 2: enrichment_layer_config; docs/plans/plan-code-ast-analysis.md Phase 4: code_resolution_cursor; docs/plans/plan-workstream-d.md Phase 2: cross_tenant_link_backup; 0024 entity_documents; docs/specs/spec-activity.md: 0025 chunks (tenant_id, created_at) index; docs/plans/plan-agent-notes.md Phase 1: 0026 documents catalog indexes)", () => {
+  it("discovers indexing/'s real twenty-nine migrations on disk, sorted by filename (Phase 2: documents/chunks/embeddings/fact_context; Layer 2/plan-phase-5.md: propositions/fact_supersessions; Layer 3/plan-phase-5.md: summaries; Layer 4/plan-phase-5.md: entities/links/communities/graph_tenant_resolution; spec-reconciliation.md: fact_conflicts + its narrowed_fact_id column; Decision D1/docs/plans/plan-context-intelligence.md WP3: fact_context.recurrence; Decision D2/WP4: fact_context.components; docs/plans/plan-improve-code-indexing.md Phase 2: enrichment_layer_config; docs/plans/plan-code-ast-analysis.md Phase 4: code_resolution_cursor; docs/plans/plan-workstream-d.md Phase 2: cross_tenant_link_backup; 0024 entity_documents; docs/specs/spec-activity.md: 0025 chunks (tenant_id, created_at) index; docs/plans/plan-agent-notes.md Phase 1: 0026 documents catalog indexes)", () => {
     expect(discoverModuleMigrations("indexing")).toEqual([
       {
         module: "indexing",
@@ -329,6 +334,21 @@ describe("discoverModuleMigrations", () => {
         filename: "0026_documents_catalog_indexes.sql",
         path: path.join(INDEXING_MIGRATIONS_DIR, "0026_documents_catalog_indexes.sql"),
       },
+      {
+        module: "indexing",
+        filename: "0027_documents_visibility.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0027_documents_visibility.sql"),
+      },
+      {
+        module: "indexing",
+        filename: "0028_documents_expires_at.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0028_documents_expires_at.sql"),
+      },
+      {
+        module: "indexing",
+        filename: "0029_create_memory_costing_settings.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0029_create_memory_costing_settings.sql"),
+      },
     ]);
   });
 
@@ -420,6 +440,30 @@ describe("discoverModuleMigrations", () => {
         path: path.join(
           CONNECTORS_RUNTIME_MIGRATIONS_DIR,
           "0011_push_inbox_scopes.sql",
+        ),
+      },
+      {
+        module: "connectors-runtime",
+        filename: "0012_push_inbox_visibility.sql",
+        path: path.join(
+          CONNECTORS_RUNTIME_MIGRATIONS_DIR,
+          "0012_push_inbox_visibility.sql",
+        ),
+      },
+      {
+        module: "connectors-runtime",
+        filename: "0013_push_inbox_shared.sql",
+        path: path.join(
+          CONNECTORS_RUNTIME_MIGRATIONS_DIR,
+          "0013_push_inbox_shared.sql",
+        ),
+      },
+      {
+        module: "connectors-runtime",
+        filename: "0014_push_inbox_expires_at.sql",
+        path: path.join(
+          CONNECTORS_RUNTIME_MIGRATIONS_DIR,
+          "0014_push_inbox_expires_at.sql",
         ),
       },
     ]);
@@ -809,7 +853,14 @@ describe("runMigrations", () => {
     // + 5: connectors-runtime 0011_push_inbox_scopes.sql (plan-agent-notes.md Phase 1)
     // + 5: identity 0005_agent_key.sql (plan-agent-notes.md Phase 2)
     // + 5: identity 0006_api_key_default_scopes.sql (plan-rag-gaps-2026-12.md Phase 7)
-    expect(client.executedSql).toHaveLength(398);
+    // + 5: indexing 0027_documents_visibility (plan-agent-memory.md P1-06)
+    // + 5: connectors-runtime 0012_push_inbox_visibility.sql (plan-agent-memory.md P1-06)
+    // + 5: identity 0007_agent_key_memory_write.sql (plan-agent-memory.md P2-02)
+    // + 5: connectors-runtime 0013_push_inbox_shared.sql (plan-agent-memory.md P2-04)
+    // + 5: indexing 0028_documents_expires_at (plan-agent-memory.md P3-2)
+    // + 5: connectors-runtime 0014_push_inbox_expires_at.sql (plan-agent-memory.md P3-3)
+    // + 5: indexing 0029_create_memory_costing_settings (plan-agent-memory.md P4-4)
+    expect(client.executedSql).toHaveLength(433);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

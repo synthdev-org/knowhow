@@ -80,7 +80,7 @@ import {
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
-  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore,
   type DocumentIngest,
   type GraphStore,
 } from "@knowhow/indexing";
@@ -322,7 +322,6 @@ describe("M1 walking skeleton — TriggerFullSync end-to-end through indexing, r
     // rather than a fake to keep this suite's "no fakes/mocks anywhere in
     // this file" guarantee (this file's own header comment) intact.
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
-    const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
     const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
 
     const documentIngest: DocumentIngest = new DocumentIngestService({

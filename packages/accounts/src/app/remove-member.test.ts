@@ -5,7 +5,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { AgentKeyRevokeAllFailedError, ForbiddenError, LastAdminError } from "../domain/errors.js";
+import { AgentKeyRevokeAllFailedError, ForbiddenError, LastAdminError, MemberNotePurgeFailedError, MemberNotePurgeIncompleteError } from "../domain/errors.js";
 import { RemoveMember } from "./remove-member.js";
 import { TENANT_ID, fakeSessionStore, fakeUserRepository, makeUser } from "./test-support.js";
 
@@ -113,6 +113,85 @@ describe("RemoveMember.execute", () => {
       const useCase = new RemoveMember({ userRepository: fakeUserRepository({ activeUsers: roster() }), sessionStore: fakeSessionStore(), revokeAgentKeys });
       await expect(useCase.execute({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "user-2" })).rejects.toBeInstanceOf(AgentKeyRevokeAllFailedError);
       await expect(useCase.execute({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "user-2" })).resolves.toBeUndefined();
+    });
+  });
+
+  describe("private note purge (R15)", () => {
+    const roster = () => [makeUser("admin-1", "admin"), makeUser("user-2", "member")];
+    const mk = (purgeMemberNotes?: { execute: (i: { tenantId: string; targetUserId: string }) => Promise<void> }, extra: object = {}) => {
+      const userRepository = fakeUserRepository({ activeUsers: roster() });
+      const sessionStore = fakeSessionStore();
+      const useCase = new RemoveMember({ userRepository, sessionStore, ...(purgeMemberNotes && { purgeMemberNotes }), ...extra });
+      return { userRepository, sessionStore, useCase };
+    };
+    const run = (u: RemoveMember) => u.execute({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "user-2" });
+
+    it("suspends first, then purges the removed member's notes alongside the other revocations", async () => {
+      const order: string[] = [];
+      const purge = { execute: vi.fn(async () => { order.push("purge"); }) };
+      const { userRepository, useCase } = mk(purge);
+      const spy = vi.spyOn(userRepository, "updateStatus").mockImplementation(async () => { order.push("suspend"); });
+      await run(useCase);
+      expect(spy).toHaveBeenCalled();
+      expect(order).toEqual(["suspend", "purge"]);
+      expect(purge.execute).toHaveBeenCalledWith({ tenantId: TENANT_ID, targetUserId: "user-2" });
+    });
+
+    it("purges only after the agent keys are revoked (S2: no key-authorised write can outrun the purge)", async () => {
+      const order: string[] = [];
+      const revokeAgentKeys = { execute: vi.fn(async () => { await new Promise((r) => setTimeout(r, 5)); order.push("keys"); }) };
+      const { useCase } = mk({ execute: async () => { order.push("purge"); } }, { revokeAgentKeys });
+      await run(useCase);
+      expect(order).toEqual(["keys", "purge"]);
+    });
+
+    it("on purge failure still revokes keys and sessions, counts it and throws the typed error", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const failures = { add: vi.fn() };
+      const revokeAgentKeys = { execute: vi.fn(async () => {}) };
+      const { sessionStore, useCase } = mk({ execute: async () => { throw new Error("inbox down"); } }, { memberNotePurgeFailures: failures, revokeAgentKeys });
+      await expect(run(useCase)).rejects.toBeInstanceOf(MemberNotePurgeFailedError);
+      expect(sessionStore.revokedForUsers).toEqual(["user-2"]);
+      expect(revokeAgentKeys.execute).toHaveBeenCalledTimes(1);
+      expect(failures.add).toHaveBeenCalledWith(1);
+    });
+
+    it("counts the purge failure even when the key revoke also fails", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const failures = { add: vi.fn() };
+      const { useCase } = mk({ execute: async () => { throw new Error("x"); } }, { memberNotePurgeFailures: failures, revokeAgentKeys: { execute: async () => { throw new Error("y"); } } });
+      await expect(run(useCase)).rejects.toBeInstanceOf(AgentKeyRevokeAllFailedError);
+      expect(failures.add).toHaveBeenCalledWith(1);
+    });
+
+    it("repeating the removal after a purge failure succeeds once the purge works", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      let calls = 0;
+      const { useCase } = mk({ execute: async () => { if (++calls === 1) throw new Error("blip"); } });
+      await expect(run(useCase)).rejects.toBeInstanceOf(MemberNotePurgeFailedError);
+      await expect(run(useCase)).resolves.toBeUndefined();
+    });
+
+    it("counts the cleanup result: ok, partial (incomplete, logged with the count), error, and skipped_flag_off", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const removed = { add: vi.fn() };
+      await run(mk({ execute: async () => {} }, { memberRemoved: removed }).useCase);
+      await expect(run(mk({ execute: async () => { throw new MemberNotePurgeIncompleteError(4); } }, { memberRemoved: removed }).useCase)).rejects.toBeInstanceOf(MemberNotePurgeFailedError);
+      await expect(run(mk({ execute: async () => { throw new Error("secret-conn-string"); } }, { memberRemoved: removed }).useCase)).rejects.toBeInstanceOf(MemberNotePurgeFailedError);
+      await run(mk(undefined, { memberRemoved: removed }).useCase);
+      expect(removed.add.mock.calls).toEqual([
+        [1, { notes_cleanup: "ok" }], [1, { notes_cleanup: "partial" }], [1, { notes_cleanup: "error" }], [1, { notes_cleanup: "skipped_flag_off" }],
+      ]);
+      expect(warn).toHaveBeenCalledWith("accounts.member_removed_cleanup_incomplete", { tenantId: TENANT_ID, memberId: "user-2", outcome: "partial", requested: 4, remaining: true });
+      expect(warn).toHaveBeenCalledWith("accounts.member_removed_cleanup_incomplete", { tenantId: TENANT_ID, memberId: "user-2", outcome: "error" });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-conn-string");
+    });
+
+    it("with the dep absent (flag off) removal is unchanged", async () => {
+      const { sessionStore, useCase } = mk();
+      await expect(run(useCase)).resolves.toBeUndefined();
+      expect(sessionStore.revokedForUsers).toEqual(["user-2"]);
     });
   });
 });

@@ -85,6 +85,8 @@ interface FakePushInboxDbRow {
   last_error: string | null;
   received_at: string | Date;
   scopes: string[] | null;
+  visibility: "org" | "private" | null;
+  owner_subject: string | null;
 }
 
 const FULL_ROW: FakePushInboxDbRow = {
@@ -98,6 +100,8 @@ const FULL_ROW: FakePushInboxDbRow = {
   last_error: null,
   received_at: "2026-07-01T00:00:00Z",
   scopes: null,
+  visibility: null,
+  owner_subject: null,
 };
 
 describe("PgPushInboxStore.enqueue", () => {
@@ -114,7 +118,9 @@ describe("PgPushInboxStore.enqueue", () => {
 
     const { sql, params } = mainQuery(queries);
     expect(sql).toContain("INSERT INTO connector_push_inbox");
-    expect(params).toEqual([TENANT_ID, "webhook", "container-a", JSON.stringify(SAMPLE_EVENT), null]);
+    expect(params).toEqual([TENANT_ID, "webhook", "container-a", JSON.stringify(SAMPLE_EVENT), null, null, null, null, null, null]);
+    expect(sql).toContain("visibility, owner_subject");
+    expect(sql).toContain("$10");
   });
 
   it("passes the scopes array as the fifth param when given", async () => {
@@ -124,6 +130,42 @@ describe("PgPushInboxStore.enqueue", () => {
     await store.enqueue({ tenantId: TENANT_ID, source: "agent-notes", containerRef: "agent-notes", event: SAMPLE_EVENT, scopes: ["note:_"] });
 
     expect(mainQuery(queries).params[4]).toEqual(["note:_"]);
+  });
+
+  it("passes visibility and owner_subject as the sixth and seventh params", async () => {
+    const { pool, queries } = fakePoolReturning([]);
+    const store = new PgPushInboxStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.enqueue({
+      tenantId: TENANT_ID, source: "agent-notes", containerRef: "agent-notes", event: SAMPLE_EVENT,
+      scopes: ["note:_"], visibility: "private", ownerSubject: "user:u1",
+    });
+
+    expect(mainQuery(queries).params.slice(5, 7)).toEqual(["private", "user:u1"]);
+  });
+
+  it("passes shared_by and shared_at as the eighth and ninth params", async () => {
+    const { pool, queries } = fakePoolReturning([]);
+    const store = new PgPushInboxStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.enqueue({
+      tenantId: TENANT_ID, source: "agent-notes", containerRef: "agent-notes", event: SAMPLE_EVENT,
+      scopes: ["note:_"], visibility: "org", ownerSubject: "user:u1", sharedBy: "user:u1", sharedAt: "2026-12-27T10:00:00.000Z",
+    });
+
+    expect(mainQuery(queries).params.slice(7, 9)).toEqual(["user:u1", "2026-12-27T10:00:00.000Z"]);
+  });
+
+  it("passes expires_at as the tenth param", async () => {
+    const { pool, queries } = fakePoolReturning([]);
+    const store = new PgPushInboxStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.enqueue({
+      tenantId: TENANT_ID, source: "agent-notes", containerRef: "agent-notes", event: SAMPLE_EVENT,
+      scopes: ["note:_"], visibility: "org", ownerSubject: "user:u1", expiresAt: "2027-01-01T00:00:00.000Z",
+    });
+
+    expect(mainQuery(queries).params[9]).toBe("2027-01-01T00:00:00.000Z");
   });
 
   it("propagates a tenant-resolution failure instead of inserting", async () => {
@@ -156,6 +198,8 @@ describe("PgPushInboxStore.claimDue", () => {
         lastError: null,
         receivedAt: "2026-07-01T00:00:00Z",
         scopes: null,
+        visibility: null,
+        ownerSubject: null,
       },
     ]);
   });
@@ -420,6 +464,13 @@ describe("PgPushInboxStore sourced-push methods (SQL wiring)", () => {
     expect(mainQuery(capped.queries).sql).toContain("FOR UPDATE SKIP LOCKED");
     expect(mainQuery(capped.queries).params[4]).toBe(20);
     expect(rows[0]!.scopes).toEqual(["note:_"]);
+  });
+
+  it("maps visibility and owner_subject columns onto the row", async () => {
+    const { pool, queries } = fakePoolReturning([{ ...FULL_ROW, visibility: "private", owner_subject: "user:u1" }]);
+    const [row] = await new PgPushInboxStore({ default: pool }, resolver()).claimDue(TENANT_ID, "c", new Date(0));
+    expect(row).toMatchObject({ visibility: "private", ownerSubject: "user:u1" });
+    expect(mainQuery(queries).sql).toContain("visibility, owner_subject");
   });
 
   it("maps a NULL scopes column to null", async () => {

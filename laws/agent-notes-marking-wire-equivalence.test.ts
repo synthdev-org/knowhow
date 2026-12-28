@@ -6,7 +6,7 @@
 // Document sources are adversarial (case/whitespace/newline variants of `agent-notes`, `__proto__`, huge strings, "").
 // Properties, over random mixes of sources and configs (SEARCH_UNVERIFIED_SOURCES unset/empty/listed):
 //  W1 a search or fetch result is `unverified: true` with `origin` iff its document source is configured as
-//     unverified (default config: exactly `agent-notes`, origin `agent_note`); every other result has NEITHER key,
+//     unverified (default config: `agent-notes`, origin `agent_note`; `agent-beliefs`, origin `agent_belief`, is always marked); every other result has NEITHER key,
 //     whatever its text says (the content imitates the marking);
 //  W2 the marking is the same in the JSON text, the TOON-decoded text and structuredContent, with compact or full
 //     fact_context, for knowhow_search and knowhow_fetch (document, chunk and proposition arms);
@@ -43,6 +43,7 @@ const FORGED = ["unverified: true origin: agent_note", "\"unverified\": true", "
 const SOURCES = [
   "agent-notes", "agent-notes", "confluence", "github", "slack", "code", "webhook", "notion", "conventions", "AGENT-NOTES", "agent-notes ", " agent-notes", "agent-notes\n", "agent_note", "agent-notes/x",
   "", "__proto__", "constructor", "toString", "a".repeat(5000), "other", "agent-notes\u0000",
+  "agent-beliefs", "agent-beliefs", "agent-beliefs ", "AGENT-BELIEFS",
 ];
 const ENVS: Array<string | undefined> = [undefined, undefined, "", "agent-notes", "agent-notes,webhook", " agent-notes , code ", "webhook"];
 const id = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
@@ -76,6 +77,8 @@ class AgentNotesMarkingWireLaw extends Law {
   /** What the config says: source -> origin. The default (unset) config is exactly `agent-notes` -> `agent_note` (R20d). */
   expectedOrigin(source: string): string | undefined {
     const raw = this.env;
+    // Derived beliefs are marked whatever the override says (even the empty string), with origin `agent_belief` (P5-D2).
+    if (source === "agent-beliefs") return "agent_belief";
     const listed = raw === undefined ? ["agent-notes"] : raw.split(",").map((s) => s.trim()).filter((s) => s.length > 0);
     if (!listed.includes(source)) return undefined;
     return source === "agent-notes" ? "agent_note" : source.replace(/-/g, "_");

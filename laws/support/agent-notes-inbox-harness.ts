@@ -15,7 +15,7 @@ import {
   type PushInboxStore,
 } from "../../packages/connectors/runtime/src/domain/push-inbox-store.ts";
 import type { SyncEvent } from "../../packages/connectors/runtime/src/domain/spi.ts";
-import { AGENT_NOTES_CONTAINER_REF, AGENT_NOTES_SOURCE, agentNotesSourcedPushSource } from "../../packages/agent-notes/src/index.ts";
+import { AGENT_NOTES_CONTAINER_REF, AGENT_NOTES_SOURCE, RuntimeNotePusher, agentNotesSourcedPushSource } from "../../packages/agent-notes/src/index.ts";
 import { withAgentNotesContextDefaults } from "../../apps/server/src/agent-notes-runtime/context-defaults.ts";
 
 export { AGENT_NOTES_CONTAINER_REF, AGENT_NOTES_SOURCE, PARKED_PUSH_RETENTION_MS, PARKED_NEXT_ATTEMPT_AT };
@@ -30,6 +30,8 @@ export interface Applied {
   readonly sourceId: string;
   readonly tag: string;
   readonly scopes: readonly string[];
+  readonly visibility?: string;
+  readonly ownerSubject?: string | null;
 }
 
 export class AgentNotesHarness {
@@ -51,8 +53,12 @@ export class AgentNotesHarness {
   readonly ingestWebhook: IngestPushEvent;
   private readonly deliver: DeliverPushEvents;
 
-  constructor() {
+  /** `withVisibility` registers a visibilityAllowed validator (org|private, non-empty owner), as the notes source will; off keeps the legacy source (the real source's validator stripped, so pre-visibility laws push without it). */
+  constructor(withVisibility = false) {
     const self = this;
+    const source = withVisibility
+      ? { ...agentNotesSourcedPushSource, visibilityAllowed: (v: string, o: string | null) => (v === "org" || v === "private") && !!o }
+      : (({ visibilityAllowed: _legacy, ...legacy }) => legacy)(agentNotesSourcedPushSource);
     const isParked = (r: PushInboxRow) => r.nextAttemptAt === PARKED_NEXT_ATTEMPT_AT;
     const store = {
       async enqueue(input) {
@@ -69,6 +75,8 @@ export class AgentNotesHarness {
           lastError: null,
           receivedAt: new Date(self.nowMs).toISOString(),
           scopes: input.scopes ?? null,
+          visibility: input.visibility ?? null,
+          ownerSubject: input.ownerSubject ?? null,
         });
       },
       async claimDue(tenantId, containerRef, asOf, options) {
@@ -101,6 +109,16 @@ export class AgentNotesHarness {
           if (r.tenantId === anchor.tenantId && r.containerRef === anchor.containerRef && r.source === anchor.source && pushRowSourceId(r) === pushRowSourceId(anchor) && older) {
             self.rows.delete(r.id);
             self.superseded.add(r.id);
+            n++;
+          }
+        }
+        return n;
+      },
+      async deleteUpsertsForPrefix(tenantId, containerRef, source, prefix, visibility) {
+        let n = 0;
+        for (const r of [...self.rows.values()]) {
+          if (r.tenantId === tenantId && r.containerRef === containerRef && r.source === source && r.event.type === "upsert" && pushRowSourceId(r).startsWith(prefix) && (visibility === undefined || r.visibility === visibility)) {
+            self.rows.delete(r.id);
             n++;
           }
         }
@@ -145,7 +163,7 @@ export class AgentNotesHarness {
     this.store = store;
 
     const documentIngest = {
-      async indexDocument(input: { containerKey: string; sourceID: string; content: string; contextDefaults: { scopes: readonly string[] } }) {
+      async indexDocument(input: { containerKey: string; sourceID: string; content: string; contextDefaults: { scopes: readonly string[] }; visibility?: string; ownerSubject?: string | null }) {
         if (self.failing.has(input.sourceID)) throw new Error(`index failed for ${input.sourceID}`);
         self.docs.set(input.sourceID, input.content);
         self.applied.push({
@@ -153,6 +171,7 @@ export class AgentNotesHarness {
           sourceId: input.sourceID.slice(input.containerKey.length + 1),
           tag: input.content,
           scopes: [...input.contextDefaults.scopes],
+          ...(input.visibility !== undefined ? { visibility: input.visibility, ownerSubject: input.ownerSubject ?? null } : {}),
         });
         return { documentId: input.sourceID, chunksIndexed: 1 };
       },
@@ -162,7 +181,7 @@ export class AgentNotesHarness {
       },
     };
     const clock = { now: () => new Date(self.nowMs) };
-    this.ingestSourced = new IngestSourcedPushEvent({ pushInboxStore: store, sources: [agentNotesSourcedPushSource] });
+    this.ingestSourced = new IngestSourcedPushEvent({ pushInboxStore: store, sources: [source] });
     this.ingestWebhook = new IngestPushEvent({ pushInboxStore: store });
     this.deliver = new DeliverPushEvents({
       pushInboxStore: store,
@@ -172,7 +191,7 @@ export class AgentNotesHarness {
       randomSource: { next: () => 0.5 },
       onInboxDrainTick: () => {},
       onRowParked: () => {},
-      sourcedSources: [agentNotesSourcedPushSource],
+      sourcedSources: [source],
       onTickCapped: () => {
         self.cappedFires++;
       },
@@ -183,6 +202,40 @@ export class AgentNotesHarness {
         onPurged: () => {},
       }),
     });
+  }
+
+  /** Qualified ids a test marks as past their `expiresAt`; the fake catalog's `listExpired` returns exactly the indexed ones among them. */
+  readonly expired = new Set<string>();
+
+  /**
+   * Phase 3 lifecycle ports for ForgetAllNotes / ExpireStaleNotes: the REAL RuntimeNotePusher (push + dropUpsertsForPrefix) over the
+   * real ingest use case and this harness's store, so expiry, forget-all and member removal all reach the inbox through the one
+   * path ForgetNote uses. Fakes only at the catalog and inbox-status ports (indexed docs = `docs`; waiting rows = `rows`).
+   */
+  lifecyclePorts() {
+    const self = this;
+    const REF = AGENT_NOTES_CONTAINER_REF;
+    const pusher = new RuntimeNotePusher(this.ingestSourced, () => new Date(this.nowMs));
+    const visibility = (key: string): "org" | "private" => ([...self.applied].reverse().find((a) => a.containerRef === REF && a.sourceId === key)?.visibility as "org" | "private" | undefined) ?? "org";
+    const indexed = (): string[] => [...self.docs.keys()].filter((q) => q.startsWith(`${REF}:`)).map((q) => q.slice(REF.length + 1));
+    const inbox = {
+      pendingCount: async (_t: string, prefix?: string) => self.rowsFor(REF).filter((r) => !self.isParked(r) && (prefix === undefined || pushRowSourceId(r).startsWith(prefix))).length,
+      statusOf: async (_t: string, id: string) => {
+        const rows = self.rowsFor(REF, id);
+        return rows.length === 0 ? { state: "none" as const } : rows.some((r) => !self.isParked(r)) ? { state: "pending" as const } : { state: "parked" as const };
+      },
+    };
+    const catalog = {
+      list: async (_t: string, q: { authorUuid?: string; limit: number }) => ({
+        items: indexed().filter((k) => q.authorUuid === undefined || k.startsWith(`${q.authorUuid}/`)).sort().slice(0, q.limit).map((k) => ({ sourceId: k, title: "", updatedAt: "", visibility: visibility(k) })),
+        hasMore: false,
+      }),
+      listExpired: async (_t: string, q: { limit: number }) => ({
+        items: indexed().filter((k) => self.expired.has(self.qualified(REF, k))).sort().slice(0, q.limit).map((k) => ({ sourceId: k, visibility: visibility(k), expiresAt: "2026-01-01T00:00:00Z" })),
+        hasMore: false,
+      }),
+    };
+    return { pusher, pending: pusher, inbox, catalog } as never as { pusher: RuntimeNotePusher; pending: RuntimeNotePusher; inbox: any; catalog: any };
   }
 
   qualified = (containerRef: string, key: string): string => `${containerRef}:${key}`;

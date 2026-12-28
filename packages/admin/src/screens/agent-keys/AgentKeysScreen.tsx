@@ -46,6 +46,7 @@ import { ConfirmActionCell } from "../../lib/confirm-action-cell.js";
 import { describeApiError } from "../../lib/describe-api-error.js";
 import { formatDateTime } from "../../lib/format-date.js";
 import { IssuedSecretView } from "../../lib/issued-secret-view.js";
+import { LoadErrorAlert } from "../../lib/settings-panel-parts.js";
 import { useConfirmAction } from "../../lib/use-confirm-action.js";
 import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
 
@@ -102,7 +103,8 @@ export function AgentKeysScreen({ apiDeps = {}, now = () => new Date() }: AgentK
           Agent keys
         </Heading>
         <Text tone="muted">
-          Agent keys let a coding agent write team notes with knowhow-axi. Notes are saved with the
+          Agent keys let a coding agent read, and optionally write, your memories. New memories are private to you
+          by default; nothing is visible to the team until you share it explicitly. Shared notes are saved with the
           &quot;internal&quot; visibility floor: anyone who can search internal content can read them. Do not put
           restricted or secret information in a note. Each member can hold up to two active keys.
         </Text>
@@ -121,16 +123,7 @@ export function AgentKeysScreen({ apiDeps = {}, now = () => new Date() }: AgentK
 
       {loading ? <Text tone="muted">Loading agent keys…</Text> : null}
 
-      {loadError ? (
-        <Alert tone="danger" role="alert">
-          <Stack gap="2xs">
-            <Text>{loadError}</Text>
-            <Button intent="secondary" onClick={() => load()}>
-              Retry
-            </Button>
-          </Stack>
-        </Alert>
-      ) : null}
+      {loadError ? <LoadErrorAlert error={loadError} onRetry={() => load()} /> : null}
 
       {!loading && !loadError && keys.length === 0 ? (
         <EmptyState>
@@ -145,6 +138,7 @@ export function AgentKeysScreen({ apiDeps = {}, now = () => new Date() }: AgentK
             <TableRow>
               <TableCellHead>Name</TableCellHead>
               <TableCellHead>Status</TableCellHead>
+              <TableCellHead>Access</TableCellHead>
               <TableCellHead>Expires</TableCellHead>
               <TableCellHead>Last used</TableCellHead>
               <TableCellHead align="end">Actions</TableCellHead>
@@ -155,6 +149,9 @@ export function AgentKeysScreen({ apiDeps = {}, now = () => new Date() }: AgentK
               <TableCell>{key.displayName}</TableCell>
               <TableCell>
                 <Badge tone={key.status === "active" ? "success" : "neutral"}>{key.status}</Badge>
+              </TableCell>
+              <TableCell>
+                <Badge tone={key.memoryWrite ? "primary" : "neutral"}>{key.memoryWrite ? "Read and write" : "Read-only"}</Badge>
               </TableCell>
               <TableCell>{formatDateTime(key.expiresAt)}</TableCell>
               <TableCell>{key.lastUsedAt === null ? "Never" : formatDateTime(key.lastUsedAt)}</TableCell>
@@ -191,6 +188,7 @@ interface IssueAgentKeyModalProps {
 // #lizard forgives
 function IssueAgentKeyModal({ apiDeps, onClose, onIssued }: IssueAgentKeyModalProps) {
   const [displayName, setDisplayName] = useState("");
+  const [memoryWrite, setMemoryWrite] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The ONLY place the raw token is held; gone when this modal unmounts.
@@ -208,7 +206,7 @@ function IssueAgentKeyModal({ apiDeps, onClose, onIssued }: IssueAgentKeyModalPr
       setIssued(
         await apiPost<IssueAgentKeyResponse, IssueAgentKeyRequest>(
           "/agent-keys",
-          name === "" ? {} : { displayName: name },
+          name === "" ? { memoryWrite } : { displayName: name, memoryWrite },
           apiDeps,
         ),
       );
@@ -263,16 +261,21 @@ function IssueAgentKeyModal({ apiDeps, onClose, onIssued }: IssueAgentKeyModalPr
                     onChange={(event) => setDisplayName(event.target.value)}
                   />
                 </Field>
-                {error ? (
-                  <Alert tone="danger" role="alert">
-                    <Stack gap="2xs">
-                      <Text>{error}</Text>
-                      <Button type="button" intent="secondary" onClick={() => submitIssue()}>
-                        Retry
-                      </Button>
-                    </Stack>
-                  </Alert>
-                ) : null}
+                <Field>
+                  <label htmlFor="issue-agent-key-memory-write">
+                    <input
+                      id="issue-agent-key-memory-write"
+                      type="checkbox"
+                      checked={memoryWrite}
+                      onChange={(event) => setMemoryWrite(event.target.checked)}
+                    />{" "}
+                    Can write memories
+                  </label>
+                  <Text tone="muted" size="sm">
+                    Off by default: the key can only read. New memories stay private until shared.
+                  </Text>
+                </Field>
+                {error ? <LoadErrorAlert error={error} onRetry={() => submitIssue()} /> : null}
               </Stack>
               <ModalFooter>
                 <Button type="button" intent="ghost" onClick={onClose}>

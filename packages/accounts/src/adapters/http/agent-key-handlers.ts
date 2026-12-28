@@ -8,6 +8,7 @@ import type { Counter } from "@opentelemetry/api";
 
 import { AgentKeyLimitReachedError, type AgentKeySummary } from "@knowhow/identity";
 
+import type { DeleteAgentNoteByRef } from "../../app/delete-agent-note-by-ref.js";
 import type { IssueAgentKey } from "../../app/issue-agent-key.js";
 import type { ListAgentKeys } from "../../app/list-agent-keys.js";
 import type { ResolveSession } from "../../app/resolve-session.js";
@@ -17,6 +18,7 @@ import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
 import {
+  agentNoteRefParamsSchema,
   issueAgentKeyRequestSchema,
   type AgentKeyDto,
   type ErrorResponse,
@@ -28,6 +30,8 @@ export interface AgentKeyHandlerDeps {
   issueAgentKey: Pick<IssueAgentKey, "execute">;
   listAgentKeys: Pick<ListAgentKeys, "execute">;
   revokeAgentKey: Pick<RevokeAgentKey, "execute">;
+  /** D6 admin delete-by-ref; absent (route 404s) unless agent notes are enabled. */
+  deleteAgentNote?: Pick<DeleteAgentNoteByRef, "execute">;
   resolveSession: Pick<ResolveSession, "execute">;
 }
 
@@ -46,6 +50,7 @@ function toDto(summary: AgentKeySummary): AgentKeyDto {
     createdAt: summary.createdAt,
     expiresAt: summary.expiresAt,
     lastUsedAt: summary.lastUsedAt,
+    memoryWrite: summary.memoryWrite,
   };
 }
 
@@ -110,8 +115,9 @@ export async function handleIssueAgentKey(req: IncomingMessage, res: ServerRespo
       actingUserId: session.userId,
       tenantId: session.tenantId,
       displayName: validation.data.displayName,
+      memoryWrite: validation.data.memoryWrite,
     });
-    const body: IssueAgentKeyResponse = { id: issued.id, token: issued.token, displayName: issued.displayName, expiresAt: issued.expiresAt };
+    const body: IssueAgentKeyResponse = { id: issued.id, token: issued.token, displayName: issued.displayName, expiresAt: issued.expiresAt, memoryWrite: issued.memoryWrite };
     sendJson(res, 201, body);
   } catch (error) {
     respondForUseCaseError(res, "agent-keys", error);
@@ -142,5 +148,30 @@ export async function handleRevokeAgentKey(req: IncomingMessage, res: ServerResp
     res.end();
   } catch (error) {
     respondForUseCaseError(res, "agent-keys", error);
+  }
+}
+
+/** Never reads the request body; the note ref comes from the path only, the tenant from the session. */
+export async function handleDeleteAgentNote(req: IncomingMessage, res: ServerResponse, ctx: AgentKeyRouteContext, authorUuid: string, key: string): Promise<void> {
+  const session = await requireSession(req, res, ctx);
+  if (session === undefined) {
+    return;
+  }
+  const deleteAgentNote = ctx.deps.deleteAgentNote;
+  if (deleteAgentNote === undefined) {
+    sendJson(res, 404, { error: "not_found" } satisfies ErrorResponse);
+    return;
+  }
+  const params = agentNoteRefParamsSchema.safeParse({ authorUuid, key });
+  if (!params.success) {
+    sendJson(res, 400, { error: "invalid_argument" } satisfies ErrorResponse);
+    return;
+  }
+  try {
+    await deleteAgentNote.execute({ actingRole: session.role, actingUserId: session.userId, tenantId: session.tenantId, ...params.data });
+    res.writeHead(204);
+    res.end();
+  } catch (error) {
+    respondForUseCaseError(res, "agent-notes", error);
   }
 }

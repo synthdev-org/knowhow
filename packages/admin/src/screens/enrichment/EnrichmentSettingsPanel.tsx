@@ -22,7 +22,8 @@
 // a mutation directly" shape in both directions — there is no separate form/
 // save button, since a boolean toggle IS the whole control; `onToggleLayer2`/
 // `onToggleLayer4` fire on every change, on or off.
-import { Alert, Badge, Button, Field, FieldHint, FieldLabel, Heading, Skeleton, Stack, Switch, SwitchThumb, Text, Toast, ToastTitle } from "@knowhow/ui";
+import { LoadErrorAlert, LoadingSkeleton, SaveErrorAlert, SuccessToast } from "../../lib/settings-panel-parts.js";
+import { Badge, Field, FieldHint, FieldLabel, Heading, Stack, Switch, SwitchThumb, Text } from "@knowhow/ui";
 
 import type { EnrichmentLayerConfigDto } from "../../api/client";
 
@@ -61,36 +62,15 @@ export function EnrichmentSettingsPanel({ loading, error, onRetry, config, isAdm
         Indexing features
       </Heading>
 
-      {loading ? (
-        <Stack gap="xs" aria-label="Loading enrichment settings">
-          <Skeleton className="h-6 w-64" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-        </Stack>
-      ) : null}
+      {loading ? <LoadingSkeleton label="Loading enrichment settings" /> : null}
 
-      {error ? (
-        <Alert tone="danger" role="alert">
-          <Stack gap="2xs">
-            <Text>{error}</Text>
-            <Button intent="secondary" onClick={onRetry}>
-              Retry
-            </Button>
-          </Stack>
-        </Alert>
-      ) : null}
+      {error ? <LoadErrorAlert error={error} onRetry={onRetry} /> : null}
 
       {!loading && !error && config ? (
         <EnrichmentSettingsBody config={config} isAdmin={isAdmin} saving={saving} saveError={saveError} onToggleLayer2={onToggleLayer2} onToggleLayer4={onToggleLayer4} />
       ) : null}
 
-      {toast ? (
-        <div aria-live="polite" className="fixed bottom-md right-md">
-          <Toast tone="success" role="status">
-            <ToastTitle>{toast}</ToastTitle>
-          </Toast>
-        </div>
-      ) : null}
+      {toast ? <SuccessToast message={toast} /> : null}
     </Stack>
   );
 }
@@ -109,11 +89,7 @@ function EnrichmentSettingsBody({ config, isAdmin, saving, saveError, onToggleLa
 
   return (
     <Stack gap="md">
-      {saveError ? (
-        <Alert tone="danger" role="alert">
-          <Text>{saveError}</Text>
-        </Alert>
-      ) : null}
+      {saveError ? <SaveErrorAlert message={saveError} /> : null}
 
       <EnrichmentLayerSwitch
         id="enrichment-layer2"

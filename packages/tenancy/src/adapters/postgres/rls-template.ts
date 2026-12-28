@@ -56,3 +56,11 @@ export function tenantIsolationRlsDdl(qualifiedTableName: string): string {
  * connection-scoped ones.
  */
 export const SET_LOCAL_TENANT_ID_SQL = "SELECT set_config('app.tenant_id', $1, true)";
+
+/**
+ * Parameterized `SET LOCAL app.subject = $1` for the per-viewer read
+ * variable (spec-shared-memory.md finding 9). Only the constant ships: the
+ * RESTRICTIVE second-policy DDL is NOT shipped (P1-01: RLS not measured, no
+ * non-superuser role; the SQL predicate and the leak law are the control).
+ */
+export const SET_LOCAL_SUBJECT_SQL = "SELECT set_config('app.subject', $1, true)";

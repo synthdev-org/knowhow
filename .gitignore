@@ -9,15 +9,11 @@ dist/
 # Test/coverage output
 coverage/
 
-# Mutation testing (Stryker) — scratch sandboxes only. reports/mutation/**
-# is NOT ignored: those are intentionally committed per-run mutation score
-# records (see docs/plans/plan-msi.md).
+# Mutation testing (Stryker) — scratch sandboxes only.
 .stryker-tmp*/
 
 # Ad-hoc Stryker configs run from the repo root (e.g. `stryker run
-# stryker.sso-core.json`) — scratch only. The canonical, intentionally
-# committed copy of a per-run config lives under
-# reports/mutation/<run-name>/stryker.conf.json, never at the root.
+# stryker.sso-core.json`) — scratch only, never committed.
 /stryker.*.json
 
 # Storybook static build (packages/ui and any future consumer)

@@ -77,6 +77,45 @@ describe("IngestSourcedPushEvent", () => {
     expect(enqueueCalls).toHaveLength(0);
   });
 
+  describe("visibility (spec-shared-memory.md finding 10)", () => {
+    const WITH_VIS: SourcedPushSource = { ...NOTES, visibilityAllowed: (v, o) => (v === "org" || v === "private") && !!o };
+    const withVis = () => {
+      const s = fakePushInboxStore();
+      return { ...s, useCase: new IngestSourcedPushEvent({ pushInboxStore: s.store, sources: [WITH_VIS] }) };
+    };
+
+    it("enqueues a valid upsert with visibility and owner", async () => {
+      const { useCase, enqueueCalls } = withVis();
+      await useCase.execute(TENANT, "agent-notes", REF, upsert("a/k"), { scopes: ["note:repo"], visibility: "private", ownerSubject: "user:u1" });
+      expect(enqueueCalls).toEqual([
+        { tenantId: TENANT, source: "agent-notes", containerRef: REF, event: upsert("a/k"), scopes: ["note:repo"], visibility: "private", ownerSubject: "user:u1", sharedBy: null, sharedAt: null },
+      ]);
+    });
+
+    it.each([
+      ["missing visibility", { scopes: ["note:repo"], ownerSubject: "user:u1" }],
+      ["missing owner", { scopes: ["note:repo"], visibility: "org" as const }],
+      ["unknown visibility", { scopes: ["note:repo"], visibility: "group" as never, ownerSubject: "user:u1" }],
+    ])("rejects an upsert with %s and enqueues nothing", async (_l, opts) => {
+      const { useCase, enqueueCalls } = withVis();
+      await expect(useCase.execute(TENANT, "agent-notes", REF, upsert("a/k"), opts)).rejects.toMatchObject({ reason: "visibility_missing" });
+      expect(enqueueCalls).toHaveLength(0);
+    });
+
+    it("a delete needs no visibility", async () => {
+      const { useCase, enqueueCalls } = withVis();
+      await useCase.execute(TENANT, "agent-notes", REF, del("a/k"));
+      expect(enqueueCalls).toHaveLength(1);
+      expect(enqueueCalls[0]!.visibility).toBeUndefined();
+    });
+
+    it("a source without a visibilityAllowed validator pushes no visibility (legacy)", async () => {
+      const { useCase, enqueueCalls } = setup();
+      await useCase.execute(TENANT, "agent-notes", REF, upsert("a/k"), { scopes: ["note:repo"] });
+      expect(enqueueCalls[0]!.visibility).toBeUndefined();
+    });
+  });
+
   it("the frozen IngestPushEvent can carry no scopes: its rows always have scopes null", async () => {
     const { store, rows } = fakePushInboxStore();
 
@@ -104,5 +143,46 @@ describe("IngestSourcedPushEvent", () => {
     expect(remaining.map((r) => r.id).sort()).toEqual(expect.arrayContaining(["u3"]));
     expect(remaining.some((r) => r.id === "u1" || r.id === "u2")).toBe(false);
     expect(remaining.some((r) => r.event.type === "delete" && r.scopes === null)).toBe(true);
+  });
+
+  it("dropUpsertsForPrefix removes only that prefix's pending upserts and refuses an unregistered source or foreign container", async () => {
+    const { useCase, rows } = setup();
+    await useCase.execute(TENANT, "agent-notes", REF, upsert("a/k1"), { scopes: ["note:x"] });
+    await useCase.execute(TENANT, "agent-notes", REF, upsert("b/k1"), { scopes: ["note:x"] });
+    expect(await useCase.dropUpsertsForPrefix(TENANT, "agent-notes", REF, "a/")).toBe(1);
+    expect(await useCase.dropUpsertsForPrefix(TENANT, "agent-notes", REF, "a/")).toBe(0);
+    expect([...rows.values()].map((r) => (r.event.type === "upsert" ? r.event.document.sourceId : ""))).toEqual(["b/k1"]);
+    await expect(useCase.dropUpsertsForPrefix(TENANT, "evil", REF, "a/")).rejects.toThrow(SourcedPushRejectedError);
+    await expect(useCase.dropUpsertsForPrefix(TENANT, "agent-notes", "other", "a/")).rejects.toThrow(SourcedPushRejectedError);
+  });
+
+  it("dropUpsertsForPrefix with a visibility drops only that visibility's pending upserts", async () => {
+    const { useCase, rows } = setup();
+    await useCase.execute(TENANT, "agent-notes", REF, upsert("a/priv"), { scopes: ["note:x"], visibility: "private" });
+    await useCase.execute(TENANT, "agent-notes", REF, upsert("a/org"), { scopes: ["note:x"], visibility: "org" });
+    expect(await useCase.dropUpsertsForPrefix(TENANT, "agent-notes", REF, "a/", "private")).toBe(1);
+    expect([...rows.values()].map((r) => (r.event.type === "upsert" ? r.event.document.sourceId : ""))).toEqual(["a/org"]);
+  });
+
+  it("reports each rejection reason once, with `unknown` for an unregistered source, and swallows a throwing callback", async () => {
+    const seen: Array<[string, string]> = [];
+    const init = fakePushInboxStore();
+    const useCase = new IngestSourcedPushEvent({
+      pushInboxStore: init.store,
+      sources: [NOTES],
+      onRejected: (source, reason) => seen.push([source, reason]),
+    });
+
+    await expect(useCase.execute(TENANT, "evil", REF, upsert("a/k"), { scopes: ["note:x"] })).rejects.toThrow(SourcedPushRejectedError);
+    await expect(useCase.execute(TENANT, "agent-notes", "other", upsert("a/k"), { scopes: ["note:x"] })).rejects.toThrow(SourcedPushRejectedError);
+    await expect(useCase.execute(TENANT, "agent-notes", REF, upsert("a/k"), { scopes: ["bad"] })).rejects.toThrow(SourcedPushRejectedError);
+    expect(seen).toEqual([
+      ["unknown", "unregistered_source"],
+      ["agent-notes", "container_mismatch"],
+      ["agent-notes", "scopes_rejected"],
+    ]);
+
+    const throwing = new IngestSourcedPushEvent({ pushInboxStore: init.store, sources: [NOTES], onRejected: () => { throw new Error("boom"); } });
+    await expect(throwing.execute(TENANT, "evil", REF, upsert("a/k"))).rejects.toThrow(SourcedPushRejectedError);
   });
 });

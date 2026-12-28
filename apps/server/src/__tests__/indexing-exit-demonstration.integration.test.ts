@@ -51,7 +51,7 @@ import {
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
-  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore,
   type DocumentIngest,
   type GraphStore,
   type IndexDocumentInput,
@@ -236,7 +236,6 @@ describe("Phase 2 exit demonstration — real IndexDocument, two tenants, real s
     // used to keep this file's real-dependencies convention (see header
     // comment) intact.
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
-    const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
     const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
 
     documentIngest = new DocumentIngestService({

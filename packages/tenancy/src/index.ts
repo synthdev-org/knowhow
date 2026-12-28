@@ -11,6 +11,7 @@ export {
   TENANT_ISOLATION_POLICY_NAME,
   tenantIsolationRlsDdl,
   SET_LOCAL_TENANT_ID_SQL,
+  SET_LOCAL_SUBJECT_SQL,
 } from "./adapters/postgres/rls-template.js";
 
 // Additive management use case (docs/plans/plan-phase-4.md "Additive

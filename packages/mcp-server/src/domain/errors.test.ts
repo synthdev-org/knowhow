@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   ambiguousReference,
+  capabilityRequired,
   encodingFailed,
   invalidArgument,
   McpToolError,
   notFound,
+  notesFailure,
   NotImplementedUntilPhase6Error,
 } from "./errors.js";
 
@@ -138,5 +140,19 @@ describe("NotImplementedUntilPhase6Error", () => {
     const error = new NotImplementedUntilPhase6Error("knowhow://documents");
 
     expect(error).toBeInstanceOf(Error);
+  });
+});
+
+describe("memory error helpers", () => {
+  it.each(["no_capability", "no_member", "not_owner"] as const)("capabilityRequired carries denied_reason %s", (reason) => {
+    const e = capabilityRequired(reason, "denied");
+    expect(e.code).toBe("CAPABILITY_REQUIRED");
+    expect(e.details).toEqual({ denied_reason: reason });
+  });
+
+  it("notesFailure carries the notes code in details.code under the given top-level code", () => {
+    const e = notesFailure("INVALID_ARGUMENT", "possible_secret", "no", { pattern: "aws" });
+    expect(e.code).toBe("INVALID_ARGUMENT");
+    expect(e.details).toEqual({ code: "possible_secret", pattern: "aws" });
   });
 });

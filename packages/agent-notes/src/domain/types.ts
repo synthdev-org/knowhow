@@ -14,7 +14,16 @@ export type NoteError =
       forgetCandidates: string[];
     }
   | { kind: "inbox_backlog"; retryAfterS: number }
+  /** A destructive bulk action without the literal `confirm: true`; nothing was touched. */
+  | { kind: "confirm_required" }
+  /** Key-addressed share/unshare of a key the caller does not have (or cannot see): same answer either way. */
+  | { kind: "not_found" }
+  /** The note's own write is still in the inbox; the stored body is stale, so retry. */
+  | { kind: "pending"; retryAfterS: number; retryable: true }
   | { kind: "unavailable"; retryAfterS: number; retryable: true };
+
+/** Who can read a note (spec-shared-memory.md): `private` is its owner only, `org` the whole tenant. */
+export type NoteVisibility = "private" | "org";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: NoteError };
 

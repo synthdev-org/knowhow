@@ -102,6 +102,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (path === "/v1/notes/rl") return json(res, 429, { error_code: "rate_limited", message: "x", retryable: true, retry_after_s: 1, suggested_next: [] }, { "retry-after": "1" });
       return json(res, 202, { status: "accepted", key: decodeURIComponent(path.slice("/v1/notes/".length)), expected_searchable_within_s: 120, visibility_floor: "internal", next: [] });
     }
+    if (req.method === "DELETE" && path === "/v1/notes?confirm=true") return json(res, 202, { status: "accepted", requested: 2, pending_dropped: 1, remaining: true, retry_after_s: 5 });
     if (req.method === "DELETE") return json(res, 202, { status: "accepted", key: decodeURIComponent(path.slice("/v1/notes/".length)) });
     if (path.startsWith("/v1/notes?")) return json(res, 200, { count_total: 1, count_mine: 1, cap_tenant: 10, cap_author: 5, items: [{ id: "1", key: "a/b", title: "t", author: "u", updated_at: "now" }], has_more: false, visibility_floor: "internal", echo: url });
     return json(res, 200, { key: decodeURIComponent(path.slice("/v1/notes/".length)), state: "indexed", title: "t" });
@@ -203,6 +204,11 @@ describe("notes over REST", () => {
     expect((await c.getNote("payments/retry")).state).toBe("indexed");
     expect((await c.listNotes({ scope: "team", limit: 5 })).items[0]?.key).toBe("a/b");
     expect((await c.forget("payments/retry")).status).toBe("accepted");
+  });
+
+  it("forgetAll sends DELETE /v1/notes?confirm=true and returns the typed ack", async () => {
+    const r = await make().forgetAll();
+    expect(r).toMatchObject({ status: "accepted", requested: 2, pending_dropped: 1, remaining: true, retry_after_s: 5 });
   });
 
   it("maps notes errors", async () => {

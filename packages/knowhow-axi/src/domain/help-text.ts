@@ -37,7 +37,7 @@ export const TOP_LEVEL_HELP =
   "  related <entity_ref>     Find entities related to a given entity\n" +
   "  setup                    Print (or --write) a ready-to-paste CLAUDE.md/AGENTS.md snippet\n" +
   "  remember <key>           Save a curated note for the team (needs KNOWHOW_NOTES_KEY)\n" +
-  "  forget <key>             Delete one of your own notes\n" +
+  "  forget <key>|--all --confirm  Delete one of your own notes, or all of them\n" +
   "  notes [<key>]            List your notes (--team for everyone's), or check one note's state\n" +
   "  install|uninstall|status <agent>  One-command agent setup (claude-code, cursor, codex, opencode, all)\n" +
   "  hook session-start|user-prompt|stop|cursor-session-start  Agent hooks (fail-open): repo context, one prompt recall, opt-in save nudge\n\n" +
@@ -119,7 +119,7 @@ const NOTES_FLAGS_BLOCK =
 
 export const REMEMBER_HELP =
   "knowhow-axi remember — save one curated conclusion for the team. Never pass raw logs, transcripts or secrets:\n" +
-  "a note is shared with every teammate and cannot be fully recalled from backups. Keys are yours alone and\n" +
+  "a note may be shared with teammates (org visibility) and cannot be fully recalled from backups. When the server has private-by-default on, a new note is private to you. Keys are yours alone and\n" +
   "namespaced by you (use payments/retry-policy); the same key replaces your earlier note.\n\n" +
   "Usage:\n" +
   "  knowhow-axi remember <key> --title <title> (--body <text> | --body-file <file> | -) [flags]\n\n" +
@@ -137,6 +137,7 @@ export const REMEMBER_HELP =
   "  --no-commit           Do not auto-fill the commit\n" +
   "  --disputes <ref>      Mark a teammate's note you believe is wrong, as <authorUuid>/<key>, repeatable\n" +
   "  --no-similar          Skip the check for similar notes (uses KNOWHOW_MCP_URL / KNOWHOW_API_KEY)\n" +
+  "  --ttl-days <n>        Expire the note after n days (whole number, at least 1); unset follows the server default\n" +
   "  --mcp-url <url>       mcp-server URL for the similar-note check (or KNOWHOW_MCP_URL env var)\n" +
   `${NOTES_FLAGS_BLOCK}`;
 
@@ -144,15 +145,21 @@ export const REMEMBER_HELP =
 export const FORGET_HELP =
   "knowhow-axi forget — delete one of your own notes by key. Repeating it is safe (exit 0 even if it was already gone).\n\n" +
   "Usage:\n" +
-  "  knowhow-axi forget <key> [flags]\n\n" +
+  "  knowhow-axi forget <key> [flags]\n" +
+  "  knowhow-axi forget --all --confirm [flags]\n\n" +
+  "--all deletes every note you own (never anyone else's) and needs --confirm. It is accepted, not instant: deletion\n" +
+  "finishes as the queue drains. If the output says remaining, repeat the same command.\n\n" +
   "Examples:\n" +
   "  knowhow-axi forget payments/retry-policy\n" +
-  "  knowhow-axi forget ops/migrations --json\n\n" +
+  "  knowhow-axi forget ops/migrations --json\n" +
+  "  knowhow-axi forget --all --confirm\n\n" +
   "Flags:\n" +
+  "  --all                 Forget all of your own notes (with --confirm)\n" +
+  "  --confirm             Required with --all\n" +
   `${NOTES_FLAGS_BLOCK}`;
 
 export const NOTES_HELP =
-  "knowhow-axi notes — list your notes, list the team's notes, or check one of your notes (indexed, pending, parked, absent).\n\n" +
+  "knowhow-axi notes — list your notes, list the team's org-visible notes, or check one of your notes (indexed, pending, parked, absent).\n\n" +
   "Usage:\n" +
   "  knowhow-axi notes [<key>] [flags]\n\n" +
   "Examples:\n" +
@@ -160,7 +167,7 @@ export const NOTES_HELP =
   "  knowhow-axi notes --team --limit 50\n" +
   "  knowhow-axi notes payments/retry-policy\n\n" +
   "Flags:\n" +
-  "  --team                List every teammate's notes (text written by others is fenced as untrusted)\n" +
+  "  --team                List teammates' org-visible notes, never their private ones (text written by others is fenced as untrusted)\n" +
   "  --limit <n>           Page size, 1-100, default 20\n" +
   "  --cursor <cursor>     Next page, from the previous output\n" +
   `${NOTES_FLAGS_BLOCK}`;

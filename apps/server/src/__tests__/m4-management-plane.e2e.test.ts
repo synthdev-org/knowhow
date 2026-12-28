@@ -76,6 +76,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   AcceptInvitation,
   ChangeRole,
+  DeleteAgentNoteByRef,
   createAccountsServer,
   CreateAccountWebhookContainer,
   CreateInviteLink,
@@ -131,9 +132,12 @@ import {
   PgWikiIngressStore,
   WikiRequestResolver,
 } from "@knowhow/identity";
+import { GetUsageSummary, PgUsageQuery } from "@knowhow/llm-usage";
 import { PgTenantProvisioner, PgTenantResolver } from "@knowhow/tenancy";
 import { PgStructureStore } from "@knowhow/wiki";
+import { metrics } from "@opentelemetry/api";
 
+import { composeMemoryCosting } from "../agent-notes-runtime/compose-memory-costing.js";
 import { runMigrations } from "../bootstrap/migrate.js";
 import { acquireSchemaResetLock, dropModuleSchemas, releaseSchemaResetLock, teardownStep } from "./support/schema-reset.js";
 
@@ -153,8 +157,6 @@ const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
  * code path is genuinely exercised rather than disabled — small enough that
  * it never masks the deliberate multi-day clock advance the trial assertion
  * below performs. */
-const LICENSE_STATUS_CACHE_TTL_MS = 50;
-const LICENSE_STATUS_STALE_ON_ERROR_MS = 50;
 
 /**
  * The D15 seam: a fake `EmailSender` (a real port, faked at the boundary per
@@ -206,6 +208,8 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     const { csrfToken } = (await response.json()) as { csrfToken: string };
     return { cookie: extractCookiePair(response, "knowhow_csrf")!, "x-csrf-token": csrfToken };
   }
+  const noteDeletes: Array<{ tenantId: string; sourceId: string }> = [];
+
   // Hoisted to describe scope (rather than left local to beforeAll) so the
   // new wiki-provisioning test below can reuse the SAME real
   // PgTenantResolver instance to construct its own WikiRequestResolver.
@@ -236,7 +240,7 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     await setupClient.query("DROP TABLE IF EXISTS connector_push_inbox CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_manifest_reconciliation CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_document_status CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS webhook_container CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS webhook_container, memory_costing_settings CASCADE;");
     await runMigrations(setupClient);
 
     // --- Real dependencies constructed inline, mirroring M2/M3's own
@@ -455,6 +459,22 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
       getLlmTotalCost: unexercisedUseCase("getLlmTotalCost"),
       listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
       exportLlmUsageCsv: { execute: async function* () { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
+      // plan-agent-memory.md Phase 4: the real composition (always on) over the real pool.
+      memoryCosting: composeMemoryCosting({
+        config: { expiryEnabled: false },
+        pools: { default: pool },
+        tenantResolver: wikiTenantResolver,
+        usageQuery: new PgUsageQuery({ default: pool }, wikiTenantResolver),
+        usageSummary: new GetUsageSummary(wikiTenantResolver, new PgUsageQuery({ default: pool }, wikiTenantResolver)),
+        meter: metrics.getMeter("m4-e2e"),
+      })!.http,
+      // spec-shared-memory.md D6: the real use case (CASL, audit) behind the real route; the deleter port records what it is asked to delete.
+      agentKeys: {
+        issueAgentKey: unexercisedUseCase("issueAgentKey"),
+        listAgentKeys: unexercisedUseCase("listAgentKeys"),
+        revokeAgentKey: unexercisedUseCase("revokeAgentKey"),
+        deleteAgentNote: new DeleteAgentNoteByRef({ deleter: { deleteByRef: async (tenantId, sourceId) => { noteDeletes.push({ tenantId, sourceId }); } } }),
+      },
       publicSignupEnabled: true,
       getInstallStatus: new GetInstallStatus({ userRepository }),
       sessionTtlMs: SESSION_TTL_MS,
@@ -481,7 +501,7 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     await setupClient.query("DROP TABLE IF EXISTS connector_push_inbox CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_manifest_reconciliation CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_document_status CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS webhook_container CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS webhook_container, memory_costing_settings CASCADE;");
     await teardownStep("release schema-reset lock", () => releaseSchemaResetLock(setupClient));
     await setupClient.end();
     await pool.end();
@@ -604,7 +624,7 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     // --- Step 2: fetch CSRF (needed for the explicit /login call below). ---
     const csrfResponse = await fetch(new URL("/api/accounts/csrf", baseURL));
     expect(csrfResponse.status).toBe(200);
-    const csrfBody = (await csrfResponse.json()) as { csrfToken: string };
+    await csrfResponse.json();
     const csrfCookie = extractCookiePair(csrfResponse, "knowhow_csrf");
     expect(csrfCookie).toBeDefined();
 
@@ -705,6 +725,83 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
 
   // plan-first-run.md Phase 3: one shareable link, two colleagues join from it, a revoked link
   // fails. Public routes need the CSRF pair; a member cannot create a link.
+  // plan-agent-memory.md Phase 4 exit: the costing settings routes over real HTTP, real Postgres (RLS) and the real session/CASL path.
+  it("memory-costing settings: admin PUT/GET, member PUT is 403 (GET allowed), another tenant sees defaults, spend is zero, TTL refused while expiry is off", async () => {
+    const seedAndLogin = async (role: "admin" | "member", tenantId: string, ip: string) => {
+      const email = `${role}-${randomUUID()}@m4-e2e.test`;
+      const password = "a-strong-test-password-9";
+      await userRepository.insert({ tenantId, email, passwordHash: await passwordHasher.hash(password), role });
+      const res = await fetch(new URL("/api/accounts/login", baseURL), {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": ip, ...(await fetchCsrf({ "x-forwarded-for": ip })) },
+        body: JSON.stringify({ email, password }),
+      });
+      expect(res.status).toBe(200);
+      return extractCookiePair(res, "knowhow_session")!;
+    };
+    const { tenant: tenantA } = await tenantProvisioner.provision({ key: `m4-mc-a-${randomUUID()}`, name: "MC A" });
+    const { tenant: tenantB } = await tenantProvisioner.provision({ key: `m4-mc-b-${randomUUID()}`, name: "MC B" });
+    const adminA = await seedAndLogin("admin", tenantA.id, "198.51.100.21");
+    const memberA = await seedAndLogin("member", tenantA.id, "198.51.100.22");
+    const adminB = await seedAndLogin("admin", tenantB.id, "198.51.100.23");
+    const call = (cookie: string, method: string, path = "/api/accounts/memory-costing", body?: unknown) =>
+      fetch(new URL(path, baseURL), { method, headers: { "content-type": "application/json", cookie }, ...(body !== undefined && { body: JSON.stringify(body) }) });
+
+    // Opt-in with a budget: enabling with neither a spend limit nor a per-run token cap is refused, nothing stored.
+    expect((await call(adminA, "PUT", undefined, { observationsEnabled: true, clusterSizeCap: 7 })).status).toBe(400);
+    expect((await call(adminA, "PUT", undefined, { alertPct: 100 })).status).toBe(400);
+    const put = await call(adminA, "PUT", undefined, { observationsEnabled: true, perRunTokenCap: 1000, clusterSizeCap: 7 });
+    expect(put.status).toBe(200);
+    const got = (await (await call(adminA, "GET")).json()) as { memoryCosting: { observationsEnabled: boolean; clusterSizeCap: number; isDefault: boolean } };
+    expect(got.memoryCosting).toMatchObject({ observationsEnabled: true, clusterSizeCap: 7, isDefault: false });
+
+    expect((await call(memberA, "PUT", undefined, { observationsEnabled: false })).status).toBe(403);
+    expect((await call(memberA, "GET")).status).toBe(200);
+    // The member's refused write changed nothing.
+    expect(((await (await call(adminA, "GET")).json()) as typeof got).memoryCosting.observationsEnabled).toBe(true);
+
+    const other = (await (await call(adminB, "GET")).json()) as typeof got;
+    expect(other.memoryCosting).toMatchObject({ observationsEnabled: false, isDefault: true });
+
+    const spend = (await (await call(adminA, "GET", "/api/accounts/memory-costing/spend")).json()) as { spend: { spendUsd: number; callCount: number; unpriced: boolean } };
+    expect(spend.spend).toMatchObject({ spendUsd: 0, callCount: 0, unpriced: false });
+
+    // Expiry is off in this composition: a default TTL cannot be stored (it would never be enforced).
+    expect((await call(adminA, "PUT", undefined, { defaultTtlDays: 30 })).status).toBe(400);
+  });
+
+  it("admin delete-by-ref: 401 without a session, 403 for a member, 204 for an admin who deletes on their own tenant only, 400 on a malformed author", async () => {
+    const login = async (role: "admin" | "member", tenantId: string, ip: string) => {
+      const email = `${role}-${randomUUID()}@m4-e2e.test`;
+      const password = "a-strong-test-password-9";
+      await userRepository.insert({ tenantId, email, passwordHash: await passwordHasher.hash(password), role });
+      const res = await fetch(new URL("/api/accounts/login", baseURL), {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": ip, ...(await fetchCsrf({ "x-forwarded-for": ip })) },
+        body: JSON.stringify({ email, password }),
+      });
+      expect(res.status).toBe(200);
+      return extractCookiePair(res, "knowhow_session")!;
+    };
+    const { tenant } = await tenantProvisioner.provision({ key: `m4-an-${randomUUID()}`, name: "AN" });
+    const { tenant: other } = await tenantProvisioner.provision({ key: `m4-an-o-${randomUUID()}`, name: "AN other" });
+    const admin = await login("admin", tenant.id, "198.51.100.31");
+    const member = await login("member", tenant.id, "198.51.100.32");
+    const author = randomUUID();
+    const del = (path: string, cookie?: string) => fetch(new URL(path, baseURL), { method: "DELETE", ...(cookie && { headers: { cookie } }) });
+    const before = noteDeletes.length;
+
+    expect((await del(`/api/accounts/agent-notes/${author}/team%2Fnote`)).status).toBe(401);
+    expect((await del(`/api/accounts/agent-notes/${author}/team%2Fnote`, member)).status).toBe(403);
+    expect((await del("/api/accounts/agent-notes/not-a-uuid/k", admin)).status).toBe(400);
+    expect(noteDeletes.length).toBe(before);
+
+    expect((await del(`/api/accounts/agent-notes/${author}/team%2Fnote`, admin)).status).toBe(204);
+    // The tenant comes from the admin's session, never the path; the ref is `<author>/<key>`.
+    expect(noteDeletes.slice(before)).toEqual([{ tenantId: tenant.id, sourceId: `${author}/team/note` }]);
+    expect(noteDeletes.some((d) => d.tenantId === other.id)).toBe(false);
+  });
+
   it("lets an admin share one invite link: two colleagues join as members from it, and a revoked link is refused", async () => {
     const colleagueIp = { "x-forwarded-for": "198.51.100.77" };
     const domain = "m4-link.test";

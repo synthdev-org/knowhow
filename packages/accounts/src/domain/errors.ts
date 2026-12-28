@@ -113,6 +113,25 @@ export class AgentKeyRevokeAllFailedError extends Error {
 }
 
 /**
+ * `RemoveMember` when the member was suspended but purging their private agent notes did not complete
+ * (spec-shared-memory.md R15). Idempotent: repeating the removal finishes the purge.
+ */
+export class MemberNotePurgeFailedError extends Error {
+  constructor(readonly userId: string) {
+    super(`Member ${userId} was suspended but their private notes could not be purged; repeat the removal to retry`);
+    this.name = "MemberNotePurgeFailedError";
+  }
+}
+
+/** The purge queued some deletes but stopped early (inbox guard or a push failure); `requested` is what this run queued. A retry finishes. */
+export class MemberNotePurgeIncompleteError extends Error {
+  constructor(readonly requested: number) {
+    super("member note purge incomplete");
+    this.name = "MemberNotePurgeIncompleteError";
+  }
+}
+
+/**
  * `CreateInviteLink` when the SSO plugin could not answer whether another organisation claims the domain
  * (down or timed out). Fail-closed: the link is refused, but this is an outage, not a claim.
  */

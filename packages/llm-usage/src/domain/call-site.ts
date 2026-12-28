@@ -42,7 +42,9 @@ export type CallSite =
   | "reconciliation_conflict_judgment" // enrichment's ConflictJudge arm — spec-reconciliation.md
   | "search_answer_synthesis" // enrichment's AnswerSynthesizer arm — docs/plans/plan-complete-wiki.md
   | "conventions_naming" // enrichment's ConventionAnalyst arm (Phase 3) — docs/specs/spec-codebase-conventions.md
-  | "conventions_discovery";
+  | "conventions_discovery"
+  | "observations_grouping" // Phase 5 observations job (spec-shared-memory.md): grouping step
+  | "observations_belief"; // same job: belief-writing step
 
 /** Value-level mirror of `CallSite`, exported so consumers that need to
  * enumerate/validate the closed union (e.g. accounts/adapters/http's
@@ -62,4 +64,6 @@ export const CALL_SITES: readonly CallSite[] = [
   "search_answer_synthesis",
   "conventions_naming",
   "conventions_discovery",
+  "observations_grouping",
+  "observations_belief",
 ];

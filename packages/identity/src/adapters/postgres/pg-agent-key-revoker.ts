@@ -7,7 +7,7 @@ import type { PgPool } from "./pg-pool.js";
 import { withTenantConnection } from "./tenant-scoped.js";
 
 const REVOKE_AGENT_KEY_SQL = "UPDATE identity.agent_key SET status = 'revoked' WHERE tenant_id = $1 AND id = $2";
-const REVOKE_ALL_FOR_USER_SQL = "UPDATE identity.agent_key SET status = 'revoked' WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'";
+const REVOKE_ALL_FOR_USER_SQL = "UPDATE identity.agent_key SET status = 'revoked' WHERE tenant_id = $1 AND user_id = $2 AND status = 'active' RETURNING id";
 
 export class PgAgentKeyRevoker implements AgentKeyRevoker, AgentKeyUserRevoker {
   constructor(private readonly pool: PgPool) {}
@@ -18,9 +18,10 @@ export class PgAgentKeyRevoker implements AgentKeyRevoker, AgentKeyUserRevoker {
     });
   }
 
-  async revokeAllForUser(input: { tenantId: string; userId: string }): Promise<void> {
-    await withTenantConnection(this.pool, input.tenantId, async (client) => {
-      await client.query(REVOKE_ALL_FOR_USER_SQL, [input.tenantId, input.userId]);
+  async revokeAllForUser(input: { tenantId: string; userId: string }): Promise<number> {
+    return withTenantConnection(this.pool, input.tenantId, async (client) => {
+      const { rows } = await client.query(REVOKE_ALL_FOR_USER_SQL, [input.tenantId, input.userId]);
+      return rows.length;
     });
   }
 }

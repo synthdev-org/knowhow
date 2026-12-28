@@ -23,6 +23,27 @@ const BASE: FingerprintInputs = {
 
 const fp = (o: Partial<FingerprintInputs> = {}) => computeIngestFingerprint({ ...BASE, ...o });
 
+describe("computeIngestFingerprint visibility", () => {
+  it("is byte-identical for org and absent visibility", () => {
+    expect(fp({ visibility: "org", ownerSubject: "user:a" })).toBe(fp());
+  });
+  it("differs for private, and for a changed owner", () => {
+    const priv = fp({ visibility: "private", ownerSubject: "user:a" });
+    expect(priv).not.toBe(fp());
+    expect(fp({ visibility: "private", ownerSubject: "user:b" })).not.toBe(priv);
+  });
+});
+
+describe("computeIngestFingerprint share stamp", () => {
+  it("is unchanged when unshared, and changes with sharedAt or sharedBy", () => {
+    expect(fp({ sharedBy: null, sharedAt: null })).toBe(fp());
+    const shared = fp({ visibility: "org", sharedBy: "user:a", sharedAt: "2026-12-27T10:00:00.000Z" });
+    expect(shared).not.toBe(fp({ visibility: "org" }));
+    expect(fp({ visibility: "org", sharedBy: "user:a", sharedAt: "2026-12-27T11:00:00.000Z" })).not.toBe(shared);
+    expect(fp({ visibility: "org", sharedBy: "user:b", sharedAt: "2026-12-27T10:00:00.000Z" })).not.toBe(shared);
+  });
+});
+
 describe("computeIngestFingerprint", () => {
   it("is deterministic", () => {
     expect(fp()).toBe(fp());

@@ -4,7 +4,7 @@
 
 import { withTimeout } from "@knowhow/timeouts";
 
-import { applySourceLlmOverride, sourcePolicyDefault, type EffectiveIndexingPolicy } from "../domain/container-indexing-policy.js";
+import { applySourceLlmOverride, LLM_FORBIDDEN_SOURCE_LIST, sourcePolicyDefault, type EffectiveIndexingPolicy } from "../domain/container-indexing-policy.js";
 import type { ContainerIndexingPolicyResolver } from "../domain/ports.js";
 
 /** Safety bound for the policy read on the ingest path; a slow store must fail closed, not stall ingest. */
@@ -30,6 +30,8 @@ export function failClosedPolicy(source: string, language: string | null): Effec
 export async function resolveIndexingPolicy(
   resolver: ContainerIndexingPolicyResolver,
   req: { tenantId: string; source: string; containerKey?: string; language: string | null; documentId: string },
+  /** `indexing_enrichment_blocked_total{source}`: counted here, at the caller of the override, never inside it. */
+  onEnrichmentBlocked?: (source: string) => void,
 ): Promise<{ policy: EffectiveIndexingPolicy; unresolved: boolean }> {
   try {
     const resolved = await withTimeout(
@@ -37,6 +39,7 @@ export async function resolveIndexingPolicy(
       POLICY_RESOLVE_TIMEOUT_MS,
       "indexing policy resolve",
     );
+    if (LLM_FORBIDDEN_SOURCE_LIST.includes(req.source) && (resolved.llmEnrichment || resolved.layer2Enabled || resolved.layer4Enabled)) onEnrichmentBlocked?.(req.source);
     return { policy: applySourceLlmOverride(req.source, resolved), unresolved: false };
   } catch (error) {
     // eslint-disable-next-line no-console

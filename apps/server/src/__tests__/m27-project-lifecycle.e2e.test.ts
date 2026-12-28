@@ -31,7 +31,7 @@ import {
 } from "@knowhow/connectors-runtime";
 import type { Embedder } from "@knowhow/embedding";
 import type { ChunkEnrichment, EntityExtraction, Enricher } from "@knowhow/enrichment";
-import { AgeGraphStore, DefaultChunker, DeleteDocument, DocumentIngestService, PgContainerIndexingPolicyStore, PgDocumentStore, ProjectAwarePolicyResolver } from "@knowhow/indexing";
+import { AgeGraphStore, DefaultChunker, DeleteDocument, DocumentIngestService, PgContainerIndexingPolicyStore, PgDocumentStore } from "@knowhow/indexing";
 import { CodeSourceDescriptor, PgProjectStore, PgProjectTenantIds, ProjectAdminService, projectInstanceKey } from "@knowhow/projects";
 import { PgTenantResolver, type TenantResolver } from "@knowhow/tenancy";
 

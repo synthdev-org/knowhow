@@ -17,6 +17,10 @@ export interface SourcedPushSource {
   /** Allow-list predicate for a per-event scopes override. Checked at ingest
    *  and again at delivery; a failing row is parked, never defaulted. */
   readonly scopesAllowed: (scopes: readonly string[]) => boolean;
+  /** Validator for a pushed `(visibility, ownerSubject)`. Checked at ingest and again at delivery;
+   *  when registered, an upsert failing it (or lacking visibility) is rejected / parked, never
+   *  defaulted to org. Omitted = this source pushes no visibility (legacy, org). */
+  readonly visibilityAllowed?: (visibility: string, ownerSubject: string | null, sourceId: string, sharedBy?: string | null) => boolean;
   readonly drainCap?: number;
   readonly rowTimeoutMs?: number;
 }

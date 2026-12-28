@@ -173,6 +173,11 @@ export function makePushInboxRow(
     lastError: null,
     receivedAt: new Date(0).toISOString(),
     scopes: null,
+    visibility: null,
+    ownerSubject: null,
+    sharedBy: null,
+    sharedAt: null,
+    expiresAt: null,
     ...overrides,
   };
 }
@@ -211,6 +216,11 @@ export function fakePushInboxStore(initial: PushInboxRow[] = []) {
         lastError: null,
         receivedAt: new Date(nextGeneratedId).toISOString(),
         scopes: input.scopes ?? null,
+        visibility: input.visibility ?? null,
+        ownerSubject: input.ownerSubject ?? null,
+        sharedBy: input.sharedBy ?? null,
+        sharedAt: input.sharedAt ?? null,
+        expiresAt: input.expiresAt ?? null,
       });
     }),
     claimDue: vi.fn(async (tenantId: string, containerRef: string, asOf: Date, options?: ClaimDueOptions) => {
@@ -306,6 +316,16 @@ export function fakePushInboxStore(initial: PushInboxRow[] = []) {
       return removed;
     }),
     // Mirror the Pg adapter's SQL (event type 'upsert', same doc id).
+    deleteUpsertsForPrefix: vi.fn(async (tenantId: string, containerRef: string, source: string, prefix: string, visibility?: string) => {
+      let removed = 0;
+      for (const [id, row] of [...rows.entries()]) {
+        if (row.tenantId === tenantId && row.containerRef === containerRef && row.source === source && row.event.type === "upsert" && pushRowSourceId(row).startsWith(prefix) && (visibility === undefined || row.visibility === visibility)) {
+          rows.delete(id);
+          removed += 1;
+        }
+      }
+      return removed;
+    }),
     deleteUpsertsForDocument: vi.fn(async (tenantId: string, containerRef: string, source: string, sourceId: string) => {
       let removed = 0;
       for (const [id, row] of [...rows.entries()]) {

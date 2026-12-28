@@ -43,7 +43,6 @@ import { DeliverManifestReconciliations, DeliverPushEvents, RunDueSyncs } from "
 // prototype to prove the reconciliation job's IntervalScheduler tick
 // actually reaches it (see the "TenantEntitlementReconciliation" describe
 // block below).
-import { PgTenantLister } from "@knowhow/tenancy";
 // Real (unmocked) — @knowhow/identity is never mocked in this file (none of
 // its constructors do I/O); used only for an `instanceof` assertion proving
 // main.ts's d.8b wiring constructs a SECOND, independent IdentityResolver
@@ -125,7 +124,6 @@ vi.mock("../bootstrap/migrate.js", () => ({ runMigrations: runMigrationsMock }))
 // instead, never here (docs/rules/rule-testing.md rule 7).
 const {
   xenovaTokenCounterCreateMock,
-  xenovaEmbedderConstructorMock,
   FakeXenovaEmbedder,
   setFakeEmbedderDimensions,
 } = vi.hoisted(() => {

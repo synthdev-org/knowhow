@@ -106,10 +106,23 @@ export interface ScanOptions {
   cap?: number;
 }
 
+// A cut inside a word makes a false `\b` (`pretend to be|ta` reads as `pretend to be`): back the cut off to the nearest non-word character.
+// shortcut: ASCII `\w` only, so a cut inside a non-ASCII word can still produce a false boundary.
+const W = /\w/;
+function trimCutWord(text: string, start: number, cap: number): string {
+  let a = start;
+  let b = Math.min(text.length, start + cap);
+  // Back off at most MAX_TRIM characters: a longer run is not a phrase word, and the scan stays within the cap.
+  const MAX_TRIM = 32;
+  if (a > 0 && W.test(text[a - 1]!) && W.test(text[a]!)) for (let n = 0; n < MAX_TRIM && a < b && W.test(text[a]!); n++) a++;
+  if (b < text.length && W.test(text[b - 1]!) && W.test(text[b]!)) for (let n = 0; n < MAX_TRIM && b > a && W.test(text[b - 1]!); n++) b--;
+  return text.slice(a, b);
+}
+
 /** The distinct closed kinds that match `text` (first `cap` characters only), in pattern order. Deterministic, linear. */
 export function matchedIds(text: string, options: ScanOptions = {}, atStart = true): InjectionKind[] {
   const cap = options.cap ?? INJECTION_SCAN_CAP;
-  const slice = text.slice(0, cap);
+  const slice = trimCutWord(text, 0, cap);
   options.onScanned?.(slice.length);
   const folded = foldForInjection(slice);
   // Unfolded (the pipe is the signal) but with invisible characters removed, so zero-width padding inside `curl ... | sh` cannot clear the flag (law LI2).
@@ -147,7 +160,7 @@ export function detectInjectionWindows(text: string, options: ScanOptions & { ma
   const step = Math.max(1, cap - WINDOW_OVERLAP);
   const kinds = new Set<InjectionKind>();
   for (let start = 0; start === 0 || start < limited.length; start += step) {
-    for (const k of matchedIds(limited.slice(start, start + cap), options, start === 0)) kinds.add(k);
+    for (const k of matchedIds(trimCutWord(limited, start, cap), { ...options, cap: Infinity }, start === 0)) kinds.add(k);
     if (start + cap >= limited.length) break;
   }
   return { suspected: kinds.size > 0, kinds: [...kinds] };

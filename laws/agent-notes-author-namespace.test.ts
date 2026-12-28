@@ -10,18 +10,25 @@
 //  - every runtime event emitted by an action targets `<caller>/<key>` -- never another author's id;
 //  - repeating the same call yields the same result kind and the same state (idempotent);
 //  - two authors on one key never collide: both notes coexist with their own titles;
+//  - ShareNote (share / unshare, key-addressed) touches only the caller's own (author, key): pending refuses, an absent note is
+//    not_found, the current visibility is a noop, a flip emits exactly one upsert for `<caller>/<key>` with the target
+//    visibility and the same title, and re-running after the inbox drains is a noop (idempotent);
 //  - GetNote(author, key) never reports another author's note; ListNotes `mine` holds only the caller's ids and
 //    `team` equals the indexed set.
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
+import { afterAll, expect } from "vitest";
 
 import { ForgetNote } from "../packages/agent-notes/src/app/forget-note.ts";
 import { GetNote } from "../packages/agent-notes/src/app/get-note.ts";
 import { ListNotes } from "../packages/agent-notes/src/app/list-notes.ts";
+import { ShareNote } from "../packages/agent-notes/src/app/share-note.ts";
 import { RememberNote } from "../packages/agent-notes/src/app/remember-note.ts";
 import { AUTHORS, NotesWorld, TENANT } from "./support/agent-notes-world.ts";
 
 const KEYS = ["k0", "k1/sub", "k2"];
+let sharesFlipped = 0;
+let runsSeen = 0;
 const id = (a: number, k: number) => `${AUTHORS[a]}/${KEYS[k]}`;
 
 class AgentNotesAuthorNamespaceLaw extends Law {
@@ -33,6 +40,7 @@ class AgentNotesAuthorNamespaceLaw extends Law {
   forget = new ForgetNote({ pusher: this.w });
   get = new GetNote({ catalog: this.w, inbox: this.w });
   list = new ListNotes({ catalog: this.w });
+  share = new ShareNote({ pusher: this.w, catalog: this.w, inbox: this.w });
 
   given() {
     this.w = new NotesWorld(); this.model = new Map(); this.problems = []; this.n = 0;
@@ -40,6 +48,7 @@ class AgentNotesAuthorNamespaceLaw extends Law {
     this.forget = new ForgetNote({ pusher: this.w });
     this.get = new GetNote({ catalog: this.w, inbox: this.w });
     this.list = new ListNotes({ catalog: this.w });
+    this.share = new ShareNote({ pusher: this.w, catalog: this.w, inbox: this.w });
   }
 
   snapshot() { return JSON.stringify([...this.w.effective()].sort()); }
@@ -63,7 +72,7 @@ class AgentNotesAuthorNamespaceLaw extends Law {
     return [
       action("remember", { ...who, dispute: Gen.int(0, 2) }, async ({ a, k, dispute }) => {
         const title = `t${this.n++}`;
-        const indexedOthers = [...this.w.docs.keys()].filter((i) => !i.startsWith(`${AUTHORS[a]}/`));
+        const indexedOthers = [...this.w.docs].filter(([i, d]) => !i.startsWith(`${AUTHORS[a]}/`) && d.visibility === "org").map(([i]) => i); // a private note of another author is not disputable (invisible)
         // 0 none, 1 an existing indexed note of someone else (if any), 2 a ref that does not exist
         const ref = dispute === 1 && indexedOthers.length ? indexedOthers[0] : dispute === 2 ? `${AUTHORS[(a + 1) % 3]}/missing` : undefined;
         const payload = { title, body: "body", ...(ref && { disputes: [ref] }) };
@@ -82,6 +91,30 @@ class AgentNotesAuthorNamespaceLaw extends Law {
         });
         if (res !== "ok") this.problems.push(`forget ${id(a, k)}: ${res}`);
         this.model.delete(id(a, k));
+      }),
+      action("share", { ...who, to: Gen.choice(["org", "private"] as const) }, async ({ a, k, to }) => {
+        const mine = id(a, k);
+        const run = async () => {
+          const r = await this.share.execute({ tenantId: TENANT, authorUuid: AUTHORS[a], key: KEYS[k], target: to });
+          return r.ok ? r.value.status : r.error.kind;
+        };
+        const ev0 = this.w.pushedIds.length;
+        const before = this.w.effective();
+        const doc = this.w.docs.get(mine);
+        const want = this.w.pending.has(mine) ? "pending" : !doc ? "not_found" : doc.visibility === to ? "noop" : "accepted";
+        const got = await run();
+        if (got !== want) this.problems.push(`share ${mine}: ${got}, expected ${want}`);
+        const evs = this.w.pushedIds.slice(ev0);
+        if (evs.length !== (want === "accepted" ? 1 : 0) || evs.some((p) => p !== mine)) this.problems.push(`share ${mine}: events ${evs.join(",")}`);
+        const ev = this.w.pending.get(mine);
+        if (want === "accepted" && (ev?.type !== "upsert" || ev.visibility !== to || ev.title !== doc!.title)) this.problems.push(`share ${mine}: wrong re-push`);
+        for (const [other, title] of before) if (this.w.effective().get(other) !== title) this.problems.push(`share ${mine}: changed ${other}`);
+        if (want === "accepted") {
+          sharesFlipped++;
+          this.w.drain(mine);
+          const again = await run();
+          if (again !== "noop" || this.w.pushedIds.length !== ev0 + 1) this.problems.push(`share ${mine}: repeat ${again}`);
+        }
       }),
       action("drain", { i: Gen.int(0, 8) }, ({ i }) => { this.w.drain(id(Math.floor(i / 3), i % 3)); }),
     ];
@@ -103,10 +136,18 @@ class AgentNotesAuthorNamespaceLaw extends Law {
       const mine = await this.list.execute({ tenantId: TENANT, authorUuid: AUTHORS[a], scope: "mine", limit: 100 });
       if (!mine.ok || mine.value.items.some((i) => !i.id.startsWith(`${AUTHORS[a]}/`))) this.problems.push(`list mine ${a}: foreign item`);
     }
+    // Team list = what the viewer may read: org notes plus its own private ones (visibility is the share state machine's output).
     const team = await this.list.execute({ tenantId: TENANT, authorUuid: AUTHORS[0], scope: "team", limit: 100 });
-    if (!team.ok || JSON.stringify(team.value.items.map((i) => i.id).sort()) !== JSON.stringify([...this.w.docs.keys()].sort())) this.problems.push("list team != indexed set");
+    const readable = [...this.w.docs].filter(([i, d]) => d.visibility === "org" || i.startsWith(`${AUTHORS[0]}/`)).map(([i]) => i).sort();
+    if (!team.ok || JSON.stringify(team.value.items.map((i) => i.id).sort()) !== JSON.stringify(readable)) this.problems.push("list team != readable indexed set");
+    runsSeen++;
     c.verify(this.problems.length === 0, this.problems.join("; "));
   }
 }
 
 lawTest(() => new AgentNotesAuthorNamespaceLaw());
+
+afterAll(() => {
+  // Liveness guard: some run must have flipped a visibility, or the share properties passed vacuously. Skipped under a --law filter.
+  if (runsSeen > 0) expect(sharesFlipped).toBeGreaterThan(0);
+});

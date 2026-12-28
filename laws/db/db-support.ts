@@ -64,6 +64,10 @@ export async function ensureSchemas(db: Queryable): Promise<void> {
   // plan-rag-gaps-2026-12.md Phase 7: api_key.default_scopes (applied to a schema that predates it, too).
   const { rows: defaultScopesColumn } = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'api_key' AND column_name = 'default_scopes'");
   if (defaultScopesColumn.length === 0) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0006_api_key_default_scopes.sql"])) await db.query(s);
+  // plan-agent-memory.md P2-02: agent_key (0005) and its memory_write capability (0007), each applied to a schema that predates it.
+  if (await missing(db, "identity.agent_key")) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0005_agent_key.sql"])) await db.query(s);
+  const { rows: memoryWriteColumn } = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'agent_key' AND column_name = 'memory_write'");
+  if (memoryWriteColumn.length === 0) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0007_agent_key_memory_write.sql"])) await db.query(s);
   if (await missing(db, "identity.webhook_token")) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0003_webhook_token.sql"])) await db.query(s);
   if (await missing(db, "identity.oauth_client")) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0004_oauth_client.sql"])) await db.query(s);
 }
@@ -123,4 +127,17 @@ export function muteIdentityRoleWarning(): () => void {
   return () => {
     console.warn = original;
   };
+}
+
+/**
+ * Indexing schema for the visibility laws: applies every indexing migration when `documents` is missing, and (for a test
+ * database whose schema predates it) the idempotent 0027 visibility migration when `documents.visibility` is absent.
+ * Runs inside the lexlegis outer transaction, so nothing is left behind.
+ */
+export async function ensureIndexingVisibilitySchema(db: Queryable): Promise<void> {
+  const dir = path.join(PACKAGES, "indexing/src/adapters/postgres/migrations");
+  await db.query("CREATE EXTENSION IF NOT EXISTS vector");
+  if (await missing(db, "public.documents")) for (const s of sqlFiles(dir)) await db.query(s);
+  const { rows } = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'visibility'");
+  if (rows.length === 0) for (const s of sqlFiles(dir, ["0027_documents_visibility.sql", "0028_documents_expires_at.sql", "0029_create_memory_costing_settings.sql"])) await db.query(s);
 }

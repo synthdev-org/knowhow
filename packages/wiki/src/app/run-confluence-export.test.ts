@@ -302,6 +302,19 @@ function buildHarness(
   return { run, writeClient, writeClientPages, pageMapStore, configStore, wikiContentMocks, createWriteClient };
 }
 
+describe("RunConfluenceExport — no viewer", () => {
+  it("reads wiki content with a viewer-less QueryContext (org rows only) and reports one export read", async () => {
+    const onVisibilityRead = vi.fn();
+    const { run, wikiContentMocks } = buildHarness([{ slug: "a", title: "Page A" }], { onVisibilityRead });
+
+    await run.execute({ tenantId: TENANT_ID });
+
+    const ctx = (wikiContentMocks.getStructureTree.mock.calls[0] as unknown as [object])[0];
+    expect("viewer" in ctx).toBe(false);
+    expect(onVisibilityRead).toHaveBeenCalledExactlyOnceWith("export");
+  });
+});
+
 describe("RunConfluenceExport — create/adopt/update per node", () => {
   it("new page with no existing same-titled page creates it under the configured root", async () => {
     const { run, writeClient, writeClientPages } = buildHarness([{ slug: "a", title: "Page A" }]);

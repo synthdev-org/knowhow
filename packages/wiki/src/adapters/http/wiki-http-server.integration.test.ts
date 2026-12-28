@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWikiServer } from "./wiki-http-server.js";
 import { MAX_ANSWER_QUERY_LENGTH, MAX_SEARCH_QUERY_LENGTH } from "./json-api.js";
 import { TokenBucketRateLimiter } from "./rate-limiter.js";
-import type { RateLimiter, WikiServerDeps } from "./ports.js";
+import type { WikiServerDeps } from "./ports.js";
 import type { AnswerResult, PageContent, StructureTree } from "../../domain/dtos.js";
 import type { StructureStore } from "../../domain/ports.js";
 import { PageNotFoundError } from "../../app/errors.js";

@@ -24,6 +24,8 @@ const SELECT_CHUNK_VECTORS_SQL = `
   JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
   WHERE c.tenant_id = $1
     AND d.llm_enrichment = true
+    -- A private document never enters a summary (spec-shared-memory.md finding 10): a summary has no owner to gate on.
+    AND d.visibility = 'org'
 `;
 
 // Chunks `SELECT_CHUNK_VECTORS_SQL` withholds because their document is
