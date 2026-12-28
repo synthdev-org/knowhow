@@ -1232,7 +1232,7 @@ async function routeAgentKeyRoutes(req: IncomingMessage, res: ServerResponse, ur
   }
   const noteMatch = ctx.deps.deleteAgentNote !== undefined ? /^\/api\/accounts\/agent-notes\/([^/]+)\/(.+)$/.exec(url.pathname) : null;
   if (noteMatch && method === "DELETE") {
-    await routeDeleteAgentNote(req, res, ctx, noteMatch[1]!, noteMatch[2]!);
+    await routeDeleteAgentNote(req, res, ctx, noteMatch[1], noteMatch[2]);
     return true;
   }
   return false;
