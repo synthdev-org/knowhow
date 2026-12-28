@@ -4,19 +4,12 @@
 import type { NotesLogger } from "../../app/config.js";
 import type { ExpireInput, ExpireOutcome } from "../../app/expire-stale-notes.js";
 import { noopNotesMetrics, type NotesMetrics } from "../../domain/notes-metrics.js";
+import { nodeIntervalTick, TenantTickDriver, type ScheduledTick, type ScheduleTick } from "./tenant-tick-driver.js";
 
-export interface ScheduledExpiryTick {
-  cancel(): void;
-}
+export type ScheduledExpiryTick = ScheduledTick;
 /** Production default is `nodeExpiryIntervalTick`; tests inject their own so no real timer runs. */
-// eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
-export type ScheduleExpiryTick = (callback: () => void, intervalMs: number) => ScheduledExpiryTick;
-
-export const nodeExpiryIntervalTick: ScheduleExpiryTick = (callback, intervalMs) => {
-  const handle = setInterval(callback, intervalMs);
-  handle.unref(); // a pending sweep must never keep the process alive
-  return { cancel: () => { clearInterval(handle); } };
-};
+export type ScheduleExpiryTick = ScheduleTick;
+export const nodeExpiryIntervalTick: ScheduleExpiryTick = nodeIntervalTick;
 
 export interface ExpiryScheduleOptions {
   readonly intervalMs: number;
@@ -41,68 +34,53 @@ export interface ExpiryScheduleOptions {
 }
 
 export class ExpiryScheduler {
-  private handle: ScheduledExpiryTick | null = null;
-  private tickInFlight = false;
+  private readonly driver: TenantTickDriver<ExpireOutcome>;
 
-  constructor(private readonly options: ExpiryScheduleOptions) {}
+  constructor(options: ExpiryScheduleOptions) {
+    const metrics = options.metrics ?? noopNotesMetrics;
+    const nowSeconds = () => Math.floor((options.now?.() ?? new Date()).getTime() / 1000);
+    this.driver = new TenantTickDriver<ExpireOutcome>({
+      intervalMs: options.intervalMs,
+      scheduleTick: options.scheduleTick,
+      clock: options.clock,
+      listActiveTenantIds: options.listActiveTenantIds,
+      runTenant: (tenantId) => options.expire.execute({ tenantId, now: (options.now?.() ?? new Date()).toISOString(), batch: options.batch }),
+      onOverlap: () => {
+        metrics.expiryTick("skipped_overlap");
+      },
+      onListFailed: (error) => {
+        metrics.expiryTickError("list");
+        options.onListError?.(error);
+        metrics.expiryTick("list_failed");
+        metrics.expiryLastTick(nowSeconds());
+      },
+      onTenantFailed: (tenantId, error) => {
+        metrics.expiryTickError("tenant");
+        options.onTenantError?.(tenantId, error);
+      },
+      onDone: (results, tenants, durationMs) => {
+        metrics.expiryTick("ok");
+        metrics.expiryLastTick(nowSeconds());
+        const expiredTotal = results.reduce((n, r) => n + r.expired.private + r.expired.org, 0);
+        const failedTotal = results.reduce((n, r) => n + r.failed, 0);
+        const deferredTenants = results.filter((r) => r.deferred).length;
+        options.logger?.info("agent_notes.expire_tick", { tenants, expired_total: expiredTotal, failed_total: failedTotal, deferred_tenants: deferredTenants, duration_ms: durationMs });
+      },
+    });
+  }
 
   /** Idempotent. */
   start(): void {
-    if (this.handle) return;
-    this.handle = (this.options.scheduleTick ?? nodeExpiryIntervalTick)(() => void this.tick(), this.options.intervalMs);
+    this.driver.start();
   }
 
   /** Idempotent. */
   stop(): void {
-    this.handle?.cancel();
-    this.handle = null;
-  }
-
-  /** Sequential per tenant; a tenant's failure is counted and reported, never thrown. */
-  private async sweepTenants(tenantIds: readonly string[], metrics: Pick<NotesMetrics, "expiryTickError">): Promise<{ expiredTotal: number; failedTotal: number; deferredTenants: number }> {
-    const totals = { expiredTotal: 0, failedTotal: 0, deferredTenants: 0 };
-    for (const tenantId of tenantIds) {
-      try {
-        const r = await this.options.expire.execute({ tenantId, now: (this.options.now?.() ?? new Date()).toISOString(), batch: this.options.batch });
-        totals.expiredTotal += r.expired.private + r.expired.org;
-        totals.failedTotal += r.failed;
-        if (r.deferred) totals.deferredTenants++;
-      } catch (error) {
-        metrics.expiryTickError("tenant");
-        this.options.onTenantError?.(tenantId, error);
-      }
-    }
-    return totals;
+    this.driver.stop();
   }
 
   /** One tick, awaitable for tests. A tick that finds another in flight is skipped, not queued. */
-  async tick(): Promise<void> {
-    const metrics = this.options.metrics ?? noopNotesMetrics;
-    if (this.tickInFlight) {
-      // No heartbeat: a wedged tick must stay visible as a stale timestamp.
-      metrics.expiryTick("skipped_overlap");
-      return;
-    }
-    this.tickInFlight = true;
-    const clock = this.options.clock ?? Date.now;
-    const started = clock();
-    try {
-      let tenantIds: readonly string[];
-      try {
-        tenantIds = await this.options.listActiveTenantIds();
-      } catch (error) {
-        metrics.expiryTickError("list");
-        this.options.onListError?.(error);
-        metrics.expiryTick("list_failed");
-        metrics.expiryLastTick(Math.floor((this.options.now?.() ?? new Date()).getTime() / 1000));
-        return;
-      }
-      const { expiredTotal, failedTotal, deferredTenants } = await this.sweepTenants(tenantIds, metrics);
-      metrics.expiryTick("ok");
-      metrics.expiryLastTick(Math.floor((this.options.now?.() ?? new Date()).getTime() / 1000));
-      this.options.logger?.info("agent_notes.expire_tick", { tenants: tenantIds.length, expired_total: expiredTotal, failed_total: failedTotal, deferred_tenants: deferredTenants, duration_ms: clock() - started });
-    } finally {
-      this.tickInFlight = false;
-    }
+  tick(): Promise<void> {
+    return this.driver.tick();
   }
 }
