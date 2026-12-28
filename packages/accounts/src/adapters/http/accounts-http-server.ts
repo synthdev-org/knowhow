@@ -1227,7 +1227,7 @@ async function routeAgentKeyRoutes(req: IncomingMessage, res: ServerResponse, ur
   }
   const revokeMatch = /^\/api\/accounts\/agent-keys\/([^/]+)$/.exec(url.pathname);
   if (revokeMatch && method === "DELETE") {
-    await handleRevokeAgentKey(req, res, ctx, decodeURIComponent(revokeMatch[1]!));
+    await handleRevokeAgentKey(req, res, ctx, decodeURIComponent(revokeMatch[1]));
     return true;
   }
   const noteMatch = ctx.deps.deleteAgentNote !== undefined ? /^\/api\/accounts\/agent-notes\/([^/]+)\/(.+)$/.exec(url.pathname) : null;
