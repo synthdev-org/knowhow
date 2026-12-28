@@ -575,7 +575,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   const noopAdmin = { admin: NoOpSsoAdminPort };
   const sso = deps.sso ?? {
     resolveLoginMethod: new ResolveLoginMethod(),
-    completeSsoLogin: { execute: async () => ({ ok: false, reason: "idp_unavailable" }) as const, abandon: async () => true },
+    completeSsoLogin: { execute: () => Promise.resolve({ ok: false, reason: "idp_unavailable" } as const), abandon: () => Promise.resolve(true) },
     getSsoConfig: new GetSsoConfig(noopAdmin),
     configureSso: new ConfigureSso(noopAdmin),
     updateSsoConfig: new UpdateSsoConfig(noopAdmin),
