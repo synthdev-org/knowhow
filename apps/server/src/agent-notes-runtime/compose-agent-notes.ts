@@ -179,7 +179,7 @@ export interface AgentNotesExpiryDeps extends Omit<AgentNotesComposeDeps, "agent
 const errorKind = (error: unknown): string => (error instanceof Error ? error.name : "unknown");
 
 /** The expiry scheduler, or `undefined` (nothing constructed, no timer, no dependency touched) unless the listener flag AND AGENT_NOTES_EXPIRY_ENABLED are on. */
-export function composeAgentNotesExpiryScheduler(deps: AgentNotesExpiryDeps): ExpiryScheduler | undefined {
+export function composeAgentNotesExpiryScheduler(deps: AgentNotesExpiryDeps) {
   const { config, metrics } = deps;
   if (!config.enabled || !config.expiryEnabled) return undefined;
   const logger = deps.logger ?? consoleNotesLogger;

@@ -157,13 +157,18 @@ export async function handleDeleteAgentNote(req: IncomingMessage, res: ServerRes
   if (session === undefined) {
     return;
   }
+  const deleteAgentNote = ctx.deps.deleteAgentNote;
+  if (deleteAgentNote === undefined) {
+    sendJson(res, 404, { error: "not_found" } satisfies ErrorResponse);
+    return;
+  }
   const params = agentNoteRefParamsSchema.safeParse({ authorUuid, key });
   if (!params.success) {
     sendJson(res, 400, { error: "invalid_argument" } satisfies ErrorResponse);
     return;
   }
   try {
-    await ctx.deps.deleteAgentNote!.execute({ actingRole: session.role, actingUserId: session.userId, tenantId: session.tenantId, ...params.data });
+    await deleteAgentNote.execute({ actingRole: session.role, actingUserId: session.userId, tenantId: session.tenantId, ...params.data });
     res.writeHead(204);
     res.end();
   } catch (error) {

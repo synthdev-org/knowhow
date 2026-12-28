@@ -5,7 +5,8 @@
 // colour alone (ConnectorsScreen a11y rule).
 import { useState } from "react";
 
-import { Alert, Badge, Button, Field, FieldHint, FieldLabel, Heading, Input, Select, SelectChevron, Skeleton, Stack, Switch, SwitchThumb, Table, TableCell, TableCellHead, TableHead, TableRow, Text, Toast, ToastTitle } from "@knowhow/ui";
+import { LoadErrorAlert, LoadingSkeleton, SaveErrorAlert } from "../../lib/settings-panel-parts.js";
+import { Alert, Badge, Button, Field, FieldHint, FieldLabel, Heading, Input, Select, SelectChevron, Stack, Switch, SwitchThumb, Table, TableCell, TableCellHead, TableHead, TableRow, Text, Toast, ToastTitle } from "@knowhow/ui";
 
 import type { IndexingPolicyDto, StampedContainerDto } from "../../api/client";
 
@@ -49,24 +50,9 @@ export function IndexingPolicyPanel(props: IndexingPolicyPanelProps) {
         LLM enrichment policy
       </Heading>
 
-      {loading ? (
-        <Stack gap="xs" aria-label="Loading indexing policy">
-          <Skeleton className="h-6 w-64" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-        </Stack>
-      ) : null}
+      {loading ? <LoadingSkeleton label="Loading indexing policy" /> : null}
 
-      {error ? (
-        <Alert tone="danger" role="alert">
-          <Stack gap="2xs">
-            <Text>{error}</Text>
-            <Button intent="secondary" onClick={onRetry}>
-              Retry
-            </Button>
-          </Stack>
-        </Alert>
-      ) : null}
+      {error ? <LoadErrorAlert error={error} onRetry={onRetry} /> : null}
 
       {!loading && !error ? <PolicyBody {...props} /> : null}
 
@@ -85,11 +71,7 @@ export function IndexingPolicyPanel(props: IndexingPolicyPanelProps) {
 function PolicyAlerts({ saveError, stampsIncomplete, unstampedSources }: { saveError: string | null; stampsIncomplete: boolean; unstampedSources: [string, number][] }) {
   return (
     <>
-      {saveError ? (
-        <Alert tone="danger" role="alert">
-          <Text>{saveError}</Text>
-        </Alert>
-      ) : null}
+      {saveError ? <SaveErrorAlert message={saveError} /> : null}
 
       {stampsIncomplete ? (
         <Alert tone="warning" role="status">

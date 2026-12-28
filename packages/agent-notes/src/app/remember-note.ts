@@ -63,6 +63,17 @@ function validTtl(n: number): boolean {
   return Number.isInteger(n) && n >= 1 && n <= MAX_TTL_DAYS;
 }
 
+function validateHead(input: RememberInput): Result<{ key: string; display: string }> {
+  const key = validateKey(input.key);
+  if (!key.ok) return key;
+  const display = validateTitle(input.authorDisplayName, "author_display_name");
+  if (!display.ok) return display;
+  if (input.ttlDays !== undefined && !validTtl(input.ttlDays)) {
+    return fail({ kind: "validation", field: "ttlDays", message: `ttlDays must be an integer from 1 to ${MAX_TTL_DAYS}` });
+  }
+  return ok({ key: key.value, display: display.value });
+}
+
 /** Omitted keeps the stored value (new notes private); an explicit value is honoured, and org on a stored private note goes through share. */
 function resolveVisibility(requested: NoteVisibility | undefined, stored: NoteVisibility | undefined): NoteVisibility {
   return requested ?? stored ?? "private";
@@ -94,29 +105,25 @@ export class RememberNote {
   /** Validate, render and size-check; no remote write. */
   private async prepare(input: RememberInput): Promise<Result<Prepared>> {
     const { tenantId, authorUuid } = input;
-    const key = validateKey(input.key);
-    if (!key.ok) return key;
-    const display = validateTitle(input.authorDisplayName, "author_display_name");
-    if (!display.ok) return display;
-    if (input.ttlDays !== undefined && !validTtl(input.ttlDays)) {
-      return fail({ kind: "validation", field: "ttlDays", message: `ttlDays must be an integer from 1 to ${MAX_TTL_DAYS}` });
-    }
+    const head = validateHead(input);
+    if (!head.ok) return head;
+    const { key, display } = head.value;
     const tenantTtl = input.ttlDays === undefined ? await this.tenantTtl(tenantId) : undefined;
     const ttl = input.ttlDays ?? tenantTtl ?? this.limits.defaultTtlDays;
     const parsed = parseNoteFields(input.payload, authorUuid, this.limits.caps);
     if (!parsed.ok) return parsed;
     const fields = parsed.value;
-    const secret = checkNoSecrets({ ...fields, key: key.value });
+    const secret = checkNoSecrets({ ...fields, key });
     if (!secret.ok) {
       this.logger.warn("agent_notes.secret_rejected", { tenantId, author: authorUuid, field: secret.error.kind === "possible_secret" ? secret.error.field : undefined });
       return secret;
     }
-    const rendered = renderNote({ key: key.value, authorUuid, authorDisplayName: display.value, fields });
+    const rendered = renderNote({ key, authorUuid, authorDisplayName: display, fields });
     // R20a: a note that would not render to one chunk is refused, never split (the fence must stay whole).
     if (estimateTokens(rendered.content) > this.limits.chunkTokenBudget) {
       return fail({ kind: "too_large", field: "body", message: "note is too large to index as a single chunk; shorten the body, paths or disputes" });
     }
-    return ok({ key: key.value, fields, rendered, ttl, tenantTtl });
+    return ok({ key, fields, rendered, ttl, tenantTtl });
   }
 
   /** Disputed refs must exist and the volume caps must hold. */
@@ -140,23 +147,14 @@ export class RememberNote {
 
     // The flag only decides NEW notes. A rewrite keeps the stored visibility, so rolling the flag back can
     // never publish an existing private note (the upsert overwrites the column).
-    const existing = await this.guarded(async () =>
-      ok({ stored: await this.deps.catalog.find(tenantId, sourceId, authorUuid), pending: (await this.deps.inbox.statusOf(tenantId, sourceId)).state === "pending" }),
-    );
+    const existing = await this.lookupExisting(tenantId, authorUuid, sourceId);
     if (!existing.ok) return existing;
     const { stored, pending } = existing.value;
     const visibility = resolveVisibility(input.visibility, stored?.visibility);
     const sharing = stored?.visibility === "private" && visibility === "org";
     // Computed on every write, so a rewrite restarts the clock; with no ttl and no default the field is absent (the store keeps any stored expiry).
-    const expiresAt = ttl === undefined ? undefined : new Date(this.now() + ttl * DAY_MS).toISOString();
-    const pushed = await this.guarded(async () => {
-      const doc = { title: rendered.title, content: rendered.content, scopes: noteScopesFor(fields.repo) };
-      if (sharing) await this.share.publish(tenantId, authorUuid, key, doc, "org", expiresAt);
-      else {
-        await this.deps.pusher.push(tenantId, { type: "upsert", sourceId, ...doc, format: "markdown", visibility, ownerSubject: ownerSubjectOf(authorUuid), ...(expiresAt !== undefined && { expiresAt }) });
-      }
-      return ok(null);
-    });
+    const expiresAt = this.expiryOf(ttl);
+    const pushed = await this.guarded(() => this.pushNote({ tenantId, authorUuid, key, sourceId, rendered, repo: fields.repo, visibility, sharing, expiresAt }));
     if (!pushed.ok) {
       this.logger.warn("agent_notes.push_failed", { tenantId, author: authorUuid, key, visibility, errorClass: "push_failed" });
       return pushed;
@@ -166,6 +164,35 @@ export class RememberNote {
     metrics.ttlApplied(ttlSource(input.ttlDays, tenantTtl, ttl));
     this.logger.info("agent_notes.write", { tenantId, author: authorUuid, key, operation: "remember", visibility, ...(expiresAt !== undefined && { expires_at: expiresAt }) });
     return ok({ status: "accepted", key, visibility, replaced: stored !== null || pending, ...(expiresAt !== undefined && { expiresAt }) });
+  }
+
+  private lookupExisting(tenantId: string, authorUuid: string, sourceId: string) {
+    return this.guarded(async () =>
+      ok({ stored: await this.deps.catalog.find(tenantId, sourceId, authorUuid), pending: (await this.deps.inbox.statusOf(tenantId, sourceId)).state === "pending" }),
+    );
+  }
+
+  private expiryOf(ttl: number | undefined): string | undefined {
+    return ttl === undefined ? undefined : new Date(this.now() + ttl * DAY_MS).toISOString();
+  }
+
+  private async pushNote(p: {
+    tenantId: string;
+    authorUuid: string;
+    key: string;
+    sourceId: string;
+    rendered: Prepared["rendered"];
+    repo: Prepared["fields"]["repo"];
+    visibility: NoteVisibility;
+    sharing: boolean;
+    expiresAt: string | undefined;
+  }): Promise<Result<null>> {
+    const doc = { title: p.rendered.title, content: p.rendered.content, scopes: noteScopesFor(p.repo) };
+    if (p.sharing) await this.share.publish(p.tenantId, p.authorUuid, p.key, doc, "org", p.expiresAt);
+    else {
+      await this.deps.pusher.push(p.tenantId, { type: "upsert", sourceId: p.sourceId, ...doc, format: "markdown", visibility: p.visibility, ownerSubject: ownerSubjectOf(p.authorUuid), ...(p.expiresAt !== undefined && { expiresAt: p.expiresAt }) });
+    }
+    return ok(null);
   }
 
   /** A tenant setting must never fail a write: any error (or an out-of-range value) falls back to the env default. */

@@ -32,9 +32,8 @@ const COLUMN: Record<keyof MemoryCostingSettings, string> = {
   llmConcurrency: "llm_concurrency",
   alertPct: "alert_percent",
 };
-const FIELDS = Object.keys(COLUMN) as (keyof MemoryCostingSettings)[];
 const COLUMN_OF: ReadonlyMap<string, string> = new Map(Object.entries(COLUMN));
-const RETURNING = [...FIELDS.map((f) => COLUMN[f]), "last_run_at", "last_stop_reason", "last_run_notes_processed"].join(", ");
+const RETURNING = [...Object.values(COLUMN), "last_run_at", "last_stop_reason", "last_run_notes_processed"].join(", ");
 
 const SELECT_SQL = `SELECT ${RETURNING} FROM memory_costing_settings WHERE tenant_id = $1`;
 const RECORD_RUN_SQL = "UPDATE memory_costing_settings SET last_run_at = $2, last_stop_reason = $3, last_run_notes_processed = $4, updated_at = now() WHERE tenant_id = $1";
@@ -47,11 +46,7 @@ function toView(row: Row | undefined): MemoryCostingView {
     return { ...DEFAULT_MEMORY_COSTING, lastRunAt: null, lastStopReason: null, lastRunNotesProcessed: null, isDefault: true };
   }
   const cells = new Map(Object.entries(row));
-  const out: Record<string, unknown> = {};
-  for (const [f, col] of COLUMN_OF) {
-    const v = cells.get(col);
-    out[f] = f === "spendLimitMicroUsd" && v !== null ? Number(v) : v; // BIGINT arrives as a string
-  }
+  const out = Object.fromEntries([...COLUMN_OF].map(([f, col]) => [f, f === "spendLimitMicroUsd" && cells.get(col) !== null ? Number(cells.get(col)) : cells.get(col)])); // BIGINT arrives as a string
   const at = row.last_run_at;
   return {
     ...(out as unknown as MemoryCostingSettings),
@@ -63,7 +58,7 @@ function toView(row: Row | undefined): MemoryCostingView {
 }
 
 const settingsOf = (v: MemoryCostingView): MemoryCostingSettings =>
-  Object.fromEntries(FIELDS.map((f) => [f, v[f]])) as unknown as MemoryCostingSettings;
+  Object.fromEntries(Object.entries(v).filter(([k]) => COLUMN_OF.has(k))) as unknown as MemoryCostingSettings;
 
 export class PgMemoryCostingStore implements MemoryCostingResolver, MemoryCostingAdmin, MemoryCostingRunRecorder {
   constructor(
@@ -91,9 +86,10 @@ export class PgMemoryCostingStore implements MemoryCostingResolver, MemoryCostin
   async set(tenantId: string, patch: MemoryCostingPatch): Promise<MemoryCostingView> {
     const v = validateMemoryCostingPatch(patch);
     if (!v.ok) throw new MemoryCostingValidationError(v.errors);
-    const sets = Object.entries(v.patch).flatMap(([k, val]) => {
-      const col = COLUMN_OF.get(k);
-      return col === undefined || val === undefined ? [] : [{ col, val }];
+    const given = new Map<string, unknown>(Object.entries(v.patch));
+    const sets = [...COLUMN_OF].flatMap(([k, col]) => {
+      const val = given.get(k);
+      return val === undefined ? [] : [{ col, val }];
     });
     const cols = sets.map((s) => s.col);
     const sql = `

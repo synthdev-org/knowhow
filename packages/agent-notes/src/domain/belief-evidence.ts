@@ -1,5 +1,5 @@
 // P5-D3 to P5-D5. Pure evidence handling: which refs still count, the unchanged-set hash and the belief's identity.
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 import { isDisputeRef, MAX_DISPUTES } from "./grammar.js";
 import { AGENT_NOTES_SOURCE } from "./scope.js";
@@ -43,10 +43,16 @@ export function evidenceFilter(refs: readonly string[], read: ReadonlyMap<string
   for (const id of [...new Set(refs)].sort()) {
     const note = read.get(id) ?? null;
     const reason = note === null ? "forgotten" : dropReason(note, id, now, disputed);
-    if (reason !== null) dropped[reason]++;
+    if (reason !== null) tally(dropped, reason);
     else if (note !== null) kept.push({ sourceId: id, updatedAt: note.updatedAt });
   }
   return { kept, dropped, ignoredDisputeEntries: ignored };
+}
+
+function tally(dropped: EvidenceResult["dropped"], reason: EvidenceDropReason): void {
+  if (reason === "forgotten") dropped.forgotten++;
+  else if (reason === "disputed") dropped.disputed++;
+  else dropped.expired++;
 }
 
 /** Every ref disputed by a readable note (never by itself), plus the count of malformed dispute entries. */
@@ -75,3 +81,7 @@ export const evidenceHash = (items: readonly { sourceId: string; updatedAt: stri
 
 /** P5-D3: `org/<hash>` or `<ownerUuid>/<hash>`; hash is the first 32 hex of sha256 over the sorted refs. */
 export const beliefSourceId = (owner: string, refs: readonly string[]): string => `${owner}/${sha([...new Set(refs)].sort().join("\n")).slice(0, 32)}`;
+
+/** Constant-time equality of two evidence hashes; an absent stored hash never matches. */
+export const sameEvidenceHash = (stored: string | undefined, hash: string): boolean =>
+  stored !== undefined && stored.length === hash.length && timingSafeEqual(Buffer.from(stored), Buffer.from(hash));

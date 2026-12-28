@@ -76,6 +76,19 @@ export class ExpireStaleNotes {
     }
   }
 
+  /** Queues deletes for one page until `full()`; returns how many were queued. */
+  private async queuePage(tenantId: string, items: readonly { sourceId: string; visibility: NoteVisibility }[], result: ExpireOutcome, fail: FailFn, budget: number, already: number, defer: () => void): Promise<number> {
+    let queued = 0;
+    for (const item of items) {
+      if (already + queued + result.failed >= budget) {
+        defer();
+        break;
+      }
+      if (await this.queueOne(tenantId, item, result, fail)) queued++;
+    }
+    return queued;
+  }
+
   /** Pages expired notes and queues deletes up to `budget`; returns how many were queued. */
   private async sweep(input: ExpireInput, budget: number, result: ExpireOutcome, fail: FailFn, defer: () => void): Promise<number> {
     let cursor: string | undefined;
@@ -83,13 +96,10 @@ export class ExpireStaleNotes {
     const full = (): boolean => queued + result.failed >= budget;
     for (let more = budget > 0; more; ) {
       const page = await this.deps.catalog.listExpired(input.tenantId, { now: input.now, limit: Math.min(PAGE, budget), ...(cursor !== undefined && { cursor }) });
-      for (const item of page.items) {
-        if (full()) { defer(); break; }
-        if (await this.queueOne(input.tenantId, item, result, fail)) queued++;
-      }
+      queued += await this.queuePage(input.tenantId, page.items, result, fail, budget, queued, defer);
       cursor = page.cursor;
       more = page.hasMore && cursor !== undefined && !full();
-      if (page.hasMore && !more && full()) defer();
+      if (page.hasMore && full()) defer();
     }
     return queued;
   }

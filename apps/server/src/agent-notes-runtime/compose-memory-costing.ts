@@ -69,7 +69,7 @@ export function composeMemoryCosting(deps: MemoryCostingDeps) {
       logger: { warn: log("warn") },
       getMemoryCosting: new GetMemoryCosting({ memoryCostingAdmin: store }),
       updateMemoryCosting: new UpdateMemoryCosting({ memoryCostingAdmin: store, expiryEnabled: deps.config.expiryEnabled, auditLog: log("info"), settingsChanged: (field) => { instruments.settingsChanged(field); }, updated: () => { instruments.updated(); } }),
-      getMemoryCostingSpend: new GetMemoryCostingSpend({ memoryCostingAdmin: store, usageSummary: deps.usageSummary, now, onUnpriced: instruments.spendReadoutUnpriced }),
+      getMemoryCostingSpend: new GetMemoryCostingSpend({ memoryCostingAdmin: store, usageSummary: deps.usageSummary, now, onUnpriced: () => { instruments.spendReadoutUnpriced(); } }),
     },
   };
 }

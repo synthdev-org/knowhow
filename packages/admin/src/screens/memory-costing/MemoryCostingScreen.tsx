@@ -16,6 +16,7 @@ import {
   type UpdateMemoryCostingRequest,
 } from "../../api/client";
 import { describeApiError } from "../../lib/describe-api-error.js";
+import type { Nullable } from "../../lib/nullable.js";
 import { useAutoDismiss } from "../../lib/use-auto-dismiss.js";
 import { MemoryCostingPanel } from "./MemoryCostingPanel";
 
@@ -37,9 +38,9 @@ function describeSaveError(cause: unknown): string {
 }
 
 export function MemoryCostingScreen({ apiDeps = {} }: MemoryCostingScreenProps) {
-  const [session, setSession] = useState<SessionResponse | null>(null);
-  const [config, setConfig] = useState<MemoryCostingDto | null>(null);
-  const [spend, setSpend] = useState<MemoryCostingSpendResponse["spend"] | null>(null);
+  const [session, setSession] = useState<Nullable<SessionResponse>>(null);
+  const [config, setConfig] = useState<Nullable<MemoryCostingDto>>(null);
+  const [spend, setSpend] = useState<Nullable<MemoryCostingSpendResponse["spend"]>>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -64,7 +65,7 @@ export function MemoryCostingScreen({ apiDeps = {} }: MemoryCostingScreenProps) 
   }, []);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   useAutoDismiss(toast, setToast, TOAST_DURATION_MS);
@@ -87,7 +88,9 @@ export function MemoryCostingScreen({ apiDeps = {} }: MemoryCostingScreenProps) 
     <MemoryCostingPanel
       loading={loading}
       error={loadError}
-      onRetry={() => load()}
+      onRetry={() => {
+        void load();
+      }}
       config={config}
       spend={spend}
       isAdmin={session?.role === "admin"}

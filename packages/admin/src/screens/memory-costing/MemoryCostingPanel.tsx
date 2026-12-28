@@ -25,6 +25,7 @@ import {
 } from "@knowhow/ui";
 
 import type { MemoryCostingDto, MemoryCostingSpendResponse, UpdateMemoryCostingRequest } from "../../api/client";
+import type { Nullable } from "../../lib/nullable.js";
 import { LoadErrorAlert, LoadingSkeleton, SaveErrorAlert, SuccessToast } from "../../lib/settings-panel-parts.js";
 import { MICRO, microToUsd, usdToMicro } from "./usd";
 
@@ -32,8 +33,8 @@ export interface MemoryCostingPanelProps {
   loading: boolean;
   error: string | null;
   onRetry: () => void;
-  config: MemoryCostingDto | null;
-  spend: MemoryCostingSpendResponse["spend"] | null;
+  config: Nullable<MemoryCostingDto>;
+  spend: Nullable<MemoryCostingSpendResponse["spend"]>;
   isAdmin: boolean;
   saving: boolean;
   saveError: string | null;

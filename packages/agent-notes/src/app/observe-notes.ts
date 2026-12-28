@@ -1,7 +1,7 @@
 // ObserveNotes (spec-shared-memory.md P5-D1..D8; plan-agent-memory.md Phase 5): one per-tenant run of the beliefs job.
 // Derived and never destructive: it reads notes, writes and deletes only belief documents (source `agent-beliefs`), never a note.
 // Model replies are untrusted data (validated before anything is written). Visibility and owner come from the partition, never from a reply.
-import { evidenceFilter, evidenceHash, beliefSourceId, type EvidenceNote } from "../domain/belief-evidence.js";
+import { evidenceFilter, evidenceHash, sameEvidenceHash, beliefSourceId, type EvidenceNote } from "../domain/belief-evidence.js";
 import { partitionGroups, ownerOfSourceId, type BeliefGroupCandidate } from "../domain/belief-groups.js";
 import { noopObservationMetrics, type ObservationMetrics, type ObservationRunOutcome, type ObservationStage } from "../domain/notes-metrics.js";
 import type { BeliefModel, BeliefStore, BudgetGate, CorpusNote, GateRun, NoteCorpus, ObservationSettings, ObservationSettingsSource, RunRecorder, StoredBelief } from "../domain/ports.js";
@@ -232,7 +232,7 @@ export class ObserveNotes {
       const sourceId = beliefSourceId(cluster.ownerUuid ?? "org", cluster.refs);
       const liveItems = snap.live(cluster.ownerUuid ?? "org");
       const hash = evidenceHash(cluster.refs.map((r) => ({ sourceId: r, updatedAt: must(liveItems, r) })));
-      if (storedById.get(sourceId)?.evidenceHash === hash) {
+      if (sameEvidenceHash(storedById.get(sourceId)?.evidenceHash, hash)) {
         keep.add(sourceId);
         out.skippedUnchanged++;
         this.metrics.group("skipped_unchanged");

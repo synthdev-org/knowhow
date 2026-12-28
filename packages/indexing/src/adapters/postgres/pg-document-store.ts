@@ -394,8 +394,8 @@ async function insertFactContextRow(
   return rows[0]!.id;
 }
 
-async function upsertDocumentRow(client: PgConnection, tenantID: string, doc: DocumentWrite): Promise<{ documentId: string; rowVersion: string }> {
-  const { rows } = await client.query<{ id: string; row_version: string }>(UPSERT_DOCUMENT_SQL, [
+function documentParams(tenantID: string, doc: DocumentWrite): unknown[] {
+  return [
     tenantID,
     doc.source,
     doc.sourceID,
@@ -412,8 +412,12 @@ async function upsertDocumentRow(client: PgConnection, tenantID: string, doc: Do
     doc.sharedBy ?? null,
     doc.sharedAt ?? null,
     doc.expiresAt ?? null,
-  ]);
-  const row = rows[0];
+  ];
+}
+
+async function upsertDocumentRow(client: PgConnection, tenantID: string, doc: DocumentWrite): Promise<{ documentId: string; rowVersion: string }> {
+  const { rows } = await client.query<{ id: string; row_version: string }>(UPSERT_DOCUMENT_SQL, documentParams(tenantID, doc));
+  const row = rows.at(0);
   if (row === undefined) throw new Error("document upsert returned no row");
   return { documentId: row.id, rowVersion: row.row_version };
 }

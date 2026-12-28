@@ -126,7 +126,9 @@ export class ChatBeliefModel implements BeliefModel {
     const tier = resolveObservationTier(run.settings, stage);
     const started = this.clock();
     try {
-      const output = await this.models[tier].generateJSON<unknown>(prompt, { tenantId: run.tenantId, callSite }, { maxTokens: MAX_TOKENS });
+      const chat = new Map<string, Chat>(Object.entries(this.models)).get(tier);
+      if (chat === undefined) throw new Error("no chat model for tier");
+      const output = await chat.generateJSON<unknown>(prompt, { tenantId: run.tenantId, callSite }, { maxTokens: MAX_TOKENS });
       const tokens = estimateTokens(prompt) + estimateTokens(output === undefined ? "" : JSON.stringify(output));
       this.metrics.llmCall(callSite, "ok", tier, (this.clock() - started) / 1000, tokens);
       return { output, tokens };
@@ -264,7 +266,7 @@ export class ObservedRun {
 }
 
 /** The scheduler, or `undefined` (nothing constructed, no timer, no dependency touched) unless AGENT_NOTES_ENABLED is on. */
-export function composeObservationsScheduler(deps: ObservationsComposeDeps): ObservationsScheduler | undefined {
+export function composeObservationsScheduler(deps: ObservationsComposeDeps) {
   const { config, costing } = deps;
   if (!config.enabled) return undefined;
   const gate = new GuardedBudgetGate(costing.budgetGuard);

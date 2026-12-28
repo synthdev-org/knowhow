@@ -4,7 +4,7 @@
 // inbox room. "accepted" means queued, not erased: deletion happens when the inbox drains. Idempotent; a retry finishes the rest.
 import type { NoteCatalog, NoteInboxStatus, NotePendingUpserts, NotePusher } from "../domain/ports.js";
 import { noopNotesMetrics, type NotesMetrics, type WriteVia } from "../domain/notes-metrics.js";
-import { fail, ok, type Result } from "../domain/types.js";
+import { fail, ok, type NoteVisibility, type Result } from "../domain/types.js";
 import { DEFAULT_NOTES_LIMITS, noopLogger, type NotesLimits, type NotesLogger } from "./config.js";
 
 export interface ForgetAllInput {
@@ -75,6 +75,22 @@ export class ForgetAllNotes {
     return fail({ kind: "unavailable", retryAfterS: this.limits.retryAfterS, retryable: true });
   }
 
+  /** One note: skipped, queued, or the reason the run must stop. */
+  private async queueItem(input: ForgetAllInput, item: { sourceId: string; visibility: NoteVisibility }, requested: number, budget: number): Promise<"skip" | "queued" | "budget" | "push_failed"> {
+    if (input.privateOnly === true && item.visibility !== "private") return "skip";
+    // A delete from an earlier partial run is already waiting: neither queued twice nor counted as remaining.
+    if ((await this.deps.inbox.statusOf(input.tenantId, item.sourceId)).state === "pending") return "skip";
+    if (requested >= budget) return "budget";
+    try {
+      await this.deps.pusher.push(input.tenantId, { type: "delete", sourceId: item.sourceId });
+    } catch {
+      this.metrics.pushError();
+      return "push_failed";
+    }
+    this.metrics.forgotten(item.visibility);
+    return "queued";
+  }
+
   /** Pages the author's notes and queues one delete each, up to `budget`. Never throws; failures are reported in the result. */
   private async queueDeletes(input: ForgetAllInput, budget: number): Promise<ScanResult> {
     const { tenantId, authorUuid } = input;
@@ -84,23 +100,13 @@ export class ForgetAllNotes {
       for (;;) {
         const page = await this.deps.catalog.list(tenantId, { viewer: authorUuid, authorUuid, order: "oldest", limit: PAGE, ...(cursor !== undefined && { cursor }) });
         for (const item of page.items) {
-          if (input.privateOnly === true && item.visibility !== "private") continue;
-          // A delete from an earlier partial run is already waiting: neither queued twice nor counted as remaining.
-          if ((await this.deps.inbox.statusOf(tenantId, item.sourceId)).state === "pending") continue;
-          if (res.requested >= budget) {
+          const outcome = await this.queueItem(input, item, res.requested, budget);
+          if (outcome === "queued") res.requested++;
+          else if (outcome !== "skip") {
             res.remaining = true;
+            res.pushFailed = outcome === "push_failed";
             return res;
           }
-          try {
-            await this.deps.pusher.push(tenantId, { type: "delete", sourceId: item.sourceId });
-          } catch {
-            res.pushFailed = true;
-            res.remaining = true;
-            this.metrics.pushError();
-            return res;
-          }
-          res.requested++;
-          this.metrics.forgotten(item.visibility);
         }
         if (!page.hasMore || page.cursor === undefined) return res;
         cursor = page.cursor;

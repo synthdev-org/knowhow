@@ -11,7 +11,20 @@ export type BeliefRejectReason = "schema" | "size" | "evidence" | "secret" | "in
 export type BeliefOutputResult = { ok: true; value: { title: string; body: string; evidenceRefs: string[] } } | { ok: false; reason: BeliefRejectReason };
 
 const no = (reason: BeliefRejectReason): BeliefOutputResult => ({ ok: false, reason });
-const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/;
+
+/** C0 controls except tab, LF and CR, plus DEL and the C1 range. */
+function hasControlChar(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c <= 8 || c === 0x0b || c === 0x0c || (c >= 0x0e && c <= 0x1f) || (c >= 0x7f && c <= 0x9f)) return true;
+  }
+  return false;
+}
+
+function bodyRejection(body: string, caps: NoteCaps): BeliefRejectReason | null {
+  if (hasControlChar(body)) return "schema";
+  return [...body].length > caps.bodyMaxChars || Buffer.byteLength(body, "utf8") > caps.bodyMaxBytes ? "size" : null;
+}
 
 /** The reply as a plain object, or the rejection. A string is parsed (bounded by the body cap). */
 function replyObject(raw: unknown, caps: NoteCaps): Record<string, unknown> | BeliefOutputResult {
@@ -44,8 +57,9 @@ export function validateBeliefOutput(raw: unknown, allowedRefs: ReadonlySet<stri
   if (isRejection(o)) return o;
   if (!shapeOk(o)) return no("schema");
   const title = validateTitle(o.title);
-  if (!title.ok || CONTROL.test(o.body)) return no("schema");
-  if ([...o.body].length > caps.bodyMaxChars || Buffer.byteLength(o.body, "utf8") > caps.bodyMaxBytes) return no("size");
+  if (!title.ok) return no("schema");
+  const bad = bodyRejection(o.body, caps);
+  if (bad !== null) return no(bad);
   const refs = [...new Set(o.evidence)];
   if (refs.length > MAX_BELIEF_EVIDENCE) return no("size");
   if (!refs.every((r) => allowedRefs.has(r))) return no("evidence");

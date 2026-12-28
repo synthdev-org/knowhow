@@ -21,7 +21,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
-  Alert,
   Badge,
   Button,
   EmptyState,
@@ -69,6 +68,7 @@ import { describeApiError } from "../../lib/describe-api-error.js";
 import { formatDateTime } from "../../lib/format-date.js";
 import { useConfirmAction } from "../../lib/use-confirm-action.js";
 import { IssuedSecretView } from "../../lib/issued-secret-view.js";
+import { LoadErrorAlert } from "../../lib/settings-panel-parts.js";
 import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
 
 /** Maps a rejected api-client call to the message this screen renders — same
@@ -134,14 +134,12 @@ export function ApiKeysScreen({ apiDeps = {} }: ApiKeysScreenProps) {
       {loading ? <Text tone="muted">Loading API keys…</Text> : null}
 
       {loadError ? (
-        <Alert tone="danger" role="alert">
-          <Stack gap="2xs">
-            <Text>{loadError}</Text>
-            <Button intent="secondary" onClick={() => load()}>
-              Retry
-            </Button>
-          </Stack>
-        </Alert>
+        <LoadErrorAlert
+          error={loadError}
+          onRetry={() => {
+            void load();
+          }}
+        />
       ) : null}
 
       {!loading && !loadError && apiKeys.length === 0 ? (
@@ -312,14 +310,12 @@ function IssueApiKeyModal({ apiDeps, onClose, onIssued }: IssueApiKeyModalProps)
                   </div>
                 </Field>
                 {error ? (
-                  <Alert tone="danger" role="alert">
-                    <Stack gap="2xs">
-                      <Text>{error}</Text>
-                      <Button type="button" intent="secondary" onClick={() => submitIssue()}>
-                        Retry
-                      </Button>
-                    </Stack>
-                  </Alert>
+                  <LoadErrorAlert
+                    error={error}
+                    onRetry={() => {
+                      void submitIssue();
+                    }}
+                  />
                 ) : null}
               </Stack>
               <ModalFooter>

@@ -30,7 +30,16 @@ export interface MemoryCostingLogger {
   warn(event: string, fields: Record<string, unknown>): void;
 }
 
-const ACTION_OF: Record<MemoryCostingRoute, MemoryCostingAction> = { get: "read", put: "update", spend: "spend_read" };
+function actionOf(route: MemoryCostingRoute): MemoryCostingAction {
+  switch (route) {
+    case "get":
+      return "read";
+    case "put":
+      return "update";
+    case "spend":
+      return "spend_read";
+  }
+}
 
 export interface MemoryCostingHandlerDeps {
   metrics?: MemoryCostingHttpMetrics;
@@ -75,7 +84,7 @@ function respondForUseCaseError(res: ServerResponse, error: unknown, ctx: Memory
     ctx.deps.logger?.warn("accounts.memory_costing_rejected", { route, field: error.field, ...(who && { tenantId: who.tenantId, actingUserId: who.userId }) });
     respond(ctx, route, res, "validation", 400, { error: "validation_failed", field: error.field } satisfies ErrorResponse);
   } else if (error instanceof ForbiddenError) {
-    ctx.deps.logger?.warn("accounts.memory_costing_denied", { action: ACTION_OF[route], ...(who && { tenantId: who.tenantId, actingUserId: who.userId }) });
+    ctx.deps.logger?.warn("accounts.memory_costing_denied", { action: actionOf(route), ...(who && { tenantId: who.tenantId, actingUserId: who.userId }) });
     respond(ctx, route, res, "forbidden", 403, { error: "forbidden" } satisfies ErrorResponse);
   } else {
     // eslint-disable-next-line no-console
