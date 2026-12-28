@@ -392,13 +392,25 @@ accounts/  ──uses──▶  tenancy/   (ports: TenantResolver — usability 
 
 Proposed (spec-agent-notes.md, 2026-12-23 — not built). agent-notes/ adds exactly three edges,
 each through the target's barrel/port only; `accounts/ -> identity/` gains the agent-key trio
-(an existing edge). `mcp-server/ -/-> agent-notes/` (none in v1):
+(an existing edge). `mcp-server/ -/-> agent-notes/` (none in v1; `spec-shared-memory.md`, 2026-12-27,
+adds one, below):
 
 agent-notes/  ──uses──▶  connectors/runtime  (IngestSourcedPushEvent, PushInboxStatus)
               ──uses──▶  identity/           (IdentityResolver; `agent_note_key` credential)
               ──uses──▶  indexing/           (DocumentCatalog port only: count/exists/list)
 accounts/     ──uses──▶  identity/           (AgentKeyIssuer/Lister/Revoker/RevokeAll — thin
                                               management-plane wrappers, the webhook-token shape)
+
+Phase 2 (spec-shared-memory.md, 2026-12-27; realised at the composition root, see the P2-10 note below). One new edge,
+through a narrow port only (write tools; reads stay on `search/app`):
+
+mcp-server/   ──uses──▶  agent-notes/        (MemoryWritePort: remember/share/unshare/forget/list)
+
+`agent-notes/ -> search/`: none planned; owner-listing and visibility reads go through
+`indexing/`'s ports (the existing `agent-notes/ -> indexing/` edge), and the viewer parameter
+travels on `indexing/`'s retrieval ports. `tools/module-graph.json` is code-adjacent config
+enforced by a test and stays unchanged until the edge is built (plan-agent-memory.md Phase 2),
+which adds `agent-notes` to `mcp-server`'s list. *(Amended 2026-12-27, P2-01: the edge is realised at the composition root; `MemoryWritePort` is owned by `mcp-server/app` and implemented in `apps/server` over `agent-notes/app`, so `mcp-server` imports nothing from `agent-notes` and `module-graph.json` gets no new import edge unless `lint:boundary` demands one.)* *(P2-10 outcome 2026-12-27: confirmed. `pnpm lint:boundary` passes with no `@knowhow/agent-notes` import in `packages/mcp-server`, so `tools/module-graph.json` is unchanged and asserts no `mcp-server -> agent-notes` edge. Rule 10 holds because `apps/server` is the only place that sees both modules; rule 14 holds because the port carries plain DTOs only.)*
 
 Proposed (spec-projects.md, ADR 0010 — not built). projects/ is a leaf-ish module; neither
 connectors/runtime nor indexing/ imports it. The composition root adapts its DTOs onto
@@ -930,3 +942,33 @@ files).
 importing `conventions/` (architecture rules 7 and 14). It is a leaf, **not** a module: it gets no entry in
 `tools/module-graph.json` and adds no edge (`plan-rag-gaps-2026-12.md` A10, INV-G6), and it is wired the way
 `secret-shapes` was (workspace entry, root and consumer `tsconfig`/`package.json`, image build). Not yet built (plan Phase 5).
+
+## Amendments (2026-12-27, following `spec-shared-memory.md`, `plan-agent-memory.md` Phase 0)
+
+The `mcp-server/ -> agent-notes/` edge (above, via `MemoryWritePort`) is a composition-root bridge
+(P2-10, 2026-12-27): `mcp-server` owns the port, `apps/server` implements it, and
+`tools/module-graph.json` stays unchanged because no import exists. Any `agent-notes/ -> search/` edge is not
+planned; if Phase 2 needs one it must be added here first.
+
+## Amendments (2026-12-27, P1-03, Phase 1 decisions; `spec-shared-memory.md` "Phase 1 decisions")
+
+Metric names follow the owning module's prefix: `connectors_push_inbox_deliver_lag_seconds` (`connectors/runtime`),
+`indexing_enrichment_blocked_total` (`indexing`), `agent_notes_*` (`agent-notes`), `mcp_*` (`mcp-server`),
+`memory_*` only for cross-module read-side visibility signals. Migrations: indexing `0027_*`, `connectors/runtime` `0012_*`.
+No new module edge in Phase 1.
+
+## Amendments (2026-12-27, P4-1, Phase 4 decisions; `spec-shared-memory.md` "Phase 4 decisions")
+
+`indexing/` owns `memory_costing_settings` (migration `0029_*`). `accounts/` wraps it (CASL `MemoryCosting`). The
+Phase 5 job and agent-notes' TTL seam read it through ports owned by their own module and bridged at the
+composition root. `tools/module-graph.json` is unchanged. New `CallSite` literals live in `llm-usage/`. Metrics
+`memory_budget_stop_total`, `memory_settings_changed_total` keep the `memory_*`
+cross-module prefix.
+
+## Amendments (2026-12-27, P5-1, Phase 5 decisions; `spec-shared-memory.md` "Phase 5 decisions")
+
+`agent-notes/` owns the beliefs job and its ports (`NoteEvidenceReader`, `BeliefStore`, `BeliefModel`, settings, budget and run-recorder seams);
+the composition root bridges them to `indexing/` (`DocumentIngest`, `BeliefDocumentLookup`, `MemoryCostingResolver`,
+`MemoryCostingRunRecorder`) and `llm-usage/` (`BudgetGuard`, `InstrumentedChatModel`), so `agent-notes/` imports neither `llm-usage/` nor
+`llm-provider/`. It may import the leaf `@knowhow/injection-shapes` and `@knowhow/secret-shapes`, which are not in
+`tools/module-graph.json`. Metrics use the `observations_*` prefix.

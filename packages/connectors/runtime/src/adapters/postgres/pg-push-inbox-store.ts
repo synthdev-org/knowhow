@@ -27,6 +27,7 @@ import {
   type PushInboxRescheduleInput,
   type PushInboxRow,
   type PushInboxStore,
+  type PushVisibility,
   pushRowSourceId,
 } from "../../domain/push-inbox-store.js";
 import type { TenantPoolMap } from "./pg-pool.js";
@@ -43,6 +44,11 @@ interface PushInboxDbRow {
   last_error: string | null;
   received_at: string | Date;
   scopes: string[] | null;
+  visibility: PushVisibility | null;
+  owner_subject: string | null;
+  shared_by: string | null;
+  shared_at: string | Date | null;
+  expires_at: string | Date | null;
 }
 
 /** node-pg returns `timestamptz` columns as `Date` by default; normalize to
@@ -66,15 +72,20 @@ function toPushInboxRow(row: PushInboxDbRow): PushInboxRow {
     lastError: row.last_error,
     receivedAt: toIso(row.received_at),
     scopes: row.scopes,
+    visibility: row.visibility,
+    ownerSubject: row.owner_subject,
+    sharedBy: row.shared_by,
+    sharedAt: row.shared_at === null ? null : toIso(row.shared_at),
+    expiresAt: row.expires_at === null ? null : toIso(row.expires_at),
   };
 }
 
 const PUSH_INBOX_COLUMNS = `tenant_id, id, source, container_ref, event, attempts,
-         next_attempt_at, last_error, received_at, scopes`;
+         next_attempt_at, last_error, received_at, scopes, visibility, owner_subject, shared_by, shared_at, expires_at`;
 
 const INSERT_PUSH_INBOX_SQL = `
-  INSERT INTO connector_push_inbox (tenant_id, source, container_ref, event, scopes)
-  VALUES ($1, $2, $3, $4, $5)
+  INSERT INTO connector_push_inbox (tenant_id, source, container_ref, event, scopes, visibility, owner_subject, shared_by, shared_at, expires_at)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `;
 
 // Atomic claim (push-inbox-store.ts's CLAIM_LEASE_MS doc comment) — an
@@ -190,6 +201,15 @@ const DELETE_UPSERTS_FOR_DOCUMENT_SQL = `
   RETURNING id
 `;
 
+const DELETE_UPSERTS_FOR_PREFIX_SQL = `
+  DELETE FROM connector_push_inbox
+  WHERE tenant_id = $1 AND container_ref = $2 AND source = $3
+    AND event->>'type' = 'upsert'
+    AND starts_with(event->'document'->>'sourceId', $4::text)
+    AND ($5::text IS NULL OR visibility = $5::text)
+  RETURNING id
+`;
+
 // Deliberately unscoped (cross-tenant retention sweep), like
 // LIST_PENDING_CONTAINER_REFS_SQL — see its comment for the RLS-role caveat.
 const PURGE_PARKED_SQL = `
@@ -228,6 +248,11 @@ export class PgPushInboxStore implements PushInboxStore {
         input.containerRef,
         JSON.stringify(input.event),
         input.scopes ?? null,
+        input.visibility ?? null,
+        input.ownerSubject ?? null,
+        input.sharedBy ?? null,
+        input.sharedAt ?? null,
+        input.expiresAt ?? null,
       ]);
     });
   }
@@ -335,6 +360,13 @@ export class PgPushInboxStore implements PushInboxStore {
         source,
         sourceId,
       ]);
+      return rows.length;
+    });
+  }
+
+  async deleteUpsertsForPrefix(tenantId: string, containerRef: string, source: string, sourceIdPrefix: string, visibility?: string): Promise<number> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
+      const { rows } = await client.query<{ id: string }>(DELETE_UPSERTS_FOR_PREFIX_SQL, [tenantId, containerRef, source, sourceIdPrefix, visibility ?? null]);
       return rows.length;
     });
   }

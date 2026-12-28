@@ -62,6 +62,11 @@ export interface QueryContext {
   // `Search`; `GetRef`/`GetRelated` (which never infer) default it
   // themselves (`?? false`), identical to today's resolved behavior.
   includeExpired?: boolean;
+  /**
+   * spec-shared-memory.md R5: the server-injected viewer (`Principal.subject`), never caller-supplied. `null`/absent = no
+   * resolvable viewer, so only org-visible rows are readable. Appended last; threaded to indexing in a later step.
+   */
+  viewer?: string | null;
 }
 
 // The exact, and ONLY, hard-filter-relevant subset of QueryContext that may
@@ -102,6 +107,8 @@ export interface HardFilterContext {
   // (set by `Search`, never by `toHardFilterContext`, so `GetRef`/`GetRelated` hashes are untouched). Binds a cursor to
   // the scope filter that minted it. Size-bounded (STRICT_SCOPE_MAX_*), enforced in `computeFilterHash`.
   strictScopes?: string[];
+  // spec-shared-memory.md R5/R8: binds a cursor to the viewer that minted it. Serialised only when non-null.
+  viewer?: string | null;
 }
 
 export function toHardFilterContext(context: QueryContext): HardFilterContext {
@@ -117,5 +124,6 @@ export function toHardFilterContext(context: QueryContext): HardFilterContext {
     // step resolves it).
     includeExpired: context.includeExpired ?? false,
     includePastExpired: false,
+    ...(context.viewer != null ? { viewer: context.viewer } : {}),
   };
 }

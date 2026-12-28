@@ -309,6 +309,38 @@ A container in `status = 'disabled'` (`connectors/webhook`'s own state, not `ide
 surfaced by the caller checking the container after a successful resolve, not by this
 resolver — `identity/`'s job stops at "who, which tenant," per principle 3.
 
+### (d2) Amended 2026-12-27 (`plan-agent-memory.md` Phase 0, P0-9): viewer identity and `memory_write`
+
+Normative for private memory (`spec-shared-memory.md`, finding 3). Proposed, not built; the owner
+confirms the gap decision before Phase 1.
+
+- **The viewer is the member id, never `subject`.** `Principal.subject` stays a free-form
+  caller label (service name, `wiki:<ingressKey>`, `user:<userId>`). Private memory never derives
+  the viewer by parsing or trusting it. `Principal` gains an optional `memberId?: string` (the
+  `accounts/` user id; no FK, rule 11), set only by credentials that resolve to a member
+  (`agent_note_key`, from `user_id`). It is never read from a wire field.
+- **The identity gap.** `identity.api_key` has no member link. Decision: an `api_key` (and
+  `wiki_request`) principal with no `memberId` is org-only (fail closed): it reads `org` rows and
+  cannot write private ones. The alternative, a nullable `user_id` on `identity.api_key` so a
+  member-issued key acts as that member, is deferred; it needs a migration and an issue flow, and
+  is a Phase 1 owner decision. Either way a missing `memberId` narrows.
+- **`memory_write` capability.** `Principal` gains an optional `capabilities?: readonly
+  ('memory_write')[]`. It is granted by the credential row, not by `accessLevel`, and absent means
+  no write. `agent_note_key` carries it; a plain API key does not unless issued with it. The
+  `knowhow_remember`/`share` tools require both `memberId` and `memory_write`.
+- **Never free-form.** No adapter accepts a client-supplied viewer, owner or capability. The
+  resolver result is the only source; `mcp-server` rejects a wire `viewer`/`owner` the way it
+  rejects a wire `tenantId`.
+
+### (d4) Phase 2 decisions (2026-12-27, P2-01; `spec-shared-memory.md` "Phase 2 decisions")
+
+- `Principal` gains `memoryWrite?: boolean` (replacing (d2)'s proposed `capabilities` array) and
+  `displayName?: string`. Both are set only by `AgentKeyResolver`, never read from the wire.
+- Migration `identity` `0007_*`: `identity.agent_key.memory_write BOOLEAN NOT NULL DEFAULT false`;
+  `identity.resolve_agent_key` returns it. Existing keys stay read-only.
+- The `agent_note_key` credential is accepted on `/mcp` when `AGENT_NOTES_MCP_WRITE_ENABLED` is on, resolved to a
+  principal with `accessLevel` `public` (no widening) and `memberId` set.
+
 ### (e) Agent-note-key adapter — `AgentKeyResolver` (backs `agent-notes/adapters/http`, `spec-agent-notes.md`)
 
 **Amended (2026-12-23, `spec-agent-notes.md` D8/D13/D14, `docs/plans/plan-agent-notes.md` (removed; see git history) Phase 0;
@@ -327,7 +359,7 @@ user-status check (rule 11); revocation on user removal is `accounts/`'s `Revoke
 constant as (d)); the write capability is the credential *kind*. **Restated: `Principal.scopes`
 never carries write permission** — it stays a `spec-search.md` ranking signal, and a plain
 `api_key`/`webhook_token`/OAuth token is rejected on the notes endpoint while an `agent_note_key`
-is rejected on `/mcp` (two-way isolation, structural).
+is rejected on `/mcp` (two-way isolation, structural; *amended 2026-12-27: accepted on `/mcp` when `AGENT_NOTES_MCP_WRITE_ENABLED` is on, see (d4)*).
 
 ## Dependency on `tenancy/` — the usability gate
 
@@ -725,3 +757,13 @@ and the microkernel/pluggable-adapter axis of `spec-connectors.md` — here an o
 Human single sign-on never becomes a `Credential` variant here: it ends in an `accounts/` session, which is not an `identity/`
 concern. It is delivered by the optional enterprise plugin behind `SsoLoginPort`/`SsoAdminPort` (`spec-tier1-sso-extraction-port.md`,
 `docs/adr/0009`). The machine-credential OIDC adapter described above is unaffected and does not use the plugin.
+
+### (d3) Phase 1 decisions (2026-12-27, P1-03; `spec-shared-memory.md` "Phase 1 decisions")
+
+- `Principal.memberId` is set only by `AgentKeyResolver`. An `api_key` or `wiki_request` principal without
+  `memberId` is org-only (fail closed). Decided for Phase 1: no `identity.api_key` member link.
+- `/mcp` has no member credential in Phase 1, so `viewer` is `null` on every real MCP request; the D5
+  relaxation (`memory_write` member credential on `/mcp`) is Phase 2. Member viewers are exercised through
+  `QueryContext.viewer` and the notes listener.
+- Metric `memory_viewer_missing_total{surface,reason}`: `expected_no_member` for these principals,
+  `member_credential_without_member_id` is an identity bug.

@@ -43,7 +43,7 @@ import { withTenantScopedConnection } from "./tenant-scoped.js";
 // container_key is btrim'd here, the ONE choke point (review pass 2 #3), so ' foo ' is stored as 'foo'
 // and matches a 'foo' policy in the guard below, resolve() and the stamp SQL; '' becomes NULL (key-less).
 const UPSERT_DOCUMENT_SQL = `
-  INSERT INTO documents (tenant_id, source, source_id, source_url, title, content, metadata, ingest_fingerprint, container_key, llm_enrichment)
+  INSERT INTO documents (tenant_id, source, source_id, source_url, title, content, metadata, ingest_fingerprint, container_key, llm_enrichment, visibility, owner_subject, shared_by, shared_at, expires_at)
   -- Monotonic toward off (insert AND update): an in-flight ingest that resolved the policy before a
   -- concurrent set(llmEnrichment=false) / tenant-default flip must not stamp the row true. Authority is
   -- the container policy row, else the tenant default, else true.
@@ -51,7 +51,7 @@ const UPSERT_DOCUMENT_SQL = `
     (SELECT p.llm_enrichment FROM container_indexing_policy p WHERE p.tenant_id = $1 AND p.source = $2 AND p.container_key = NULLIF(btrim($9::text), '')),
     (SELECT t.llm_enrichment_default FROM tenant_indexing_default t WHERE t.tenant_id = $1),
     true
-  ))
+  ), $12, $13, $14, $15::timestamptz, $16::timestamptz)
   ON CONFLICT (tenant_id, source, source_id)
   DO UPDATE SET
     source_url = EXCLUDED.source_url,
@@ -65,6 +65,12 @@ const UPSERT_DOCUMENT_SQL = `
     -- a row first stamped off by a transient fail-closed ingest.
     container_key = COALESCE(EXCLUDED.container_key, documents.container_key),
     llm_enrichment = CASE WHEN $11::boolean THEN documents.llm_enrichment WHEN EXCLUDED.container_key IS NULL AND documents.container_key IS NOT NULL THEN documents.llm_enrichment AND EXCLUDED.llm_enrichment ELSE EXCLUDED.llm_enrichment END,
+    visibility = EXCLUDED.visibility,
+    owner_subject = EXCLUDED.owner_subject,
+    -- A content rewrite of an already-org row sends no stamp: keep the first one (a private-to-org move still stamps; anything else clears).
+    shared_by = CASE WHEN EXCLUDED.visibility = 'org' AND documents.visibility = 'org' AND EXCLUDED.shared_by IS NULL THEN documents.shared_by ELSE EXCLUDED.shared_by END,
+    shared_at = CASE WHEN EXCLUDED.visibility = 'org' AND documents.visibility = 'org' AND EXCLUDED.shared_at IS NULL THEN documents.shared_at ELSE EXCLUDED.shared_at END,
+    expires_at = COALESCE(EXCLUDED.expires_at, documents.expires_at),
     updated_at = now()
   RETURNING id, xmin::text AS row_version
 `;
@@ -157,7 +163,7 @@ const SELECT_DOCUMENT_SOURCE_IDS_SQL = `
 `;
 
 const SELECT_STORED_DOCUMENT_SQL = `
-  SELECT content, title, source_url, metadata, container_key, llm_enrichment
+  SELECT content, title, source_url, metadata, container_key, llm_enrichment, visibility, owner_subject, shared_by, shared_at
   FROM documents
   WHERE tenant_id = $1 AND source = $2 AND source_id = $3
 `;
@@ -268,7 +274,9 @@ const SELECT_DEDUP_STATE_SQL = `
          (sha256(convert_to(d.content, 'UTF8')) = decode($4, 'hex')
            AND d.title IS NOT DISTINCT FROM $5
            AND d.source_url IS NOT DISTINCT FROM $6
-           AND d.metadata = $7::jsonb) AS row_matches,
+           AND d.metadata = $7::jsonb
+           AND d.visibility = $8
+           AND d.owner_subject IS NOT DISTINCT FROM $9) AS row_matches,
          (SELECT count(*) FROM chunks c WHERE c.document_id = d.id)::int AS chunk_count
   FROM documents d
   WHERE d.tenant_id = $1 AND d.source = $2 AND d.source_id = $3
@@ -281,7 +289,7 @@ const CONFIRM_INGEST_SQL = `
 `;
 
 const TOUCH_UNCHANGED_SQL = `
-  UPDATE documents SET updated_at = now()
+  UPDATE documents SET updated_at = now(), expires_at = COALESCE($4::timestamptz, expires_at)
   WHERE tenant_id = $1 AND id = $2 AND ingest_fingerprint = $3
   RETURNING id
 `;
@@ -307,6 +315,10 @@ interface StoredDocumentRow {
   metadata: Record<string, unknown>;
   container_key: string | null;
   llm_enrichment: boolean;
+  visibility: "org" | "private";
+  owner_subject: string | null;
+  shared_by: string | null;
+  shared_at: Date | string | null;
 }
 
 interface CodeContainerFileRow {
@@ -410,6 +422,8 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
         incoming.title,
         incoming.sourceUrl,
         JSON.stringify(incoming.metadata),
+        incoming.visibility ?? "org",
+        incoming.ownerSubject ?? null,
       ]);
       const row = rows[0];
       if (row === undefined) {
@@ -432,10 +446,10 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
     });
   }
 
-  async touchUnchanged(tenantID: string, documentId: string, fingerprint: string, timeoutMs: number): Promise<boolean> {
+  async touchUnchanged(tenantID: string, documentId: string, fingerprint: string, timeoutMs: number, expiresAt?: string | null): Promise<boolean> {
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
       await applyStatementTimeout(client, timeoutMs);
-      const { rows } = await client.query(TOUCH_UNCHANGED_SQL, [tenantID, documentId, fingerprint]);
+      const { rows } = await client.query(TOUCH_UNCHANGED_SQL, [tenantID, documentId, fingerprint, expiresAt ?? null]);
       return rows.length > 0;
     });
   }
@@ -456,6 +470,11 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
         doc.containerKey ?? null,
         doc.llmEnrichment ?? true,
         doc.keepStoredStamp ?? false,
+        doc.visibility ?? "org",
+        doc.ownerSubject ?? null,
+        doc.sharedBy ?? null,
+        doc.sharedAt ?? null,
+        doc.expiresAt ?? null,
       ]);
       const documentId = upserted[0]!.id;
 
@@ -601,6 +620,10 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
         metadata: row.metadata,
         containerKey: row.container_key,
         llmEnrichment: row.llm_enrichment,
+        visibility: row.visibility,
+        ownerSubject: row.owner_subject,
+        sharedBy: row.shared_by,
+        sharedAt: row.shared_at === null ? null : new Date(row.shared_at).toISOString(),
       };
     });
   }

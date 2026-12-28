@@ -136,6 +136,14 @@ describe("conventions hard LLM override (plan-codebase-conventions A4)", () => {
   });
 });
 
+describe("agent-beliefs is LLM-forbidden (spec-shared-memory.md P5-D1)", () => {
+  it("is all off by default, forced off, and listed for the stamp SQL", () => {
+    expect(sourcePolicyDefault("agent-beliefs")).toEqual({ llmEnrichment: false, layer2Enabled: false, layer4Enabled: false });
+    expect(applySourceLlmOverride("agent-beliefs", resolveEffectivePolicy({ tenant: { llmEnrichment: true }, container: { layer2Enabled: true }, sourceDefault: ON }))).toMatchObject({ llmEnrichment: false, layer2Enabled: false, layer4Enabled: false });
+    expect([...LLM_FORBIDDEN_SOURCE_LIST].sort()).toEqual(["agent-beliefs", "agent-notes", "conventions"]);
+  });
+});
+
 describe("agent-notes is LLM-forbidden (spec-agent-notes.md D2)", () => {
   it("source default is all off and the hard override beats a tenant-on policy", () => {
     expect(sourcePolicyDefault("agent-notes")).toEqual({ llmEnrichment: false, layer2Enabled: false, layer4Enabled: false });

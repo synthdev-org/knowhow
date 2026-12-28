@@ -81,8 +81,12 @@ export function planSync(tenantId: string, profileId: string, existing: readonly
     if (seen.has(r.ruleId)) continue;
     if (r.status === "stale") {
       if (Date.parse(r.lastVerifiedAt) < cutoff) { plan.deletes.push(r.ruleId); plan.counts.deleted++; }
-    } else if ((skipped.has(pathKeyOf(r.path)) || (ctx.complete && !unfinished.has(r.path))) && (r.status === "pending" || r.status === "approved")) {
-      plan.upserts.push({ ...r, status: "stale", statusBeforeStale: r.status });
+    } else if (
+      // A skipped (secret) file also stales its suspended rows: an admin reinstate republishes at once, so a live suspended row would be published from it. Regeneration brings it back `pending`.
+      (skipped.has(pathKeyOf(r.path)) && (r.status === "pending" || r.status === "approved" || r.status === "suspended")) ||
+      (ctx.complete && !unfinished.has(r.path) && (r.status === "pending" || r.status === "approved"))
+    ) {
+      plan.upserts.push({ ...r, status: "stale", statusBeforeStale: r.status === "suspended" ? null : r.status }); // the column only allows pending|approved: a suspended row comes back pending, never published without a fresh approval
       plan.counts.staled++;
     }
   }

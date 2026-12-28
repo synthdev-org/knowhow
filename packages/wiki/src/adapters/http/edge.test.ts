@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Credential, IdentityResolver, Resolved, WikiIngressRecord, WikiIngressStore } from "@knowhow/identity";
 
@@ -153,5 +153,17 @@ describe("resolveWikiRequest", () => {
     expect(queryContext.accessLevel).toBe("internal"); // from wiki.tenant_config, not the forged header
     expect(queryContext.includeSuperseded).toBe(false);
     expect(queryContext.includeExpired).toBe(false);
+  });
+
+  it("never carries a viewer, even with a spoofed viewer header/param (org rows only), and reports a wiki read", async () => {
+    const onVisibilityRead = vi.fn();
+    const headers = { "x-wiki-ingress-key": "acme", "x-viewer": "member-a", "x-member-id": "member-a" };
+    const url = new URL("http://internal/wiki?viewer=member-a&member_id=member-a");
+
+    const queryContext = await resolveWikiRequest(headers, url, buildDeps({ onVisibilityRead }));
+
+    expect(queryContext.viewer).toBeUndefined();
+    expect("viewer" in queryContext).toBe(false);
+    expect(onVisibilityRead).toHaveBeenCalledExactlyOnceWith("wiki");
   });
 });

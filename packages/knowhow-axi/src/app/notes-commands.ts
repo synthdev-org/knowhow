@@ -67,11 +67,12 @@ export interface RememberArgs {
   noCommit: boolean;
   disputes: string[];
   noSimilar: boolean;
+  /** Per-note lifetime; unset follows the server default. */
+  ttlDays?: number;
 }
 
-export interface ForgetArgs {
-  key: string;
-}
+/** One key, or `all` (the parser guarantees `--confirm` came with it). */
+export type ForgetArgs = { key: string; all?: undefined } | { key?: undefined; all: true };
 
 export interface NotesArgs {
   key?: string;
@@ -80,7 +81,9 @@ export interface NotesArgs {
   cursor?: string;
 }
 
-const VISIBILITY_NOTE = "notes are searchable only by teammates whose search key is at the internal level or above";
+const VISIBILITY_NOTE =
+  "an org note is searchable by teammates whose search key is at the internal level or above; a private note is visible only to you (new notes are private when the server has private-by-default on)";
+const visibilityOf = (v: unknown): { visibility?: string } => (v === "private" || v === "org" ? { visibility: v } : {});
 const MAX_TITLE_CHARS = 120;
 const MAX_SIMILAR = 3;
 const SAFE_CURSOR = /^[A-Za-z0-9_\-=.]{1,500}$/;
@@ -270,6 +273,7 @@ export async function executeRemember(args: RememberArgs, deps: NotesCommandDeps
         ...(args.paths.length > 0 && { paths: args.paths }),
         ...(commit !== undefined && { commit }),
         ...(args.disputes.length > 0 && { disputes: args.disputes }),
+        ...(args.ttlDays !== undefined && { ttl_days: args.ttlDays }),
       },
     });
     if (!res.ok) return res;
@@ -281,6 +285,7 @@ export async function executeRemember(args: RememberArgs, deps: NotesCommandDeps
       body: {
         status: "accepted",
         key: res.body.key,
+        ...visibilityOf(res.body.visibility),
         ...(typeof res.body.expected_searchable_within_s === "number" && { expected_searchable_within_s: res.body.expected_searchable_within_s }),
         visibility_floor: "internal",
         visibility_note: VISIBILITY_NOTE,
@@ -303,6 +308,24 @@ export async function executeRemember(args: RememberArgs, deps: NotesCommandDeps
 
 export function executeForget(args: ForgetArgs, deps: NotesCommandDeps, options: NotesRenderOptions = {}): Promise<CommandResult> {
   return withNotes(deps, options, async (call) => {
+    if (args.all) {
+      const res = await call({ method: "DELETE", path: "/v1/notes", query: { confirm: "true" } });
+      if (!res.ok) return res;
+      const { requested, pending_dropped: dropped } = res.body;
+      if (res.body.status !== "accepted" || typeof requested !== "number" || typeof dropped !== "number") return { ok: false, error: badResponseError() };
+      const more = res.body.remaining === true;
+      return {
+        ok: true,
+        body: {
+          status: "accepted",
+          requested,
+          pending_dropped: dropped,
+          ...(more && { remaining: true }),
+          // Accepted means queued, not gone: deletion happens as the inbox drains.
+          suggested_next: [more ? "knowhow-axi forget --all --confirm  (repeat to finish)" : "knowhow-axi notes  (the list empties as deletion completes)"],
+        },
+      };
+    }
     const res = await call({ method: "DELETE", path: notePath(args.key) });
     if (!res.ok) return res;
     if (res.body.status !== "accepted") return { ok: false, error: badResponseError() };
@@ -327,6 +350,7 @@ function noteState(body: Record<string, unknown>, key: string): { ok: true; body
     body: {
       key,
       state: body.state,
+      ...visibilityOf(body.visibility),
       ...(typeof body.title === "string" && { title: truncateTitle(body.title).title }),
       ...(typeof body.updated_at === "string" && { updated_at: body.updated_at.slice(0, 40) }),
       ...(typeof body.reason === "string" && { reason: body.reason.slice(0, 100) }),
@@ -346,6 +370,7 @@ function noteListing(body: Record<string, unknown>, args: NotesArgs): { ok: true
       ...(t.truncated && { title_truncated: true }),
       author: typeof i.author === "string" ? i.author : "",
       updated_at: typeof i.updated_at === "string" ? i.updated_at : "",
+      ...visibilityOf(i.visibility),
     };
   });
   const hasMore = body.has_more === true;

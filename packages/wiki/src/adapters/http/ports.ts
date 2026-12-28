@@ -42,6 +42,8 @@ export interface WikiServerDeps {
   structureStore: StructureStore;
   wikiIngressStore: WikiIngressStore;
   identityResolver: IdentityResolver;
+  /** Forwarded to the request edge: `memory_visibility_reads_total{surface="wiki"}`. */
+  onVisibilityRead?(surface: "wiki"): void;
   /** Defaults to a real `TokenBucketRateLimiter` (rate-limiter.ts) when omitted — never a no-op (plan-phase-6.md: "must be REAL, not a no-op stub"). */
   rateLimiter?: RateLimiter;
   /** `/wiki/api/answer`'s OWN dedicated bucket (Phase 3) — defaults to a

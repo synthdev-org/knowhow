@@ -9,6 +9,8 @@ export interface IssueAgentKeyInput {
   userId: string;
   /** Already validated by the caller (accounts); the store only enforces 1-100 chars. */
   displayName: string;
+  /** Grants the `memory_write` capability (D5/OQ2); default false (read-only). */
+  memoryWrite?: boolean;
 }
 
 /** `token` is the RAW credential: the ONLY place it is ever visible. */
@@ -19,6 +21,7 @@ export interface IssuedAgentKey {
   userId: string;
   displayName: string;
   expiresAt: string;
+  memoryWrite: boolean;
 }
 
 /** Thrown by `AgentKeyIssuer.issue` when the user already holds two active, unexpired keys (R7). */
@@ -42,6 +45,7 @@ export interface AgentKeySummary {
   createdAt: string;
   expiresAt: string;
   lastUsedAt: string | null;
+  memoryWrite: boolean;
 }
 
 export interface AgentKeyLister {
@@ -55,7 +59,7 @@ export interface AgentKeyRevoker {
   revoke(input: { tenantId: string; keyId: string }): Promise<void>;
 }
 
-/** Idempotent and safe to retry (rule 12): revokes every active key of a user (R9a). */
+/** Idempotent and safe to retry (rule 12): revokes every active key of a user (R9a). Resolves to how many keys this call revoked. */
 export interface AgentKeyUserRevoker {
-  revokeAllForUser(input: { tenantId: string; userId: string }): Promise<void>;
+  revokeAllForUser(input: { tenantId: string; userId: string }): Promise<number>;
 }

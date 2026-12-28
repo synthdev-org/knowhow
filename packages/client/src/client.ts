@@ -8,6 +8,7 @@ import { type FetchableRef, isFetchableRef, parseRef } from "./ref.js";
 import type {
   FetchInput,
   FetchResult,
+  ForgetAllResult,
   ForgetResult,
   ListNotesInput,
   NoteList,
@@ -39,6 +40,8 @@ export interface KnowhowClient {
   projects(opts?: CallOptions): Promise<ProjectsResource>;
   remember(key: string, input: RememberInput, opts?: CallOptions): Promise<RememberResult>;
   forget(key: string, opts?: CallOptions): Promise<ForgetResult>;
+  /** Forgets every note the caller owns (never anyone else's). Accepted, not yet gone; repeat while `remaining` is set. */
+  forgetAll(opts?: CallOptions): Promise<ForgetAllResult>;
   getNote(key: string, opts?: CallOptions): Promise<NoteState>;
   listNotes(input?: ListNotesInput, opts?: CallOptions): Promise<NoteList>;
 }
@@ -108,6 +111,10 @@ export function createClient(options: ClientOptions): KnowhowClient {
     },
     async forget(key, opts) {
       return expect<ForgetResult>(await needNotes().request("DELETE", `/v1/notes/${encodeKey(key)}`, opts), (r) => r.status === "accepted", "forget response");
+    },
+    async forgetAll(opts) {
+      const r = await needNotes().request("DELETE", "/v1/notes", { ...opts, query: { confirm: "true" } });
+      return expect<ForgetAllResult>(r, (x) => x.status === "accepted" && typeof x.requested === "number", "forget-all response");
     },
     async getNote(key, opts) {
       return expect<NoteState>(await needNotes().request("GET", `/v1/notes/${encodeKey(key)}`, opts), (r) => typeof r.state === "string", "note state response");

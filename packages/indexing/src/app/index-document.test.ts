@@ -817,6 +817,40 @@ describe("IndexDocument ingest-dedup inertness (plan-workstream-7.md Phase 3)", 
   });
 });
 
+describe("IndexDocument visibility validation", () => {
+  it("rejects a note-source write without visibility and never writes", async () => {
+    const { useCase, documentStore } = makeUseCase({});
+    await expect(useCase.execute(makeInput({ source: "agent-notes" }))).rejects.toThrow(/requires an explicit visibility/);
+    expect(documentStore.writes).toHaveLength(0);
+  });
+
+  it("rejects a belief-source write without visibility, and a private one without an owner", async () => {
+    const { useCase, documentStore } = makeUseCase({});
+    await expect(useCase.execute(makeInput({ source: "agent-beliefs" }))).rejects.toThrow(/requires an explicit visibility/);
+    await expect(useCase.execute(makeInput({ source: "agent-beliefs", visibility: "private" }))).rejects.toThrow(/ownerSubject/);
+    expect(documentStore.writes).toHaveLength(0);
+  });
+
+  it("rejects a private write without an owner", async () => {
+    const { useCase } = makeUseCase({});
+    await expect(useCase.execute(makeInput({ visibility: "private" }))).rejects.toThrow(/ownerSubject/);
+  });
+
+  it("accepts a note with explicit visibility and carries it to the write", async () => {
+    const { useCase, documentStore } = makeUseCase({});
+    await useCase.execute(makeInput({ source: "agent-notes", visibility: "private", ownerSubject: "user:a" }));
+    expect(documentStore.writes[0]!.doc).toMatchObject({ visibility: "private", ownerSubject: "user:a" });
+  });
+});
+
+describe("IndexDocument share stamp", () => {
+  it("passes sharedBy and sharedAt through to the stored document", async () => {
+    const { useCase, documentStore } = makeUseCase({});
+    await useCase.execute(makeInput({ source: "agent-notes", visibility: "org", ownerSubject: "user:a", sharedBy: "user:a", sharedAt: "2026-12-27T10:00:00.000Z" }));
+    expect(documentStore.writes[0]!.doc).toMatchObject({ sharedBy: "user:a", sharedAt: "2026-12-27T10:00:00.000Z" });
+  });
+});
+
 describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)", () => {
   const OFF_LAYERS = { layer2Enabled: false, layer4Enabled: false };
   const L2_ONLY = { layer2Enabled: true, layer4Enabled: false };
@@ -892,6 +926,8 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
       title: doc.title,
       sourceUrl: doc.sourceUrl,
       metadata: doc.metadata,
+      visibility: "org",
+      ownerSubject: null,
     });
     expect(JSON.stringify(doc.metadata)).toContain("__knowhowIndexingReindexDefaults");
   });
@@ -1095,6 +1131,14 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
   describe("enforce mode", () => {
     const stamped = (input: IndexDocumentInput): DedupState => ({ documentId: "d", ingestFingerprint: fingerprintFor(input), rowMatches: true, chunkCount: 2 });
 
+    it("F2: an unchanged re-write with a new expiresAt skips the write but refreshes the expiry through the touch", async () => {
+      const h = setup({ mode: "enforce", state: stamped(makeInput()) });
+      const expiresAt = "2027-02-01T00:00:00.000Z";
+      await expect(h.useCase.execute(makeInput({ expiresAt }))).resolves.toEqual({ documentId: "d", chunksIndexed: 2 });
+      expect(h.store.touchUnchanged).toHaveBeenCalledWith(makeInput().tenantId, "d", fingerprintFor(makeInput()), 2000, expiresAt);
+      expect(h.embedder.embed).not.toHaveBeenCalled();
+    });
+
     it("touches and skips an unchanged document with no enricher, embedder or write", async () => {
       const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: [] });
       const h = setup({ mode: "enforce", state: stamped(makeInput()), enricher });
@@ -1116,6 +1160,14 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
       await h.useCase.execute(delivery);
       expect(h.documentStore.writes).toHaveLength(1);
       expect(h.store.touchUnchanged).not.toHaveBeenCalled();
+      expect(h.outcomes[0]!.decision).toBe("write_fingerprint_changed");
+    });
+
+    it("does not skip a byte-identical re-push whose visibility flipped org to private", async () => {
+      const h = setup({ mode: "enforce", state: stamped(makeInput()) });
+      await h.useCase.execute(makeInput({ visibility: "private", ownerSubject: "user:a" }));
+      expect(h.documentStore.writes).toHaveLength(1);
+      expect(h.documentStore.writes[0]!.doc).toMatchObject({ visibility: "private", ownerSubject: "user:a" });
       expect(h.outcomes[0]!.decision).toBe("write_fingerprint_changed");
     });
 

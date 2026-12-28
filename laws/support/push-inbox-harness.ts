@@ -64,6 +64,9 @@ export class PushInboxHarness {
           nextAttemptAt: new Date(self.nowMs).toISOString(),
           lastError: null,
           receivedAt: new Date(T0 + n).toISOString(),
+          scopes: null,
+          visibility: input.visibility ?? null,
+          ownerSubject: input.ownerSubject ?? null,
         });
       },
       async claimDue(tenantId, containerRef, asOf) {

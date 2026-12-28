@@ -20,6 +20,7 @@ export class ListCommunities {
     return this.deps.indexQuery.listCommunities({
       tenantId: queryContext.tenantId,
       accessLevel: queryContext.accessLevel,
+      viewer: queryContext.viewer ?? null,
       asOf: queryContext.asOf,
       updatedSince: listOpts.updatedSince,
       limit: listOpts.limit,

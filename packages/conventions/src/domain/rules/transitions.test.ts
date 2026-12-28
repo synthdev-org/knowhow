@@ -107,9 +107,9 @@ describe("planSync per path (Gap 2 and 4)", () => {
     expect(plan.upserts.map((r) => [r.path, r.status])).toEqual([["docs/a.md", "stale"]]);
     expect(plan.upserts[0]!.statusBeforeStale).toBe("approved");
   });
-  it("a skipped file's rejected and suspended rows stay as they are", () => {
+  it("a skipped file's rejected rows stay as they are, and its suspended rows go stale and return pending (a reinstate must not publish them)", () => {
     const plan = run([at("docs/a.md", "Never import the adapters package.", "rejected"), at("docs/a.md", "Never import the domain package.", "suspended")], { complete: true, skippedPathKeys: [pathKeyOf("docs/a.md")] });
-    expect(plan.upserts).toEqual([]);
+    expect(plan.upserts.map((r) => [r.status, r.statusBeforeStale])).toEqual([["stale", null]]);
   });
   it("on a complete read, a file not harvested in full keeps its rules while every other file's vanished rules go stale", () => {
     const plan = run([at("docs/a.md", "Never import the adapters package.", "approved"), at("docs/b.md", "Never import the domain package.", "approved")], { complete: true, unfinishedPaths: ["docs/a.md"] });

@@ -35,6 +35,7 @@ const MIGRATION_PATHS = [
   "0003_webhook_token.sql",
   "0004_oauth_client.sql",
   "0005_agent_key.sql",
+  "0007_agent_key_memory_write.sql",
 ].map((file) => path.join(CURRENT_DIR, "migrations", file));
 const TENANCY_MIGRATION_PATH = path.join(CURRENT_DIR, "../../../../tenancy/src/adapters/postgres/migrations/0001_create_tenant.sql");
 
@@ -118,12 +119,30 @@ describe("identity agent_key — real Postgres", () => {
       expect(issued.token.startsWith("knk_")).toBe(true);
 
       const resolved = await resolver.resolve({ kind: "agent_note_key", token: issued.token });
-      expect(resolved).toEqual({ ok: true, principal: { tenantId: tenantA, accessLevel: "public", subject: `user:${userId}` }, displayName: "Ada" });
+      expect(resolved).toEqual({ ok: true, principal: { tenantId: tenantA, accessLevel: "public", subject: `user:${userId}`, memberId: userId, memoryWrite: false, displayName: "Ada" }, displayName: "Ada" });
 
       await vi.waitFor(async () => {
         const [summary] = await lister.list({ tenantId: tenantA, userId });
         expect(summary?.lastUsedAt).not.toBeNull();
       });
+    });
+
+    it("round-trips memoryWrite through issue, resolve and list; a pre-0007 row resolves read-only", async () => {
+      const userId = randomUUID();
+      const issued = await issuer.issue({ tenantId: tenantA, userId, displayName: "Writer", memoryWrite: true });
+      expect(issued.memoryWrite).toBe(true);
+      expect(await resolver.resolve({ kind: "agent_note_key", token: issued.token })).toMatchObject({ ok: true, principal: { memoryWrite: true } });
+      expect((await lister.list({ tenantId: tenantA, userId }))[0]?.memoryWrite).toBe(true);
+
+      const legacy = await issuer.issue({ tenantId: tenantA, userId: randomUUID(), displayName: "Legacy" });
+      expect(legacy.memoryWrite).toBe(false);
+      // A row written without the column (as every pre-0007 row was) takes the DEFAULT.
+      const legacyToken = "knk_legacy-row-without-memory-write";
+      await client.query(
+        "INSERT INTO identity.agent_key (tenant_id, key_hash, user_id, display_name, slot, expires_at) VALUES ($1, $2, $3, 'Old', 1, now() + interval '1 day')",
+        [tenantA, hashAgentKey(legacyToken), randomUUID()],
+      );
+      expect(await resolver.resolve({ kind: "agent_note_key", token: legacyToken })).toMatchObject({ ok: true, principal: { memoryWrite: false } });
     });
 
     it("stores only the hash, never the token", async () => {
@@ -237,7 +256,7 @@ describe("identity agent_key — real Postgres", () => {
       const { rows, fields } = await asRole(RESOLUTION_ROLE, null, () =>
         client.query("SELECT * FROM identity.resolve_agent_key($1);", [hashAgentKey(issued.token)]),
       );
-      expect(fields.map((f) => f.name)).toEqual(["tenant_id", "user_id", "display_name", "status", "expires_at"]);
+      expect(fields.map((f) => f.name)).toEqual(["tenant_id", "user_id", "display_name", "status", "expires_at", "memory_write"]);
       expect(rows).toHaveLength(1);
       const { rows: priv } = await client.query<{ can_select: boolean }>("SELECT has_table_privilege($1, 'identity.agent_key', 'SELECT') AS can_select;", [RESOLUTION_ROLE]);
       expect(priv[0]?.can_select).toBe(false);

@@ -109,6 +109,8 @@ const STAMP_BATCH_SQL = `
           (SELECT p.llm_enrichment FROM container_indexing_policy p WHERE p.tenant_id = $1 AND p.source = $2 AND p.container_key = $3),
           (SELECT t.llm_enrichment_default FROM tenant_indexing_default t WHERE t.tenant_id = $1),
           true))
+        -- Forbidden sources (agent-notes, conventions) never flip ON, whatever a container or project row says ($6); RAPTOR and the graph read this stamp.
+        AND (NOT $4 OR NOT ($2 = ANY($6::text[])))
       LIMIT $5
     )
     RETURNING 1
@@ -257,6 +259,9 @@ function effectiveLlm(project: { llmEnrichment: boolean } | null, container: boo
   return project ? project.llmEnrichment && container !== false : (container ?? tenantDefault);
 }
 
+/** `scope` is the `indexing_policy_stamp_errors_total` label; the rest is for the log. */
+export type StampErrorContext = { scope: "tenant_default"; tenantId: string } | { scope: "container"; tenantId: string; source: string; containerKey: string };
+
 export class PgContainerIndexingPolicyStore
   implements ContainerIndexingPolicyResolver, ContainerIndexingPolicyAdmin, DocumentStampStore
 {
@@ -269,8 +274,11 @@ export class PgContainerIndexingPolicyStore
       stampBudgetMs?: number;
       /** Injectable clock for the budget (tests). */
       now?: () => number;
-      onStampError?: (error: unknown) => void;
+      /** Fired when a re-stamp stops early (the next ingest or edit finishes it). Feeds `indexing_policy_stamp_errors_total{scope}` (built at the composition root); `ctx` goes to the log only, never a label. */
+      onStampError?: (error: unknown, ctx: StampErrorContext) => void;
       maxPoliciesPerTenant?: number;
+      /** Fired when the forbidden-source override had to turn LLM enrichment off (policy drift); counted here, at the caller, never inside `applySourceLlmOverride`. */
+      onEnrichmentBlocked?: (source: string) => void;
       /** `statement_timeout` for the resolve() statement (default RESOLVE_STATEMENT_TIMEOUT_MS). */
       resolveStatementTimeoutMs?: number;
       /**
@@ -302,13 +310,15 @@ export class PgContainerIndexingPolicyStore
     }, { statementTimeoutMs: this.options.resolveStatementTimeoutMs ?? RESOLVE_STATEMENT_TIMEOUT_MS });
     const layers = row?.cfg_exists ? { layer2Enabled: row.cfg_layer2!, layer4Enabled: row.cfg_layer4! } : defaultEnrichmentLayerConfig(req.source, req.language);
 
-    return applySourceLlmOverride(req.source, resolveEffectivePolicy({
+    const resolved = resolveEffectivePolicy({
       // No policy row yields all-NULL columns, which resolve identically to "no container layer".
       project: req.project,
       container: { llmEnrichment: row?.llm_enrichment ?? undefined, layer2Enabled: row?.layer2_enabled ?? undefined, layer4Enabled: row?.layer4_enabled ?? undefined },
       tenant: { llmEnrichment: row?.tenant_default ?? undefined, layer2Enabled: layers.layer2Enabled, layer4Enabled: layers.layer4Enabled },
       sourceDefault: sourcePolicyDefault(req.source, req.language),
-    }));
+    });
+    if (LLM_FORBIDDEN_SOURCE_LIST.includes(req.source) && (resolved.llmEnrichment || resolved.layer2Enabled || resolved.layer4Enabled)) this.options.onEnrichmentBlocked?.(req.source);
+    return applySourceLlmOverride(req.source, resolved);
   }
 
   async get(tenantId: string, source: string, containerKey: string): Promise<ContainerIndexingPolicyView | null> {
@@ -432,7 +442,7 @@ export class PgContainerIndexingPolicyStore
           return rows[0]?.n ?? 0;
         }),
       this.options.stampBatchSize ?? DEFAULT_STAMP_BATCH_SIZE,
-      this.options.onStampError ?? ((error) => console.error("indexing: tenant default stamping incomplete", { tenantId, error: String(error) })),
+      (error) => this.reportStampError(error, { scope: "tenant_default", tenantId }),
       this.budget,
     );
     return { llmEnrichmentDefault, stampsPending };
@@ -484,9 +494,15 @@ export class PgContainerIndexingPolicyStore
         req.containerKey,
         req.llmEnrichment,
         req.limit,
+        LLM_FORBIDDEN_SOURCE_LIST,
       ]);
       return rows[0]?.n ?? 0;
     });
+  }
+
+  private reportStampError(error: unknown, ctx: StampErrorContext): void {
+    if (this.options.onStampError) this.options.onStampError(error, ctx);
+    else console.error(ctx.scope === "container" ? "indexing: container policy stamping incomplete" : "indexing: tenant default stamping incomplete", { ...ctx, error: String(error) });
   }
 
   private stamp(tenantId: string, source: string, containerKey: string, llmEnrichment: boolean): Promise<{ stampsPending: boolean }> {
@@ -494,8 +510,7 @@ export class PgContainerIndexingPolicyStore
       this,
       { tenantId, source, containerKey, llmEnrichment },
       this.options.stampBatchSize ?? DEFAULT_STAMP_BATCH_SIZE,
-      this.options.onStampError ??
-        ((error) => console.error("indexing: container policy stamping incomplete", { tenantId, source, containerKey, error: String(error) })),
+      (error) => this.reportStampError(error, { scope: "container", tenantId, source, containerKey }),
       this.budget,
     );
   }

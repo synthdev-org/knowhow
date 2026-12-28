@@ -33,6 +33,25 @@ def test_remember_puts_encoded_key_and_drops_none_fields() -> None:
     assert (a.status, a.expected_searchable_within_s, a.next) == ("accepted", 120, ["x"])
 
 
+def test_forget_all_deletes_collection_with_confirm_and_parses_ack() -> None:
+    seen: list[httpx.Request] = []
+
+    def h(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return httpx.Response(202, json={"status": "accepted", "requested": 2, "pending_dropped": 1, "remaining": True, "retry_after_s": 5})
+    a = notes(h).forget_all()
+    assert (seen[0].method, str(seen[0].url)) == ("DELETE", f"{BASE}/v1/notes?confirm=true")
+    assert (a.status, a.requested, a.pending_dropped, a.remaining, a.retry_after_s) == ("accepted", 2, 1, True, 5)
+
+
+def test_forget_all_rejects_a_malformed_ack_and_maps_400() -> None:
+    with pytest.raises(KnowhowResponseShapeError):
+        notes(lambda r: httpx.Response(202, json={"status": "accepted"})).forget_all()
+    with pytest.raises(KnowhowNotesError) as e:
+        notes(lambda r: httpx.Response(400, json={"error_code": "confirm_required", "message": "m", "field": "confirm"})).forget_all()
+    assert e.value.error_code == "confirm_required"
+
+
 def test_list_and_get() -> None:
     def h(r: httpx.Request) -> httpx.Response:
         if r.url.path.endswith("/v1/notes"):

@@ -16,6 +16,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { BeliefModel } from "@knowhow/agent-notes";
 import type { Embedder } from "@knowhow/embedding";
 import type {
   AnswerSynthesizer,
@@ -55,6 +56,8 @@ interface LlmPorts {
   AnswerSynthesizer: AnswerSynthesizer;
   PageSynthesizer: PageSynthesizer;
   QueryRewriter: QueryRewriter;
+  /** agent-notes' belief seam (plan-agent-memory.md Phase 5), bridged to ChatModel in apps/server/src/agent-notes-runtime/compose-observations.ts. */
+  BeliefModel: BeliefModel;
 }
 
 type LlmConsumer = { [P in keyof LlmPorts]: `${P}.${Extract<keyof LlmPorts[P], string>}` }[keyof LlmPorts];
@@ -63,7 +66,11 @@ type LlmConsumer = { [P in keyof LlmPorts]: `${P}.${Extract<keyof LlmPorts[P], s
  * query-only: sends only the user's query, never corpus text.
  * Query-time synthesizers are gated by dropping every source whose llmEnrichment is not exactly true
  * (SynthesizeAnswer, wiki GetPage), runtime-tested in their own unit suites. */
-type ConsumerGate = "gated" | "query-only";
+type ConsumerGate = "gated" | "query-only" | "notes-derived";
+// notes-derived: the one explicit LLM consumer of agent notes. Notes stay LLM-forbidden for enrichment (indexing's LLM_FORBIDDEN_SOURCES);
+// this job reads them only through ObserveNotes' visibility partition (never two owners' private notes, no private text in an org
+// belief), gated by the per-tenant budget guard, its reply validated as untrusted data and written to the never-re-enriched
+// `agent-beliefs` source. Partition and validation are proven in agent-notes' unit and integration suites.
 
 // Adding a method to any of the five port interfaces makes this literal fail to
 // compile until the new `Port.method` key is classified here.
@@ -77,13 +84,18 @@ const CONSUMER_GATES: Record<LlmConsumer, ConsumerGate> = {
   "AnswerSynthesizer.synthesizeAnswer": "gated",
   "PageSynthesizer.synthesizePage": "gated",
   "QueryRewriter.hypotheticalAnswer": "query-only",
+  "BeliefModel.group": "notes-derived",
+  "BeliefModel.write": "notes-derived",
 };
 
 // Guard 2 — one entry per llm-usage CallSite, naming the consumer behind it.
 // A new CallSite fails to compile here until it is mapped to a classified consumer.
 // `conventions_*` are reserved by docs/plans/plan-codebase-conventions.md Phase 2 for the Phase 3 ConventionAnalyst arm; no
 // consumer exists yet, so they cannot be mapped. Phase 3 must classify the arm and delete this set.
-const RESERVED_CALL_SITES = ["conventions_naming", "conventions_discovery"] as const satisfies readonly CallSite[];
+const RESERVED_CALL_SITES = [
+  "conventions_naming",
+  "conventions_discovery",
+] as const satisfies readonly CallSite[];
 const CALL_SITE_CONSUMERS: Record<Exclude<CallSite, (typeof RESERVED_CALL_SITES)[number]>, LlmConsumer> = {
   layer1_prefix_fusion: "Enricher.enrichChunk",
   layer2_propositions: "Enricher.extractPropositions",
@@ -94,8 +106,11 @@ const CALL_SITE_CONSUMERS: Record<Exclude<CallSite, (typeof RESERVED_CALL_SITES)
   wiki_page_synthesis: "PageSynthesizer.synthesizePage",
   reconciliation_conflict_judgment: "ConflictJudge.judgeConflict",
   search_answer_synthesis: "AnswerSynthesizer.synthesizeAnswer",
+  observations_grouping: "BeliefModel.group",
+  observations_belief: "BeliefModel.write",
 };
 
+const OBSERVATIONS_BRIDGE = "apps/server/src/agent-notes-runtime/compose-observations.ts";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../");
 
 function sourceFiles(dir: string): string[] {
@@ -112,8 +127,8 @@ function sourceFiles(dir: string): string[] {
 describe("LLM consumer classification guard", () => {
   it("classifies each consumer as gated or query-only", () => {
     const gates = new Set<ConsumerGate>(Object.values(CONSUMER_GATES));
-    expect([...gates].every((g) => ["gated", "query-only"].includes(g))).toBe(true);
-    expect(Object.keys(CONSUMER_GATES)).toHaveLength(9);
+    expect([...gates].every((g) => ["gated", "query-only", "notes-derived"].includes(g))).toBe(true);
+    expect(Object.keys(CONSUMER_GATES)).toHaveLength(11);
   });
 
   it("maps every llm-usage call site to exactly one classified consumer, and every consumer to a call site", () => {
@@ -121,7 +136,7 @@ describe("LLM consumer classification guard", () => {
     expect(new Set(Object.values(CALL_SITE_CONSUMERS))).toEqual(new Set(Object.keys(CONSUMER_GATES)));
   });
 
-  it("only enrichment/ and llm-provider/ call ChatModel.generateJSON, and enrichment's call sites equal llm-usage's list", () => {
+  it("only enrichment/, llm-provider/ and the observations bridge call ChatModel.generateJSON, and their call sites equal llm-usage's list", () => {
     const callers = [...sourceFiles(path.join(REPO_ROOT, "packages")), ...sourceFiles(path.join(REPO_ROOT, "apps"))].filter(
       (file) =>
         readFileSync(file, "utf8")
@@ -130,12 +145,14 @@ describe("LLM consumer classification guard", () => {
     );
     const outside = callers
       .map((file) => path.relative(REPO_ROOT, file))
-      .filter((rel) => !rel.startsWith("packages/enrichment/") && !rel.startsWith("packages/llm-provider/"));
+      .filter((rel) => !rel.startsWith("packages/enrichment/") && !rel.startsWith("packages/llm-provider/") && rel !== OBSERVATIONS_BRIDGE);
     expect(outside).toEqual([]);
 
     const enricherSource = readFileSync(path.join(REPO_ROOT, "packages/enrichment/src/adapters/llm/enricher.ts"), "utf8");
     const used = [...enricherSource.matchAll(/callContext\("([a-z0-9_]+)"/g)].map((m) => m[1]);
-    expect(new Set([...used, ...RESERVED_CALL_SITES])).toEqual(new Set(CALL_SITES));
+    const bridge = readFileSync(path.join(REPO_ROOT, OBSERVATIONS_BRIDGE), "utf8");
+    const bridged = [...bridge.matchAll(/"(observations_[a-z]+)", (?:GROUP|WRITE)_RULES/g)].map((m) => m[1]);
+    expect(new Set([...used, ...bridged, ...RESERVED_CALL_SITES])).toEqual(new Set(CALL_SITES));
   });
 });
 

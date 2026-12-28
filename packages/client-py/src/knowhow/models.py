@@ -136,6 +136,7 @@ class ProjectsResource:
     projects: list[Json] = field(default_factory=lambda: [])
     truncated: bool = False
     reason: str | None = None
+    visibility: str | None = None
 
 
 @dataclass(frozen=True)
@@ -145,6 +146,17 @@ class NoteAccepted:
     expected_searchable_within_s: int | None = None
     visibility_floor: str | None = None
     next: list[str] = field(default_factory=lambda: [])
+    visibility: str | None = None
+
+
+@dataclass(frozen=True)
+class ForgetAllAccepted:
+    """Accepted, not yet gone: `remaining` means call forget_all again to finish."""
+    status: str
+    requested: int
+    pending_dropped: int
+    remaining: bool = False
+    retry_after_s: int | None = None
 
 
 @dataclass(frozen=True)
@@ -154,6 +166,7 @@ class NoteState:
     title: str | None = None
     updated_at: str | None = None
     reason: str | None = None
+    visibility: str | None = None
 
 
 @dataclass(frozen=True)

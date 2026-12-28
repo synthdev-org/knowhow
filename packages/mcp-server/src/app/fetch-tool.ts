@@ -22,7 +22,7 @@ import {
 } from "../domain/detail-types.js";
 import { invalidArgument, McpToolError, notFound } from "../domain/errors.js";
 import { renderConflictFlag, renderFactContext } from "../domain/fact-context.js";
-import { buildQueryContext, type ResolvedIdentityForQuery, type WireQueryContext } from "../domain/query-context.js";
+import { buildObservedQueryContext, type MemoryReadHooks, type ResolvedIdentityForQuery, type WireQueryContext } from "../domain/query-context.js";
 import { renderRef } from "../domain/refs.js";
 import type { GetRefQueryPort } from "./ports.js";
 
@@ -105,7 +105,7 @@ function fetchRefType(ref: string): FetchRefType {
   return prefix === "doc" || prefix === "chunk" || prefix === "prop" || prefix === "summary" ? prefix : "unknown";
 }
 
-export interface FetchToolDeps {
+export interface FetchToolDeps extends MemoryReadHooks {
   getRef: GetRefQueryPort;
   /**
    * Observability: one call per fetch with its ref type, outcome and wall
@@ -144,9 +144,9 @@ export async function handleFetchTool(
 async function fetchDetail(
   input: WireFetchInput,
   identity: ResolvedIdentityForQuery,
-  deps: { getRef: GetRefQueryPort },
+  deps: { getRef: GetRefQueryPort } & MemoryReadHooks,
 ): Promise<WireFetchOutput> {
-  const queryContext = buildQueryContext(identity, input.query_context, false);
+  const queryContext = buildObservedQueryContext("fetch", identity, input.query_context, false, deps);
 
   let detail;
   try {

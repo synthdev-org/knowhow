@@ -6,6 +6,7 @@
 // DocumentStore, and Tokenizer get a real adapter, in a later stage.
 
 import type { CodeFileAnalysis, CodeUnit } from "@knowhow/code-analysis";
+import type { MemoryCostingLastRun, MemoryCostingPatch, MemoryCostingSettings } from "./memory-costing.js";
 
 import type {
   CandidateHit,
@@ -482,9 +483,10 @@ export interface IngestDedupStore {
 
   /**
    * Bumps `updated_at` of a skipped document, only while it still carries `fingerprint`. `false`: the row
-   * changed or is gone since the lookup, so the caller must write.
+   * changed or is gone since the lookup, so the caller must write. A non-null `expiresAt` also refreshes `expires_at`
+   * (a re-remembered note keeps its TTL fresh although its content is unchanged); absent keeps the stored value.
    */
-  touchUnchanged(tenantID: string, documentId: string, fingerprint: string, timeoutMs: number): Promise<boolean>;
+  touchUnchanged(tenantID: string, documentId: string, fingerprint: string, timeoutMs: number, expiresAt?: string | null): Promise<boolean>;
 }
 
 export interface Chunker {
@@ -921,6 +923,40 @@ export interface EnrichmentLayerConfigAdmin {
 }
 
 // -----------------------------------------------------------------------
+// MemoryCostingResolver / MemoryCostingAdmin — per-tenant costing settings for the shared-memory observations job
+// (spec-shared-memory.md P4-D1; plan-agent-memory.md Phase 4). Same split as EnrichmentLayerConfigResolver/Admin
+// (architecture rule 14): the resolver is the run-time read (the Phase 5 job and the agent-notes TTL seam, bridged at
+// the composition root), the admin is read/written by accounts/'s wrapper only. Backed by `memory_costing_settings`
+// (migration 0029); no row means the defaults. The resolver fails open: any read error returns the defaults, which
+// keep observations off.
+// -----------------------------------------------------------------------
+export interface MemoryCostingResolver {
+  resolve(tenantId: string): Promise<MemoryCostingSettings>;
+}
+
+export interface MemoryCostingView extends MemoryCostingSettings, MemoryCostingLastRun {
+  /** true when the tenant has no stored row (every value is a default). */
+  isDefault: boolean;
+}
+
+export interface MemoryCostingAdmin {
+  get(tenantId: string): Promise<MemoryCostingView>;
+  /** Partial, atomic update; `null` clears a nullable field. Throws MemoryCostingValidationError on a bad patch. */
+  set(tenantId: string, patch: MemoryCostingPatch): Promise<MemoryCostingView>;
+  /** Deletes the row: back to defaults, last-run figures included. */
+  reset(tenantId: string): Promise<MemoryCostingView>;
+}
+
+/** The Phase 5 job's write of the read-only last-run fields (P4-D5); never reachable from the admin path. */
+export interface MemoryCostingRunRecorder {
+  /**
+   * Records how a run ended. `stopReason` is a closed snake_case token (a budget stop reason or `completed`), never free
+   * text. A tenant with no settings row is left alone (a job only runs for a tenant that stored settings).
+   */
+  recordRun(tenantId: string, run: { at: Date; stopReason: string; notesProcessed: number }): Promise<void>;
+}
+
+// -----------------------------------------------------------------------
 // ContainerIndexingPolicyResolver / ContainerIndexingPolicyAdmin — indexing's
 // per-container LLM-enrichment policy ports (docs/plans/plan-container-
 // indexing-policy.md Phase 1). Split per architecture rule 14: the resolver
@@ -1031,11 +1067,25 @@ export interface IndexingActivityReader {
 export interface DocumentCatalogEntry {
   sourceId: string;
   title: string | null;
+  visibility: "private" | "org";
   /** ISO 8601 */
   updatedAt: string;
+  /** ISO 8601; present only when the row has an expiry (point reads only; `list` omits it). */
+  expiresAt?: string;
+}
+
+/** Owner-scoped content read (shared-memory Phase 2 share re-push): the stored body, never the chunks. */
+export interface DocumentCatalogContent {
+  title: string | null;
+  content: string;
+  visibility: "private" | "org";
+  /** ISO 8601; present only when the row has an expiry. */
+  expiresAt?: string;
 }
 
 export interface DocumentCatalogListRequest {
+  /** Required (spec-shared-memory.md R5): `null` reads `org` rows only; else org rows plus this owner's own. */
+  viewer: string | null;
   authorPrefix?: string;
   order: "newest" | "oldest";
   limit: number;
@@ -1043,11 +1093,62 @@ export interface DocumentCatalogListRequest {
 }
 
 export interface DocumentCatalog {
-  count(tenantId: string, source: string, authorPrefix?: string): Promise<number>;
-  exists(tenantId: string, source: string, sourceId: string): Promise<boolean>;
-  /** Point read of one document's title and update time (agent-notes R24); null when absent. */
-  find(tenantId: string, source: string, sourceId: string): Promise<DocumentCatalogEntry | null>;
+  /** Viewer-scoped count (member-facing). `viewer` is required: `null` counts `org` rows only. */
+  count(tenantId: string, source: string, viewer: string | null, authorPrefix?: string): Promise<number>;
+  /** Writer-side count of EVERY row of the source, private included: the tenant cap and the note-count gauge only. Never member-facing. */
+  countAll(tenantId: string, source: string, authorPrefix?: string): Promise<number>;
+  exists(tenantId: string, source: string, sourceId: string, viewer: string | null): Promise<boolean>;
+  /** Point read of one document's title and update time (agent-notes R24); null when absent or not visible to `viewer`. */
+  find(tenantId: string, source: string, sourceId: string, viewer: string | null): Promise<DocumentCatalogEntry | null>;
+  /** Stored title/body of one document; null when absent or not visible to `viewer` (same predicate as `find`). */
+  findContent(tenantId: string, source: string, sourceId: string, viewer: string | null): Promise<DocumentCatalogContent | null>;
   list(tenantId: string, source: string, req: DocumentCatalogListRequest): Promise<{ items: DocumentCatalogEntry[]; nextCursor?: string }>;
+  /**
+   * Writer-side (class W): the expiry sweep only. Rows of the source with `expires_at <= now`, oldest expiry first, private
+   * included (no viewer), keyset-paged. Returns identity and visibility, never a body. Never member-facing.
+   */
+  listExpired(tenantId: string, source: string, req: DocumentCatalogExpiredRequest): Promise<{ items: ExpiredDocument[]; nextCursor?: string }>;
+}
+
+export interface DocumentCatalogExpiredRequest {
+  /** ISO 8601: rows whose `expiresAt` is at or before this are returned. */
+  now: string;
+  limit: number;
+  cursor?: string;
+}
+
+export interface ExpiredDocument {
+  sourceId: string;
+  visibility: "private" | "org";
+  /** ISO 8601 */
+  expiresAt: string;
+}
+
+/**
+ * Writer-side (class W) corpus read for the observations job (plan-agent-memory.md Phase 5, P5-D4/D5): every live row of a
+ * source, private included, WITH body, keyset-paged oldest update first. Rows with `expires_at <= now()` are excluded in SQL.
+ * No viewer is taken: the job has no principal, and the owner comes only from the stored `owner_subject`. Never member-facing.
+ */
+export interface NoteCorpusEntry {
+  sourceId: string;
+  title: string | null;
+  content: string;
+  visibility: "private" | "org";
+  /** `documents.owner_subject`; null for an org row written without one. */
+  ownerSubject: string | null;
+  /** ISO 8601; absent when the row never expires. */
+  expiresAt?: string;
+  /** ISO 8601 */
+  updatedAt: string;
+}
+
+export interface NoteCorpusReader {
+  listCorpus(tenantId: string, source: string, req: { limit: number; cursor?: string }): Promise<{ items: NoteCorpusEntry[]; nextCursor?: string }>;
+}
+
+/** Writer-side (class W): the existing beliefs of source `agent-beliefs`, content included (the evidence-hash header, P5-D4). */
+export interface BeliefDocumentLookup {
+  listBeliefs(tenantId: string, req: { limit: number; cursor?: string }): Promise<{ items: NoteCorpusEntry[]; nextCursor?: string }>;
 }
 
 // HitSourceLookup — public read port (docs/plans/plan-agent-notes.md Phase 4, spec-agent-notes.md R20d). Maps a
@@ -1059,5 +1160,5 @@ export interface HitSourceLookupRef {
 }
 
 export interface HitSourceLookup {
-  lookup(request: { tenantId: string; refs: readonly HitSourceLookupRef[] }): Promise<Array<{ ref: HitSourceLookupRef; source: string }>>;
+  lookup(request: { tenantId: string; viewer: string | null; refs: readonly HitSourceLookupRef[] }): Promise<Array<{ ref: HitSourceLookupRef; source: string }>>;
 }

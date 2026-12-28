@@ -330,6 +330,9 @@ importers:
       '@knowhow/indexing':
         specifier: workspace:*
         version: link:../indexing
+      '@knowhow/injection-shapes':
+        specifier: workspace:*
+        version: link:../injection-shapes
       '@knowhow/secret-shapes':
         specifier: workspace:*
         version: link:../secret-shapes

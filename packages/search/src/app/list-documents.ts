@@ -28,6 +28,7 @@ export class ListDocuments {
     return this.deps.indexQuery.listDocuments({
       tenantId: queryContext.tenantId,
       accessLevel: queryContext.accessLevel,
+      viewer: queryContext.viewer ?? null,
       asOf: queryContext.asOf,
       updatedSince: listOpts.updatedSince,
       limit: listOpts.limit,

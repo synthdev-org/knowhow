@@ -17,6 +17,7 @@ interface ResolveAgentKeyRow {
   display_name: string;
   status: AgentKeyStatus;
   expires_at: string | Date;
+  memory_write: boolean;
 }
 
 const RESOLVE_AGENT_KEY_SQL = "SELECT * FROM identity.resolve_agent_key($1)";
@@ -44,6 +45,7 @@ export class PgAgentKeyStore implements AgentKeyStore {
       displayName: row.display_name,
       status: row.status,
       expiresAt: toIso(row.expires_at),
+      memoryWrite: row.memory_write,
     };
   }
 

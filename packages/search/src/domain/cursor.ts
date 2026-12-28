@@ -258,6 +258,10 @@ export function computeFilterHash(context: HardFilterContext): string {
     }
     canonical.strictScopes = unique;
   }
+  // spec-shared-memory.md R8 — appended after strictScopes, only for a real viewer, so viewer-less hashes are unchanged.
+  if (context.viewer != null) {
+    canonical.viewer = context.viewer;
+  }
   return createHash("sha256").update(JSON.stringify(canonical), "utf8").digest("hex");
 }
 

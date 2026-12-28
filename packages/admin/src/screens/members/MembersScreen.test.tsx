@@ -194,6 +194,19 @@ describe("MembersScreen", () => {
     await waitFor(() => expect(screen.queryByText("leaving@example.com")).not.toBeInTheDocument());
   });
 
+  it.each([[true, true], [false, false]])("the remove warning mentions the private-note purge only when agent notes are on (flag %s)", async (flag, mentioned) => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { ...ADMIN_SESSION, agentNotesEnabled: flag }))
+      .mockResolvedValueOnce(jsonResponse(200, { members: [member({ id: "m9", email: "leaving@example.com", role: "member" })] }));
+    const user = userEvent.setup();
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
+    await screen.findByText("leaving@example.com");
+    await user.click(screen.getByRole("button", { name: /^remove$/i }));
+    const purge = screen.queryByText(/deletes their private agent notes/i);
+    expect(purge !== null).toBe(mentioned);
+  });
+
   it("Cancel is disabled while a Confirm remove DELETE is in flight, so it can't be used to (falsely) dismiss an in-progress removal (bug fix)", async () => {
     let resolveDelete!: (value: Response) => void;
     const fetchImpl = vi

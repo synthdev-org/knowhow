@@ -71,6 +71,7 @@ const MIGRATIONS = [
   "0022_create_tenant_indexing_default.sql",
   "0023_add_document_container_policy_stamp.sql",
   "0024_create_entity_document_provenance.sql",
+  "0027_documents_visibility.sql", "0028_documents_expires_at.sql", "0029_create_memory_costing_settings.sql",
 ].map((f) => path.join(CURRENT_DIR, "../postgres/migrations", f));
 
 const PG_CONNECTION = {
@@ -355,6 +356,7 @@ describe("indexing/adapters/age — AgeGraphStore against real Postgres + Apache
       await store.upsertEntities({ entities, relationships: [] }, documentId);
 
       const resolved = await indexQuery.resolveEntity({
+        viewer: null,
         tenantId,
         selector: { name: entityName },
         accessLevel: "confidential",
@@ -402,6 +404,7 @@ describe("indexing/adapters/age — AgeGraphStore against real Postgres + Apache
       });
 
       const resolved = await indexQuery.resolveEntity({
+        viewer: null,
         tenantId,
         selector: { name: entityName },
         accessLevel: "confidential",
@@ -420,12 +423,12 @@ describe("indexing/adapters/age — AgeGraphStore against real Postgres + Apache
       await store.upsertEntities({ entities, relationships: [] }, documentId);
 
       for (const accessLevel of ["restricted", "confidential"] as const) {
-        const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: entityName }, accessLevel });
+        const resolved = await indexQuery.resolveEntity({ viewer: null, tenantId, selector: { name: entityName }, accessLevel });
         expect(resolved).toHaveLength(1);
       }
 
       for (const accessLevel of ["public", "internal"] as const) {
-        const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: entityName }, accessLevel });
+        const resolved = await indexQuery.resolveEntity({ viewer: null, tenantId, selector: { name: entityName }, accessLevel });
         expect(resolved).toEqual([]);
       }
     });
@@ -440,7 +443,7 @@ describe("indexing/adapters/age — AgeGraphStore against real Postgres + Apache
       await store.upsertEntities({ entities: [{ type: "concept", name: entityName }], relationships: [] }, documentId);
 
       for (const accessLevel of ["public", "internal", "restricted", "confidential"] as const) {
-        const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: entityName }, accessLevel });
+        const resolved = await indexQuery.resolveEntity({ viewer: null, tenantId, selector: { name: entityName }, accessLevel });
         expect(resolved).toHaveLength(1);
       }
     });

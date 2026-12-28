@@ -837,3 +837,44 @@ describe("cursor size by rewrite count (measured, spec-search.md D6)", () => {
     expect(lookup3).toBeLessThanOrEqual(2920);
   });
 });
+
+describe("filterHash — viewer (spec-shared-memory.md R8)", () => {
+  it("hashes a viewer-less context byte-identically to the pinned pre-viewer value", () => {
+    const pinned = createHash("sha256")
+      .update(
+        '{"accessLevel":"internal","asOf":"2026-07-24T00:00:00Z","includeExpired":false,"includeSuperseded":false,"tenantId":"tenant-1"}',
+        "utf8",
+      )
+      .digest("hex");
+    expect(computeFilterHash(BASE_CONTEXT)).toBe(pinned);
+    expect(computeFilterHash({ ...BASE_CONTEXT, viewer: null })).toBe(pinned);
+    expect(computeFilterHash({ ...BASE_CONTEXT, viewer: undefined })).toBe(pinned);
+  });
+
+  it("gives viewer A, viewer B and no viewer distinct hashes", () => {
+    const hashes = new Set([
+      computeFilterHash({ ...BASE_CONTEXT, viewer: "a" }),
+      computeFilterHash({ ...BASE_CONTEXT, viewer: "b" }),
+      computeFilterHash(BASE_CONTEXT),
+    ]);
+    expect(hashes.size).toBe(3);
+  });
+
+  it("rejects a cursor across viewers, in both directions, with filter_hash", () => {
+    const mint = (viewer?: string | null) =>
+      encodeCursor(fakeVector(5), computeFilterHash({ ...BASE_CONTEXT, viewer }), AFTER);
+    const reason = (cursor: string, viewer?: string | null) => {
+      try {
+        decodeCursorForContext(cursor, { ...BASE_CONTEXT, viewer });
+      } catch (error) {
+        return error instanceof InvalidCursorError ? error.rejection : "other";
+      }
+      return "accepted";
+    };
+    expect(reason(mint("a"), "a")).toBe("accepted");
+    expect(reason(mint("a"), "b")).toBe("filter_hash");
+    expect(reason(mint("a"))).toBe("filter_hash");
+    expect(reason(mint(), "a")).toBe("filter_hash");
+    expect(reason(mint(null))).toBe("accepted");
+  });
+});

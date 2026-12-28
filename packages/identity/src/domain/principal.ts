@@ -31,4 +31,17 @@ export interface Principal {
    * kind leaves it unset. Read only by `mcp-server`'s `buildQueryContext`.
    */
   scopes?: string[];
+  /**
+   * The member (user) behind the caller, set ONLY by `AgentKeyResolver` from the key's `user_id`
+   * (spec-shared-memory.md finding 3). Absent on every other credential kind, which is therefore
+   * org-only for private-note visibility. Never derived from `subject` and never read from the wire.
+   */
+  memberId?: string;
+  /**
+   * `memory_write` capability of the member's own agent key (spec-shared-memory.md D5/OQ2), set ONLY by
+   * `AgentKeyResolver`, from the stored column. Absent on every other credential kind.
+   */
+  memoryWrite?: boolean;
+  /** Display name snapshot of the agent key, set ONLY by `AgentKeyResolver`. */
+  displayName?: string;
 }

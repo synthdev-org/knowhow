@@ -16,6 +16,9 @@ import {
   getFailingDocuments,
   getIndexingDefault,
   getIndexingPolicies,
+  getMemoryCosting,
+  getMemoryCostingSpend,
+  updateMemoryCosting,
   setIndexingDefault,
   setIndexingPolicy,
   getSession,
@@ -388,6 +391,24 @@ describe("redeliverParkedEvents", () => {
     expect(url).toBe(`${API_BASE_PATH}/webhook-containers/${encodeURIComponent("container 1")}/redeliver`);
     expect(init.method).toBe("POST");
     expect(result).toEqual({ status: "requested" });
+  });
+});
+
+describe("memory costing client", () => {
+  it("hits the three routes with the right method, path and body", async () => {
+    const fetchImpl = vi.fn().mockImplementation(async () => jsonResponse(200, {}));
+    const deps = { fetchImpl };
+
+    await getMemoryCosting(deps);
+    await updateMemoryCosting({ period: "daily", alertPct: null }, deps);
+    await getMemoryCostingSpend(deps);
+
+    const seen = fetchImpl.mock.calls.map(([url, init]) => [(init as RequestInit).method, url, (init as RequestInit).body]);
+    expect(seen).toEqual([
+      ["GET", `${API_BASE_PATH}/memory-costing`, undefined],
+      ["PUT", `${API_BASE_PATH}/memory-costing`, JSON.stringify({ period: "daily", alertPct: null })],
+      ["GET", `${API_BASE_PATH}/memory-costing/spend`, undefined],
+    ]);
   });
 });
 

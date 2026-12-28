@@ -46,3 +46,8 @@ export { ListUsageEntries } from "./app/list-usage-entries.js";
 export { PgUsageRecorder } from "./adapters/postgres/pg-usage-recorder.js";
 export { PgUsageQuery } from "./adapters/postgres/pg-usage-query.js";
 export type { PgConnection, PgPool, PgPoolClient, TenantPoolMap } from "./adapters/postgres/pg-pool.js";
+
+export { BudgetGuard, GuardedRunner, OBSERVATION_CALL_SITES, periodStart, summarizeObservationsSpend } from "./app/budget-guard.js";
+export type { BudgetCheckInput, BudgetDecision, BudgetPeriod, GuardedResult, ObservationsSpend } from "./app/budget-guard.js";
+export type { BudgetCheckDecision, BudgetJob, BudgetLogger, BudgetMetrics, BudgetStopReason } from "./domain/budget-metrics.js";
+export { noopBudgetMetrics } from "./domain/budget-metrics.js";

@@ -71,6 +71,8 @@ export interface ObserveStructureDeps {
   listCommunities: ListCommunitiesPort;
   listSummaries: ListSummariesPort;
   pageSize?: number;
+  /** `memory_visibility_reads_total{surface="admin",viewer_kind="none"}`, once per run; observation carries no viewer. */
+  onVisibilityRead?(surface: "admin"): void;
 }
 
 interface PagedList<T> {
@@ -100,6 +102,8 @@ export class ObserveStructure {
       throw new TenantConfigNotFoundError(tenantID);
     }
 
+    // No `viewer` key: org rows only (spec-shared-memory.md finding 5).
+    this.deps.onVisibilityRead?.("admin");
     const queryContext: QueryContext = {
       tenantId: tenantID,
       accessLevel: tenantConfig.accessLevel,

@@ -8,15 +8,21 @@ import {
   createNotesServer,
   DEFAULT_NOTE_CAPS,
   DEFAULT_NOTES_LIMITS,
+  ExpireStaleNotes,
+  ExpiryScheduler,
   FailureLimiter,
+  ForgetAllNotes,
   ForgetNote,
   GetNote,
   IndexingNoteCatalog,
+  type TenantNoteSettings,
   ListNotes,
   RememberNote,
   RuntimeNoteInboxStatus,
   RuntimeNotePusher,
+  ShareNote,
   TokenBucketRateLimiter,
+  type ScheduleExpiryTick,
   type NotesLimits,
   type NotesLogger,
   type NotesMetrics,
@@ -29,13 +35,43 @@ import type { AgentNotesConfig } from "../config/agent-notes.config.js";
 
 export interface AgentNotesComposeDeps {
   config: AgentNotesConfig;
-  ingest: Pick<IngestSourcedPushEvent, "execute">;
+  ingest: Pick<IngestSourcedPushEvent, "execute" | "dropUpsertsForPrefix">;
   inboxStatus: Pick<PushInboxStatus, "pendingCount" | "statusOf">;
   documentCatalog: DocumentCatalog;
   agentKeyResolver: Pick<AgentKeyResolver, "resolve">;
   metrics: NotesMetrics;
+  onMemberIdMissing?: () => void;
   logger?: NotesLogger;
   now?: () => number;
+  /** Per-tenant note settings (default ttl); built only when the memory flag is on, so none is constructed otherwise. */
+  tenantSettings?: TenantNoteSettings;
+  /** Built once at the composition root and shared with the MCP memory adapter, so both write identical documents and share one count cache. */
+  useCases?: AgentNotesUseCases;
+  /** Shared with the MCP memory adapter so both transports draw on the same tenant bucket (R19). Default: fresh ones. */
+  limiters?: AgentNotesLimiters;
+}
+
+export interface AgentNotesLimiters {
+  credential: TokenBucketRateLimiter;
+  tenant: TokenBucketRateLimiter;
+  failure: FailureLimiter;
+}
+
+export function composeAgentNotesLimiters(config: AgentNotesConfig, now: () => number = () => Date.now()): AgentNotesLimiters {
+  return {
+    credential: new TokenBucketRateLimiter(config.credentialBucket, now),
+    tenant: new TokenBucketRateLimiter(config.tenantBucket, now),
+    failure: new FailureLimiter(config.failureBucket, now),
+  };
+}
+
+export interface AgentNotesUseCases {
+  remember: RememberNote;
+  forget: ForgetNote;
+  forgetAll: ForgetAllNotes;
+  getNote: GetNote;
+  listNotes: ListNotes;
+  share: ShareNote;
 }
 
 /** Structured, body-free logs (spec: logs carry tenantId, author, key, operation; never the body). */
@@ -48,6 +84,10 @@ export const consoleNotesLogger: NotesLogger = {
     // eslint-disable-next-line no-console
     console.info(`agent-notes: ${event}`, fields);
   },
+  debug: (event, fields) => {
+    // eslint-disable-next-line no-console
+    console.debug(`agent-notes: ${event}`, fields);
+  },
 };
 
 export function notesLimitsFrom(config: AgentNotesConfig): NotesLimits {
@@ -56,7 +96,27 @@ export function notesLimitsFrom(config: AgentNotesConfig): NotesLimits {
     tenantCap: config.tenantCap,
     authorCap: config.authorCap,
     inboxMax: config.inboxMax,
+    ...(config.defaultTtlDays !== undefined && { defaultTtlDays: config.defaultTtlDays }),
     caps: { ...DEFAULT_NOTE_CAPS, bodyMaxChars: config.bodyMaxChars },
+  };
+}
+
+/** One instance of each use case, same limits and metrics for every transport (R19 parity). Constructing is cheap and touches no dependency. */
+export function composeAgentNotesUseCases(deps: Omit<AgentNotesComposeDeps, "useCases" | "agentKeyResolver" | "onMemberIdMissing">): AgentNotesUseCases {
+  const { config, metrics } = deps;
+  const limits = notesLimitsFrom(config);
+  const logger = deps.logger ?? consoleNotesLogger;
+  const now = deps.now ?? (() => Date.now());
+  const pusher = new RuntimeNotePusher(deps.ingest, () => new Date(now()));
+  const catalog = new IndexingNoteCatalog(deps.documentCatalog);
+  const inbox = new RuntimeNoteInboxStatus(deps.inboxStatus);
+  return {
+    remember: new RememberNote({ pusher, catalog, inbox, limits, logger, now, metrics, privateEnabled: config.privateEnabled, ...(deps.tenantSettings && { tenantSettings: deps.tenantSettings }) }),
+    forget: new ForgetNote({ pusher, catalog, limits, logger }),
+    forgetAll: new ForgetAllNotes({ pusher, pending: pusher, catalog, inbox, limits, metrics, logger }),
+    getNote: new GetNote({ catalog, inbox, limits }),
+    listNotes: new ListNotes({ catalog, limits }),
+    share: new ShareNote({ pusher, catalog, inbox, limits, metrics, now, logger, privateEnabled: config.privateEnabled }),
   };
 }
 
@@ -65,23 +125,22 @@ export function composeAgentNotesServer(deps: AgentNotesComposeDeps): { server: 
   const { config } = deps;
   if (!config.enabled) return undefined;
 
-  const limits = notesLimitsFrom(config);
   const logger = deps.logger ?? consoleNotesLogger;
   const now = deps.now ?? (() => Date.now());
-  const pusher = new RuntimeNotePusher(deps.ingest, () => new Date(now()));
-  const catalog = new IndexingNoteCatalog(deps.documentCatalog);
-  const inbox = new RuntimeNoteInboxStatus(deps.inboxStatus);
+  const useCases = deps.useCases ?? composeAgentNotesUseCases(deps);
+  const limiters = deps.limiters ?? composeAgentNotesLimiters(config, now);
 
   return createNotesServer(
     {
-      authenticator: new AgentKeyAuthenticator(deps.agentKeyResolver),
-      remember: new RememberNote({ pusher, catalog, inbox, limits, logger, now }),
-      forget: new ForgetNote({ pusher, limits, logger }),
-      getNote: new GetNote({ catalog, inbox, limits }),
-      listNotes: new ListNotes({ catalog, limits }),
-      credentialLimiter: new TokenBucketRateLimiter(config.credentialBucket, now),
-      tenantLimiter: new TokenBucketRateLimiter(config.tenantBucket, now),
-      failureLimiter: new FailureLimiter(config.failureBucket, now),
+      authenticator: new AgentKeyAuthenticator(deps.agentKeyResolver, deps.onMemberIdMissing),
+      remember: useCases.remember,
+      forget: useCases.forget,
+      forgetAll: useCases.forgetAll,
+      getNote: useCases.getNote,
+      listNotes: useCases.listNotes,
+      credentialLimiter: limiters.credential,
+      tenantLimiter: limiters.tenant,
+      failureLimiter: limiters.failure,
       metrics: deps.metrics,
       logger,
     },
@@ -109,4 +168,41 @@ export function startAgentNotesListener(deps: AgentNotesComposeDeps): Server | u
     console.error("agent-notes: failed to start transport - surface disabled", cause);
     return undefined;
   }
+}
+
+export interface AgentNotesExpiryDeps extends Omit<AgentNotesComposeDeps, "agentKeyResolver" | "onMemberIdMissing" | "useCases" | "limiters"> {
+  /** Adapted from tenancy's lister at the composition root (rule 14: agent-notes never imports tenancy/). */
+  listActiveTenantIds: () => Promise<readonly string[]>;
+  scheduleTick?: ScheduleExpiryTick;
+}
+
+const errorKind = (error: unknown): string => (error instanceof Error ? error.name : "unknown");
+
+/** The expiry scheduler, or `undefined` (nothing constructed, no timer, no dependency touched) unless the listener flag AND AGENT_NOTES_EXPIRY_ENABLED are on. */
+export function composeAgentNotesExpiryScheduler(deps: AgentNotesExpiryDeps): ExpiryScheduler | undefined {
+  const { config, metrics } = deps;
+  if (!config.enabled || !config.expiryEnabled) return undefined;
+  const logger = deps.logger ?? consoleNotesLogger;
+  const now = deps.now ?? (() => Date.now());
+  const expire = new ExpireStaleNotes({
+    pusher: new RuntimeNotePusher(deps.ingest, () => new Date(now())),
+    catalog: new IndexingNoteCatalog(deps.documentCatalog),
+    inbox: new RuntimeNoteInboxStatus(deps.inboxStatus),
+    limits: notesLimitsFrom(config),
+    metrics,
+    logger,
+  });
+  return new ExpiryScheduler({
+    intervalMs: config.expiryIntervalMs,
+    batch: config.expiryBatch,
+    listActiveTenantIds: deps.listActiveTenantIds,
+    expire,
+    now: () => new Date(now()),
+    ...(deps.scheduleTick && { scheduleTick: deps.scheduleTick }),
+    metrics,
+    logger,
+    // Class name only: String(error) can carry a connection string or SQL fragment.
+    onTenantError: (tenantId, error) => logger.warn("agent_notes.expire_tenant_failed", { tenantId, error_kind: errorKind(error) }),
+    onListError: (error) => logger.warn("agent_notes.expire_list_failed", { error_kind: errorKind(error) }),
+  });
 }

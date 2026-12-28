@@ -211,7 +211,7 @@ export interface SearchDeps {
    * flipping SEARCH_INCLUDE_SUMMARIES, which changes the filter hash) is
    * attributable. Best-effort: a throwing callback is swallowed.
    */
-  onCursorRejected?: (reason: CursorRejectionReason) => void;
+  onCursorRejected?: (reason: CursorRejectionReason, detail: { hasViewer: boolean }) => void;
   /**
    * docs/plans/plan-codebase-conventions.md Phase 5 (R23): maps a page's code hits to their container's conventions profile
    * document, for the caller's own access level. Undefined (CONVENTIONS_ENABLED off) = no lookup is ever made. Errors and
@@ -315,7 +315,7 @@ export class Search {
       failed = !(error instanceof InvalidCursorError || error instanceof StrictScopeError);
       if (error instanceof InvalidCursorError) {
         try {
-          this.deps.onCursorRejected?.(error.rejection);
+          this.deps.onCursorRejected?.(error.rejection, { hasViewer: queryContext.viewer != null });
         } catch {
           // telemetry is best-effort — never mask the real rejection
         }
@@ -413,6 +413,7 @@ export class Search {
           queryText: query,
           sourceTypes: effectiveSourceTypes,
           accessLevel: queryContext.accessLevel,
+          viewer: queryContext.viewer ?? null,
           asOf: queryContext.asOf,
           includeSuperseded: queryContext.includeSuperseded,
           includeExpired: hardFilterContext.includeExpired,
@@ -553,7 +554,7 @@ export class Search {
         page.map((item) => item.ref),
         { timeoutMs: this.deps.conventionsPointerTimeoutMs, onFailure: this.deps.onConventionsPointerFailure },
       ),
-      this.lookupSources(queryContext.tenantId, page.map((item) => item.ref)),
+      this.lookupSources(queryContext.tenantId, queryContext.viewer ?? null, page.map((item) => item.ref)),
     ]);
     const markedResults =
       sourceMarks.marks.size === 0
@@ -767,11 +768,11 @@ export class Search {
    * Source lookup for marking and/or the counters' source label. Marking fails closed (an unmarked agent note must never be returned), but
    * when marking is off the lookup only feeds a label: a failure then degrades that label to "" (bucket "other"), counted, never the search.
    */
-  private async lookupSources(tenantId: string, refs: readonly Ref[]): ReturnType<typeof lookupSourceMarks> {
+  private async lookupSources(tenantId: string, viewer: string | null, refs: readonly Ref[]): ReturnType<typeof lookupSourceMarks> {
     const injectionLabel = this.deps.injectionAnnotationEnabled === true && this.deps.onInjectionSuspected !== undefined;
     const needSources = this.deps.onResultSources !== undefined || injectionLabel;
     try {
-      return await lookupSourceMarks(this.deps.unverifiedSources, tenantId, refs, needSources);
+      return await lookupSourceMarks(this.deps.unverifiedSources, tenantId, viewer, refs, needSources);
     } catch (error) {
       if (!needSources || (this.deps.unverifiedSources?.origins.size ?? 0) > 0) throw error;
       console.warn("search: source label lookup degraded to unknown", { annotation: "injection", error: error instanceof Error ? error.name : "unknown" });
@@ -960,6 +961,7 @@ export class Search {
           tenantId: queryContext.tenantId,
           refs: refs satisfies RelatedEntitiesForRequest["refs"],
           accessLevel: queryContext.accessLevel,
+          viewer: queryContext.viewer ?? null,
         }),
       );
       return page.map((result) => ({

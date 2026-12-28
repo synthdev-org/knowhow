@@ -24,7 +24,7 @@ import { fakeUserRepository, makeUser } from "./test-support.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const IDENTITY_MIGRATIONS_DIR = path.join(CURRENT_DIR, "../../../identity/src/adapters/postgres/migrations");
-const IDENTITY_MIGRATION_FILES = ["0001_identity_schema.sql", "0002_api_key_tenant_id_index.sql", "0003_webhook_token.sql", "0004_oauth_client.sql", "0005_agent_key.sql"];
+const IDENTITY_MIGRATION_FILES = ["0001_identity_schema.sql", "0002_api_key_tenant_id_index.sql", "0003_webhook_token.sql", "0004_oauth_client.sql", "0005_agent_key.sql", "0007_agent_key_memory_write.sql"];
 const TENANCY_MIGRATION_PATH = path.join(CURRENT_DIR, "../../../tenancy/src/adapters/postgres/migrations/0001_create_tenant.sql");
 
 describe("IssueAgentKey commit-then-recheck against real Postgres", () => {
@@ -115,5 +115,17 @@ describe("IssueAgentKey commit-then-recheck against real Postgres", () => {
     const issued = await useCase.execute({ actingRole: "member", actingUserId: user.id, tenantId, displayName: "Kept" });
     expect(issued.displayName).toBe("Kept");
     expect(await statuses(user.id)).toEqual(["active"]);
+    expect(issued.memoryWrite).toBe(false);
+  });
+
+  it("stores memory_write true when requested, false otherwise", async () => {
+    const user = { ...makeUser(randomUUID(), "member"), tenantId };
+    const useCase = new IssueAgentKey({ agentKeyIssuer: issuer, agentKeyRevoker: revoker, userRepository: scriptedUsers(user, async () => {}, Number.POSITIVE_INFINITY) });
+
+    const rw = await useCase.execute({ actingRole: "member", actingUserId: user.id, tenantId, displayName: "RW", memoryWrite: true });
+    const ro = await useCase.execute({ actingRole: "member", actingUserId: user.id, tenantId, displayName: "RO" });
+    const stored = new Map((await lister.list({ tenantId, userId: user.id })).map((k) => [k.id, k.memoryWrite]));
+    expect(stored.get(rw.id)).toBe(true);
+    expect(stored.get(ro.id)).toBe(false);
   });
 });

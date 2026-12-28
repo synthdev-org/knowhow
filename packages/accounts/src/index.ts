@@ -50,6 +50,8 @@ export {
   EmailAlreadyInUseError,
   ForbiddenError,
   AgentKeyRevokeAllFailedError,
+  MemberNotePurgeFailedError,
+  MemberNotePurgeIncompleteError,
   InstallClaimedError,
   InstallUnavailableError,
   LastAdminError,
@@ -256,6 +258,12 @@ export {
   type UpdateEnrichmentLayerConfigInput,
 } from "./app/update-enrichment-layer-config.js";
 
+// Shared-memory costing wrappers (plan-agent-memory.md Phase 4).
+export { GetMemoryCosting, type GetMemoryCostingInput } from "./app/get-memory-costing.js";
+export { UpdateMemoryCosting, type UpdateMemoryCostingDeps, type UpdateMemoryCostingInput } from "./app/update-memory-costing.js";
+export { GetMemoryCostingSpend, type GetMemoryCostingSpendInput, type MemoryCostingSpend } from "./app/get-memory-costing-spend.js";
+export type { MemoryCostingAction, MemoryCostingHttpMetrics, MemoryCostingLogger, MemoryCostingOutcome, MemoryCostingRoute } from "./adapters/http/memory-costing-handlers.js";
+
 // IndexingPolicy wrappers over indexing/'s ContainerIndexingPolicyAdmin port
 // (docs/plans/plan-container-indexing-policy.md Phase 4).
 export {
@@ -416,6 +424,8 @@ export {
 } from "./app/revoke-webhook-token.js";
 
 // spec-agent-notes.md D13 / plan-agent-notes.md Phase 2 — agent-key management wrappers.
+export type { AgentNoteDeleter, MemberNotePurger } from "./domain/agent-note-ports.js";
+export { DeleteAgentNoteByRef, type DeleteAgentNoteByRefInput } from "./app/delete-agent-note-by-ref.js";
 export { IssueAgentKey, type IssueAgentKeyDeps, type IssueAgentKeyInput } from "./app/issue-agent-key.js";
 export { ListAgentKeys, type ListAgentKeysDeps, type ListAgentKeysInput } from "./app/list-agent-keys.js";
 export { RevokeAgentKey, type RevokeAgentKeyDeps, type RevokeAgentKeyInput } from "./app/revoke-agent-key.js";

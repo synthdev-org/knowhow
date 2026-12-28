@@ -46,6 +46,7 @@ reached a conclusion worth keeping, for example "Retries stop after 5 attempts; 
 |---|---|
 | `knowhow-axi remember <key> --title T --body B` | Save a note. Use `--body-file F` or `-` (stdin) for longer text. |
 | `knowhow-axi forget <key>` | Delete one of your own notes. Safe to repeat. |
+| `knowhow-axi forget --all --confirm` | Delete every one of your own notes, private and shared. Without `--confirm` nothing is deleted. Safe to repeat; if it reports `remaining`, run it again. |
 | `knowhow-axi notes` | List your notes with counts. `--team` lists everyone's. |
 | `knowhow-axi notes <key>` | Check one of your notes: `indexed`, `pending`, `parked` or `absent`. |
 | `knowhow-axi search "..." --repo acme/payments` | Search, ranking notes about that repository higher. |
@@ -68,6 +69,35 @@ raw logs, command output or conversation transcripts.
 `forget` removes the note, its search chunks and its embeddings. **Backups keep the content
 until the operator's backup retention period ends**, so a secret saved by mistake must also
 be rotated, not only forgotten.
+
+### What deleting a note guarantees
+
+A note can leave in four ways: you `forget` it, you `forget --all`, it expires (see below), or
+your admin removes you from the team (your private notes are deleted; notes you shared stay).
+In every case deletion is queued first and applied a short time later, so the first answer is
+"accepted", not "gone".
+
+- **Guaranteed:** once the deletion has been applied, the note is absent from every read path:
+  search, fetch, related, your notes list, the team list, the wiki and the Confluence export
+  feed. No search chunk or embedding for it remains in the database. Tests check this by reading
+  the note back, not by counting rows.
+- **Not guaranteed:** the bytes may persist until vacuum and backup rotation. The database
+  keeps deleted rows on disk until its cleanup (vacuum) reclaims them, its write-ahead log and any
+  replica hold them for a while, and backups keep them until your operator's backup retention
+  ends. A note already exported to Confluence stays there; the export does not retract. We
+  inferred this from how PostgreSQL works and have not measured it on this store.
+- **So:** a secret saved by mistake must be rotated. Forgetting it is not enough.
+- **Expiry (operator setting):** if your operator sets a default lifetime
+  (`AGENT_NOTES_DEFAULT_TTL_DAYS`) and turns the expiry job on (`AGENT_NOTES_EXPIRY_ENABLED`),
+  notes are deleted after that many days from the last time they were saved. Both are off by
+  default, so by default notes never expire. The server refuses to start if a default lifetime is set
+  without the expiry job. A note that has passed its expiry is hidden from every read at once (search,
+  fetch, related, list, wiki, export); the next hourly sweep then deletes its rows. You can set a
+  lifetime per note with `ttl_days` (MCP and REST) or `--ttl-days` (`knowhow-axi remember`). Saving the
+  same note again restarts its clock, even when the text did not change. A save that races the sweep
+  can still lose the note: the sweep deletes by key and does not check the new expiry.
+- **Counts can lag:** after a bulk delete you may be refused a new note for up to 5 seconds
+  because the note count is cached.
 
 ### Who can find a note: the visibility floor
 
@@ -131,7 +161,31 @@ with the same key, or `forget` it.
 
 - Members see and revoke their own keys on the **Agent keys** page; admins see all keys with
   their expiry dates. Removing a member revokes all of their keys.
-- Notes written by a person who has left stay in place. Removing another person's note is not
-  possible in this version; ask your operator.
+- When you remove a member, their private notes are deleted and the notes they shared with the
+  team stay. If the deletion fails, the removal reports an error after the member is already
+  suspended and their keys are revoked; repeat the removal to finish it.
+- An admin can delete one note by its reference (`DELETE /api/accounts/agent-notes/{authorUuid}/{key}`)
+  without being able to read it. There is no admin screen for this yet.
+- Admins can set a default note lifetime for their organisation (a number of days) and, later, a spend limit
+  for automatic note refinement, on the memory settings screen. The default lifetime applies to notes written
+  afterwards; existing notes keep their expiry. The screen appears only when the operator turns on
+  `OBSERVATIONS_ADMIN_ENABLED`, and a lifetime is refused while the operator has the expiry sweep off.
+  Members can read these settings but cannot change them. Refinement is off until an admin turns it on.
 - The feature is controlled by the operator (`AGENT_NOTES_ENABLED`). Turning it off leaves
   existing notes searchable; it only stops new ones.
+
+## Beliefs (automatic summaries, off until an admin turns them on)
+
+When the operator enables the beliefs job and an admin turns on refinement, the system can write a short summary (a belief) of notes that
+cover the same subject. A belief lists the notes it came from and is marked as unverified and model-written. Your notes are never changed.
+A summary of shared notes is visible to the team; a summary that includes any of your private notes is private to you and never mixes in
+another person's private notes. If you forget a note, or it is disputed or expires, it leaves its belief on the next run of the job (not at
+once: the text can stay in the belief until then, and while the job is switched off by the operator); a belief with no
+notes left is deleted. Beliefs stay inside the admin's spend limit. Treat a belief as a pointer to its sources, not as a fact.
+
+To turn beliefs on: the operator sets `OBSERVATIONS_JOB_ENABLED=true` (together with `OBSERVATIONS_ADMIN_ENABLED=true` and
+`AGENT_NOTES_ENABLED=true`) and restarts the server; then an admin opens the memory settings screen, sets a spend limit or a token cap, and
+switches refinement on. The job runs on a timer, not at once, and stops by itself when the limit is reached. Beliefs appear in search like
+notes, marked unverified and model-written, with the notes they came from. A belief of a private note lives only for its owner. If a member is
+removed, their private beliefs are deleted on the next run. Beliefs are new and have not been measured with a real model: check a few
+before relying on them, and ask the operator to turn the job off if they are not useful.

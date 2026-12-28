@@ -618,6 +618,25 @@ describe("AppShell", () => {
       }
     });
 
+    it.each([
+      [true, true],
+      [false, false],
+      [undefined, false],
+    ] as const)("Memory costing nav item: server flag %s -> shown %s (any role)", async (flag, shown) => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ userId: "u1", tenantId: "t1", role: "member", observationsEnabled: flag }), { status: 200 }));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+      if (shown) expect(await screen.findByRole("link", { name: "Memory costing" })).toHaveAttribute("href", "/admin/memory-costing");
+      else {
+        await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+        await new Promise((r) => setTimeout(r, 0));
+        expect(screen.queryByRole("link", { name: "Memory costing" })).not.toBeInTheDocument();
+      }
+    });
+
     it("never renders the API keys nav item for a member-role session", async () => {
       const fetchImpl = vi.fn().mockResolvedValueOnce(sessionResponse("member"));
       render(

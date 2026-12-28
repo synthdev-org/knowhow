@@ -1101,6 +1101,32 @@ and logs one warning per annotator per request. New counters and their closed la
 document-source enum only). **There is no alerting convention for existing counters in this repo (A25):** these phases
 add counters and logs only, and no alert rules.
 
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 0, P0-3): viewer fails closed
+
+Normative text for private memory (`spec-shared-memory.md`, "Phase 0 findings" item 10). Not built.
+
+- `QueryContext` gains an optional `viewer` (the caller's member id). It is set from the resolved
+  principal only; a wire `query_context.viewer` is rejected. `undefined` means org-only.
+- Every `IndexQuery` arm (dense, lexical, summaries), `getDetail`, `getAggregateDetail`, the entity
+  and listing methods and `DocumentCatalog` carry the predicate
+  `(visibility = 'org' OR owner_subject = $viewer)`. With a NULL viewer the second arm matches
+  nothing. The predicate must not use `$n IS NULL`, `IS NOT DISTINCT FROM` or `COALESCE` to default
+  to true (unlike the strict-scope arm, whose vacuous-true `$12::text[] IS NULL` is deliberate).
+- The port request types carry `viewer: string | null` as a required field on every retrieval port in
+  the `spec-shared-memory.md` Phase 0 inventory (item 1), never optional or defaulted.
+- **Cursor binding (supersedes the sentinel idea).** `viewer` is appended last to `HardFilterContext` and
+  `computeFilterHash`, **serialized only when present** (the `strictScopes` INV-S6 pattern), so every
+  org-only cursor, and every cursor minted before this change, hashes and decodes byte-identically. A
+  viewer cursor therefore never equals an org-only one. A viewer mismatch maps to the existing
+  `CursorRejectionReason` `filter_hash`; no new reason, no new counter label. The hash is recomputed from the
+  request, so an edited cursor can only mismatch.
+- `HitSourceLookup` is an existence oracle only on ids that search already pre-filtered by the predicate; it
+  must not be called with caller-supplied refs, and it still carries the predicate.
+- `getDetail` of another viewer's private ref returns `null`, byte-identical to an absent ref (same
+  response, same status, no timing or message difference); a law enumerates it.
+- Summaries and strict-scope exclusion of summaries need the no-private-member rule or the
+  derived-layer proof; until then private documents are excluded from derived layers.
+
 ## Decision log
 
 | # | Question | Decision |
@@ -1290,3 +1316,15 @@ the lesson, carried via `spec-mcp-server.md`, that overlapping retrieval surface
 intents. The two-stage retrieve-then-re-rank structure follows standard IR practice
 (candidate generation + re-ranking), which is also what makes `spec-indexing.md`'s post-MVP
 cross-encoder a drop-in rather than a redesign.
+
+## Amended 2026-12-27 (P1-03, Phase 1 decisions; `spec-shared-memory.md` "Phase 1 decisions")
+
+- Real MCP requests carry `viewer = null` in Phase 1 (org-only); members are exercised via `QueryContext.viewer`.
+- Member-facing `count_total` is viewer-scoped; the tenant-cap and gauge counts stay writer-side.
+- `private` documents are excluded from RAPTOR, entity and community extraction.
+- The dedup fingerprint includes `visibility` and, when private, `owner_subject` (`spec-indexing.md`).
+- Metric `memory_visibility_reads_total{surface,viewer_kind}` rides a `search` port; there is no `fetch`/`related` denial counter.
+
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 5, P5-1; `spec-shared-memory.md` "Phase 5 decisions")
+
+- `search/` marks source `agent-beliefs` results `unverified: true`, `origin: "agent_belief"` (P5-D2); `loadUnverifiedSources` always includes it, independent of `SEARCH_UNVERIFIED_SOURCES`. Viewer filtering is unchanged (org beliefs visible to all, private ones to their owner).

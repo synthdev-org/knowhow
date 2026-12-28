@@ -23,6 +23,8 @@ export type DocumentFormat = "markdown" | "plaintext" | "html" | "code" | "threa
 // derivation directly, not the document itself) and minus `metadata`'s
 // unrelated ingest bookkeeping — kept close to the wire shape so the future
 // app-layer mapping function is a near-identity transform.
+export type DocumentVisibility = "org" | "private";
+
 export interface Document {
   tenantId: string;
   source: string;
@@ -35,6 +37,15 @@ export interface Document {
   metadata: Record<string, unknown>;
   /** The connector container this document came from (plan-container-indexing-policy.md A5); absent for legacy callers. */
   containerKey?: string;
+  /** spec-shared-memory.md R1: absent means org (a note-source write must set it, indexing rejects otherwise). */
+  visibility?: DocumentVisibility;
+  /** Owning subject (`user:<uuid>`); required when visibility is private. */
+  ownerSubject?: string | null;
+  /** Share stamp: the sharer (`user:<uuid>`) and ISO time; absent/null = never shared. */
+  sharedBy?: string | null;
+  sharedAt?: string | null;
+  /** ISO 8601 expiry carried to `documents.expires_at`; absent keeps any stored expiry (a reindex must not clear it). */
+  expiresAt?: string | null;
 }
 
 // One Chunker output unit. Deliberately has no `id`: chunk ids are generated
@@ -65,6 +76,15 @@ export interface IndexDocumentInput {
   contextDefaults: ContextDefaults; // resolved by the runtime from per-container config
   /** Optional, additive (plan-container-indexing-policy.md A5): the connector container key, matched exactly against container indexing policy. */
   containerKey?: string;
+  /** spec-shared-memory.md R1: absent means org (a note-source write must set it, indexing rejects otherwise). */
+  visibility?: DocumentVisibility;
+  /** Owning subject (`user:<uuid>`); required when visibility is private. */
+  ownerSubject?: string | null;
+  /** Share stamp: the sharer (`user:<uuid>`) and ISO time; absent/null = never shared. */
+  sharedBy?: string | null;
+  sharedAt?: string | null;
+  /** ISO 8601 expiry carried to `documents.expires_at`; absent keeps any stored expiry (a reindex must not clear it). */
+  expiresAt?: string | null;
 }
 
 // spec-fact-context.md axes 1/4/6; config-sourced, zero LLM.
@@ -120,6 +140,15 @@ export interface DocumentWrite {
   llmEnrichment?: boolean;
   /** When true an existing row keeps its stored stamp (an unresolved-policy ingest/reindex must never downgrade an enriched document); a new row still takes `llmEnrichment`. */
   keepStoredStamp?: boolean;
+  /** Persisted to `documents.visibility`; absent writes org. The upsert overwrites it, so a re-push can flip it. */
+  visibility?: DocumentVisibility;
+  /** Persisted to `documents.owner_subject`; absent writes NULL. */
+  ownerSubject?: string | null;
+  /** Persisted to `documents.shared_by` / `shared_at`; absent writes NULL. */
+  sharedBy?: string | null;
+  sharedAt?: string | null;
+  /** Persisted to `documents.expires_at` (ISO 8601). Absent keeps the stored value (a reindex must not clear it); a new row then never expires. */
+  expiresAt?: string | null;
 }
 
 export interface ChunkWrite {
@@ -206,6 +235,11 @@ export interface StoredDocument {
   containerKey?: string | null;
   /** `documents.llm_enrichment` (the stored policy stamp). */
   llmEnrichment?: boolean;
+  /** `documents.visibility` / `owner_subject`, so ReindexDocument preserves them. */
+  visibility?: DocumentVisibility;
+  ownerSubject?: string | null;
+  sharedBy?: string | null;
+  sharedAt?: string | null;
 }
 
 // Backing `DocumentStore.listCodeContainerFiles` (docs/plans/plan-code-ast-
@@ -552,6 +586,11 @@ export interface CandidateHit {
 
 export interface SearchCandidatesRequest {
   tenantId: string;
+  /**
+   * spec-shared-memory.md R5/R8: the server-injected viewer (`user:<uuid>`), REQUIRED (never optional) so a caller cannot forget it.
+   * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
+   */
+  viewer: string | null;
   vector: number[];
   queryText: string; // for the lexical arm, if indexing fuses one (opaque — see pg-index-query.ts)
   sourceTypes: EmbeddableSourceType[];
@@ -583,6 +622,11 @@ export type DetailRefType = "document" | "chunk" | "proposition";
 
 export interface GetDetailRequest {
   tenantId: string;
+  /**
+   * spec-shared-memory.md R5/R8: the server-injected viewer (`user:<uuid>`), REQUIRED (never optional) so a caller cannot forget it.
+   * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
+   */
+  viewer: string | null;
   ref: { type: DetailRefType; id: string };
   accessLevel: Sensitivity;
   asOf: string;
@@ -628,6 +672,11 @@ export interface PropositionDetail {
 // request/DTO pair beside `getDetail`'s, NOT a widening of its union.
 export interface GetAggregateDetailRequest {
   tenantId: string;
+  /**
+   * spec-shared-memory.md R5/R8: the server-injected viewer (`user:<uuid>`), REQUIRED (never optional) so a caller cannot forget it.
+   * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
+   */
+  viewer: string | null;
   ref: { type: "summary"; id: string };
   accessLevel: Sensitivity;
 }
@@ -645,6 +694,11 @@ export interface SummaryDetail {
 
 export interface ResolveEntityRequest {
   tenantId: string;
+  /**
+   * spec-shared-memory.md R5/R8: the server-injected viewer (`user:<uuid>`), REQUIRED (never optional) so a caller cannot forget it.
+   * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
+   */
+  viewer: string | null;
   selector: { id: string } | { name: string; type?: string };
   // Added (docs/plans/plan-code-ast-analysis.md Phase 3, "Entity sensitivity
   // enforcement") — reuses the SAME accessLevel-shaped value every other
@@ -674,6 +728,11 @@ export interface ResolvedEntity {
 
 export interface NeighborsRequest {
   tenantId: string;
+  /**
+   * spec-shared-memory.md R5/R8: the server-injected viewer (`user:<uuid>`), REQUIRED (never optional) so a caller cannot forget it.
+   * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
+   */
+  viewer: string | null;
   entityID: string;
   depth: number;
   relFilter?: string[];
@@ -693,6 +752,11 @@ export interface RelatedEdge {
 
 export interface RelatedEntitiesForRequest {
   tenantId: string;
+  /**
+   * spec-shared-memory.md R5/R8: the server-injected viewer (`user:<uuid>`), REQUIRED (never optional) so a caller cannot forget it.
+   * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
+   */
+  viewer: string | null;
   refs: Array<{ type: "chunk" | "proposition"; id: string }>;
   accessLevel: Sensitivity;
 }
@@ -712,6 +776,11 @@ export type RelatedEntitiesForResult = Record<
 
 export interface ListReq {
   tenantId: string;
+  /**
+   * spec-shared-memory.md R5/R8: the server-injected viewer (`user:<uuid>`), REQUIRED (never optional) so a caller cannot forget it.
+   * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
+   */
+  viewer: string | null;
   accessLevel: Sensitivity;
   asOf: string;
   updatedSince?: string;
@@ -803,6 +872,9 @@ export interface DedupIncoming {
   title: string | null;
   sourceUrl: string | null;
   metadata: Record<string, unknown>;
+  /** Effective visibility/owner of the delivery; the stored row must equal them to be skipped. */
+  visibility?: DocumentVisibility;
+  ownerSubject?: string | null;
 }
 
 /** Plain-data lookup result (rule 10); `rowMatches` is computed inside Postgres (D11). */
@@ -825,6 +897,12 @@ export interface FingerprintInputs {
   salt: string;
   /** The policy-matching container; a different/added key can change the effective policy, so it must invalidate a stamp. */
   containerKey?: string;
+  /** Hashed only when private (old stamps stay valid); a flip or an owner change invalidates the stamp. */
+  visibility?: DocumentVisibility;
+  ownerSubject?: string | null;
+  /** Hashed only when set, so a (re-)share is never dedup-skipped. */
+  sharedBy?: string | null;
+  sharedAt?: string | null;
 }
 
 export type DedupWriteReason = "no_state" | "fingerprint_null" | "fingerprint_changed" | "stored_row_mismatch" | "no_chunks";

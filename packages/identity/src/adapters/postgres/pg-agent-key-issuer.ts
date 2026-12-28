@@ -23,8 +23,8 @@ const RETIRE_EXPIRED_SQL = `
 `;
 
 const INSERT_AGENT_KEY_SQL = `
-  INSERT INTO identity.agent_key (tenant_id, key_hash, user_id, display_name, slot, expires_at)
-  VALUES ($1, $2, $3, $4, $5, $6)
+  INSERT INTO identity.agent_key (tenant_id, key_hash, user_id, display_name, slot, expires_at, memory_write)
+  VALUES ($1, $2, $3, $4, $5, $6, $7)
   ON CONFLICT (tenant_id, user_id, slot) WHERE status = 'active' DO NOTHING
   RETURNING id
 `;
@@ -39,6 +39,7 @@ export class PgAgentKeyIssuer implements AgentKeyIssuer {
   async issue(input: IssueAgentKeyInput): Promise<IssuedAgentKey> {
     const token = AGENT_KEY_PREFIX + randomBytes(RAW_TOKEN_BYTES).toString("base64url");
     const keyHash = hashAgentKey(token);
+    const memoryWrite = input.memoryWrite === true;
     const nowMs = this.now();
     const expiresAt = new Date(nowMs + this.ttlMs).toISOString();
 
@@ -52,6 +53,7 @@ export class PgAgentKeyIssuer implements AgentKeyIssuer {
           input.displayName,
           slot,
           expiresAt,
+          memoryWrite,
         ]);
         if (rows[0]) {
           return rows[0].id;
@@ -60,6 +62,6 @@ export class PgAgentKeyIssuer implements AgentKeyIssuer {
       throw new AgentKeyLimitReachedError();
     });
 
-    return { id, token, tenantId: input.tenantId, userId: input.userId, displayName: input.displayName, expiresAt };
+    return { id, token, tenantId: input.tenantId, userId: input.userId, displayName: input.displayName, expiresAt, memoryWrite };
   }
 }

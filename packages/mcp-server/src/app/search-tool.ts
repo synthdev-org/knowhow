@@ -11,7 +11,7 @@ import { truncateContent } from "../domain/content-preview.js";
 import { invalidArgument } from "../domain/errors.js";
 import { renderConflictFlag, renderFactContext } from "../domain/fact-context.js";
 import { resolveUseCompact, type FullContextDeps } from "../domain/full-context.js";
-import { buildQueryContext, type ResolvedIdentityForQuery, type WireQueryContext } from "../domain/query-context.js";
+import { buildObservedQueryContext, type MemoryReadHooks, type ResolvedIdentityForQuery, type WireQueryContext } from "../domain/query-context.js";
 import { renderEntityRef, renderRef } from "../domain/refs.js";
 import { suggestedNextFor, type SuggestedNextHint } from "../domain/suggested-next.js";
 import type { SearchQueryPort } from "./ports.js";
@@ -125,13 +125,14 @@ export async function handleSearchTool(
     conventionsEnabled?: boolean;
     /** Counts a strict-mode request rejected at the wire. Best-effort. */
     onStrictScopeRejected?: () => void;
-  } & FullContextDeps,
+  } & FullContextDeps &
+    MemoryReadHooks,
 ): Promise<WireSearchOutput> {
   const limit = validateLimit(input.limit);
   validateQuery(input.query);
   let queryContext;
   try {
-    queryContext = buildQueryContext(identity, input.query_context);
+    queryContext = buildObservedQueryContext("search", identity, input.query_context, true, deps);
   } catch (cause) {
     if (input.query_context?.scope_mode === "strict") {
       try {

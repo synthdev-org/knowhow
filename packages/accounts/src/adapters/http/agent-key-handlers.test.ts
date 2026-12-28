@@ -153,8 +153,8 @@ function fakeMeter(): Meter & { counters: Map<string, { add: ReturnType<typeof v
 const SESSION_COOKIE_HEADER = { cookie: `${SESSION_COOKIE_NAME}=tok` };
 const RAW_TOKEN = "knk_raw-secret";
 
-const ISSUED = { id: "key-1", token: RAW_TOKEN, tenantId: "tenant-1", userId: "user-1", displayName: "Ada", expiresAt: "2027-03-01T00:00:00.000Z" };
-const SUMMARY = { id: "key-1", tenantId: "tenant-1", userId: "user-1", displayName: "Ada", status: "active" as const, createdAt: "2026-12-01T00:00:00.000Z", expiresAt: "2027-03-01T00:00:00.000Z", lastUsedAt: null };
+const ISSUED = { id: "key-1", token: RAW_TOKEN, tenantId: "tenant-1", userId: "user-1", displayName: "Ada", expiresAt: "2027-03-01T00:00:00.000Z", memoryWrite: true };
+const SUMMARY = { id: "key-1", tenantId: "tenant-1", userId: "user-1", displayName: "Ada", status: "active" as const, createdAt: "2026-12-01T00:00:00.000Z", expiresAt: "2027-03-01T00:00:00.000Z", lastUsedAt: null, memoryWrite: false };
 
 function agentKeys(overrides: Partial<NonNullable<AccountsServerDeps["agentKeys"]>> = {}) {
   return {
@@ -187,8 +187,15 @@ describe("agent-key routes", () => {
     const { server } = createAccountsServer(fakeDeps({ agentKeys: keys, resolveSession: fakeResolvedSession({ role: "member" }) }));
     const res = await dispatch(server, { url: "/api/accounts/agent-keys", method: "POST", headers: SESSION_COOKIE_HEADER, body: { displayName: "Ada", userId: "evil", tenantId: "evil" } });
     expect(res.status).toBe(201);
-    expect(JSON.parse(res.body)).toEqual({ id: "key-1", token: RAW_TOKEN, displayName: "Ada", expiresAt: ISSUED.expiresAt });
-    expect(keys.issueAgentKey.execute).toHaveBeenCalledWith({ actingRole: "member", actingUserId: "user-1", tenantId: "tenant-1", displayName: "Ada" });
+    expect(JSON.parse(res.body)).toEqual({ id: "key-1", token: RAW_TOKEN, displayName: "Ada", expiresAt: ISSUED.expiresAt, memoryWrite: true });
+    expect(keys.issueAgentKey.execute).toHaveBeenCalledWith({ actingRole: "member", actingUserId: "user-1", tenantId: "tenant-1", displayName: "Ada", memoryWrite: false });
+  });
+
+  it("passes memoryWrite true from the body to the use case", async () => {
+    const keys = agentKeys();
+    const { server } = createAccountsServer(fakeDeps({ agentKeys: keys, resolveSession: fakeResolvedSession({ role: "member" }) }));
+    await dispatch(server, { url: "/api/accounts/agent-keys", method: "POST", headers: SESSION_COOKIE_HEADER, body: { memoryWrite: true } });
+    expect(keys.issueAgentKey.execute).toHaveBeenCalledWith(expect.objectContaining({ memoryWrite: true }));
   });
 
   it("maps validation, forbidden and limit errors", async () => {
@@ -230,7 +237,7 @@ describe("agent-key routes", () => {
     const { server } = createAccountsServer(fakeDeps({ agentKeys: agentKeys(), resolveSession: fakeResolvedSession({ role: "admin" }) }));
     const res = await dispatch(server, { url: "/api/accounts/agent-keys", headers: SESSION_COOKIE_HEADER });
     expect(res.status).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ agentKeys: [{ id: "key-1", userId: "user-1", displayName: "Ada", status: "active", createdAt: SUMMARY.createdAt, expiresAt: SUMMARY.expiresAt, lastUsedAt: null }] });
+    expect(JSON.parse(res.body)).toEqual({ agentKeys: [{ id: "key-1", userId: "user-1", displayName: "Ada", status: "active", createdAt: SUMMARY.createdAt, expiresAt: SUMMARY.expiresAt, lastUsedAt: null, memoryWrite: false }] });
   });
 
   it("revokes with 204 and 403s a forbidden revoke", async () => {
@@ -250,5 +257,50 @@ describe("agent-key routes", () => {
     const { server } = createAccountsServer(fakeDeps({ agentKeys: agentKeys(), resolveSession: fakeResolvedSession() }));
     await dispatch(server, { url: "/api/accounts/agent-keys", method: "POST", headers: SESSION_COOKIE_HEADER, body: {} });
     expect(JSON.stringify(spies.flatMap((s) => s.mock.calls))).not.toContain(RAW_TOKEN);
+  });
+});
+
+describe("admin delete-by-ref route (D6)", () => {
+  const UUID = "11111111-1111-4111-8111-111111111111";
+  const wire = (role: "admin" | "member", execute = vi.fn().mockResolvedValue(undefined)) =>
+    ({ execute, ...createAccountsServer(fakeDeps({ agentKeys: agentKeys({ deleteAgentNote: { execute } }), resolveSession: fakeResolvedSession({ role }) })) });
+
+  it("404s when the use case is not wired (flag off)", async () => {
+    const { server } = createAccountsServer(fakeDeps({ agentKeys: agentKeys(), resolveSession: fakeResolvedSession() }));
+    const res = await dispatch(server, { url: `/api/accounts/agent-notes/${UUID}/k`, method: "DELETE", headers: SESSION_COOKIE_HEADER });
+    expect(res.status).toBe(404);
+  });
+
+  it("401s without a session", async () => {
+    const { server } = createAccountsServer(fakeDeps({ agentKeys: agentKeys({ deleteAgentNote: { execute: vi.fn() } }) }));
+    const res = await dispatch(server, { url: `/api/accounts/agent-notes/${UUID}/k`, method: "DELETE" });
+    expect(res.status).toBe(401);
+  });
+
+  it("204s, passes the ref from the path and the tenant from the session, and ignores any body", async () => {
+    const { server, execute } = wire("admin");
+    const res = await dispatch(server, { url: `/api/accounts/agent-notes/${UUID}/a%2Fb.c`, method: "DELETE", headers: SESSION_COOKIE_HEADER, body: { tenantId: "evil", authorUuid: "evil" } });
+    expect(res.status).toBe(204);
+    expect(execute).toHaveBeenCalledWith({ actingRole: "admin", actingUserId: "user-1", tenantId: "tenant-1", authorUuid: UUID, key: "a/b.c" });
+  });
+
+  it("maps ForbiddenError to 403", async () => {
+    const { server } = wire("member", vi.fn().mockRejectedValue(new ForbiddenError("delete", "AgentNote")));
+    const res = await dispatch(server, { url: `/api/accounts/agent-notes/${UUID}/k`, method: "DELETE", headers: SESSION_COOKIE_HEADER });
+    expect(res.status).toBe(403);
+  });
+
+  it.each([["not-a-uuid", "k"], [UUID, "BAD KEY"], [UUID, "%E0%A4%A"]])("400s a malformed ref (%s, %s) without calling the use case", async (author, key) => {
+    const { server, execute } = wire("admin");
+    const res = await dispatch(server, { url: `/api/accounts/agent-notes/${author}/${key}`, method: "DELETE", headers: SESSION_COOKIE_HEADER });
+    expect(res.status).toBe(400);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("503s when the push fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { server } = wire("admin", vi.fn().mockRejectedValue(new Error("down")));
+    const res = await dispatch(server, { url: `/api/accounts/agent-notes/${UUID}/k`, method: "DELETE", headers: SESSION_COOKIE_HEADER });
+    expect(res.status).toBe(503);
   });
 });

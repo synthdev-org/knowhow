@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
 
-import { bucketResultSource, loadUnverifiedSources, RESULT_SOURCE_LABELS, recordResultsReturned, seedResultSourceLabels } from "./search-result-source-observability.js";
+import { bucketResultSource, loadUnverifiedSources, RESULT_SOURCE_LABELS, recordResultsReturned, seedCursorRejectedLabels, seedResultSourceLabels } from "./search-result-source-observability.js";
 
 function fakeCounter() {
   const points: Array<{ value: number; attributes: Record<string, string> }> = [];
   return { points, add: (value: number, attributes: Record<string, string>) => void points.push({ value, attributes }) };
 }
+
+describe("search_cursor_rejected_total{reason,has_viewer}", () => {
+  it("seeds every reason x has_viewer series at 0 (10 series)", () => {
+    const counter = fakeCounter();
+    seedCursorRejectedLabels(counter);
+    expect(counter.points).toHaveLength(10);
+    expect(counter.points.every((p) => p.value === 0)).toBe(true);
+    expect(counter.points).toContainEqual({ value: 0, attributes: { reason: "filter_hash", has_viewer: "true" } });
+    expect(counter.points).toContainEqual({ value: 0, attributes: { reason: "malformed", has_viewer: "false" } });
+  });
+});
 
 describe("search_results_returned_total{source}", () => {
   it("counts known sources under their own label and everything else under other", () => {
@@ -44,15 +55,16 @@ describe("search_results_returned_total{source}", () => {
 
 describe("SEARCH_UNVERIFIED_SOURCES", () => {
   it("defaults to agent-notes with origin agent_note", () => {
-    expect([...loadUnverifiedSources({})]).toEqual([["agent-notes", "agent_note"]]);
+    expect([...loadUnverifiedSources({})]).toEqual([["agent-notes", "agent_note"], ["agent-beliefs", "agent_belief"]]);
   });
   it("parses a list, trims, and derives an origin for other sources", () => {
     expect([...loadUnverifiedSources({ SEARCH_UNVERIFIED_SOURCES: " agent-notes , my-source ," })]).toEqual([
       ["agent-notes", "agent_note"],
       ["my-source", "my_source"],
+      ["agent-beliefs", "agent_belief"],
     ]);
   });
   it("turns marking off for an explicitly empty value", () => {
-    expect(loadUnverifiedSources({ SEARCH_UNVERIFIED_SOURCES: "" }).size).toBe(0);
+    expect([...loadUnverifiedSources({ SEARCH_UNVERIFIED_SOURCES: "" })]).toEqual([["agent-beliefs", "agent_belief"]]);
   });
 });

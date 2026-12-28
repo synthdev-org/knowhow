@@ -38,7 +38,7 @@ const MIGRATIONS = [
   "0020_add_document_ingest_fingerprint",
   "0021_create_container_indexing_policy",
   "0022_create_tenant_indexing_default",
-  "0023_add_document_container_policy_stamp",
+  "0023_add_document_container_policy_stamp", "0027_documents_visibility", "0028_documents_expires_at", "0029_create_memory_costing_settings",
 ].map((n) => path.join(DIR, "migrations", `${n}.sql`));
 
 const pool = new Pool({
@@ -266,6 +266,13 @@ describe("IndexDocument + PgDocumentStore shadow dedup", () => {
     expect(await store.touchUnchanged(TENANT, first.documentId, "another-stamp", 2000)).toBe(false);
     const { rows } = await pool.query<{ ingest_fingerprint: string }>("SELECT ingest_fingerprint FROM documents WHERE id = $1", [first.documentId]);
     expect(await store.touchUnchanged(randomUUID(), first.documentId, rows[0]!.ingest_fingerprint, 2000)).toBe(false);
+    // F2: a touch carrying an expiry refreshes expires_at; one without keeps the stored value.
+    const expiryOf = async () => (await pool.query<{ e: string | null }>("SELECT expires_at::text AS e FROM documents WHERE id = $1", [first.documentId])).rows[0]!.e;
+    expect(await store.touchUnchanged(TENANT, first.documentId, rows[0]!.ingest_fingerprint, 2000, "2031-01-01T00:00:00.000Z")).toBe(true);
+    const refreshed = await expiryOf();
+    expect(new Date(refreshed!).toISOString()).toBe("2031-01-01T00:00:00.000Z");
+    expect(await store.touchUnchanged(TENANT, first.documentId, rows[0]!.ingest_fingerprint, 2000)).toBe(true);
+    expect(await expiryOf()).toBe(refreshed);
   });
 
   it("confirmIngest stamps only the version it was given, and only for its own tenant", async () => {

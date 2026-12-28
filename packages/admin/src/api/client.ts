@@ -41,6 +41,9 @@ import type {
   ListWebhookHealthResponse,
   LlmUsageGroupByDto,
   LlmUsageStatusDto,
+  MemoryCostingDto,
+  MemoryCostingResponse,
+  MemoryCostingSpendResponse,
   RedeliverParkedEventsResponse,
   RetryConnectorSyncResponse,
   RevertResolutionRequest,
@@ -48,6 +51,7 @@ import type {
   SetIndexingPolicyRequest,
   SetIndexingPolicyResponse,
   UpdateEnrichmentLayerConfigRequest,
+  UpdateMemoryCostingRequest,
   UpdateWikiConfluenceExportConfigRequest,
   WikiConfluenceExportConfigResponse,
 } from "@knowhow/accounts/http-contract";
@@ -79,7 +83,7 @@ import type {
 // contract file in this same change, so the shape below is imported, not
 // hand-duplicated.
 export type { IndexingPolicyDto, StampedContainerDto } from "@knowhow/accounts/http-contract";
-export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse };
+export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse, MemoryCostingDto, MemoryCostingSpendResponse, UpdateMemoryCostingRequest };
 
 export type { ConventionRuleDto, ConventionRuleConflictResponse } from "@knowhow/accounts/http-contract";
 export type { CreateProjectRequest, GithubConnectionDto, ListGithubConnectionsResponse, ProjectDto, ProjectSourceDto, RepoCandidatesResponse, StartGithubConnectionResponse } from "@knowhow/accounts/http-contract";
@@ -514,6 +518,21 @@ export function getEnrichmentLayerConfig(source: string, deps: ApiClientDeps = {
  * `contract.ts`). */
 export function updateEnrichmentLayerConfig(input: UpdateEnrichmentLayerConfigRequest, deps: ApiClientDeps = {}): Promise<EnrichmentLayerConfigResponse> {
   return apiPut<EnrichmentLayerConfigResponse, UpdateEnrichmentLayerConfigRequest>("/enrichment-config", input, deps);
+}
+
+/** `GET /api/accounts/memory-costing` (plan-agent-memory.md Phase 4): the tenant's observations costing settings, defaults when no row. */
+export function getMemoryCosting(deps: ApiClientDeps = {}): Promise<MemoryCostingResponse> {
+  return apiGet<MemoryCostingResponse>("/memory-costing", deps);
+}
+
+/** `PUT /api/accounts/memory-costing` — admin-only, partial; `null` clears a nullable field. */
+export function updateMemoryCosting(input: UpdateMemoryCostingRequest, deps: ApiClientDeps = {}): Promise<MemoryCostingResponse> {
+  return apiPut<MemoryCostingResponse, UpdateMemoryCostingRequest>("/memory-costing", input, deps);
+}
+
+/** `GET /api/accounts/memory-costing/spend` — read-only spend so far this period plus last-run figures. */
+export function getMemoryCostingSpend(deps: ApiClientDeps = {}): Promise<MemoryCostingSpendResponse> {
+  return apiGet<MemoryCostingSpendResponse>("/memory-costing/spend", deps);
 }
 
 /** `GET /api/accounts/indexing-policies` — docs/plans/plan-container-indexing-

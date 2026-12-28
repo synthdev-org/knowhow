@@ -146,6 +146,13 @@ describe("App", () => {
     expectShellNav("Conflicts");
   });
 
+  it("renders the real MemoryCostingScreen for /admin/memory-costing (plan-agent-memory.md Phase 4)", () => {
+    render(<App pathname="/admin/memory-costing" />);
+
+    expect(screen.getByRole("heading", { name: "Memory costing", level: 1 })).toBeInTheDocument();
+    expect(screen.getByLabelText("Loading memory costing settings")).toBeInTheDocument();
+  });
+
   it("renders the real DashboardScreen for /admin, with Home active in the shell's nav (docs/specs/spec-connector-health.md Decision 5 — WP4)", () => {
     render(<App pathname="/admin" />);
 

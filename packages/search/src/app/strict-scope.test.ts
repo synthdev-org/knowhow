@@ -220,7 +220,7 @@ describe("cursor binding (INV-S6)", () => {
 // rejects the request. Ignoring the mode is the defect this check exists to catch.
 async function conforms(searchCandidates: (req: SearchCandidatesRequest) => Promise<CandidateHit[]>): Promise<boolean> {
   const base: SearchCandidatesRequest = {
-    tenantId: CTX.tenantId, vector: [0], queryText: "q", sourceTypes: ["chunk"], accessLevel: "internal", asOf: CTX.asOf,
+    tenantId: CTX.tenantId, viewer: null, vector: [0], queryText: "q", sourceTypes: ["chunk"], accessLevel: "internal", asOf: CTX.asOf,
     includeSuperseded: false, includeExpired: false, limit: 2, scopes: ["project:a"], scopeMode: "strict",
   };
   try {

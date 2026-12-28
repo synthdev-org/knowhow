@@ -80,6 +80,8 @@ describe("notes commands help", () => {
       expect(REMEMBER_HELP).toContain(flag);
     }
     expect(REMEMBER_HELP).toMatch(/secrets/);
+    expect(REMEMBER_HELP).not.toContain("shared with every teammate");
+    expect(REMEMBER_HELP).toContain("private");
   });
 
   it("search documents --repo, and the top-level help lists the new commands", () => {

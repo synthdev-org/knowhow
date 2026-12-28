@@ -283,6 +283,11 @@ export async function buildDocumentWrite(
     chunks,
     containerKey: document.containerKey ?? null,
     llmEnrichment: llmAllowed(layerConfig),
+    visibility: document.visibility ?? "org",
+    ownerSubject: document.ownerSubject ?? null,
+    sharedBy: document.sharedBy ?? null,
+    sharedAt: document.sharedAt ?? null,
+    ...(document.expiresAt !== undefined ? { expiresAt: document.expiresAt } : {}),
   };
 }
 

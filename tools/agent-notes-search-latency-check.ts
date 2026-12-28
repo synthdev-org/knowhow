@@ -92,7 +92,7 @@ async function main(): Promise<number> {
     for (; seeded < args.notes; seeded += 1) await store.writeDocument(tenant, buildNote(seeded, author));
     await pool.query("ANALYZE embeddings");
     const run = (i: number) => query.searchCandidates({
-      tenantId: tenant!, vector: unitVector(), queryText: `topic${i % 50} service${i % 97} retry policy`, sourceTypes: ["chunk"], accessLevel: "internal",
+      tenantId: tenant!, viewer: null, vector: unitVector(), queryText: `topic${i % 50} service${i % 97} retry policy`, sourceTypes: ["chunk"], accessLevel: "internal",
       asOf: new Date().toISOString(), includeSuperseded: false, includeExpired: false, limit: 50,
     });
     await run(0); // warm

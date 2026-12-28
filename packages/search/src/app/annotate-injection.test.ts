@@ -56,7 +56,8 @@ describe("annotateInjection (pure)", () => {
     let scanned = 0;
     const page = Array.from({ length: 50 }, (_, i) => scored(`h${i}`, "x".repeat(INJECTION_SCAN_CAP * 5)));
     annotateInjection(page, new Map(), undefined, (n) => (scanned += n));
-    expect(scanned).toBe(INJECTION_SCAN_CAP * 50);
+    expect(scanned).toBeLessThanOrEqual(INJECTION_SCAN_CAP * 50);
+    expect(scanned).toBeGreaterThanOrEqual((INJECTION_SCAN_CAP - 32) * 50); // a cut inside a word is backed off by at most 32
   });
 
   it("a large benign hit cannot make a later hit go unscanned (no request budget to exhaust)", () => {
@@ -109,7 +110,8 @@ describe("Search injection annotation", () => {
     let scanned = 0;
     const big = Array.from({ length: 12 }, (_, i) => hit(`h${i}`, 0.9 - i / 100, "x".repeat(INJECTION_SCAN_CAP * 3)));
     await makeSearch(big, { injectionAnnotationEnabled: true, onInjectionScanned: (n) => (scanned += n) }).execute("q", CTX, { limit: 5 });
-    expect(scanned).toBe(INJECTION_SCAN_CAP * 5);
+    expect(scanned).toBeLessThanOrEqual(INJECTION_SCAN_CAP * 5);
+    expect(scanned).toBeGreaterThanOrEqual((INJECTION_SCAN_CAP - 32) * 5);
   });
 });
 

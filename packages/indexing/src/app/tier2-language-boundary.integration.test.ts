@@ -83,7 +83,7 @@ const MIGRATIONS = [
   "0020_add_document_ingest_fingerprint.sql",
   "0021_create_container_indexing_policy.sql",
   "0022_create_tenant_indexing_default.sql",
-  "0023_add_document_container_policy_stamp.sql",
+  "0023_add_document_container_policy_stamp.sql", "0027_documents_visibility.sql", "0028_documents_expires_at.sql", "0029_create_memory_costing_settings.sql",
   "0024_create_entity_document_provenance.sql",
 ].map((f) => path.join(CURRENT_DIR, "../adapters/postgres/migrations", f));
 
@@ -137,6 +137,7 @@ async function dropAllTables(client: Client): Promise<void> {
   await client.query("DROP TABLE IF EXISTS code_resolution_cursor, cross_tenant_link_backup CASCADE;");
   await client.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;"); // FK-references fact_context; must drop first
   await client.query("DROP TABLE IF EXISTS enrichment_layer_config CASCADE;");
+  await client.query("DROP TABLE IF EXISTS memory_costing_settings CASCADE;");
   await client.query("DROP TABLE IF EXISTS communities CASCADE;");
   await client.query("DROP TABLE IF EXISTS links CASCADE;");
   await client.query("DROP TABLE IF EXISTS entities CASCADE;");

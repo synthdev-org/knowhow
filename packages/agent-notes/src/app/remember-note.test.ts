@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { noopNotesMetrics } from "../domain/notes-metrics.js";
 import { DEFAULT_NOTES_LIMITS } from "./config.js";
 import { RememberNote, type RememberInput } from "./remember-note.js";
 import { FakeNotes, ME, OTHER, TENANT } from "./test-support.js";
 
 const payload = { title: "Retry policy", body: "Use backoff.", repo: "org/payments" };
-function setup(opts: { limits?: Partial<typeof DEFAULT_NOTES_LIMITS>; clock?: { t: number } } = {}) {
+function setup(opts: { limits?: Partial<typeof DEFAULT_NOTES_LIMITS>; clock?: { t: number }; privateEnabled?: boolean; tenantSettings?: { defaultTtlDays(t: string): Promise<number | undefined> } } = {}) {
   const fake = new FakeNotes();
   const clock = opts.clock ?? { t: 0 };
   const logs: string[] = [];
@@ -13,6 +14,8 @@ function setup(opts: { limits?: Partial<typeof DEFAULT_NOTES_LIMITS>; clock?: { 
     catalog: fake,
     inbox: fake,
     limits: { ...DEFAULT_NOTES_LIMITS, ...opts.limits },
+    ...(opts.privateEnabled !== undefined && { privateEnabled: opts.privateEnabled }),
+    ...(opts.tenantSettings && { tenantSettings: opts.tenantSettings }),
     now: () => clock.t,
     logger: { warn: (e) => logs.push(`warn:${e}`), info: (e) => logs.push(`info:${e}`) },
   });
@@ -25,7 +28,7 @@ const errKind = (r: Awaited<ReturnType<ReturnType<typeof setup>["run"]>>) => (r.
 describe("RememberNote", () => {
   it("makes exactly one runtime call with the author-namespaced id, rendered content and a single note scope", async () => {
     const { fake, run } = setup();
-    expect(await run()).toEqual({ ok: true, value: { status: "accepted", key: "payments/retry" } });
+    expect(await run()).toEqual({ ok: true, value: { status: "accepted", key: "payments/retry", visibility: "org", replaced: false } });
     expect(fake.pushed).toHaveLength(1);
     const { tenantId, event } = fake.pushed[0]!;
     expect(tenantId).toBe(TENANT);
@@ -67,6 +70,65 @@ describe("RememberNote", () => {
     const r = await run({ payload: { ...payload, body: "a.".repeat(400) } });
     expect(r).toMatchObject({ ok: false, error: { kind: "too_large", field: "body" } });
     expect(fake.pushed).toHaveLength(0);
+  });
+
+  describe("ttl (Phase 3 expiry)", () => {
+    const DAY = 86_400_000;
+    const expiry = (f: FakeNotes, i = 0) => {
+      const e = f.pushed[i]!.event;
+      return e.type === "upsert" ? e.expiresAt : undefined;
+    };
+    it("ttlDays sets expiresAt from the injected clock; the body never mentions it", async () => {
+      const { fake, run } = setup({ clock: { t: Date.UTC(2026, 0, 1) } });
+      await run({ ttlDays: 7 });
+      expect(expiry(fake)).toBe(new Date(Date.UTC(2026, 0, 1) + 7 * DAY).toISOString());
+      const e = fake.pushed[0]!.event;
+      expect(e.type === "upsert" && e.content).not.toMatch(/ttl|expire/i);
+    });
+    it("no ttl and no default leaves expiresAt absent", async () => {
+      const { fake, run } = setup();
+      await run();
+      expect(fake.pushed[0]!.event).not.toHaveProperty("expiresAt");
+    });
+    it("the default applies, and an explicit ttl overrides it", async () => {
+      const { fake, run } = setup({ limits: { defaultTtlDays: 30 } });
+      await run();
+      await run({ ttlDays: 2 });
+      expect(expiry(fake, 0)).toBe(new Date(30 * DAY).toISOString());
+      expect(expiry(fake, 1)).toBe(new Date(2 * DAY).toISOString());
+    });
+    it("a re-remember restarts the clock", async () => {
+      const { fake, run, clock } = setup({ limits: { defaultTtlDays: 1 } });
+      await run();
+      clock.t = 5 * DAY;
+      await run();
+      expect(expiry(fake, 1)).toBe(new Date(6 * DAY).toISOString());
+    });
+    it("counts where the expiry came from and exposes expiresAt (ISO) in the result and the log, never the number as a label", async () => {
+      const fake = new FakeNotes();
+      const seen: string[] = [];
+      const logs: { event: string; fields: Record<string, unknown> }[] = [];
+      const mkUc = (defaultTtlDays?: number) =>
+        new RememberNote({
+          pusher: fake, catalog: fake, inbox: fake, now: () => 0,
+          limits: { ...DEFAULT_NOTES_LIMITS, ...(defaultTtlDays !== undefined && { defaultTtlDays }) },
+          metrics: { ...noopNotesMetrics, ttlApplied: (s) => void seen.push(s) },
+          logger: { warn: () => undefined, info: (event, fields) => void logs.push({ event, fields }) },
+        });
+      const input = { tenantId: TENANT, authorUuid: ME, authorDisplayName: "Ada", key: "k", payload };
+      expect(await mkUc().execute({ ...input, ttlDays: 2 })).toMatchObject({ ok: true, value: { expiresAt: new Date(2 * DAY).toISOString() } });
+      expect(await mkUc(30).execute(input)).toMatchObject({ ok: true, value: { expiresAt: new Date(30 * DAY).toISOString() } });
+      const none = await mkUc().execute(input);
+      expect(none.ok && none.value).not.toHaveProperty("expiresAt");
+      expect(seen).toEqual(["explicit", "default", "none"]);
+      expect(logs.map((l) => l.fields.expires_at)).toEqual([new Date(2 * DAY).toISOString(), new Date(30 * DAY).toISOString(), undefined]);
+    });
+    it.each([0, -1, 1.5, 3651, Number.NaN])("rejects ttlDays %s without a push", async (ttlDays) => {
+      const { fake, run } = setup();
+      const r = await run({ ttlDays });
+      expect(r.ok ? "ok" : r.error).toMatchObject({ kind: "validation", field: "ttlDays" });
+      expect(fake.pushed).toHaveLength(0);
+    });
   });
 
   describe("runtime and catalog failures (rule 12)", () => {
@@ -180,5 +242,157 @@ describe("RememberNote", () => {
       fake.seedMany(TENANT, ME, 1);
       expect(errKind(await run({ payload: { ...payload, disputes: [ref] } }))).toBe("limit_reached");
     });
+  });
+});
+
+describe("RememberNote visibility and owner (shared-memory Phase 1)", () => {
+  const upsert = (fake: FakeNotes, i = 0) => {
+    const e = fake.pushed[i]!.event;
+    if (e.type !== "upsert") throw new Error("not an upsert");
+    return e;
+  };
+
+  it("pushes private when the flag is on, and says so in the result", async () => {
+    const { fake, run } = setup({ privateEnabled: true });
+    expect(await run()).toEqual({ ok: true, value: { status: "accepted", key: "payments/retry", visibility: "private", replaced: false } });
+    expect(upsert(fake)).toMatchObject({ visibility: "private", ownerSubject: `user:${ME}` });
+  });
+
+  it("pushes org when the flag is off or unset (the flag is a pure write-side switch)", async () => {
+    for (const privateEnabled of [undefined, false]) {
+      const { fake, run } = setup(privateEnabled === undefined ? {} : { privateEnabled });
+      await run();
+      expect(upsert(fake)).toMatchObject({ visibility: "org", ownerSubject: `user:${ME}` });
+    }
+  });
+
+  it("a rewrite keeps the stored visibility: flag off never publishes a private note, flag on never hides an org one", async () => {
+    for (const [flag, stored] of [[false, "private"], [undefined, "private"], [true, "org"]] as const) {
+      const { fake, run } = setup(flag === undefined ? {} : { privateEnabled: flag });
+      fake.seed(TENANT, `${ME}/payments/retry`, "t", "2026-01-01T00:00:00Z", stored);
+      expect(await run()).toMatchObject({ ok: true, value: { visibility: stored } });
+      expect(upsert(fake)).toMatchObject({ visibility: stored });
+    }
+  });
+
+  it("the owner is always the authenticated caller; a payload visibility or owner key is unknown_field and nothing is pushed", async () => {
+    const { fake, run } = setup({ privateEnabled: true });
+    await run({ authorUuid: OTHER });
+    expect(upsert(fake).ownerSubject).toBe(`user:${OTHER}`);
+    for (const f of ["visibility", "owner", "owner_subject", "ownerSubject", "shared"]) {
+      expect(await run({ payload: { ...payload, [f]: f === "visibility" ? "org" : `user:${OTHER}` } })).toEqual({ ok: false, error: { kind: "unknown_field", field: f } });
+    }
+    expect(fake.pushed).toHaveLength(1);
+  });
+
+  it("disputing a teammate's PRIVATE note gives the same disputed_not_found as an absent ref (no existence oracle)", async () => {
+    const { fake, run } = setup();
+    fake.seed(TENANT, `${OTHER}/secret`, "t", "2026-01-01T00:00:00Z", "private");
+    fake.seed(TENANT, `${OTHER}/shared`, "t", "2026-01-01T00:00:00Z", "org");
+    const dispute = (ref: string) => run({ payload: { ...payload, disputes: [ref] } });
+    const priv = await dispute(`${OTHER}/secret`);
+    const absent = await dispute(`${OTHER}/never-existed`);
+    expect(priv).toEqual({ ok: false, error: { kind: "disputed_not_found", field: "disputes", ref: `${OTHER}/secret` } });
+    expect(JSON.stringify(priv).replace(`${OTHER}/secret`, "REF")).toBe(JSON.stringify(absent).replace(`${OTHER}/never-existed`, "REF"));
+    expect((await dispute(`${OTHER}/shared`)).ok).toBe(true);
+  });
+
+  it("the tenant cap counts every note, private included (writer-side count)", async () => {
+    const { fake, run } = setup({ limits: { tenantCap: 3 } });
+    fake.seedMany(TENANT, OTHER, 3, "private");
+    expect(await run()).toMatchObject({ ok: false, error: { kind: "limit_reached", code: "note_limit_reached" } });
+  });
+
+  it("replaced is true for an indexed key and for a key whose upsert is still pending, false for a new key", async () => {
+    const { fake, run } = setup();
+    expect(await run()).toMatchObject({ value: { replaced: false } });
+    fake.seed(TENANT, `${ME}/payments/retry`);
+    expect(await run()).toMatchObject({ value: { replaced: true } });
+    const pending = setup();
+    pending.fake.pendingIds.add(`${ME}/payments/retry`);
+    expect(await pending.run()).toMatchObject({ value: { replaced: true } });
+  });
+
+  it("visibility resolution matrix: [flag, stored, input] -> pushed visibility and whether it stamps a share", async () => {
+    const cases: [boolean, "private" | "org" | null, "private" | "org" | undefined, "private" | "org", boolean][] = [
+      [false, null, undefined, "org", false],
+      [false, null, "private", "org", false], // flag off: the input is ignored
+      [false, "private", "org", "private", false], // flag off never publishes a stored private note
+      [true, null, undefined, "private", false],
+      [true, null, "org", "org", false], // a new note written straight to org is not a share transition
+      [true, "private", undefined, "private", false],
+      [true, "private", "org", "org", true], // explicit org on a private note is a share: stamped
+      [true, "org", undefined, "org", false],
+      [true, "org", "private", "private", false],
+    ];
+    for (const [flag, stored, input, want, stamped] of cases) {
+      const { fake, run } = setup({ privateEnabled: flag });
+      if (stored) fake.seed(TENANT, `${ME}/payments/retry`, "t", "2026-01-01T00:00:00Z", stored);
+      const r = await run(input ? { visibility: input } : {});
+      expect(r, JSON.stringify([flag, stored, input])).toMatchObject({ ok: true, value: { visibility: want } });
+      const e = fake.pushed[0]!.event;
+      expect(e).toMatchObject({ visibility: want, ownerSubject: `user:${ME}` });
+      expect("sharedBy" in e && e.sharedBy === `user:${ME}` && typeof (e as { sharedAt?: string }).sharedAt === "string").toBe(stamped);
+    }
+  });
+
+  it("a share through remember counts one applied share transition", async () => {
+    const calls: unknown[][] = [];
+    const fake = new FakeNotes();
+    fake.seed(TENANT, `${ME}/payments/retry`, "t", "2026-01-01T00:00:00Z", "private");
+    const uc = new RememberNote({ pusher: fake, catalog: fake, inbox: fake, privateEnabled: true, metrics: { ...noopNotesMetrics, shared: (...a) => void calls.push(a) } });
+    await uc.execute({ tenantId: TENANT, authorUuid: ME, authorDisplayName: "Ada", key: "payments/retry", payload, visibility: "org" });
+    expect(calls).toEqual([["share", "applied"]]);
+  });
+});
+
+
+describe("RememberNote tenant default ttl", () => {
+  const expiry = async (o: Parameters<typeof setup>[0], over: Partial<RememberInput> = {}) => {
+    const { fake, run } = setup(o);
+    const r = await run(over);
+    const ev = fake.pushed.at(-1)?.event;
+    return { r, expiresAt: ev?.type === "upsert" ? ev.expiresAt : undefined };
+  };
+  const DAY = 86_400_000;
+  const iso = (d: number) => new Date(d * DAY).toISOString();
+  it("tenant setting beats the env default", async () => {
+    expect((await expiry({ limits: { defaultTtlDays: 30 }, tenantSettings: { defaultTtlDays: async () => 7 } })).expiresAt).toBe(iso(7));
+  });
+  it("explicit ttlDays beats the tenant setting", async () => {
+    expect((await expiry({ tenantSettings: { defaultTtlDays: async () => 7 } }, { ttlDays: 2 })).expiresAt).toBe(iso(2));
+  });
+  it("no tenant setting uses the env default, and none at all means no expiry", async () => {
+    expect((await expiry({ limits: { defaultTtlDays: 30 }, tenantSettings: { defaultTtlDays: async () => undefined } })).expiresAt).toBe(iso(30));
+    expect((await expiry({})).expiresAt).toBeUndefined();
+  });
+  it("a failing resolver falls back to the env default and the write succeeds", async () => {
+    const { r, expiresAt } = await expiry({ limits: { defaultTtlDays: 30 }, tenantSettings: { defaultTtlDays: async () => { throw new Error("db down"); } } });
+    expect(r.ok).toBe(true);
+    expect(expiresAt).toBe(iso(30));
+  });
+  it("counts a fail-closed TTL fallback by reason and logs it", async () => {
+    for (const [defaultTtlDays, reason, log] of [
+      [async () => { throw new Error("db down"); }, "error", "warn:agent_notes.tenant_ttl_failed"],
+      [async () => 99999, "out_of_range", "warn:agent_notes.tenant_ttl_out_of_range"],
+      [async () => 1.5, "out_of_range", "warn:agent_notes.tenant_ttl_out_of_range"],
+    ] as const) {
+      const fell: string[] = [];
+      const fake = new FakeNotes();
+      const logs: string[] = [];
+      const uc = new RememberNote({ pusher: fake, catalog: fake, inbox: fake, limits: { ...DEFAULT_NOTES_LIMITS }, tenantSettings: { defaultTtlDays }, now: () => 0, logger: { warn: (e) => logs.push(`warn:${e}`), info: () => undefined }, metrics: { ...noopNotesMetrics, ttlFallback: (r) => void fell.push(r) } });
+      expect((await uc.execute({ tenantId: TENANT, authorUuid: ME, authorDisplayName: "Ada", key: "payments/retry", payload })).ok).toBe(true);
+      expect(fell).toEqual([reason]);
+      expect(logs).toContain(log);
+    }
+  });
+  it("tenant B is unaffected by tenant A's setting", async () => {
+    const tenantSettings = { defaultTtlDays: async (t: string) => (t === TENANT ? 7 : undefined) };
+    const { fake, run } = setup({ tenantSettings });
+    await run();
+    await run({ tenantId: "tenant-b", key: "payments/other" });
+    const exp = (i: number) => { const e = fake.pushed[i]!.event; return e.type === "upsert" ? e.expiresAt : "x"; };
+    expect(exp(0)).toBe(iso(7));
+    expect(exp(1)).toBeUndefined();
   });
 });

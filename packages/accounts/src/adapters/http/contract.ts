@@ -84,6 +84,8 @@ export interface SessionResponse {
   conventionRulesEnabled?: boolean;
   /** `false` unless AGENT_NOTES_ENABLED, so the admin nav can hide Agent keys. Absent from older servers. */
   agentNotesEnabled?: boolean;
+  /** `false` unless the memory-costing routes are wired (shared-memory observations on), so the admin nav can hide Memory costing. Absent from older servers. */
+  observationsEnabled?: boolean;
 }
 
 // --- GET /api/accounts/csrf --------------------------------------------------
@@ -484,7 +486,9 @@ export type CallSiteDto =
   | "reconciliation_conflict_judgment"
   | "search_answer_synthesis"
   | "conventions_naming"
-  | "conventions_discovery";
+  | "conventions_discovery"
+  | "observations_grouping"
+  | "observations_belief";
 
 export type LlmUsageGroupByDto = "provider" | "model" | "call_site" | "day";
 export type LlmUsageStatusDto = "success" | "error";
@@ -859,6 +863,8 @@ export interface AgentKeyDto {
   createdAt: string;
   expiresAt: string;
   lastUsedAt: string | null;
+  /** `memory_write` capability; false = read-only (D5). */
+  memoryWrite: boolean;
 }
 
 export interface ListAgentKeysResponse {
@@ -868,6 +874,7 @@ export interface ListAgentKeysResponse {
 /** `displayName` optional: defaults to the member's name; the use case validates it (D14). */
 export const issueAgentKeyRequestSchema = z.object({
   displayName: z.string().max(400).optional(),
+  memoryWrite: z.boolean().default(false),
 });
 export type IssueAgentKeyRequest = z.infer<typeof issueAgentKeyRequestSchema>;
 
@@ -877,7 +884,17 @@ export interface IssueAgentKeyResponse {
   token: string;
   displayName: string;
   expiresAt: string;
+  memoryWrite: boolean;
 }
+
+/**
+ * `DELETE /api/accounts/agent-notes/{authorUuid}/{key}` (spec-shared-memory.md D6): admin delete-by-ref, 204, no body either way.
+ * The key grammar mirrors agent-notes' (a `/` is allowed inside a key); anything else answers 400.
+ */
+export const agentNoteRefParamsSchema = z.object({
+  authorUuid: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+  key: z.string().regex(/^[a-z0-9][a-z0-9._/-]{0,199}$/),
+});
 
 // --- conflicts (spec-reconciliation.md decision 7, "Admin visibility") -----
 
@@ -1050,6 +1067,70 @@ export const updateEnrichmentLayerConfigRequestSchema = z
     message: "at least one of layer2Enabled/layer4Enabled must be provided",
   });
 export type UpdateEnrichmentLayerConfigRequest = z.infer<typeof updateEnrichmentLayerConfigRequestSchema>;
+
+// --- memory costing (docs/plans/plan-agent-memory.md Phase 4) ---
+// Field shapes mirror indexing/'s MemoryCostingView; value bounds are enforced once, by indexing/'s validator behind
+// UpdateMemoryCosting (a 400 `validation_failed` with the field), so this schema only checks types and rejects unknown keys.
+
+export interface MemoryCostingDto {
+  observationsEnabled: boolean;
+  spendLimitMicroUsd: number | null;
+  period: "daily" | "monthly";
+  perRunTokenCap: number | null;
+  modelTier: "general" | "indexing";
+  groupingModelTier: "general" | "indexing" | null;
+  beliefModelTier: "general" | "indexing" | null;
+  clusterSizeCap: number;
+  minIntervalMinutes: number;
+  defaultTtlDays: number | null;
+  llmConcurrency: number;
+  alertPct: number | null;
+  isDefault: boolean;
+  lastRunAt: string | null;
+  lastStopReason: string | null;
+  lastRunNotesProcessed: number | null;
+}
+
+export interface MemoryCostingResponse {
+  memoryCosting: MemoryCostingDto;
+}
+
+const modelTierSchema = z.enum(["general", "indexing"]);
+
+/** PUT body: partial; `null` clears a nullable field. No tenant id (it comes from the session) and unknown keys are a 400. */
+export const updateMemoryCostingRequestSchema = z
+  .object({
+    observationsEnabled: z.boolean(),
+    spendLimitMicroUsd: z.number().nullable(),
+    period: z.enum(["daily", "monthly"]),
+    perRunTokenCap: z.number().nullable(),
+    modelTier: modelTierSchema,
+    groupingModelTier: modelTierSchema.nullable(),
+    beliefModelTier: modelTierSchema.nullable(),
+    clusterSizeCap: z.number(),
+    minIntervalMinutes: z.number(),
+    defaultTtlDays: z.number().nullable(),
+    llmConcurrency: z.number(),
+    alertPct: z.number().nullable(),
+  })
+  .partial()
+  .strict();
+export type UpdateMemoryCostingRequest = z.infer<typeof updateMemoryCostingRequestSchema>;
+
+export interface MemoryCostingSpendResponse {
+  spend: {
+    period: "daily" | "monthly";
+    periodStart: string;
+    spendUsd: number;
+    unpriced: boolean;
+    inputTokens: number;
+    outputTokens: number;
+    callCount: number;
+    lastRunAt: string | null;
+    lastStopReason: string | null;
+    lastRunNotesProcessed: number | null;
+  };
+}
 
 // --- indexing policy (docs/plans/plan-container-indexing-policy.md Phase 4) ---
 

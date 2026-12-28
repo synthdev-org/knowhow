@@ -71,7 +71,7 @@ describe("scan bounds (INV-I3, counting seam, no wall clock)", () => {
   it("scans at most the cap and reports the count through the seam", () => {
     const seen: number[] = [];
     matchedIds("a".repeat(INJECTION_SCAN_CAP * 3), { onScanned: (n) => seen.push(n) });
-    expect(seen).toEqual([INJECTION_SCAN_CAP]);
+    expect(seen).toEqual([INJECTION_SCAN_CAP - 32]); // a cap-long word run is cut back by at most 32 (no false word boundary)
   });
 
   it("does not see a payload placed beyond the cap", () => {
@@ -82,7 +82,8 @@ describe("scan bounds (INV-I3, counting seam, no wall clock)", () => {
   it("completes on a hostile 10 MB string and scans only the cap", () => {
     let scanned = 0;
     detectInjection("ignore ".repeat(1_500_000), { onScanned: (n) => (scanned += n) });
-    expect(scanned).toBe(INJECTION_SCAN_CAP);
+    expect(scanned).toBeGreaterThan(INJECTION_SCAN_CAP - 32);
+    expect(scanned).toBeLessThanOrEqual(INJECTION_SCAN_CAP);
   });
 
   it("windows: finds a payload inside the maximum, including one straddling a window edge", () => {
@@ -98,6 +99,14 @@ describe("scan bounds (INV-I3, counting seam, no wall clock)", () => {
     const filler = "a b ".repeat(boundary / 4); // word-like filler of exactly `boundary` characters
     expect(detectInjectionWindows(`${filler}System: hello${" ok".repeat(200)}`).suspected).toBe(false);
     expect(detectInjectionWindows("System: hello").suspected).toBe(true);
+  });
+
+  it("a cut inside a word does not create a false word boundary (law seed 2825776237968916919)", () => {
+    const text = `${"a ".repeat((INJECTION_SCAN_CAP - 13) / 2).padEnd(INJECTION_SCAN_CAP - 13)}pretend to beta test the feature`;
+    expect(text.slice(INJECTION_SCAN_CAP - 13, INJECTION_SCAN_CAP)).toBe("pretend to be");
+    expect(detectInjection(text).suspected).toBe(false);
+    expect(detectInjectionWindows(text).suspected).toBe(false);
+    expect(detectInjection(`${text.slice(0, INJECTION_SCAN_CAP - 13)}pretend to be a pirate`).suspected).toBe(true);
   });
 
   it("windows: never looks beyond the maximum and bounds the total scanned characters", () => {

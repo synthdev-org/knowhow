@@ -1,0 +1,127 @@
+// lexlegis law (stateful property test), DATABASE-BACKED: memory viewer isolation, the named Phase 1 deliverable of
+// plan-agent-memory.md (spec-shared-memory.md R5/R8, findings 1 and 10). Member A and member B of ONE tenant write
+// notes, each `private` or `org`. As A, B, no viewer (wiki/export shape) and an unresolvable viewer (`null`):
+//  - nobody finds (Search, dense and lexical arms), fetches (document/chunk/proposition/guessed refs, aggregate members),
+//    counts, lists or pages to (search cursor, notes list cursor), or reaches by related (include_related, entities),
+//    through the wiki inventory lists, or through the agent-notes catalog (team list, count_total, disputes), a note
+//    they cannot read; a missing/unresolvable viewer gets org rows only;
+//  - denial equals absence (the same NOT_FOUND an unknown id gets); a cursor minted for one viewer fails for another;
+//  - positive controls (a viewer reads its own private notes) keep every probe from passing blind;
+//  - liveness: the probes are keyed by the read-surface registries (indexing INDEX_QUERY/DOCUMENT_CATALOG/HIT_SOURCE
+//    surfaces) plus a source scan of the MCP tool registry, the notes-server route table and the wiki inventory lists;
+//    a registry entry with no probe fails the law;
+//  - flip (LL5): a share/unshare flip on documents alone is obeyed by every arm on the next read; foreignWrite (HL4): a note of
+//    another tenant under a colliding member id is never visible;
+//  - negative control: a deliberately unfiltered chunk read is flagged by the same checker.
+// LIMITS: the test DB user normally bypasses RLS (superuser) and the RLS backstop (P1-04) is not shipped (P1-01), so this
+// proves the SQL predicate only. In Phase 1 /mcp has no member credential: member viewers reach the use cases here through
+// QueryContext, exactly as the notes listener does. Depth > 1 graph traversal (AGE) is not exercised. Sequential only.
+//
+// Runs only against a dedicated test database (rule-testing rule 10): see db/db-support.ts.
+import { action, Gen, Law, type C } from "@quodlex/lexlegis";
+import { lawTest } from "@quodlex/lexlegis/vitest";
+import type { Tx } from "@quodlex/lexlegis/pg";
+import { it } from "vitest";
+
+import { openTx, testDatabaseGate } from "./db/db-support.ts";
+import { MemoryViewerWorld, PROBES, requiredProbes, WHOS } from "./support/memory-viewer-world.ts";
+
+class MemoryViewerIsolationLaw extends Law {
+  tx?: Tx;
+  world = new MemoryViewerWorld();
+
+  override async beforeRun() {
+    this.tx = await openTx();
+    this.world = new MemoryViewerWorld();
+    await this.world.setup(this.tx.pool);
+  }
+
+  override async afterRun() {
+    await this.tx?.rollback();
+  }
+
+  override runs() {
+    return 25;
+  }
+  override maxActions() {
+    return 10;
+  }
+
+  given() {}
+
+  actions() {
+    return [
+      action("write", { owner: Gen.choice(["A", "B"] as const), visibility: Gen.choice(["private", "org"] as const), chunks: Gen.int(1, 2), props: Gen.bool() }, async ({ owner, visibility, chunks, props }) => {
+        await this.world.ingest(owner, visibility, chunks, props);
+        await this.world.probeAll(WHOS[this.world.ingested % WHOS.length]!);
+      }),
+      // HL4: a second tenant's note under a COLLIDING member id is invisible to every viewer of this tenant.
+      action("foreignWrite", { owner: Gen.choice(["A", "B"] as const), visibility: Gen.choice(["private", "org"] as const), who: Gen.choice(WHOS) }, async ({ owner, visibility, who }) => {
+        await this.world.ingestForeign(owner, visibility);
+        await this.world.probeAll(who);
+      }),
+      // LL5: a share/unshare flip touches documents only; the next read by every viewer must obey it at once.
+      action("flip", { at: Gen.int(0, 50), who: Gen.choice(WHOS) }, async ({ at, who }) => {
+        if (this.world.ingested === 0) return;
+        await this.world.flip(at);
+        await this.world.probeAll(who);
+      }),
+      action("read", { who: Gen.choice(WHOS) }, async ({ who }) => {
+        await this.world.probeAll(who);
+      }),
+    ];
+  }
+
+  check(c: C) {
+    // Static liveness: every registry entry / scanned tool, route and wiki list is a registered probe name (scans not empty).
+    const required = requiredProbes();
+    const names = (r: string) => required.filter((x) => x.registry === r).map((x) => x.name).sort().join(",");
+    c.verify(names("mcpTools") === "knowhow_fetch,knowhow_my_memories,knowhow_related,knowhow_search", `MCP tool scan found: ${names("mcpTools")}`);
+    c.verify(names("notesRoutes") === "list,note", `notes route scan found: ${names("notesRoutes")}`);
+    for (const { registry, name } of required) c.verify((PROBES[registry] as readonly string[]).includes(name), `${registry}.${name} has no probe`);
+    const problems = [...this.world.problems, ...this.world.liveness()];
+    c.verify(problems.length === 0, problems.slice(0, 5).join(" | "));
+  }
+}
+
+// NEGATIVE CONTROL: the same checker over a world with a deliberately unfiltered chunk read must FLAG it; this law passes
+// only when the leak is detected, and a clean read in the same world is not flagged.
+class MemoryViewerNegativeControlLaw extends Law {
+  tx?: Tx;
+  world = new MemoryViewerWorld({ unfilteredProbe: true });
+
+  override async beforeRun() {
+    this.tx = await openTx();
+    this.world = new MemoryViewerWorld({ unfilteredProbe: true });
+    await this.world.setup(this.tx.pool);
+    await this.world.ingest("A", "private", 2, true);
+    await this.world.ingest("B", "org", 1, false);
+    await this.world.probeAll("B");
+  }
+  override async afterRun() {
+    await this.tx?.rollback();
+  }
+  override runs() {
+    return 1;
+  }
+  override maxActions() {
+    return 1;
+  }
+  given() {}
+  actions() {
+    return [action("noop", {}, async () => {})];
+  }
+  check(c: C) {
+    c.verify(this.world.problems.some((p) => p.includes("UNFILTERED")), "the law did not flag a deliberately unfiltered read");
+    c.verify(this.world.problems.every((p) => p.includes("UNFILTERED")), `the filtered surfaces reported ${this.world.problems.filter((p) => !p.includes("UNFILTERED")).join(" | ")}`);
+  }
+}
+
+const gate = testDatabaseGate();
+if (gate.ok) {
+  lawTest(() => new MemoryViewerIsolationLaw());
+  lawTest(() => new MemoryViewerNegativeControlLaw());
+} else {
+  it.skip(`memory_viewer_isolation law NOT RUN (needs a dedicated test database): ${gate.reason}`, () => {});
+}
+

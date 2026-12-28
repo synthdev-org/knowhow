@@ -64,6 +64,11 @@ export function mapInputToDocument(input: IndexDocumentInput, validatedAssertedA
     metadata: buildStoredMetadata(input.metadata, input.format, input.contextDefaults, validatedAssertedAt),
     // A10: matching is on the trimmed key, so store it trimmed (blank = no container).
     ...(containerKey !== undefined ? { containerKey } : {}),
+    ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
+    ...(input.ownerSubject !== undefined ? { ownerSubject: input.ownerSubject } : {}),
+    ...(input.sharedBy !== undefined ? { sharedBy: input.sharedBy } : {}),
+    ...(input.sharedAt !== undefined ? { sharedAt: input.sharedAt } : {}),
+    ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
   };
 }
 
@@ -109,6 +114,11 @@ export function mapStoredDocumentToDomain(
     metadata: stored.metadata,
     // The documents.container_key column is the single source of truth (no copy in metadata).
     ...(stored.containerKey ? { containerKey: stored.containerKey } : {}),
+    // Reindex preserves the stored visibility/owner (a private note must never be re-written as org).
+    ...(stored.visibility !== undefined ? { visibility: stored.visibility } : {}),
+    ...(stored.ownerSubject !== undefined ? { ownerSubject: stored.ownerSubject } : {}),
+    ...(stored.sharedBy !== undefined ? { sharedBy: stored.sharedBy } : {}),
+    ...(stored.sharedAt !== undefined ? { sharedAt: stored.sharedAt } : {}),
   };
 
   return { document, contextDefaults: reindexDefaults.contextDefaults };

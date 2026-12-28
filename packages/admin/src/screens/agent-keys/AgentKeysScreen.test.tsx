@@ -19,6 +19,7 @@ function agentKey(overrides: Partial<Record<string, unknown>> = {}) {
     createdAt: "2026-12-01T00:00:00.000Z",
     expiresAt: "2027-03-01T00:00:00.000Z",
     lastUsedAt: null,
+    memoryWrite: false,
     ...overrides,
   };
 }
@@ -33,6 +34,31 @@ describe("AgentKeysScreen", () => {
     expect(screen.getByText("Never")).toBeInTheDocument();
     expect((fetchImpl.mock.calls[0] as [string])[0]).toBe("/api/accounts/agent-keys");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("shows a read-only or read-and-write badge per key", async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(
+      jsonResponse(200, { agentKeys: [agentKey(), agentKey({ id: "a2", displayName: "Bob", memoryWrite: true })] }),
+    );
+    render(<AgentKeysScreen apiDeps={{ fetchImpl }} now={() => NOW} />);
+    expect(await screen.findByText("Read-only")).toBeInTheDocument();
+    expect(screen.getByText("Read and write")).toBeInTheDocument();
+    expect(screen.getByText(/private to you/i)).toBeInTheDocument();
+  });
+
+  it("sends memoryWrite true when 'Can write memories' is checked", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { agentKeys: [] }))
+      .mockResolvedValueOnce(jsonResponse(201, { id: "a2", token: "knk_x", displayName: "Ada", expiresAt: "2027-03-01T00:00:00.000Z", memoryWrite: true }));
+    render(<AgentKeysScreen apiDeps={{ fetchImpl }} now={() => NOW} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Issue new key" }));
+    const box = screen.getByRole("checkbox", { name: /can write memories/i });
+    expect(box).not.toBeChecked();
+    await userEvent.click(box);
+    await userEvent.click(screen.getByRole("button", { name: "Issue key" }));
+    await screen.findByTestId("issued-agent-key-token");
+    expect(JSON.parse((fetchImpl.mock.calls[1] as [string, RequestInit])[1].body as string)).toEqual({ memoryWrite: true });
   });
 
   it("renders the empty state", async () => {
@@ -90,7 +116,7 @@ describe("AgentKeysScreen", () => {
     expect(await screen.findByTestId("issued-agent-key-token")).toHaveTextContent("knk_secret123");
     const [url, init] = fetchImpl.mock.calls[1] as [string, RequestInit];
     expect(url).toBe("/api/accounts/agent-keys");
-    expect(JSON.parse(init.body as string)).toEqual({ displayName: "Bob" });
+    expect(JSON.parse(init.body as string)).toEqual({ displayName: "Bob", memoryWrite: false });
 
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(await screen.findByText("Bob")).toBeInTheDocument();
@@ -108,7 +134,7 @@ describe("AgentKeysScreen", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Issue new key" }));
     await userEvent.click(screen.getByRole("button", { name: "Issue key" }));
     const alert = await screen.findByRole("alert");
-    expect(JSON.parse((fetchImpl.mock.calls[1] as [string, RequestInit])[1].body as string)).toEqual({});
+    expect(JSON.parse((fetchImpl.mock.calls[1] as [string, RequestInit])[1].body as string)).toEqual({ memoryWrite: false });
 
     await userEvent.click(alert.querySelector("button")!);
     expect(await screen.findByTestId("issued-agent-key-token")).toBeInTheDocument();

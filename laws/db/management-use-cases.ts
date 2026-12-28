@@ -25,6 +25,7 @@ import { RevokeAccountApiKey } from "../../packages/accounts/src/app/revoke-api-
 import { RevokeInvitation } from "../../packages/accounts/src/app/revoke-invitation.ts";
 import { RevokeAccountOAuthClient } from "../../packages/accounts/src/app/revoke-oauth-client.ts";
 import { RevokeWebhookToken } from "../../packages/accounts/src/app/revoke-webhook-token.ts";
+import { UpdateMemoryCosting } from "../../packages/accounts/src/app/update-memory-costing.ts";
 import { UpdateEnrichmentLayerConfig } from "../../packages/accounts/src/app/update-enrichment-layer-config.ts";
 import { UpdateAccountWebhookContainer } from "../../packages/accounts/src/app/update-webhook-container.ts";
 import { UpdateWikiConfluenceExportConfig } from "../../packages/accounts/src/app/update-wiki-confluence-export-config.ts";
@@ -46,6 +47,7 @@ import { PgWebhookTokenIssuer } from "../../packages/identity/src/adapters/postg
 import { PgWebhookTokenRevoker } from "../../packages/identity/src/adapters/postgres/pg-webhook-token-revoker.ts";
 import { PgConflictAdmin } from "../../packages/indexing/src/adapters/postgres/pg-conflict-admin.ts";
 import { PgContainerIndexingPolicyStore } from "../../packages/indexing/src/adapters/postgres/pg-container-indexing-policy-store.ts";
+import { PgMemoryCostingStore } from "../../packages/indexing/src/adapters/postgres/pg-memory-costing-store.ts";
 import { PgEnrichmentLayerConfigStore } from "../../packages/indexing/src/adapters/postgres/pg-enrichment-layer-config-store.ts";
 import { PgTenantResolver } from "../../packages/tenancy/src/adapters/postgres/pg-tenant-resolver.ts";
 import { ConfluenceExportConfigAdminService } from "../../packages/wiki/src/app/confluence-export-config-admin.ts";
@@ -139,6 +141,7 @@ export function wire(s: Accounts, tenantIds: string[]) {
       },
     },
     updateLayers: new UpdateEnrichmentLayerConfig({ enrichmentLayerConfigAdmin: new PgEnrichmentLayerConfigStore(pools, tenantResolver) }),
+    updateCosting: new UpdateMemoryCosting({ memoryCostingAdmin: new PgMemoryCostingStore(pools, tenantResolver), expiryEnabled: true, auditLog: () => {} }),
     setPolicy: new SetContainerIndexingPolicy({ admin: policyAdmin, auditLog: () => {} }),
     deletePolicy: new DeleteContainerIndexingPolicy({ admin: policyAdmin, auditLog: () => {} }),
     setTenantDefault: new SetTenantIndexingDefault({ admin: policyAdmin, auditLog: () => {} }),
@@ -227,10 +230,11 @@ export const OPS: Record<string, Op> = {
   clearQuarantine: (m, s, t) => m.clearQuarantine.execute({ ...as(s), connectorInstance: `inst-${t.id}`, containerKey: "repo" }),
   redeliverParked: (m, s, t) => m.redeliver.execute({ ...as(s), id: t.containerIds[0]! }),
   updateEnrichmentLayers: (m, s) => m.updateLayers.execute({ ...as(s), source: "github", layer2Enabled: false }),
+  updateMemoryCosting: (m, s) => m.updateCosting.execute({ ...as(s), actingUserId: s.userId, patch: { observationsEnabled: false } }),
   setContainerPolicy: (m, s) => m.setPolicy.execute({ ...as(s), actingUserId: s.userId, source: "github", containerKey: "repo", llmEnrichment: false }),
   deleteContainerPolicy: (m, s) => m.deletePolicy.execute({ ...as(s), actingUserId: s.userId, source: "github", containerKey: "repo" }),
   setTenantIndexingDefault: (m, s) => m.setTenantDefault.execute({ ...as(s), actingUserId: s.userId, llmEnrichmentDefault: false }),
 };
 
 /** Run once per tenant at setup, by its own admin. */
-export const SEEDED = ["invite", "issueApiKey", "createContainer", "issueWebhookToken", "registerOAuthClient", "createExport", "setContainerPolicy", "updateEnrichmentLayers", "setTenantIndexingDefault"];
+export const SEEDED = ["invite", "issueApiKey", "createContainer", "issueWebhookToken", "registerOAuthClient", "createExport", "setContainerPolicy", "updateEnrichmentLayers", "updateMemoryCosting", "setTenantIndexingDefault"];

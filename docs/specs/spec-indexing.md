@@ -2143,6 +2143,37 @@ indexed on the instance and no hand labels or independent judge were available. 
 deterministic adapter, `INDEXING_DETERMINISTIC_ENTITIES_ENABLED`, laws LG1/LG2) were not built. Layer 4 is unchanged. Record:
 `docs/research/research-layer4-gate-2026-12-25.md`.
 
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 0, P0-8): visibility columns and viewer-aware reads
+
+Normative text for private memory (`spec-shared-memory.md`, "Phase 0 findings"). Not built.
+
+- **Columns.** `documents` and `connector_push_inbox` gain `visibility TEXT NOT NULL` (`'org'` or `'private'`)
+  and `owner_subject TEXT` (the member id, `user:<uuid>`; NULL for non-note sources). A row read with a
+  missing visibility means `private`; a sourced upsert push with missing or invalid values is parked
+  (`spec-shared-memory.md` finding 8), never defaulted to `org`. A visibility change is a new upsert of the
+  same `source_id`.
+- **Denormalisation (P1-01 decision, 2026-12-27).** The SQL predicate
+  `(visibility = 'org' OR owner_subject = $viewer)` is the authoritative control; `visibility` and
+  `owner_subject` ARE denormalised onto `chunks` and `embeddings` (measured: never slower than the join, finding 9;
+  RLS itself unmeasured, so no RLS backstop ships unless an operator reruns with a non-superuser read role). Whichever is chosen, share,
+  unshare and forget update every copy in the same transaction.
+- **Migration `0027_*` (next free in `packages/indexing`), `documents` only.** `connector_push_inbox` belongs to `connectors/runtime`, whose own migration `0012_*` (after `0011_push_inbox_scopes.sql`) adds its `visibility`/`owner_subject` columns; indexing never alters that table. Adds the columns on `documents`, backfills every existing
+  `agent-notes` document to `visibility = 'org'` with `owner_subject` taken from the `source_id` prefix
+  (`<authorUuid>/` becomes `user:<authorUuid>`), and leaves other sources `org` with NULL owner. Rows whose
+  prefix does not parse get `org` and a NULL owner (they stay shared, as they are today) and are counted in a
+  structured migration log line (`notes_backfilled`, `owner_unparseable_count`, `duration_ms`; WARN when the unparseable count is above 0). Idempotent; the integration test asserts the backfill and the new index.
+- **`DocumentCatalog`.** `count`, `exists`, `find` and `list` gain a required `viewer: string | null` and carry
+  the predicate. The tenant-cap `count` used by `RememberNote` is a separate writer-side method that counts
+  all notes (accepted exposure, finding 6). Writer-side ports (`DocumentStore.listDocumentRefs`,
+  `getStoredDocument`, sweep-diff) stay viewer-less and are never exposed as a search path.
+- **`HitSourceLookup`** reads only refs search already returned, after the predicate; it is an existence oracle
+  on pre-filtered ids only.
+- **`IndexQuery`.** Every method marked V in the inventory takes a required `viewer`; `getDetail` and
+  `getAggregateDetail` of a private ref owned by someone else return `null`, identical to absent.
+- **Derived layers.** Notes stay in `LLM_FORBIDDEN_SOURCES`, so no proposition, summary, entity, link,
+  community or conflict row exists for a note; derived tables need no predicate while that holds. Visibility
+  must never change a note's source name.
+
 ## Open decisions
 
 - ~~**Embedding runtime/language.**~~ **Resolved:** TypeScript, single pnpm-workspace monorepo,
@@ -2230,3 +2261,55 @@ to their own tunable defaults (recalibrate against evidence, don't guess ahead o
   near-duplicate dedup stay deferred. Operator procedure: `docs/ops/hosting.md` Decision 11.
 - **Quantization / Matryoshka storage:** NO-GO stands. **Farther out** (Leiden, late chunking, ColPali):
   unsequenced.
+
+### Phase 1 decisions (P1-03, 2026-12-27; `spec-shared-memory.md` "Phase 1 decisions")
+
+- `computeIngestFingerprint` includes `visibility` and, when `private`, `owner_subject`: a share/unshare of
+  identical content is never skipped as unchanged, and two owners' identical private notes never collide.
+  Lands before `AGENT_NOTES_PRIVATE_ENABLED` is enabled anywhere.
+- `private` documents are excluded from RAPTOR, entity and community extraction (law-enforced), on top of notes
+  being in `LLM_FORBIDDEN_SOURCES`.
+- Member-facing `DocumentCatalog.count` is viewer-scoped; the tenant-cap count and the note gauge stay writer-side, all notes.
+- Migrations: indexing `0027_*` (`documents`, plus the `chunks`/`embeddings` denormalised columns); runtime `0012_*`.
+- Metric: `indexing_enrichment_blocked_total{source}` (owning-module prefix); counted at callers of `applySourceLlmOverride`.
+
+### Phase 2 decisions (P2-01, 2026-12-27; `spec-shared-memory.md` "Phase 2 decisions")
+
+- `shared_by` / `shared_at` are stamped on a `private` to `org` transition from the push payload (runtime migration
+  `0013_*` carries them through `connector_push_inbox`); cleared on `unshare`; a replay keeps the first stamp.
+- `DocumentCatalog` gains an owner-scoped content read, `readOwned(tenant, owner, key)`, returning the stored body and
+  visibility of the owner's own note only (another owner's or an absent key returns `null`). It lets `share` re-run the
+  tripwire on the stored body and re-push it verbatim.
+
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 3, P3-1; `spec-shared-memory.md` "Phase 3 decisions")
+
+- `documents.expires_at TIMESTAMPTZ NULL` (migration `0028_*`, no backfill, partial index where not null) carries a
+  per-note expiry (P3-D1); `updated_at` is not a TTL because re-pushes and `TOUCH_UNCHANGED` reset it. Ingest carries
+  an optional `expiresAt` from the push event and writes it on every upsert; the unchanged-skip does not skip a
+  change to it.
+- **As built (P3-14):** `DocumentCatalog.listExpired(tenantId, source, {now, limit, cursor?})` (class `W`, registered
+  in `read-surfaces.ts`, writer-side, no viewer) returns `{sourceId, visibility, expiresAt}` items, oldest expiry
+  first, keyset-paged, never a body or title. The planned `listOwnedKeys` was not added: forget-all uses the existing
+  owner-scoped `list`. `find` and `findContent` carry `expiresAt` when set. The connector runtime's inbox gains
+  `deleteUpsertsForPrefix` (drops a caller's pending upserts so none lands after a bulk delete).
+- **Not built:** the member-read predicate `expires_at IS NULL OR expires_at > now()` (P3-D2). An expired note stays
+  readable until the sweep deletes it; see `spec-shared-memory.md` "Phase 3 as built".
+- Delete removes the document, chunks, embeddings and `fact_context` in one transaction. The erasure guarantee is
+  bounded by P3-D6: absent from every read path; bytes may persist until vacuum and backup rotation.
+
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 4, P4-1; `spec-shared-memory.md` "Phase 4 decisions")
+
+- New table `memory_costing_settings` (migration `0029_memory_costing_settings`, one row per tenant, tenant RLS,
+  no backfill; absent row reads as defaults) owned by `indexing/`, following `EnrichmentLayerConfig` (P4-D1): a
+  `MemoryCostingResolver` (`resolve(tenantId)`, for the Phase 5 job and the agent-notes TTL seam) and a
+  `MemoryCostingAdmin` (`get`/`set`, consumed by `accounts/` only), split per architecture rule 14. Money is
+  integer micro-USD, model tiers are the closed enum `general | indexing` (P4-D2, P4-D3). Last-run columns are
+  written by Phase 5 only (P4-D5). Settings are never sent to a model.
+
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 5, P5-1; `spec-shared-memory.md` "Phase 5 decisions")
+
+- New source `agent-beliefs` (P5-D1/D2): added to `LLM_FORBIDDEN_SOURCES`, `index-document`'s `NOTE_SOURCE` handling asserts explicit
+  `visibility` (a belief without one is rejected), `sourceId` `org/<hash>` or `<ownerUuid>/<hash>` (P5-D3). New read port
+  `BeliefDocumentLookup` (tenant, source `agent-beliefs`: `sourceId` and stored content, for the evidence-hash skip, P5-D4), consumed by
+  `agent-notes/` through its own `BeliefStore` port, split per architecture rule 14. No new table, no migration. Last-run columns of
+  `memory_costing_settings` are now written by the job (P4-D5).

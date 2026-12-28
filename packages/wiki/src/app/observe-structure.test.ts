@@ -31,6 +31,17 @@ function deps(overrides: { entities?: EntitySummaryItem[]; communities?: Communi
 }
 
 describe("ObserveStructure", () => {
+  it("lists with a viewer-less QueryContext (org rows only) and reports one admin read", async () => {
+    const d = deps();
+    const onVisibilityRead = vi.fn();
+
+    await new ObserveStructure({ ...d, onVisibilityRead }).execute("tenant-a", "rerun-1");
+
+    const ctx = vi.mocked(d.listEntities.execute).mock.calls[0]![0];
+    expect("viewer" in ctx).toBe(false);
+    expect(onVisibilityRead).toHaveBeenCalledExactlyOnceWith("admin");
+  });
+
   it("writes exactly one wiki.structure_observation row per rerun", async () => {
     const d = deps();
     const useCase = new ObserveStructure(d);

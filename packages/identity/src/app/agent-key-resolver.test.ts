@@ -20,6 +20,7 @@ const activeRecord: AgentKeyRecord = {
   displayName: "Ada Lovelace",
   status: "active",
   expiresAt: "2027-01-01T00:00:00.000Z",
+  memoryWrite: false,
 };
 
 function setup(record: AgentKeyRecord | null, tenant: TenantResolution = { ok: true, dbTarget: null }, touch: () => Promise<void> = async () => {}) {
@@ -42,9 +43,16 @@ describe("AgentKeyResolver.resolve", () => {
     const { resolver } = setup(activeRecord);
     await expect(resolver.resolve({ kind: "agent_note_key", token: TOKEN })).resolves.toEqual({
       ok: true,
-      principal: { tenantId: TENANT_ID, accessLevel: "public", subject: `user:${USER_ID}` },
+      principal: { tenantId: TENANT_ID, accessLevel: "public", subject: `user:${USER_ID}`, memberId: USER_ID, memoryWrite: false, displayName: "Ada Lovelace" },
       displayName: "Ada Lovelace",
     });
+  });
+
+  it("passes the stored memory_write capability through to the principal, false by default", async () => {
+    const granted = await setup({ ...activeRecord, memoryWrite: true }).resolver.resolve({ kind: "agent_note_key", token: TOKEN });
+    expect(granted).toMatchObject({ ok: true, principal: { memoryWrite: true, displayName: "Ada Lovelace" } });
+    const plain = await setup(activeRecord).resolver.resolve({ kind: "agent_note_key", token: TOKEN });
+    expect(plain).toMatchObject({ ok: true, principal: { memoryWrite: false } });
   });
 
   it("touches last_used_at with the token hash on success", async () => {
@@ -106,6 +114,29 @@ describe("AgentKeyResolver.resolve", () => {
     const { resolver, rejected } = setup(activeRecord);
     await expect(resolver.resolve(credential)).resolves.toEqual({ ok: false, reason: "unauthenticated" });
     expect(rejected).toEqual([]);
+  });
+
+  it("counts a resolved key by memory_write, and not a rejected one", async () => {
+    const resolved: Array<Record<string, string> | undefined> = [];
+    const mk = (record: AgentKeyRecord | null) =>
+      new AgentKeyResolver({ findByKeyHash: async () => record, touchLastUsed: async () => {} }, { resolve: async () => ({ ok: true, dbTarget: null }) }, { add: () => {} }, () => NOW, { add: (_v, attrs) => resolved.push(attrs) });
+    await mk({ ...activeRecord, memoryWrite: true }).resolve({ kind: "agent_note_key", token: TOKEN });
+    await mk(activeRecord).resolve({ kind: "agent_note_key", token: TOKEN });
+    await mk({ ...activeRecord, status: "revoked" }).resolve({ kind: "agent_note_key", token: TOKEN });
+    expect(resolved).toEqual([{ memory_write: "true" }, { memory_write: "false" }]);
+  });
+
+  it("logs a WARN with tenant and user for a revoked or expired key, but nothing for an unknown one", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await setup({ ...activeRecord, status: "revoked" }).resolver.resolve({ kind: "agent_note_key", token: TOKEN });
+    await setup({ ...activeRecord, expiresAt: new Date(NOW).toISOString() }).resolver.resolve({ kind: "agent_note_key", token: TOKEN });
+    await setup(null).resolver.resolve({ kind: "agent_note_key", token: TOKEN });
+    const calls = warn.mock.calls;
+    warn.mockRestore();
+    expect(calls).toEqual([
+      ["identity.agent_key_rejected", { reason: "revoked", tenantId: TENANT_ID, userId: USER_ID }],
+      ["identity.agent_key_rejected", { reason: "expired", tenantId: TENANT_ID, userId: USER_ID }],
+    ]);
   });
 
   it("never logs the raw token", async () => {

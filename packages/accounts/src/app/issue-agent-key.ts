@@ -17,6 +17,8 @@ export interface IssueAgentKeyDeps {
   agentKeyIssuer: AgentKeyIssuer;
   agentKeyRevoker: AgentKeyRevoker;
   userRepository: UserRepository;
+  /** `agent_key_issued_total{memory_write}`; a privilege grant when true. */
+  issuedCounter?: { add(value: number, attributes?: Record<string, string>): void };
 }
 
 export interface IssueAgentKeyInput {
@@ -25,6 +27,8 @@ export interface IssueAgentKeyInput {
   tenantId: string;
   /** Optional; defaults to the member's name (their email's local part). */
   displayName?: string;
+  /** Grants `memory_write` on the new key (D5/OQ2); default false (read-only). */
+  memoryWrite?: boolean;
 }
 
 export class IssueAgentKey {
@@ -40,7 +44,7 @@ export class IssueAgentKey {
     }
     const displayName = validateAgentKeyDisplayName(input.displayName ?? defaultAgentKeyDisplayName(user.email));
 
-    const issued = await this.deps.agentKeyIssuer.issue({ tenantId: input.tenantId, userId: user.id, displayName });
+    const issued = await this.deps.agentKeyIssuer.issue({ tenantId: input.tenantId, userId: user.id, displayName, memoryWrite: input.memoryWrite === true });
 
     const after = await this.deps.userRepository.findById(input.tenantId, input.actingUserId);
     if (after === null || after.status !== "active") {
@@ -49,7 +53,8 @@ export class IssueAgentKey {
     }
 
     // Audit line: ids only, never the token.
-    console.info("accounts: agent key issued", { tenantId: input.tenantId, userId: user.id, keyId: issued.id });
+    console.info("accounts.agent_key_issued", { tenantId: input.tenantId, actorUserId: input.actingUserId, userId: user.id, keyId: issued.id, memoryWrite: issued.memoryWrite, expiresAt: issued.expiresAt });
+    this.deps.issuedCounter?.add(1, { memory_write: String(issued.memoryWrite) });
     return issued;
   }
 }

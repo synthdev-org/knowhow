@@ -34,6 +34,7 @@ describe("agent-notes listener with the real agent-key resolver", () => {
   const tenant = randomUUID();
   const userId = randomUUID();
   const ingested: unknown[][] = [];
+  const listedTenants: string[] = [];
   let base = "";
   let close: () => Promise<void> = async () => undefined;
   let agentToken = "";
@@ -45,7 +46,7 @@ describe("agent-notes listener with the real agent-key resolver", () => {
     const { rows } = await client.query<{ exists: boolean }>("SELECT to_regclass('tenancy.tenant') IS NOT NULL AS exists");
     if (!rows[0]?.exists) await client.query(readFileSync(TENANCY_MIGRATION, "utf-8"));
     await client.query("INSERT INTO tenancy.tenant (id, key, name) VALUES ($1, $2, 'Notes Isolation Tenant');", [tenant, `notes-iso-${tenant}`]);
-    for (const f of ["0001_identity_schema.sql", "0002_api_key_tenant_id_index.sql", "0003_webhook_token.sql", "0004_oauth_client.sql", "0005_agent_key.sql"]) {
+    for (const f of ["0001_identity_schema.sql", "0002_api_key_tenant_id_index.sql", "0003_webhook_token.sql", "0004_oauth_client.sql", "0005_agent_key.sql", "0007_agent_key_memory_write.sql"]) {
       await client.query(readFileSync(path.join(IDENTITY_MIGRATIONS, f), "utf-8"));
     }
     await client.query("INSERT INTO identity.api_key (tenant_id, key_hash, access_level, subject, status) VALUES ($1, $2, 'internal', 'svc', 'active');", [tenant, hashApiKeyToken(apiToken)]);
@@ -53,9 +54,9 @@ describe("agent-notes listener with the real agent-key resolver", () => {
 
     const composed = composeAgentNotesServer({
       config: { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true" }), port: 0 },
-      ingest: { execute: async (...args: unknown[]) => void ingested.push(args) } as never,
+      ingest: { execute: async (...args: unknown[]) => void ingested.push(args), dropUpsertsForPrefix: async () => 0 } as never,
       inboxStatus: { pendingCount: async () => 0, statusOf: async () => ({ state: "none" as const }) },
-      documentCatalog: { count: async () => 0, exists: async () => false, find: async () => null, list: async () => ({ items: [] }) },
+      documentCatalog: { countAll: async () => 0, listExpired: async () => ({ items: [] }), count: async () => 0, exists: async () => false, find: async () => null, findContent: async () => null, list: async (t: string) => { listedTenants.push(t); return { items: [{ sourceId: `agent-notes:${userId}/mine`, title: "T", visibility: "private" as const, updatedAt: "2026-01-01T00:00:00.000Z" }], hasMore: false }; } },
       agentKeyResolver: new AgentKeyResolver(new PgAgentKeyStore(pool as never), usable, { add: () => undefined }),
       metrics: new Proxy({}, { get: () => () => undefined }) as never,
     })!;
@@ -100,5 +101,25 @@ describe("agent-notes listener with the real agent-key resolver", () => {
   it("a garbage or truncated agent key is 401", async () => {
     expect((await put("knk_nope")).status).toBe(401);
     expect((await put(agentToken.slice(0, -2))).status).toBe(401);
+  });
+  it("memory_write is set at issue time on the member's own key and resolves onto the principal; the default key is read-only", async () => {
+    const resolver = new AgentKeyResolver(new PgAgentKeyStore(pool as never), usable, { add: () => undefined });
+    const writer = await new PgAgentKeyIssuer(pool as never).issue({ tenantId: tenant, userId: randomUUID(), displayName: "Wes", memoryWrite: true });
+    expect(writer.memoryWrite).toBe(true);
+    expect(await resolver.resolve({ kind: "agent_note_key", token: writer.token })).toMatchObject({ ok: true, principal: { memoryWrite: true, memberId: writer.userId } });
+    expect(await resolver.resolve({ kind: "agent_note_key", token: agentToken })).toMatchObject({ ok: true, principal: { memoryWrite: false } });
+  });
+  it("forget-all through the listener is bound to the key's own tenant and member: unconfirmed touches nothing, confirmed lists and deletes only that tenant's own prefix", async () => {
+    const writer = await new PgAgentKeyIssuer(pool as never).issue({ tenantId: tenant, userId: randomUUID(), displayName: "Wes", memoryWrite: true });
+    const del = (confirm: string) => fetch(`${base}/v1/notes${confirm}`, { method: "DELETE", headers: { authorization: `Bearer ${writer.token}` } });
+    const before = ingested.length;
+    expect((await del("")).status).toBe(400);
+    expect(ingested).toHaveLength(before);
+    expect(listedTenants).toEqual([]);
+    expect((await del("?confirm=true")).status).toBeLessThan(300);
+    expect(new Set(listedTenants)).toEqual(new Set([tenant]));
+    const pushed = ingested.slice(before) as Array<[string, string, string, { type: string }]>;
+    expect(pushed.length).toBeGreaterThan(0);
+    expect(pushed.every(([t, source, , e]) => t === tenant && source === "agent-notes" && e.type === "delete")).toBe(true);
   });
 });

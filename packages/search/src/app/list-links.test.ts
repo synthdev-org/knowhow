@@ -42,6 +42,7 @@ describe("ListLinks", () => {
     await useCase.execute(QUERY_CONTEXT, listOpts);
 
     const expectedRequest: ListReq = {
+      viewer: null,
       tenantId: QUERY_CONTEXT.tenantId,
       accessLevel: QUERY_CONTEXT.accessLevel,
       asOf: QUERY_CONTEXT.asOf,

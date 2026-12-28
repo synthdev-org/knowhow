@@ -4,6 +4,7 @@ import { fromEnv, parseServiceUrl, resolveTimeout } from "./config.js";
 import { KnowhowAuthError, KnowhowConfigError, KnowhowNotesError, KnowhowRateLimitError, KnowhowResponseShapeError, KnowhowScopeError, KnowhowServerError, KnowhowToolError } from "./errors.js";
 import { classifyEdgeFailure, unwrapToolResult } from "./mcp.js";
 import { classifyNotesFailure, encodeKey } from "./notes.js";
+import type { NoteListItem, NoteState, RememberResult } from "./types.js";
 import { isFetchableRef, isRef, parseRef } from "./ref.js";
 
 const UUID = "123e4567-e89b-12d3-a456-426614174000";
@@ -106,6 +107,12 @@ describe("notes", () => {
   it("encodes a key as one path segment", () => {
     expect(encodeKey("payments/retry-policy")).toBe("payments%2Fretry-policy");
     expect(encodeKey("..")).toBe("%2E%2E");
+  });
+  it("types the optional visibility on remember results, list items and note state", () => {
+    const r: RememberResult = { status: "accepted", key: "k", expected_searchable_within_s: 1, visibility: "private", visibility_floor: "internal", next: [] };
+    const i: NoteListItem = { id: "1", key: "k", title: "t", author: "a", updated_at: "now", visibility: "org" };
+    const s: NoteState = { key: "k", state: "indexed", visibility: "private" };
+    expect([r.visibility, i.visibility, s.visibility]).toEqual(["private", "org", "private"]);
   });
   it("maps statuses to typed errors", () => {
     expect(classifyNotesFailure(401, { error_code: "unauthenticated" }, null)).toBeInstanceOf(KnowhowAuthError);

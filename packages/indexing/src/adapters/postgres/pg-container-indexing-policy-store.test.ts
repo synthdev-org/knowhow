@@ -9,7 +9,7 @@ import { ContainerPolicyLimitError } from "../../domain/container-indexing-polic
 import { PgContainerIndexingPolicyStore, RESOLVE_STATEMENT_TIMEOUT_MS } from "./pg-container-indexing-policy-store.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 
-function fakePool(containerRow?: { llm_enrichment: boolean | null }) {
+function fakePool(containerRow?: { llm_enrichment: boolean | null }, failTenantDefaultBatch = false) {
   const policies = new Set<string>();
   const seen: string[] = [];
   const upserts: unknown[][] = [];
@@ -46,6 +46,7 @@ function fakePool(containerRow?: { llm_enrichment: boolean | null }) {
           return { rows: [] };
         }
         if (sql.includes("UPDATE documents")) {
+          if (failTenantDefaultBatch && params.length === 6) throw new Error("batch down");
           updates.push({ sql, params });
           return { rows: [{ n: 0 }] };
         }
@@ -215,7 +216,7 @@ describe("PgContainerIndexingPolicyStore re-stamping honours the project tier (p
     });
     await store.setTenantDefault("t1", true);
     const batch = updates.find((u) => u.sql.includes("unnest($4::text[], $5::text[])"))!;
-    expect(batch.params.slice(3)).toEqual([["code", "code"], ["a", "b"], ["conventions", "agent-notes"]]);
+    expect(batch.params.slice(3)).toEqual([["code", "code"], ["a", "b"], ["conventions", "agent-notes", "agent-beliefs"]]);
   });
 
   it("setTenantDefault(on) never re-stamps a derived source (conventions) back on", async () => {
@@ -223,7 +224,7 @@ describe("PgContainerIndexingPolicyStore re-stamping honours the project tier (p
     const store = new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: lookupOf(null, []) });
     await store.setTenantDefault("t1", true);
     const batch = updates.find((u) => u.sql.includes("d.source = ANY($6::text[])"))!;
-    expect(batch.params[5]).toEqual(["conventions", "agent-notes"]);
+    expect(batch.params[5]).toEqual(["conventions", "agent-notes", "agent-beliefs"]);
   });
 
   it("setTenantDefault(off) leaves the containers of LLM-on projects stamped on (the project wins over the default)", async () => {
@@ -234,5 +235,28 @@ describe("PgContainerIndexingPolicyStore re-stamping honours the project tier (p
     await store.setTenantDefault("t1", false);
     const stamp = updates.find((u) => u.sql.includes("unnest($2::text[], $3::text[])"))!;
     expect(stamp.params).toEqual(["t1", ["code"], ["a"]]);
+  });
+});
+
+describe("PgContainerIndexingPolicyStore onStampError (indexing_policy_stamp_errors_total)", () => {
+  it("reports scope=container with the container for the log, and the write still succeeds", async () => {
+    const { pools } = fakePool();
+    const seen: Array<{ error: unknown; ctx: unknown }> = [];
+    const store = new PgContainerIndexingPolicyStore(pools, tenantResolver, { onStampError: (error, ctx) => void seen.push({ error, ctx }) });
+    store.stampBatch = async () => {
+      throw new Error("boom");
+    };
+    const result = await store.restamp("t1", "code", "k");
+    expect(result.stampsPending).toBe(true);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.ctx).toEqual({ scope: "container", tenantId: "t1", source: "code", containerKey: "k" });
+  });
+
+  it("reports scope=tenant_default when the tenant-default re-stamp stops", async () => {
+    const { pools } = fakePool(undefined, true);
+    const scopes: string[] = [];
+    const store = new PgContainerIndexingPolicyStore(pools, tenantResolver, { onStampError: (_e, ctx) => void scopes.push(ctx.scope) });
+    expect(await store.setTenantDefault("t1", true)).toEqual({ llmEnrichmentDefault: true, stampsPending: true });
+    expect(scopes).toEqual(["tenant_default"]);
   });
 });

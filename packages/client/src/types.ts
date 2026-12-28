@@ -198,6 +198,8 @@ export interface RememberResult {
   key: string;
   /** Indexing is async: the note is not searchable immediately. */
   expected_searchable_within_s: number;
+  /** Present when the server tracks note visibility. */
+  visibility?: "private" | "org";
   visibility_floor: string;
   next: string[];
 }
@@ -207,9 +209,21 @@ export interface ForgetResult {
   key: string;
 }
 
+export interface ForgetAllResult {
+  status: "accepted";
+  /** Deletes queued by this call: accepted, not yet gone. */
+  requested: number;
+  pending_dropped: number;
+  /** True when the run stopped early: call forgetAll again to finish. */
+  remaining?: true;
+  retry_after_s?: number;
+  suggested_next?: string[];
+}
+
 export interface NoteState {
   key: string;
   state: "indexed" | "pending" | "parked" | "absent";
+  visibility?: "private" | "org";
   title?: string;
   updated_at?: string;
   reason?: string;
@@ -221,6 +235,7 @@ export interface NoteListItem {
   title: string;
   author: string;
   updated_at: string;
+  visibility?: "private" | "org";
 }
 
 export interface ListNotesInput {

@@ -148,6 +148,12 @@ export interface DeliverPushEventsDeps {
   /** Retention sweep run at the end of every tick (see
    *  `PurgeParkedPushEvents`); failures never abort the tick. */
   readonly purgeParked?: { execute(): Promise<void> };
+  /** A delete row reached DocumentIngest: seconds from receipt to delivery, so "queued" and "erased" can be told apart. Never throws into delivery. */
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
+  readonly onDeleteDelivered?: (seconds: number, source: string, visibility: string) => void;
+  /** `connectors_push_inbox_deliver_lag_seconds{source,visibility}`: seconds from `receivedAt` to a successful delivery
+   *  of an upsert row (spec-shared-memory.md finding 11; watches the 2-minute promise). Never fired on failure or park. */
+  readonly onDeliverLag?: (seconds: number, source: string, visibility: string) => void;
   /** Debug counter hook: a sourced container claimed its per-tick cap, so a backlog needs further ticks (R22). */
   // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   readonly onTickCapped?: (tenantId: string, containerRef: string) => void;
@@ -160,10 +166,12 @@ export interface DeliverPushEventsDeps {
 
 export type PushDeliveryOutcome = "delivered" | "retried" | "parked";
 
-export type ParkReason = "failures_ceiling" | "scopes_rejected";
+export type ParkReason = "failures_ceiling" | "scopes_rejected" | "visibility_missing";
 
 /** Stored as `last_error` when a sourced row fails the delivery-time scopes check. */
 export const SCOPES_REJECTED_ERROR = "scopes_rejected";
+/** Stored as `last_error` when a sourced upsert row has a missing/invalid visibility or owner at delivery. */
+export const VISIBILITY_REJECTED_ERROR = "visibility_missing";
 
 function guardKey(tenantId: string, containerRef: string): string {
   return JSON.stringify([tenantId, containerRef]);
@@ -301,22 +309,11 @@ export class DeliverPushEvents {
       // Delivery-time re-check: a row whose scopes were never validated (or
       // are NULL) is parked, never indexed with the container defaults.
       if (row.scopes === null || !sourced.scopesAllowed(row.scopes)) {
-        // eslint-disable-next-line no-console
-        console.warn("connectors/runtime: sourced push row failed the delivery-time scopes check, parking", {
-          tenantId: row.tenantId,
-          containerRef: row.containerRef,
-          source: row.source,
-          rowId: row.id,
-        });
-        await this.deps.pushInboxStore.reschedule({
-          tenantId: row.tenantId,
-          id: row.id,
-          attempts: row.attempts + 1,
-          nextAttemptAt: PARKED_NEXT_ATTEMPT_AT,
-          lastError: SCOPES_REJECTED_ERROR,
-        });
-        this.deps.onRowParked(row.tenantId, row.containerRef, "scopes_rejected");
-        this.deps.onDeliveryOutcome?.(row.source, "parked");
+        await this.parkRejected(row, "scopes_rejected", SCOPES_REJECTED_ERROR);
+        return;
+      }
+      if (sourced.visibilityAllowed && (row.visibility === null || !sourced.visibilityAllowed(row.visibility, row.ownerSubject, row.event.document.sourceId, row.sharedBy))) {
+        await this.parkRejected(row, "visibility_missing", VISIBILITY_REJECTED_ERROR);
         return;
       }
       defaults = { ...contextDefaults, scopes: [...row.scopes] };
@@ -352,6 +349,8 @@ export class DeliverPushEvents {
             metadata: doc.metadata,
             contextDefaults: defaults,
             containerKey: row.containerRef,
+            ...(row.expiresAt !== null ? { expiresAt: row.expiresAt } : {}),
+            ...(row.visibility !== null ? { visibility: row.visibility, ownerSubject: row.ownerSubject, sharedBy: row.sharedBy, sharedAt: row.sharedAt } : {}),
           }),
         );
       } else {
@@ -371,6 +370,9 @@ export class DeliverPushEvents {
     }
 
     this.deps.onDeliveryOutcome?.(row.source, "delivered");
+    const lagSeconds = Math.max(0, (now.getTime() - new Date(row.receivedAt).getTime()) / 1000);
+    if (row.event.type === "upsert") this.deps.onDeliverLag?.(lagSeconds, row.source, row.visibility ?? "org");
+    else this.deps.onDeleteDelivered?.(lagSeconds, row.source, row.visibility ?? "org");
 
     // Deliberately its OWN try/catch, not folded into the one above (code-
     // review finding — connectors/health WP7): the delete already
@@ -396,6 +398,26 @@ export class DeliverPushEvents {
         error,
       });
     }
+  }
+
+  /** Parks a sourced row that failed a delivery-time check; never retried, never defaulted. */
+  private async parkRejected(row: PushInboxRow, reason: ParkReason, lastError: string): Promise<void> {
+    // eslint-disable-next-line no-console
+    console.warn(`connectors/runtime: sourced push row failed the delivery-time ${reason} check, parking`, {
+      tenantId: row.tenantId,
+      containerRef: row.containerRef,
+      source: row.source,
+      rowId: row.id,
+    });
+    await this.deps.pushInboxStore.reschedule({
+      tenantId: row.tenantId,
+      id: row.id,
+      attempts: row.attempts + 1,
+      nextAttemptAt: PARKED_NEXT_ATTEMPT_AT,
+      lastError,
+    });
+    this.deps.onRowParked(row.tenantId, row.containerRef, reason);
+    this.deps.onDeliveryOutcome?.(row.source, "parked");
   }
 
   private async handleDeliveryFailure(row: PushInboxRow, error: unknown, now: Date): Promise<void> {

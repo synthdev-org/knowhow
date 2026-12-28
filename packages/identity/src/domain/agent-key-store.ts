@@ -14,6 +14,8 @@ export interface AgentKeyRecord {
   status: AgentKeyStatus;
   /** ISO 8601. */
   expiresAt: string;
+  /** `memory_write` capability (spec-shared-memory.md D5); false for pre-existing keys. */
+  memoryWrite: boolean;
 }
 
 export interface AgentKeyStore {

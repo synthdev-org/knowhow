@@ -32,6 +32,7 @@ import type { GetConfluencePageReport } from "../../app/get-confluence-page-repo
 import type { GetActivity } from "../../app/get-activity.js";
 import type { GetConnectorFailingDocuments } from "../../app/get-connector-failing-documents.js";
 import type { GetConnectorHealth } from "../../app/get-connector-health.js";
+import { handleGetMemoryCosting, handleGetMemoryCostingSpend, handleUpdateMemoryCosting, type MemoryCostingHandlerDeps, type MemoryCostingRouteContext } from "./memory-costing-handlers.js";
 import type { GetEnrichmentLayerConfig } from "../../app/get-enrichment-layer-config.js";
 import type { GetLlmTotalCost } from "../../app/get-llm-total-cost.js";
 import type { GetLlmUsageSummary } from "../../app/get-llm-usage-summary.js";
@@ -54,6 +55,7 @@ import type { RetryAccountConnectorSync } from "../../app/retry-account-connecto
 import type { IssueAccountApiKey } from "../../app/issue-api-key.js";
 import type { IssueWebhookToken } from "../../app/issue-webhook-token.js";
 import {
+  handleDeleteAgentNote,
   handleIssueAgentKey,
   handleListAgentKeys,
   handleRevokeAgentKey,
@@ -380,6 +382,9 @@ export interface AccountsServerDeps {
   indexingPolicy?: Omit<IndexingPolicyHandlerDeps, "resolveSession">;
   /** docs/plans/plan-agent-notes.md Phase 2 — `/api/accounts/agent-keys*`. One optional group: absent => those routes 404. */
   agentKeys?: Omit<AgentKeyHandlerDeps, "resolveSession">;
+  /** docs/plans/plan-agent-memory.md Phase 4 - `/api/accounts/memory-costing*`. One optional group: the composition root wires it only when
+   * shared-memory observations are enabled; absent => those routes 404 and `GET /session` reports `observationsEnabled: false`. */
+  memoryCosting?: Omit<MemoryCostingHandlerDeps, "resolveSession">;
   /** Reported on `GET /session` so the admin nav shows Agent keys only when the notes endpoint is on (AGENT_NOTES_ENABLED). Routes stay wired so keys remain revocable. */
   agentNotesEnabled?: boolean;
   /** docs/plans/plan-project-onboarding.md Phase 5 — `/api/accounts/projects*` and `/project-repo-candidates`.
@@ -593,7 +598,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
     },
   };
 
-  const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined, agentNotesEnabled: deps.agentNotesEnabled === true }, rateLimiters: authRateLimiters, metrics: authMetrics };
+  const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined, agentNotesEnabled: deps.agentNotesEnabled === true, observationsEnabled: deps.memoryCosting !== undefined }, rateLimiters: authRateLimiters, metrics: authMetrics };
   // The SAME rate-limit-rejections counter as authRouteContext's own
   // metrics (D13 — one counter, every 429 site increments it) and the SAME
   // authIp/authEmail bucket instances — only inviteTenant is member-
@@ -629,6 +634,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   const indexingPolicyRouteContext: IndexingPolicyRouteContext | undefined = deps.indexingPolicy
     ? { deps: { ...deps.indexingPolicy, resolveSession: deps.resolveSession } }
     : undefined;
+  const memoryCostingRouteContext: MemoryCostingRouteContext | undefined = deps.memoryCosting ? { deps: { ...deps.memoryCosting, resolveSession: deps.resolveSession } } : undefined;
   const conventionRuleRouteContext: ConventionRuleRouteContext | undefined = deps.conventionRules ? { deps: { ...deps.conventionRules, resolveSession: deps.resolveSession } } : undefined;
   const projectRouteContext: ProjectRouteContext | undefined = deps.projects
     ? {
@@ -709,6 +715,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
       indexingPolicy: indexingPolicyRouteContext,
       projects: projectRouteContext,
       conventionRules: conventionRuleRouteContext,
+      memoryCosting: memoryCostingRouteContext,
       connectorAction: connectorActionRouteContext,
       llmUsage: llmUsageRouteContext,
       wikiExport: wikiExportRouteContext,
@@ -754,6 +761,7 @@ interface RouteContexts {
   indexingPolicy: IndexingPolicyRouteContext | undefined;
   projects: ProjectRouteContext | undefined;
   conventionRules: ConventionRuleRouteContext | undefined;
+  memoryCosting: MemoryCostingRouteContext | undefined;
   connectorAction: ConnectorActionRouteContext;
   llmUsage: LlmUsageRouteContext;
   wikiExport: WikiExportRouteContext | undefined;
@@ -785,6 +793,7 @@ async function handleRequest(
     indexingPolicy: indexingPolicyRouteContext,
     projects: projectRouteContext,
     conventionRules: conventionRuleRouteContext,
+    memoryCosting: memoryCostingRouteContext,
     connectorAction: connectorActionRouteContext,
     llmUsage: llmUsageRouteContext,
     wikiExport: wikiExportRouteContext,
@@ -848,6 +857,9 @@ async function handleRequest(
     return;
   }
   if (conventionRuleRouteContext !== undefined && (await routeConventionRuleRoutes(req, res, url, method, conventionRuleRouteContext))) {
+    return;
+  }
+  if (memoryCostingRouteContext !== undefined && (await routeMemoryCostingRoutes(req, res, url, method, memoryCostingRouteContext))) {
     return;
   }
   if (await routeWikiExportRoutes(req, res, url, method, wikiExportRouteContext)) {
@@ -1205,6 +1217,20 @@ async function routeAgentKeyRoutes(req: IncomingMessage, res: ServerResponse, ur
     await handleRevokeAgentKey(req, res, ctx, decodeURIComponent(revokeMatch[1]!));
     return true;
   }
+  const noteMatch = ctx.deps.deleteAgentNote !== undefined ? /^\/api\/accounts\/agent-notes\/([^/]+)\/(.+)$/.exec(url.pathname) : null;
+  if (noteMatch && method === "DELETE") {
+    let authorUuid: string;
+    let key: string;
+    try {
+      authorUuid = decodeURIComponent(noteMatch[1]!);
+      key = decodeURIComponent(noteMatch[2]!);
+    } catch {
+      sendJson(res, 400, { error: "invalid_argument" });
+      return true;
+    }
+    await handleDeleteAgentNote(req, res, ctx, authorUuid, key);
+    return true;
+  }
   return false;
 }
 
@@ -1382,6 +1408,15 @@ async function routeConventionRuleRoutes(req: IncomingMessage, res: ServerRespon
     return true;
   }
   return false;
+}
+
+/** plan-agent-memory.md Phase 4's memory-costing routes (unmatched method/path falls through to 404). */
+async function routeMemoryCostingRoutes(req: IncomingMessage, res: ServerResponse, url: URL, method: string, ctx: MemoryCostingRouteContext): Promise<boolean> {
+  if (url.pathname === "/api/accounts/memory-costing" && method === "GET") await handleGetMemoryCosting(req, res, ctx);
+  else if (url.pathname === "/api/accounts/memory-costing" && method === "PUT") await handleUpdateMemoryCosting(req, res, ctx);
+  else if (url.pathname === "/api/accounts/memory-costing/spend" && method === "GET") await handleGetMemoryCostingSpend(req, res, ctx);
+  else return false;
+  return true;
 }
 
 /** Phases 7B/7D's GitHub routes; only reached when `projects.github` is wired. */

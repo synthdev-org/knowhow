@@ -50,7 +50,27 @@ export { handleRelatedTool, DEFAULT_WIRE_RELATED_DEPTH } from "./app/related-too
 export type { WireRelatedInput, WireRelatedOutput, WireEntityRef, WireRelatedEdge } from "./app/related-tool.js";
 export { DEFAULT_PROJECTS_MIN_ACCESS_LEVEL, handleDocumentsResource, handleGraphResource, handleProjectsResource, handleStatsResource } from "./app/resources.js";
 export type { WireProjectsOutput } from "./app/resources.js";
+export { handleForgetTool, handleMyMemoriesTool, handleRememberTool, handleShareTool } from "./app/memory-tools.js";
+export type { WireForgetInput, WireMyMemoriesInput, WireRememberInput, WireShareInput } from "./app/memory-tools.js";
+export { EXPECTED_SEARCHABLE_WITHIN_S } from "./domain/memory-wire.js";
 export type {
+  MemoryCaller,
+  MemoryDeniedReason,
+  MemoryFailure,
+  MemoryForgetAck,
+  MemoryForgetAllAck,
+  MemoryListing,
+  MemoryListItem,
+  MemoryNoteFields,
+  MemoryResult,
+  MemoryShareAck,
+  MemoryTool,
+  MemoryToolOutcome,
+  MemoryVisibility,
+  MemoryWriteAck,
+} from "./domain/memory-wire.js";
+export type {
+  MemoryWritePort,
   GetRefQueryPort,
   GetRelatedQueryPort,
   McpServerDeps,

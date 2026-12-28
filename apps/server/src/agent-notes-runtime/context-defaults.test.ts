@@ -12,6 +12,12 @@ describe("withAgentNotesContextDefaults (D2 reserved-ref branch)", () => {
     expect(webhook).not.toHaveBeenCalled();
   });
 
+  it("returns the same note:_ defaults for the belief ref", async () => {
+    const webhook = vi.fn(async () => WEBHOOK);
+    expect(await withAgentNotesContextDefaults(webhook)("agent-beliefs")).toEqual({ scopes: ["note:_"], trustTier: 3, sensitivity: "internal" });
+    expect(webhook).not.toHaveBeenCalled();
+  });
+
   it("never grants global or project scope and returns a fresh object each time (no shared mutable state)", async () => {
     const f = withAgentNotesContextDefaults(async () => WEBHOOK);
     const a = await f("agent-notes");

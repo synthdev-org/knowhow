@@ -12,7 +12,7 @@ import { InvalidRefError } from "@knowhow/search";
 import { ambiguousReference, invalidArgument, notFound } from "../domain/errors.js";
 import { renderFactContext } from "../domain/fact-context.js";
 import { resolveUseCompact, type FullContextDeps } from "../domain/full-context.js";
-import { buildQueryContext, type ResolvedIdentityForQuery, type WireQueryContext } from "../domain/query-context.js";
+import { buildObservedQueryContext, type MemoryReadHooks, type ResolvedIdentityForQuery, type WireQueryContext } from "../domain/query-context.js";
 import { renderEntityRef } from "../domain/refs.js";
 import type { GetRelatedQueryPort } from "./ports.js";
 
@@ -66,10 +66,11 @@ export async function handleRelatedTool(
   identity: ResolvedIdentityForQuery,
   deps: {
     getRelated: GetRelatedQueryPort;
-  } & FullContextDeps,
+  } & FullContextDeps &
+    MemoryReadHooks,
 ): Promise<WireRelatedOutput> {
   const depth = validateDepth(input.depth);
-  const queryContext = buildQueryContext(identity, input.query_context, false);
+  const queryContext = buildObservedQueryContext("related", identity, input.query_context, false, deps);
 
   let result;
   try {

@@ -9,6 +9,10 @@ weights (unit-constrained only, not tuned on the golden set); `unverified`/`orig
 the wiki "Ask" prompt and the wiki page; the `knowhow-axi` commands and error table; and the E2E (A remembers, B finds
 it marked unverified with A's name, B's forget leaves it, B's dispute is found by ref, A's forget removes it), which runs
 the CLI from source against the real listener, drain, indexing and search.
+**Amended (2026-12-27, `spec-shared-memory.md`).** G2, the non-goals "per-person private notes" and "MCP write tool in
+v1", R6, D8 (credential isolation), OQ6, OQ7 and OQ15 are amended below to match `spec-shared-memory.md` (proposed;
+nothing of it is built, the flag stays off, and every amendment marked "Not yet in force" takes effect only when
+the shared-memory phase that builds it lands). The built behaviour described in this header is unchanged.
 **Not verified:** the SEA binary with the notes commands (not rebuilt; the E2E does not cover it); the search-latency
 benchmark at 5,000 notes (`tools/agent-notes-search-latency-check.ts`, smoke-run at 40 notes only; run it on the scratch
 DB as a scheduled check, never a PR gate); any real instance (nothing enabled); the two-week usage review of
@@ -67,6 +71,10 @@ find it later.
 - G2. All members of a tenant whose *search* credential is at `internal` access level or above
   see all notes (notes are `internal`; see D2 and OQ6). Repo is a ranking tag, not an isolation
   boundary. Overwrite and delete are per-author (D12); reading is tenant-wide.
+  *(Amended 2026-12-27, `spec-shared-memory.md`; not yet in force.)* Reading is tenant-wide only for
+  notes whose visibility is `org`. A note may instead be `private`: readable only by its author (the
+  viewer), by no other member and by no admin through any product surface. Notes written through the
+  existing CLI path keep behaving as `org` until shared-memory Phase 1 ships.
 - G3. Per-person credentials: attributable, individually revocable, expiring, self-service for
   members.
 - G4. Volume stays bounded: size caps, rate limits, per-tenant and per-author note caps, a
@@ -82,12 +90,18 @@ find it later.
 ## Non-goals
 
 - Transcript mining, auto-capture, hooks that save sessions. Explicit calls only.
-- Per-note access control, per-person private notes, per-repo isolation.
-- An MCP write tool in v1 (`spec-mcp-server.md` lists ingestion as a non-goal; see Phase 5).
+- Per-note access control beyond the two visibilities `private` and `org`, per-repo isolation.
+  *(Amended 2026-12-27, `spec-shared-memory.md`; not yet in force: "per-person private notes" is no
+  longer a non-goal; it is the `private` visibility. Per-note ACLs and groups stay out, groups being
+  shared-memory Phase 5.)*
+- ~~An MCP write tool in v1~~ *(Amended 2026-12-27, `spec-shared-memory.md`; not yet in force: no longer a
+  non-goal. `knowhow_remember`, `knowhow_share`, `knowhow_forget` and `knowhow_my_memories` are added in
+  shared-memory Phase 2, behind a `memory_write` capability on the member credential, and
+  `spec-mcp-server.md`'s "No ingestion tool" non-goal is amended with them.)*
 - Batch writes. One note per request in v1.
 - Semantic secret/PII detection. v1 has only a high-confidence pattern reject (R20b); anything
   else is a documented limit (see "Abuse").
-- Hard expiry in v1 (see "Cleanup"; OQ4).
+- Hard expiry in v1 (see "Cleanup"; amended 2026-12-27: now Phase 3 of `plan-agent-memory.md`, P3-D1).
 - Reconciliation of notes (see "Cleanup": it is impossible without LLM).
 - Editing history. A repeat with the same key replaces the note.
 - Admin deletion of another person's note in v1 (OQ12).
@@ -145,6 +159,15 @@ find it later.
   `webhook_token` or OAuth token gets `401` on the notes endpoint, and an `agent_note_key`
   gets `401` on `/mcp`. Wrong kind and missing/invalid/revoked/expired are all `401
   unauthenticated` (one status). Both directions have a test.
+  *(Amended 2026-12-27, `spec-shared-memory.md` D5/OQ2 and "Phase 2 decisions", credential isolation reversed;
+  in force only behind `AGENT_NOTES_MCP_WRITE_ENABLED`, default off.)* With the flag off the two-way isolation
+  holds unchanged (`knk_` gets `401` on `/mcp`). With it on, `/mcp` accepts the `agent_note_key` (`knk_`) as the
+  member's own credential: it reads at `accessLevel` `public` plus the owner's own private notes, and the four
+  memory tools are registered with `memory_write` checked in the handler (default false, set at issue, shown on
+  the key screen). The notes listener is unchanged, so **`memory_write` limits the `/mcp` memory tools only**: any active `knk_` key can still `PUT`/`DELETE` through the listener or `knowhow-axi` (a key issued before migration 0007 shows "Read-only" but can still write there; accepted, the listener's own flag and rate limits are the control). Retraction (`knowhow_forget`, unshare) needs no capability. This applies G2 and OQ15. The accepted cost, stated by shared-memory OQ2: a compromised read credential that
+  carries `memory_write` can also write, and the least-privilege split (a write-only key that cannot
+  read the KB) is given up for the convenience of one credential. A separate write-only key accepted on
+  `/mcp` for the memory tools only was the rejected alternative.
 - R7. A key belongs to one accounts user (`user_id`). **At most two active keys per user**
   (rotation overlap, as webhook tokens allow). Keys expire (`expires_at`, default 90 days,
   `AGENT_NOTES_KEY_TTL_DAYS`; OQ14); the resolver rejects an expired key. Members issue, list
@@ -265,6 +288,13 @@ find it later.
   60 s ticks; the 2-minute target holds for bursts up to about 40 notes per container. `remember`
   output states the expected delay. Parked inbox rows for `agent-notes` are purged at 7 days
   (R20c; plan A4).
+  *(Amended 2026-12-27, `plan-agent-memory.md` P0-2.)* Confirmed from code: read-after-write is
+  asynchronous. `remember` returns `accepted` after the inbox write; the note is searchable only
+  after `DeliverPushEvents` runs (scheduler tick 60 s default, `DEFAULT_SOURCED_DRAIN_CAP` 20 per
+  container per tick). Any MCP `remember`/`share` tool description repeats the 2-minute promise and
+  points at the `pending|parked|indexed` state (R24). Visibility and owner become inbox-row fields
+  beside `scopes`; a row missing them is parked at delivery, never defaulted (`spec-shared-memory.md`
+  Verification status, item 8).
 
 **Observability** (see "Observability").
 - R21. *(Amended 2026-12-23, `spec-agent-notes.md`.)* Metrics named under "Observability", each
@@ -272,7 +302,7 @@ find it later.
   accepted, forgotten, rejected by reason, rate-limited by scope, limit reached, push error,
   secret rejected, inbox backlog, disputes written, note-count gauge, the inbox gauges,
   `agent_key_rejected_total{reason}`, `push_inbox_parked_purged_total{source}`,
-  `agent_key_revoke_all_failed_total` and the tick-capped debug counter.
+  `agent_key_revoke_all_failures_total` and the tick-capped debug counter.
 
 **Judging whether a note still holds** (see "Comparison with current agent-memory systems")
 - R25. **Code anchors.** A note may name the code it is about: `paths` (files, optionally
@@ -318,7 +348,7 @@ find it later.
 | D5 | Is there a `supersedes` field? | **No (removed in revision 3).** Revision 2 defined it as "after the upsert, send `delete` events for the listed keys in the caller's own namespace". That is exactly `remember <new>` followed by `forget <old>`, done server-side, so it adds no capability. What it did add: a request that makes several runtime calls and can half-succeed, hence the `503 partial` state, its error field, its re-drive rule and its tests (R13, R15). It gave no atomicity either: the deletes were never transactional with the upsert, so a crash left the same two-notes state the two-command form leaves, and the two-command form recovers the same way (repeat the failed command, both are idempotent). And it cannot reach the case that matters most in a shared store, a *teammate's* outdated note, because D12 limits it to the caller's own keys; that case is now R26 (disputes). Same-key `remember` still replaces by upsert, which covers "update my note" without any delete. Restoring it later is additive (Phase 5) if agents are seen running the two commands often. |
 | D6 | Can we report "unchanged"? | No. `IngestPushEvent` returns `void`, the module has no table, and each POST becomes an inbox row. The honest response is `accepted`. Repeats converge to the same document and exit 0, but re-embed (no LLM, cheap) and refresh freshness (receipt time). Consequence stated: an author can keep a note "fresh" forever by re-pushing, defeating staleness decay for it; the author's own re-assertion is treated as a legitimate freshness signal (a rate limit could not stop this anyway: one re-push a month is enough to defeat decay; see D18). OQ1 asks whether to instead make repeats a no-op. |
 | D7 | How are caps and listing enforced without a table? | A new, narrow, **indexing-owned** read port `DocumentCatalog` (rule 14: a new consumer gets its own port; `ListDocumentRefs` stays the sweep-diff's) with `count(tenantId, source, authorPrefix?)`, `exists(tenantId, source, sourceId)` and `list(tenantId, source, {authorPrefix?, order, limit, cursor})` returning `{sourceId, title, updatedAt}`, all single-statement SQL (`COUNT(*)`, point lookup, keyset page) and no list of all refs. Phase 0 checks whether the existing `DocumentSummaryReader` can be extended instead. The graph edge `agent-notes -> indexing` goes through this port only. Counts are cached up to 5 s. Best-effort and racy by a bounded margin (R19). The runtime owns a second narrow read port `PushInboxStatus` (`pendingCount`, `statusOf(sourceId)`) for R19a/R24. |
-| D8 | Credential shape? | New `Credential` kind `agent_note_key` with its own table, not a scope on `api_key`. Reasons: `Principal.scopes` is a search ranking signal that "no v1 adapter populates" and must not carry write permission; changing the frozen `identity.resolve_api_key` signature and the shared search key is riskier; a distinct kind makes R6 two-way isolation structural. Follows the `webhook_token` trio. |
+| D8 | Credential shape? | New `Credential` kind `agent_note_key` with its own table, not a scope on `api_key`. Reasons: `Principal.scopes` is a search ranking signal that "no v1 adapter populates" and must not carry write permission; changing the frozen `identity.resolve_api_key` signature and the shared search key is riskier; a distinct kind makes R6 two-way isolation structural. Follows the `webhook_token` trio. *(Amended 2026-12-27, `spec-shared-memory.md` D5/OQ2; not yet in force.)* The reason "a distinct kind makes R6 two-way isolation structural" is narrowed: MCP writes use a `memory_write` capability on the member's own credential, not on `agent_note_key`, which stays distinct and stays barred from `/mcp`. The accepted cost is in R6. |
 | D9 | Where do notes get a port and listener? | Own `node:http` listener on `AGENT_NOTES_HTTP_PORT`, default `3680` (changed from `3670` at Phase 3 build, 2026-12-23: Doppler's dev config sets `POSTGRES_PORT=3670`; the reserved block is 3600-3700). `3680` appears nowhere in `docker-compose.yml`, `infra/ansible/` (before this change), `apps/server/`; `3650` (webhook, `infra/ansible/group_vars/all.yml` and `main.ts`) and `3660` (Caddy proxy) are taken. Re-grep at build time. Never mounted on 3600 or 3650. Add the port to `group_vars/all.yml`, the `spec-modules.md` topology and the reverse-proxy path map. Bearer header auth (not a token in the URL as the webhook receiver does). *(Amended 2026-12-23, `spec-agent-notes.md`.)* The production listener is TLS-only behind the reverse proxy. The trusted proxy count used to derive the client IP (R9c) is configured and fails closed: default 0 means use the socket address, never a raw `X-Forwarded-For`. `headersTimeout` and `requestTimeout` are set explicitly on the listener, not left to Node defaults. There is no connection cap (dropped). |
 | D10 | CLI errors and exit codes? | Reuse `knowhow-axi`'s table (0 success, 1 NOT_FOUND, 2 AMBIGUOUS, 3 INVALID_ARGUMENT, 10 TRANSPORT, 11 AUTH, 64 USAGE, 70 INTERNAL, 71 BAD_RESPONSE). Full mapping below. Every error carries `retryable` (bool) and, when retryable, `retry_after_s`, so a transient `429` and a permanent `409` are never confused. For `remember`/`forget`/`notes` the structured error is on **stdout** (AXI principle) with a one-line `knowhow-axi: <CODE>: <msg>` on stderr; read commands are unchanged. Kept deliberately: consolidating both families on stderr would contradict AXI's stdout-error principle; this amends `spec-knowhow-axi.md` R6.1 for the new commands and is listed under amendments. |
 | D11 | Does the module get tenancy? | No. The tenant arrives in the `Principal`; no tenant lookup is needed beyond what the resolver already does. |
@@ -511,13 +541,18 @@ B's same-named key and that a revoked, expired or other-kind token returns no ro
   facts and the judge is an LLM call. Notes have no propositions. Using it would force LLM-on
   and send note text to an LLM. The earlier assumption that cleanup is "free" through
   reconciliation is wrong and is dropped.
-- **Hard expiry: not in v1.** It is not available without a new `indexing/` age-ordered port
-  (the `DocumentCatalog.list(order: "oldest")` of D7 is the building block) plus a delete path,
-  and a clock owner. If justified later (OQ4) it is a module-owned `ExpireStaleNotes` use case
-  with its own scheduler under `adapters/scheduler/` (pattern:
-  `accounts/.../oidc-login-attempt-purge-scheduler.ts`) wired at `main.ts`, deleting only
-  through `indexing/`'s public port. Not a cron script: the recurring-script exception covers
-  read-only audits only.
+- **Hard expiry (amended 2026-12-27, P3-1; supersedes "not in v1"; decisions in `spec-shared-memory.md` "Phase 3
+  decisions").** A note may carry `expires_at` (new nullable `documents.expires_at`, P3-D1), set by `remember` from an
+  optional TTL or `AGENT_NOTES_DEFAULT_TTL_DAYS` (unset means never); a re-`remember` replaces it; `share` and
+  `unshare` preserve it. (As built, P3-14: only the server default reaches `remember`; no transport carries a per-note TTL, and member reads
+  do not yet hide an expired note before the sweep deletes it.) A module-owned `ExpireStaleNotes` use case on its own scheduler under
+  `adapters/scheduler/` (flag `AGENT_NOTES_EXPIRY_ENABLED`, default off, idle when off) lists expired notes
+  through a writer-side (class W) catalog method and deletes through the single push-inbox delete path
+  (P3-D2, P3-D3). Not a cron script. Tenants come from a `listActiveTenantIds` function injected into the scheduler (P3-D5 as built; no port).
+- **Forget all (P3-D4).** `forget --all --confirm` deletes only the caller's own notes (prefix from the
+  authenticated member id) and drops their pending upserts; idempotent. Erasure wording is bounded by P3-D6: "absent
+  from every read path; bytes may persist until vacuum and backup rotation". R20c's "forget really forgets" is read
+  with that wording, not as a physical-erasure claim. The quota count cache can lag a bulk delete by up to 5 s (P3-D7).
 - **Caps as the backstop:** R19 bounds worst-case volume instead of expiry, and the `409`'s
   `forget_candidates` plus `knowhow-axi notes` give writers a way out of the cap.
 - **Module disable:** turning the flag off leaves documents in place and searchable.
@@ -564,13 +599,13 @@ screen states the visibility floor.
 ## Observability
 
 Metrics (module namespace `agent_notes_*`): `accepted_total`, `forgotten_total`,
-`rejected_total{reason}`, `rate_limited_total{scope=credential|tenant|ip}`,
+`rejected_total{reason}`, `rate_limited_total{scope=credential|member|tenant|ip}`,
 `limit_reached_total{scope=tenant|author}`, `inbox_backlog_total`, `secret_rejected_total`,
 `push_error_total`, `disputes_total`, `anchored_total` (notes written with `paths`),
 `note_count` gauge (from `NoteCatalog`, sampled). *(Amended 2026-12-23, `spec-agent-notes.md`.)*
 Added: gauges `agent_notes_inbox_pending` and `agent_notes_oldest_pending_age_seconds` (gauges,
 not `_total` counters); `agent_key_rejected_total{reason}`;
-`push_inbox_parked_purged_total{source}`; `agent_key_revoke_all_failed_total`; and a debug
+`push_inbox_parked_purged_total{source}`; `agent_key_revoke_all_failures_total`; and a debug
 counter for drain ticks that hit the per-container cap. In `search/` (R28):
 `search_results_returned_total{source}` and fetches by source, the measure of whether notes
 are read at all. Inbox parked notes surface
@@ -642,7 +677,7 @@ under concurrent issue, revoked, expired, tenant_unusable, **cross-tenant same-k
 overwrite denied**, `SECURITY DEFINER` shape); `PgPushInboxStore` scopes column round trip and
 payload clearing after delivery; `DocumentCatalog` adapter (count, exists, list, keyset, counts
 match a seeded corpus; forgotten note leaves zero chunk/embedding rows); `PushInboxStatus`
-adapter; isolation both ways with the real resolver (agent key on `/mcp` = 401, `api_key` on
+adapter; isolation both ways with the real resolver (agent key on `/mcp` = 401 while `AGENT_NOTES_MCP_WRITE_ENABLED` is off, accepted when on; `api_key` on
 notes = 401); and one **real-use-case** HTTP test (real use cases and real adapters, fake
 embedder only) proving write, list, state and forget end to end inside the server process.
 
@@ -751,7 +786,7 @@ scheduled check, not a PR gate, and the spec makes no performance promise beyond
    the one E2E test.
 5. **Optional, later.** MCP write tool unless OQ15 pulls it into v1 (needs `spec-mcp-server.md`
    amendment, a narrow `mcp-server -> agent-notes` port, write enforcement in `edge.ts`); code
-   drift check (`CheckNoteAnchors`, see "Cleanup"); hard expiry (`ExpireStaleNotes`) if OQ4
+   drift check (`CheckNoteAnchors`, see "Cleanup"); hard expiry (`ExpireStaleNotes`; now scheduled as Phase 3 of plan-agent-memory.md, P3-D1) if OQ4
    resolves yes; true unchanged detection if OQ1 resolves yes; admin removal of others' notes if
    OQ12 resolves yes; a `supersedes` shorthand if agents are seen running `remember` + `forget`
    pairs often (D5).
@@ -805,11 +840,17 @@ by direct database or operator action (OQ12); no MCP write tool in v1 (OQ15).
 - **OQ5. Author display.** Default applied (revision 3): display name snapshotted on the key at
   issue (D14). Confirm, or accept opaque ids only.
 - **OQ6. Visibility floor (gating).** Default applied: notes are `internal`, G2 is reworded to
-  match, and every surface states the floor. Alternative: make notes `public` sensitivity so any
+  match, and every surface states the floor.
+  *(Amended 2026-12-27, `spec-shared-memory.md`; not yet in force.)* The floor applies to `org` notes only.
+  A `private` note is visible to its author alone, whatever their search credential's level; the viewer
+  predicate is applied on top of the sensitivity check, never instead of it. Alternative: make notes `public` sensitivity so any
   search key sees them (a wider exposure for every note), or require operators to issue member
   search keys at `internal`. There is no startup check of other credentials' levels in v1.
 - **OQ7. On revoke or user removal, do the person's notes stay? (gating)** Default applied:
   they stay (revoking the key stops writes only). Alternative: purge on user removal.
+  *(Amended 2026-12-27, `spec-shared-memory.md` R15; not yet in force.)* Narrowed: on member removal their
+  `private` notes are deleted with their keys; their `org` notes stay. Revoking a key alone still deletes
+  nothing.
 - **OQ8. Parked-note visibility in admin.** Default applied: per-key state for the author via
   R24 plus metrics and the alert; the connector-health and redeliver admin screens are not
   extended in v1.
@@ -825,7 +866,9 @@ by direct database or operator action (OQ12); no MCP write tool in v1 (OQ15).
 - **OQ14. Key lifetime.** Default applied: 90-day expiry, configurable. Confirm, or allow
   non-expiring keys for CI.
 
-- **OQ15. MCP write tool in v1?** Default applied: no; write is CLI-only, the tool is Phase 5.
+- **OQ15. MCP write tool in v1?** *(Superseded 2026-12-27 by `spec-shared-memory.md` G3/D5/OQ2: the MCP
+  write tools are wanted, built in shared-memory Phase 2 on a `memory_write` capability; nothing built
+  yet. The text below is the original default and reasoning.)* Default applied: no; write is CLI-only, the tool is Phase 5.
   Every other memory system surveyed (mem0, the Graphiti MCP server, the team-memory MCP
   servers) writes over MCP. A CLI-only write path suits agents with a shell (Claude Code,
   Codex, Cursor's agent mode) but leaves out chat-only clients (Claude Desktop, IDE chat
@@ -843,9 +886,33 @@ review references still resolve.)
 | 2026-12-23 | Revision 2 after review: author-namespaced ids (D12); strict field grammar, fence algorithm, secret tripwire and unverified marking (R3, R20-R20d, D4); read path and `forget_candidates` (R23, R24, R19); `DocumentCatalog` replaces `ListDocumentRefs` for counts (D7); per-source scope allow-list and reserved container ref (D2, D3); credential lifecycle (D13, R7, R9a-R9c); full HTTP-to-exit mapping (D10); `asserted_at` removed; port 3670 verified; per-phase gating; test pyramid reclassified. |
 | 2026-12-23 | Owner accepted all open-question defaults (OQ1-OQ10, OQ12-OQ15), including the gating OQ6, OQ7, OQ10, OQ12. The gating condition on Phase 3 is lifted. Phase 0 still needs the amendments and code checks listed under "Phasing". |
 | 2026-12-23 | Revision 3 after a comparison with current agent-memory systems (owner request). Added: code anchors `paths`/`commit` (R25, D15), disputes (R26, D16), CLI-side similar-note check (R27, D17), search usage counter by source (R28), author display name snapshotted on the key (D14, closes OQ5 by default), MCP write tool as OQ15, the comparison table. Removed: `supersedes` (D5: equivalent to `remember` + `forget`, added a half-success state, could not reach teammates' notes) and the per-key rewrite limit (D18: removed no load beyond the per-credential bucket, could not stop freshness gaming, and broke quick corrections). |
-| 2026-12-23 | Phase 0 amendments applied (`plan-agent-notes.md`). R9a: `RemoveMember` order `updateStatus` -> revoke all agent keys -> sessions, settled independently, `IssueAgentKey` commit-then-recheck, status-change paths listed (only `RemoveMember`). D9: TLS-only, fail-closed trusted proxy count, explicit `headersTimeout`/`requestTimeout`, no connection cap. R21/Observability: gauges, `agent_key_rejected_total{reason}`, `push_inbox_parked_purged_total{source}`, `agent_key_revoke_all_failed_total`, tick-capped debug counter; the parked-notes alert is replaced by gauges, warn logs and an operator check. R22: 60 s drain, 2-minute p95, drain-cap trade-off (bursts up to about 40 notes per container), parked purge at 7 days. R23: team listing without the visibility floor, accepted (Q3). Test strategy extended; Phase 0 verification results added. Status stays "proposed": the ref-search check and several runtime facts are still unverified. |
+| 2026-12-23 | Phase 0 amendments applied (`plan-agent-notes.md`). R9a: `RemoveMember` order `updateStatus` -> revoke all agent keys -> sessions, settled independently, `IssueAgentKey` commit-then-recheck, status-change paths listed (only `RemoveMember`). D9: TLS-only, fail-closed trusted proxy count, explicit `headersTimeout`/`requestTimeout`, no connection cap. R21/Observability: gauges, `agent_key_rejected_total{reason}`, `push_inbox_parked_purged_total{source}`, `agent_key_revoke_all_failures_total`, tick-capped debug counter; the parked-notes alert is replaced by gauges, warn logs and an operator check. R22: 60 s drain, 2-minute p95, drain-cap trade-off (bursts up to about 40 notes per container), parked purge at 7 days. R23: team listing without the visibility floor, accepted (Q3). Test strategy extended; Phase 0 verification results added. Status stays "proposed": the ref-search check and several runtime facts are still unverified. |
 | 2026-12-23 | Phase 3 build (domain + app). Listener port moved from `3670` to `3680` (Doppler dev `POSTGRES_PORT=3670`); `agent_notes: 3680` and the `/agent-notes` ingress path added to `infra/ansible`. Body cap default lowered from 8,000 to 900 characters so the single-chunk invariant (R20a) holds under a pessimistic token estimator, and the rendered note is also checked against the 416-token budget (over budget is `413 too_large`, never split). `NoteCatalog` gains `find` (title and update time for R24); `indexing`'s `DocumentCatalog` has no point read returning those, so its adapter needs a small addition. The author cap counts indexed notes only (`PushInboxStatus.pendingCount` is per tenant). The R20b list is the shared `secret-shapes` list minus its generic keyword shapes, plus `knk_`; it is not yet config-extendable. |
 | 2026-12-23 | Phase 3 build (adapters, listener, wiring). Listener port `3680` confirmed and added to `docker-compose.yml` (published on loopback, env allowlist), the dev Caddy proxy (`handle_path /agent-notes*`) and `docs/ops/hosting.md` (new "Agent notes" section: operator check, pre-enable webhook-container query, rollback, the bulk purge and bulk revoke runbook for the v1 gap). `DocumentCatalog` gains `find` (D7 amendment). `DeliverPushEvents` gains an optional `onTickCapped` callback for the debug counter. The `agent_note_key` resolver exists only on the notes listener; `GET /session` reports `agentNotesEnabled` and the admin "Agent keys" nav entry is hidden while it is false. Failed-auth limiter state is hard-capped. The `note_count` gauge samples recently active tenants only. |
 | 2026-12-23 | Phase 3 close-out. Integration tests over real adapters on the test database (real inbox, drain, indexing and catalog; author namespace, disputes, cross-tenant denial, kind isolation both ways) and a traceability table in the plan's Phase 3 build record. They exposed a bug, now fixed: the notes catalog adapter must qualify ids as `agent-notes:{authorUuid}/{key}` because the runtime stores them that way. `IssueAgentKey`'s display name is optional (D14 note). |
 | 2026-12-23 | Phase 4 build (read-side marking). Marking is a lookup, not a `CandidateHit` field: a new indexing read port `HitSourceLookup` (`PgHitSourceLookup`, one PK-join query per page) maps chunk/proposition refs to `documents.source`; `search/` takes it with the injected `origins` map (`SEARCH_UNVERIFIED_SOURCES`, default `agent-notes`, origin `agent_note`) and fails the search (`IndexQueryUnavailable`, after one retry) rather than return an unmarked note. `GetRef` marks a document from its own `source`, a chunk/proposition through the lookup; summaries are not marked (they span documents and notes are LLM-forbidden). `knowhow_related` carries no per-edge marking (edges are derived entities; notes are barred from enrichment), only the description wording. R28: fetch counter dropped. |
 | 2026-12-23 | Phase 5 close-out. Status set to "built, flag default off" with the verified and not-verified lists in the header. One E2E added (`apps/server/src/__tests__/m30-agent-notes.e2e.test.ts`; the CLI runs from source, not the SEA binary). Benchmark script `tools/agent-notes-search-latency-check.ts` (`pnpm run bench:agent-notes`) added as an owner-run scheduled check, not a PR gate. `docs/ops/hosting.md` "Agent notes" gained the enable-on-dogfood steps, the benchmark and the two-week usage review. Nothing was enabled on any instance. |
+
+## Amended 2026-12-27 (P1-03, Phase 1 decisions; `spec-shared-memory.md` "Phase 1 decisions")
+
+- Flag `AGENT_NOTES_PRIVATE_ENABLED` (literal `true` only, default off) is a pure write-side switch: off means
+  writes push `org` (today's behaviour), on means new notes default to `private`; the read predicate applies
+  either way.
+- `GET /v1/notes` `count_total` is viewer-scoped; the cap count and `agent_notes_note_count` gauge stay all-notes, writer-side.
+- Existing notes migrate to `org` (indexing `0027_*`; runtime inbox `0012_*`). A push without visibility is parked
+  (`reason=visibility_missing`). The dedup fingerprint includes visibility and, when private, owner.
+- Lag histogram renamed `connectors_push_inbox_deliver_lag_seconds{source,visibility}`.
+
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 4, P4-1; `spec-shared-memory.md` "Phase 4 decisions")
+
+- The default note TTL becomes a per-tenant setting (P4-D6): precedence explicit `ttlDays`, tenant setting,
+  `AGENT_NOTES_DEFAULT_TTL_DAYS`, none; future writes only; a resolver failure falls back to the env value. The
+  settings API refuses a TTL while `AGENT_NOTES_EXPIRY_ENABLED` is off. `agent-notes/` reads it through an
+  injected `DefaultTtlResolver` port; the composition root backs it with indexing's resolver (no import).
+
+## Amended 2026-12-27 (`plan-agent-memory.md` Phase 5, P5-1; `spec-shared-memory.md` "Phase 5 decisions")
+
+- Beliefs are not notes: the derived beliefs job (P5-D1) lives in `agent-notes/` but writes source `agent-beliefs` (origin
+  `agent_belief`, unverified, LLM-forbidden) through `DocumentIngest`, never the push inbox. It is excluded from `tenantCap`,
+  `authorCap`, `ListNotes`, `my_memories` and forget-all by construction (another source). Dispute drop-out parses the stored `Disputes:`
+  header line as untrusted text (P5-D5). Flag `OBSERVATIONS_JOB_ENABLED`, default off (P5-D7).

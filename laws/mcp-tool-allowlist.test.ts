@@ -1,0 +1,66 @@
+// lexlegis law (docs/plans/plan-agent-memory.md Phase 2, P2-07; spec-shared-memory.md D9, R19/R20): the MCP tool list is
+// a closed allow-list with no proxy or wildcard tool, and the write tools expose no owner, viewer or tenant argument
+// (the owner comes from the principal only). Captured from the real registry, not a hand list.
+import { action, Gen, Law, type C } from "@quodlex/lexlegis";
+import { lawTest } from "@quodlex/lexlegis/vitest";
+
+import { toonEncoder } from "../packages/mcp-server/src/index.ts";
+import { registerTools } from "../packages/mcp-server/src/adapters/http/tool-registrations.ts";
+
+const READ = ["knowhow_search", "knowhow_fetch", "knowhow_related"];
+const WRITE = ["knowhow_remember", "knowhow_share", "knowhow_forget", "knowhow_my_memories"];
+const VALID_ARGS: Record<string, Record<string, unknown>> = {
+  knowhow_remember: { key: "k", title: "t", body: "b" },
+  knowhow_share: { key: "k" },
+  knowhow_forget: { key: "k" },
+  knowhow_my_memories: {},
+};
+const FORBIDDEN_ARGS = /owner|viewer|tenant|member|subject|user|scope/i;
+
+class McpToolAllowlistLaw extends Law {
+  violations: string[] = [];
+
+  given() {
+    this.violations = [];
+  }
+
+  actions() {
+    return [
+      action("register", { withMemory: Gen.bool() }, async ({ withMemory }) => {
+        const tools = new Map<string, { inputSchema?: { shape?: Record<string, unknown>; safeParse: (v: unknown) => { success: boolean } } }>();
+        const noop = async () => ({ kind: "NotFound" as const });
+        const deps = {
+          search: { execute: noop },
+          getRef: { execute: noop },
+          getRelated: { execute: noop },
+          identityResolver: { resolve: async () => ({ ok: false, reason: "unauthenticated" }) },
+          compactFactContextEnabled: false,
+          toonEncodingEnabled: true,
+          toonEncoder,
+          ...(withMemory && { memoryWrite: { remember: noop, share: noop, unshare: noop, forget: noop, forgetAll: noop, list: noop } }),
+        };
+        const server = { registerTool: (name: string, cfg: never) => void tools.set(name, cfg), registerResource: () => undefined };
+        registerTools(server as never, deps as never, { tenantId: "t", accessLevel: "internal", memberId: "m", displayName: "k", memoryWrite: true });
+        const names = [...tools.keys()].sort();
+        const expected = (withMemory ? [...READ, ...WRITE] : READ).sort();
+        if (JSON.stringify(names) !== JSON.stringify(expected)) this.violations.push(`tool list ${names.join(",")} != allow-list ${expected.join(",")}`);
+        for (const n of names) if (/proxy|wildcard|any|all|bulk|exec|call/i.test(n.replace("knowhow_", ""))) this.violations.push(`proxy-like tool name ${n}`);
+        for (const n of WRITE) {
+          const cfg = tools.get(n);
+          if (!cfg) continue;
+          const shape = cfg.inputSchema?.shape ?? {};
+          for (const arg of Object.keys(shape)) if (FORBIDDEN_ARGS.test(arg)) this.violations.push(`${n} exposes argument ${arg}`);
+          // Behavioural strictness: valid arguments pass, the same plus an unknown key fail.
+          if (cfg.inputSchema?.safeParse(VALID_ARGS[n]).success !== true) this.violations.push(`${n} rejects its own valid arguments`);
+          if (cfg.inputSchema?.safeParse({ ...VALID_ARGS[n], owner: "x" }).success !== false) this.violations.push(`${n} schema is not strict`);
+        }
+      }),
+    ];
+  }
+
+  check(c: C) {
+    c.verify(this.violations.length === 0, this.violations.join(" | "));
+  }
+}
+
+lawTest(() => new McpToolAllowlistLaw());

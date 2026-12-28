@@ -51,6 +51,9 @@ const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0005_create_connector_push_inbox.sql");
 const SOURCE_DOCUMENT_INDEX_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0009_push_inbox_source_document_index.sql");
 const SCOPES_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0011_push_inbox_scopes.sql");
+const VISIBILITY_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0012_push_inbox_visibility.sql");
+const SHARED_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0013_push_inbox_shared.sql");
+const EXPIRES_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0014_push_inbox_expires_at.sql");
 
 const ROLE = "connector_push_inbox_rls_test_role";
 
@@ -102,6 +105,9 @@ describe("connectors/runtime adapters/postgres — connector_push_inbox, real Po
     await setupClient.query(readFileSync(MIGRATION_PATH, "utf-8"));
     await setupClient.query(readFileSync(SOURCE_DOCUMENT_INDEX_MIGRATION_PATH, "utf-8"));
     await setupClient.query(readFileSync(SCOPES_MIGRATION_PATH, "utf-8"));
+    await setupClient.query(readFileSync(VISIBILITY_MIGRATION_PATH, "utf-8"));
+    await setupClient.query(readFileSync(SHARED_MIGRATION_PATH, "utf-8"));
+    await setupClient.query(readFileSync(EXPIRES_MIGRATION_PATH, "utf-8"));
 
     // Disposable, NOLOGIN role for the RLS-enforcement section below —
     // reached only via SET LOCAL ROLE from this superuser connection, same
@@ -582,6 +588,31 @@ describe("connectors/runtime adapters/postgres — connector_push_inbox, real Po
         expect(due.map((r) => [r.source, r.scopes])).toEqual(expect.arrayContaining([["agent-notes", ["note:repo"]], ["webhook", null]]));
       });
 
+      it("round-trips visibility and owner_subject through enqueue and claimDue; a webhook row reads back null/null", async () => {
+        const t = randomUUID();
+        const ref = `container-${randomUUID()}`;
+        await store.enqueue({ tenantId: t, source: "agent-notes", containerRef: ref, event: noteEvent("a/1"), scopes: ["note:repo"], visibility: "private", ownerSubject: "user:u1" });
+        await store.enqueue({ tenantId: t, source: "webhook", containerRef: ref, event: noteEvent("w/1") });
+
+        const due = await store.claimDue(t, ref, DEFINITELY_DUE);
+
+        expect(due.map((r) => [r.source, r.visibility, r.ownerSubject])).toEqual(
+          expect.arrayContaining([["agent-notes", "private", "user:u1"], ["webhook", null, null]]),
+        );
+      });
+
+      it("round-trips shared_by and shared_at; a row without a stamp reads back null/null", async () => {
+        const t = randomUUID();
+        const ref = `container-${randomUUID()}`;
+        const sharedAt = "2026-12-27T10:00:00.000Z";
+        await store.enqueue({ tenantId: t, source: "agent-notes", containerRef: ref, event: noteEvent("a/1"), scopes: ["note:repo"], visibility: "org", ownerSubject: "user:u1", sharedBy: "user:u1", sharedAt });
+        await store.enqueue({ tenantId: t, source: "agent-notes", containerRef: ref, event: noteEvent("a/2"), scopes: ["note:repo"], visibility: "org", ownerSubject: "user:u1" });
+
+        const due = await store.claimDue(t, ref, DEFINITELY_DUE);
+
+        expect(due.map((r) => [r.sharedBy, r.sharedAt])).toEqual(expect.arrayContaining([["user:u1", sharedAt], [null, null]]));
+      });
+
       it("claimDue with a limit returns at most that many oldest notes rows and the other tenant's webhook claim is unaffected", async () => {
         const t = randomUUID();
         const other = randomUUID();
@@ -635,6 +666,46 @@ describe("connectors/runtime adapters/postgres — connector_push_inbox, real Po
         const { rows } = await setupClient.query<{ n: number }>(`SELECT count(*)::int AS n FROM connector_push_inbox WHERE tenant_id = $1;`, [t]);
         expect(removed).toBe(2);
         expect(rows[0]!.n).toBe(3);
+      });
+
+      it("deleteUpsertsForPrefix removes only matching pending/parked upserts of that tenant and container, leaving deletes, other prefixes, containers, sources and tenants", async () => {
+        const t = randomUUID();
+        const other = randomUUID();
+        await insertRaw(t, "agent-notes", NOTES_REF, noteEvent("u1/a"), "2026-01-01T00:00:00Z", false);
+        await insertRaw(t, "agent-notes", NOTES_REF, noteEvent("u1/b"), "2026-01-01T00:00:00Z", true);
+        await insertRaw(t, "agent-notes", NOTES_REF, { type: "delete", sourceId: "u1/a" }, "2026-01-02T00:00:00Z", false);
+        await insertRaw(t, "agent-notes", NOTES_REF, noteEvent("u10/a"), "2026-01-01T00:00:00Z", false);
+        await insertRaw(t, "agent-notes", NOTES_REF, noteEvent("u2/a"), "2026-01-01T00:00:00Z", false);
+        await insertRaw(t, "agent-notes", "other-container", noteEvent("u1/a"), "2026-01-01T00:00:00Z", false);
+        await insertRaw(t, "webhook", NOTES_REF, noteEvent("u1/a"), "2026-01-01T00:00:00Z", false);
+        await insertRaw(other, "agent-notes", NOTES_REF, noteEvent("u1/a"), "2026-01-01T00:00:00Z", false);
+
+        const removed = await store.deleteUpsertsForPrefix(t, NOTES_REF, "agent-notes", "u1/");
+        const none = await store.deleteUpsertsForPrefix(t, NOTES_REF, "agent-notes", "u%");
+
+        const { rows } = await setupClient.query<{ n: number }>(`SELECT count(*)::int AS n FROM connector_push_inbox WHERE tenant_id = ANY($1);`, [[t, other]]);
+        expect(removed).toBe(2);
+        expect(none).toBe(0); // literal prefix, not a LIKE pattern
+        expect(rows[0]!.n).toBe(6);
+      });
+
+      it("deleteUpsertsForPrefix with a visibility removes only that visibility's pending upserts (member removal drops private, keeps org)", async () => {
+        const t = randomUUID();
+        const ref = `container-${randomUUID()}`;
+        await store.enqueue({ tenantId: t, source: "agent-notes", containerRef: ref, event: noteEvent("u1/priv"), scopes: ["note:_"], visibility: "private" });
+        await store.enqueue({ tenantId: t, source: "agent-notes", containerRef: ref, event: noteEvent("u1/org"), scopes: ["note:_"], visibility: "org" });
+        expect(await store.deleteUpsertsForPrefix(t, ref, "agent-notes", "u1/", "private")).toBe(1);
+        const left = await store.claimDue(t, ref, DEFINITELY_DUE);
+        expect(left.map((r) => r.visibility)).toEqual(["org"]);
+      });
+
+      it("round-trips expires_at through enqueue and claimDue; a row enqueued without it reads back null", async () => {
+        const t = randomUUID();
+        const ref = `container-${randomUUID()}`;
+        await store.enqueue({ tenantId: t, source: "agent-notes", containerRef: ref, event: noteEvent("a/1"), scopes: ["note:_"], expiresAt: "2027-01-01T00:00:00.000Z" });
+        await store.enqueue({ tenantId: t, source: "agent-notes", containerRef: ref, event: noteEvent("a/2"), scopes: ["note:_"] });
+        const rows = await store.claimDue(t, ref, DEFINITELY_DUE);
+        expect(rows.map((r) => r.expiresAt)).toEqual(["2027-01-01T00:00:00.000Z", null]);
       });
 
       it("PushInboxStatusReader reports pending, parked and none from the real table, scoped to its tenant", async () => {

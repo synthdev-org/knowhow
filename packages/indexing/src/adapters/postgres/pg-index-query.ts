@@ -171,6 +171,7 @@ import { gatherHybridCandidates, guardLexicalQueryText } from "../../domain/reci
 import type { LexicalOutcome } from "../../domain/reciprocal-rank-fusion.js";
 import { groupRelatedEntitiesForResult, mapGraphNodeToRelatedEdge } from "../../domain/related-mapping.js";
 import { pgVectorLiteral } from "./embedding-row.js";
+import { VIEWER_FILTER_SQL, viewerFilterSql } from "./viewer-filter.js";
 import type { PgPoolClient, TenantPoolMap } from "./pg-pool.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
 
@@ -465,6 +466,7 @@ const DENSE_CHUNK_ARM_SQL = `    SELECT
       ${FACT_CONTEXT_AND_CONFLICT_COLUMNS_SQL}
     FROM embeddings e
     JOIN chunks c ON c.id = e.source_id AND c.tenant_id = e.tenant_id
+    JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
     JOIN fact_context fc ON fc.subject_type = 'chunk' AND fc.subject_id = c.id AND fc.tenant_id = e.tenant_id
     ${CONFLICT_LATERAL_JOIN}
     WHERE e.tenant_id = $6
@@ -473,7 +475,8 @@ const DENSE_CHUNK_ARM_SQL = `    SELECT
       AND ${SENSITIVITY_FILTER_SQL}
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
       AND ${SUPERSESSION_FILTER_SQL}
-      AND ${STRICT_SCOPE_FILTER_SQL}`;
+      AND ${STRICT_SCOPE_FILTER_SQL}
+      AND ${VIEWER_FILTER_SQL}`;
 
 const DENSE_PROPOSITION_ARM_SQL = `    SELECT
       'proposition'::text AS ref_type,
@@ -484,6 +487,7 @@ const DENSE_PROPOSITION_ARM_SQL = `    SELECT
       ${FACT_CONTEXT_AND_CONFLICT_COLUMNS_SQL}
     FROM embeddings e
     JOIN propositions p ON p.id = e.source_id AND p.tenant_id = e.tenant_id
+    JOIN documents d ON d.id = p.document_id AND d.tenant_id = p.tenant_id
     JOIN fact_context fc ON fc.subject_type = 'proposition' AND fc.subject_id = p.id AND fc.tenant_id = e.tenant_id
     ${CONFLICT_LATERAL_JOIN}
     WHERE e.tenant_id = $6
@@ -492,7 +496,8 @@ const DENSE_PROPOSITION_ARM_SQL = `    SELECT
       AND ${SENSITIVITY_FILTER_SQL}
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
       AND ${SUPERSESSION_FILTER_SQL}
-      AND ${STRICT_SCOPE_FILTER_SQL}`;
+      AND ${STRICT_SCOPE_FILTER_SQL}
+      AND ${VIEWER_FILTER_SQL}`;
 
 const DENSE_SUMMARY_ARM_SQL = `    SELECT
       'summary'::text AS ref_type,
@@ -518,6 +523,8 @@ const DENSE_SUMMARY_ARM_SQL = `    SELECT
       NULL::timestamptz AS conflict_detected_at
     FROM embeddings e
     JOIN summaries s ON s.id = e.source_id AND s.tenant_id = e.tenant_id
+    -- No viewer predicate by design (spec-shared-memory.md finding 10, option (a)): a summary is built only from
+    -- org documents (pg-raptor-store excludes private ones), so it carries no private content to gate.
     WHERE e.tenant_id = $6
       AND e.source_type = 'summary'
       AND 'summary' = ANY($7::text[])
@@ -591,7 +598,7 @@ ${arm}
 // `(ref_type, ref_id)` tiebreak so the ranked list handed to fusion is
 // deterministic; the sensitivity/supersession/temporal filters apply
 // pre-LIMIT, same as the dense arms.
-const LEXICAL_CANDIDATES_SQL = `
+export const LEXICAL_CANDIDATES_SQL = `
   SELECT ref_type, ref_id, content, metadata, base_score,
          scopes, asserted_at, effective_from, effective_until, recurrence,
          epistemic_status, trust_tier, sensitivity, environment, region, components,
@@ -606,6 +613,7 @@ const LEXICAL_CANDIDATES_SQL = `
       ${FACT_CONTEXT_AND_CONFLICT_COLUMNS_SQL}
     FROM chunks c
     CROSS JOIN (SELECT websearch_to_tsquery('english'::regconfig, $1) AS tsq) q
+    JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
     JOIN fact_context fc ON fc.subject_type = 'chunk' AND fc.subject_id = c.id AND fc.tenant_id = c.tenant_id
     ${CONFLICT_LATERAL_JOIN}
     WHERE c.tenant_id = $6
@@ -615,6 +623,7 @@ const LEXICAL_CANDIDATES_SQL = `
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
       AND ${SUPERSESSION_FILTER_SQL}
       AND ${STRICT_SCOPE_FILTER_SQL}
+      AND ${VIEWER_FILTER_SQL}
 
     UNION ALL
 
@@ -627,6 +636,7 @@ const LEXICAL_CANDIDATES_SQL = `
       ${FACT_CONTEXT_AND_CONFLICT_COLUMNS_SQL}
     FROM propositions p
     CROSS JOIN (SELECT websearch_to_tsquery('english'::regconfig, $1) AS tsq) q
+    JOIN documents d ON d.id = p.document_id AND d.tenant_id = p.tenant_id
     JOIN fact_context fc ON fc.subject_type = 'proposition' AND fc.subject_id = p.id AND fc.tenant_id = p.tenant_id
     ${CONFLICT_LATERAL_JOIN}
     WHERE p.tenant_id = $6
@@ -636,6 +646,7 @@ const LEXICAL_CANDIDATES_SQL = `
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
       AND ${SUPERSESSION_FILTER_SQL}
       AND ${STRICT_SCOPE_FILTER_SQL}
+      AND ${VIEWER_FILTER_SQL}
   ) lexical_candidates
   ORDER BY base_score DESC, ref_type ASC, ref_id ASC
   LIMIT $5
@@ -664,12 +675,14 @@ const SELECT_SUMMARY_DETAIL_SQL = `
 // fact_context row is excluded (fail closed). JS twin for single refs:
 // PgIndexQuery.passesHardFilters — SQL here only because LIMIT must push
 // down over tens of thousands of ids.
-const SELECT_SUMMARY_MEMBER_CHUNKS_SQL = `
+export const SELECT_SUMMARY_MEMBER_CHUNKS_SQL = `
   SELECT DISTINCT c.id
   FROM chunks c
+  JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
   JOIN fact_context fc ON fc.subject_type = $7::text AND fc.subject_id = c.id AND fc.tenant_id = c.tenant_id
   WHERE c.tenant_id = $6
     AND c.id = ANY($1::uuid[])
+    AND ${viewerFilterSql("d", "$12")}
     AND ${SENSITIVITY_FILTER_SQL}
     AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
     AND ${SUPERSESSION_FILTER_SQL}
@@ -700,13 +713,13 @@ export const documentSensitivityGateSql = (rankParam: string): string => `
 
 // The MAX deliberately ignores temporal/supersession state (fail closed: a
 // superseded confidential chunk keeps its document confidential-only).
-const SELECT_DOCUMENT_DETAIL_SQL = `
+export const SELECT_DOCUMENT_DETAIL_SQL = `
   SELECT d.id, d.source, d.source_url, d.title, d.content, d.updated_at, d.llm_enrichment
   FROM documents d
-  WHERE d.id = $1 AND d.tenant_id = $2${documentSensitivityGateSql("$3")}
+  WHERE d.id = $1 AND d.tenant_id = $2 AND ${viewerFilterSql("d", "$4")}${documentSensitivityGateSql("$3")}
 `;
 
-const SELECT_CHUNK_DETAIL_SQL = `
+export const SELECT_CHUNK_DETAIL_SQL = `
   SELECT c.id, c.document_id, c.content, c.metadata,
          fc.scopes, fc.asserted_at, fc.effective_from, fc.effective_until, fc.recurrence,
          fc.epistemic_status, fc.trust_tier, fc.sensitivity, fc.environment, fc.region, fc.components,
@@ -717,15 +730,16 @@ const SELECT_CHUNK_DETAIL_SQL = `
            SELECT 1 FROM fact_supersessions fs WHERE fs.tenant_id = fc.tenant_id AND fs.superseded_id = fc.id
          ) AS is_superseded
   FROM chunks c
+  JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
   JOIN fact_context fc ON fc.subject_type = 'chunk' AND fc.subject_id = c.id AND fc.tenant_id = c.tenant_id
   ${CONFLICT_LATERAL_JOIN}
-  WHERE c.id = $1 AND c.tenant_id = $2
+  WHERE c.id = $1 AND c.tenant_id = $2 AND ${viewerFilterSql("d", "$3")}
 `;
 
 // Layer 2, this stage: real query replacing the previous hardcoded `return
 // null` — same hard-filter pattern (sensitivity/temporal, applied in JS
 // below) as the chunk/document arms above.
-const SELECT_PROPOSITION_DETAIL_SQL = `
+export const SELECT_PROPOSITION_DETAIL_SQL = `
   SELECT p.id, p.chunk_id, p.document_id, p.content,
          fc.scopes, fc.asserted_at, fc.effective_from, fc.effective_until, fc.recurrence,
          fc.epistemic_status, fc.trust_tier, fc.sensitivity, fc.environment, fc.region, fc.components,
@@ -736,9 +750,10 @@ const SELECT_PROPOSITION_DETAIL_SQL = `
            SELECT 1 FROM fact_supersessions fs WHERE fs.tenant_id = fc.tenant_id AND fs.superseded_id = fc.id
          ) AS is_superseded
   FROM propositions p
+  JOIN documents d ON d.id = p.document_id AND d.tenant_id = p.tenant_id
   JOIN fact_context fc ON fc.subject_type = 'proposition' AND fc.subject_id = p.id AND fc.tenant_id = p.tenant_id
   ${CONFLICT_LATERAL_JOIN}
-  WHERE p.id = $1 AND p.tenant_id = $2
+  WHERE p.id = $1 AND p.tenant_id = $2 AND ${viewerFilterSql("d", "$3")}
 `;
 
 // -----------------------------------------------------------------------
@@ -817,9 +832,16 @@ const NEIGHBORS_DEPTH1_SQL = `
 // on that DTO — spec-search.md's shape) — applied here against the link's
 // own `fact_context`, same narrow-only rule as every other hard filter in
 // this file.
-const RELATED_ENTITIES_FOR_SQL = `
+export const RELATED_ENTITIES_FOR_SQL = `
+  -- A guessed private chunk/proposition ref drops out of refs here, so it yields no entity (spec-shared-memory.md
+  -- finding 1). The inner join also drops a ref whose document cannot be resolved (fail closed).
   WITH refs AS (
-    SELECT * FROM unnest($2::uuid[], $3::text[]) AS t(ref_id, ref_type)
+    SELECT t.ref_id, t.ref_type
+    FROM unnest($2::uuid[], $3::text[]) AS t(ref_id, ref_type)
+    LEFT JOIN chunks rc ON t.ref_type = 'chunk' AND rc.id = t.ref_id AND rc.tenant_id = $1
+    LEFT JOIN propositions rp ON t.ref_type = 'proposition' AND rp.id = t.ref_id AND rp.tenant_id = $1
+    JOIN documents d ON d.tenant_id = $1 AND d.id = CASE t.ref_type WHEN 'chunk' THEN rc.document_id ELSE rp.document_id END
+    WHERE ${viewerFilterSql("d", "$5")}
   )
   SELECT r.ref_id::text AS ref_id, e.id AS entity_id, e.name AS entity_name, e.type AS entity_type, l.rel
   FROM refs r
@@ -893,12 +915,13 @@ const RELATED_ENTITIES_FOR_SQL = `
 //     this stage — this is a query-only change against the existing schema).
 // -----------------------------------------------------------------------
 
-const LIST_DOCUMENTS_SQL = `
+export const LIST_DOCUMENTS_SQL = `
   SELECT d.id, d.title, d.source, d.updated_at
   FROM documents d
   WHERE d.tenant_id = $1
     AND ($2::timestamptz IS NULL OR d.updated_at >= $2)
-    AND ($3::uuid IS NULL OR d.id > $3)${documentSensitivityGateSql("$5")}
+    AND ($3::uuid IS NULL OR d.id > $3)
+    AND ${viewerFilterSql("d", "$6")}${documentSensitivityGateSql("$5")}
   ORDER BY d.id ASC
   LIMIT $4
 `;
@@ -1315,6 +1338,7 @@ export class PgIndexQuery implements IndexQuery {
         // $12 — plan-rag-gaps-2026-12.md Phase 2: the strict-scope tag set (bound `text[]`), NULL when not strict.
         // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- strict mode is rejected upstream unless `scopes` is non-empty (INV-S11).
         req.scopeMode === "strict" ? [...req.scopes!] : null,
+        req.viewer,
       ];
 
       const dense = async (): Promise<CandidateHit[]> => {
@@ -1431,6 +1455,7 @@ export class PgIndexQuery implements IndexQuery {
           req.ref.id,
           req.tenantId,
           sensitivityRank(req.accessLevel),
+          req.viewer,
         ]);
         if (rows.length === 0) {
           return null;
@@ -1454,7 +1479,7 @@ export class PgIndexQuery implements IndexQuery {
       }
 
       if (req.ref.type === "chunk") {
-        const { rows } = await client.query<ChunkDetailRow>(SELECT_CHUNK_DETAIL_SQL, [req.ref.id, req.tenantId]);
+        const { rows } = await client.query<ChunkDetailRow>(SELECT_CHUNK_DETAIL_SQL, [req.ref.id, req.tenantId, req.viewer]);
         if (rows.length === 0) {
           return null;
         }
@@ -1484,6 +1509,7 @@ export class PgIndexQuery implements IndexQuery {
       const { rows } = await client.query<PropositionDetailRow>(SELECT_PROPOSITION_DETAIL_SQL, [
         req.ref.id,
         req.tenantId,
+        req.viewer,
       ]);
       if (rows.length === 0) {
         return null;
@@ -1536,6 +1562,7 @@ export class PgIndexQuery implements IndexQuery {
           this.recurringWindowsEnabled,
           false,
           monthDayOrdinal(asOf),
+          req.viewer,
         ]);
         memberRefs = members.rows.map((member) => ({ type: "chunk", id: member.id }));
       }
@@ -1673,6 +1700,7 @@ export class PgIndexQuery implements IndexQuery {
         req.refs.map((ref) => ref.id),
         req.refs.map((ref) => ref.type),
         sensitivityRank(req.accessLevel),
+        req.viewer,
       ]);
 
       return groupRelatedEntitiesForResult(
@@ -1700,6 +1728,7 @@ export class PgIndexQuery implements IndexQuery {
         afterID,
         req.limit + 1,
         sensitivityRank(req.accessLevel),
+        req.viewer,
       ]);
 
       return paginateRows(rows, req.limit, (row) => ({

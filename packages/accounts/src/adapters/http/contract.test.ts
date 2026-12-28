@@ -271,7 +271,7 @@ describe("issueApiKeyRequestSchema", () => {
   });
 
   it("member self-issue routes (agent keys) never carry a defaultScopes field", () => {
-    expect(issueAgentKeyRequestSchema.parse({ displayName: "x", defaultScopes: ["project:a"] })).toEqual({ displayName: "x" });
+    expect(issueAgentKeyRequestSchema.parse({ displayName: "x", defaultScopes: ["project:a"] })).toEqual({ displayName: "x", memoryWrite: false });
   });
 
   it("parses valid input with the expected shape", () => {
@@ -530,7 +530,13 @@ describe("addProjectSourceRequestSchema config size cap", () => {
 describe("issueAgentKeyRequestSchema", () => {
   it("accepts an empty body and an optional display name, and drops unknown fields", () => {
     expect(issueAgentKeyRequestSchema.safeParse({}).success).toBe(true);
-    expect(issueAgentKeyRequestSchema.parse({ displayName: "Ada", userId: "x" })).toEqual({ displayName: "Ada" });
+    expect(issueAgentKeyRequestSchema.parse({ displayName: "Ada", userId: "x" })).toEqual({ displayName: "Ada", memoryWrite: false });
+  });
+
+  it("defaults memoryWrite to false, honours true, rejects non-boolean", () => {
+    expect(issueAgentKeyRequestSchema.parse({}).memoryWrite).toBe(false);
+    expect(issueAgentKeyRequestSchema.parse({ memoryWrite: true }).memoryWrite).toBe(true);
+    expect(issueAgentKeyRequestSchema.safeParse({ memoryWrite: "yes" }).success).toBe(false);
   });
 
   it("rejects a non-string or oversized display name", () => {

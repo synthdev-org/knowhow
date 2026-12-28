@@ -179,7 +179,19 @@ describe("PgDocumentStore.writeDocument", () => {
       null,
       true,
       false,
+      "org",
+      null,
+      null,
+      null,
+      null,
     ]);
+    for (const col of ["visibility", "owner_subject"]) {
+      expect(upsert?.sql).toMatch(new RegExp(`DO UPDATE SET[\\s\\S]*${col} = EXCLUDED\\.${col}`));
+    }
+    // The stamp is overwritten, except that an org rewrite with no stamp keeps the stored one (review F1).
+    for (const col of ["shared_by", "shared_at"]) {
+      expect(upsert?.sql).toMatch(new RegExp(`${col} = CASE WHEN EXCLUDED\\.visibility = 'org' AND documents\\.visibility = 'org' AND EXCLUDED\\.${col} IS NULL THEN documents\\.${col} ELSE EXCLUDED\\.${col} END`));
+    }
   });
 
   it("binds the ingest fingerprint as the 8th upsert parameter, and NULL when the write carries none", async () => {
@@ -190,7 +202,7 @@ describe("PgDocumentStore.writeDocument", () => {
     await store.writeDocument(TENANT_ID, BASE_DOC);
 
     const upserts = calls.filter((c) => /INSERT INTO documents/i.test(c.sql));
-    expect(upserts[0]?.params).toHaveLength(11);
+    expect(upserts[0]?.params).toHaveLength(16);
     expect(upserts[0]?.params?.[7]).toBe("fp-1");
     expect(upserts[1]?.params?.[7]).toBeNull();
     // Cleared on EVERY write, so a fingerprint-less rewrite never leaves a stale stamp.
@@ -422,7 +434,7 @@ describe("PgDocumentStore.listDocumentRefs / getStoredDocument", () => {
     const client: PgPoolClient = {
       query: async () => ({
         rows: [
-          { content: "c", title: "t", source_url: "https://x", metadata: { format: "markdown" } },
+          { content: "c", title: "t", source_url: "https://x", metadata: { format: "markdown" }, shared_by: "user:a", shared_at: "2026-12-27T10:00:00.000Z" },
         ] as never[],
       }),
       release: () => {},
@@ -437,6 +449,8 @@ describe("PgDocumentStore.listDocumentRefs / getStoredDocument", () => {
       title: "t",
       sourceUrl: "https://x",
       metadata: { format: "markdown" },
+      sharedBy: "user:a",
+      sharedAt: "2026-12-27T10:00:00.000Z",
     });
   });
 });
@@ -928,6 +942,8 @@ describe("PgDocumentStore.getDedupState", () => {
       "Title",
       null,
       JSON.stringify(INCOMING.metadata),
+      "org",
+      null,
     ]);
   });
 

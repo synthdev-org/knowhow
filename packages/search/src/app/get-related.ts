@@ -47,6 +47,7 @@ export class GetRelated {
           // direct-entity-ref sensitivity bypass this plan's Security review
           // names.
           accessLevel: queryContext.accessLevel,
+          viewer: queryContext.viewer ?? null,
         }),
       );
     } catch (cause) {
@@ -73,6 +74,7 @@ export class GetRelated {
           depth,
           relFilter,
           accessLevel: queryContext.accessLevel,
+          viewer: queryContext.viewer ?? null,
           asOf: queryContext.asOf,
           includeSuperseded: queryContext.includeSuperseded,
           // GetRelated never infers either (see get-ref.ts's identical

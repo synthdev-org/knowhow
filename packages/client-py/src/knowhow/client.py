@@ -11,7 +11,7 @@ from ._flow import Flow, Req, Resp, clean
 from .config import Config
 from .errors import KnowhowResponseShapeError, KnowhowTransportError
 from .models import (
-    FetchResponse, Json, NoteAccepted, NoteState, NotesPage, ProjectsResource, RelatedResponse, SearchResponse,
+    FetchResponse, ForgetAllAccepted, Json, NoteAccepted, NoteState, NotesPage, ProjectsResource, RelatedResponse, SearchResponse,
 )
 
 
@@ -85,16 +85,24 @@ class _Base:
                          "commit": commit, "disputes": disputes})
         d = yield from self._notes().call("PUT", key, body=payload, ok=202)
         return NoteAccepted(_flow.req_str(d, "status", "note"), str(d.get("key", key)), d.get("expected_searchable_within_s"),
-                            d.get("visibility_floor"), d.get("next", []))
+                            d.get("visibility_floor"), d.get("next", []), d.get("visibility"))
 
     def _f_forget(self, key: str) -> Flow:
         d = yield from self._notes().call("DELETE", key, ok=202)
         return NoteAccepted(_flow.req_str(d, "status", "note"), str(d.get("key", key)))
 
+    def _f_forget_all(self) -> Flow:
+        d = yield from self._notes().call("DELETE", query={"confirm": "true"}, ok=202)
+        requested, dropped = d.get("requested"), d.get("pending_dropped")
+        if not isinstance(requested, int) or not isinstance(dropped, int):
+            raise KnowhowResponseShapeError("forget-all: missing requested/pending_dropped")
+        return ForgetAllAccepted(_flow.req_str(d, "status", "forget-all"), requested, dropped,
+                                 d.get("remaining") is True, d.get("retry_after_s"))
+
     def _f_note(self, key: str) -> Flow:
         d = yield from self._notes().call("GET", key)
         return NoteState(str(d.get("key", key)), _flow.req_str(d, "state", "note"), d.get("title"), d.get("updated_at"),
-                         d.get("reason"))
+                         d.get("reason"), d.get("visibility"))
 
     def _f_list(self, scope: str, limit: int | None, cursor: str | None) -> Flow:
         q = {k: str(v) for k, v in (("scope", scope), ("limit", limit), ("cursor", cursor)) if v is not None}
@@ -191,6 +199,10 @@ class Client(_Base):
     def forget(self, key: str) -> NoteAccepted:
         return self._run(self._f_forget(key))  # type: ignore[no-any-return]
 
+    def forget_all(self) -> ForgetAllAccepted:
+        """Forget every note you own (never anyone else's). Accepted, not yet gone; repeat while `remaining`."""
+        return self._run(self._f_forget_all())  # type: ignore[no-any-return]
+
     def get_note(self, key: str) -> NoteState:
         return self._run(self._f_note(key))  # type: ignore[no-any-return]
 
@@ -278,6 +290,9 @@ class AsyncClient(_Base):
 
     async def forget(self, key: str) -> NoteAccepted:
         return await self._run(self._f_forget(key))  # type: ignore[no-any-return]
+
+    async def forget_all(self) -> ForgetAllAccepted:
+        return await self._run(self._f_forget_all())  # type: ignore[no-any-return]
 
     async def get_note(self, key: str) -> NoteState:
         return await self._run(self._f_note(key))  # type: ignore[no-any-return]

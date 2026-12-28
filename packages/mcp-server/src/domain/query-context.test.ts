@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildQueryContext } from "./query-context.js";
+import { buildObservedQueryContext, buildQueryContext } from "./query-context.js";
 
 describe("buildQueryContext", () => {
   it("sources tenantId and accessLevel from the resolved identity, never from wire input", () => {
@@ -157,5 +157,39 @@ describe("buildQueryContext — components (Decision D2, wire REJECT-on-invalid)
     expect(result.tenantId).toBe("real");
     expect(result.accessLevel).toBe("public");
     expect(result.components).toEqual(["billing"]);
+  });
+});
+
+describe("buildQueryContext — viewer (spec-shared-memory.md finding 10)", () => {
+  const base = { tenantId: "t", accessLevel: "public" as const };
+
+  it.each(["viewer", "owner", "visibility"] as const)("rejects wire %s with INVALID_ARGUMENT", (key) => {
+    for (const value of ["user:x", null, 1, {}]) {
+      expect(() => buildQueryContext(base, { [key]: value } as never)).toThrow(expect.objectContaining({ code: "INVALID_ARGUMENT" }));
+    }
+  });
+
+  it("sets viewer from the principal's memberId only", () => {
+    expect(buildQueryContext({ ...base, memberId: "m1" }, undefined).viewer).toBe("user:m1");
+  });
+
+  it("gives a null viewer when there is no memberId", () => {
+    expect(buildQueryContext(base, undefined).viewer).toBeNull();
+  });
+
+  it("counts a rejected wire viewer and a read's viewer kind, without leaking identity", () => {
+    const calls: unknown[][] = [];
+    const hooks = {
+      onViewerMissing: (...a: unknown[]) => calls.push(["missing", ...a]),
+      onVisibilityRead: (...a: unknown[]) => calls.push(["read", ...a]),
+    };
+    expect(() => buildObservedQueryContext("fetch", { ...base, memberId: "m1" }, { viewer: "user:other" }, false, hooks)).toThrow();
+    buildObservedQueryContext("search", { ...base, memberId: "m1" }, undefined, true, hooks);
+    buildObservedQueryContext("related", base, undefined, false, hooks);
+    expect(calls).toEqual([
+      ["missing", "fetch", "wire_viewer_rejected"],
+      ["read", "search", "member"],
+      ["read", "related", "none"],
+    ]);
   });
 });

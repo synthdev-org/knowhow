@@ -158,6 +158,8 @@ export interface RunConfluenceExportDeps {
    *  exactly once per `execute()` call, with the SAME
    *  `RunConfluenceExportOutcome` the call resolves to. */
   onRunOutcome?(outcome: RunConfluenceExportOutcome): void;
+  /** `memory_visibility_reads_total{surface="export",viewer_kind="none"}`, once per run; the export carries no viewer. */
+  onVisibilityRead?(surface: "export"): void;
 }
 
 interface NodeOutcome {
@@ -198,6 +200,8 @@ export class RunConfluenceExport {
         throw new TenantConfigNotFoundError(tenantId);
       }
 
+      // No `viewer` key: the export is a no-viewer caller and sees org rows only (spec-shared-memory.md finding 5).
+      this.deps.onVisibilityRead?.("export");
       const queryContext: QueryContext = {
         tenantId,
         accessLevel: tenantConfig.accessLevel,

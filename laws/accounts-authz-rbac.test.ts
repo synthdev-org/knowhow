@@ -14,6 +14,10 @@
 //  - AgentKey (spec-agent-notes.md D13): ListAgentKeys returns every key of the tenant to an admin and exactly the
 //    actor's own keys to a member; RevokeAgentKey lets a member revoke only their own keys (another's, or an unknown
 //    id, is ForbiddenError and nothing changes) and an admin any key (an unknown id is an idempotent no-op).
+//  - AgentNote (spec-shared-memory.md D6): DeleteAgentNoteByRef pushes exactly one delete for `<authorUuid>/<key>` for
+//    an admin and is ForbiddenError for a member, with nothing pushed.
+//  - MemoryCosting (plan-agent-memory.md Phase 4): UpdateMemoryCosting reaches the settings port exactly once for an
+//    admin and is ForbiddenError for a member with the port untouched.
 // Limit: clock steps are even and the TTL odd, so "now == expiresAt" (valid in code) is never probed.
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
@@ -27,6 +31,8 @@ import { RequestPasswordReset } from "../packages/accounts/src/app/request-passw
 import { ResetPassword } from "../packages/accounts/src/app/reset-password.ts";
 import { ResolveSession } from "../packages/accounts/src/app/resolve-session.ts";
 import { RevokeInvitation } from "../packages/accounts/src/app/revoke-invitation.ts";
+import { DeleteAgentNoteByRef } from "../packages/accounts/src/app/delete-agent-note-by-ref.ts";
+import { UpdateMemoryCosting } from "../packages/accounts/src/app/update-memory-costing.ts";
 import { ListAgentKeys } from "../packages/accounts/src/app/list-agent-keys.ts";
 import { RevokeAgentKey } from "../packages/accounts/src/app/revoke-agent-key.ts";
 import { EmailAlreadyInUseError, ForbiddenError, LastAdminError, ValidationError } from "../packages/accounts/src/domain/errors.ts";
@@ -126,6 +132,11 @@ class AccountsAuthzRbacLaw extends Law {
   agentKeyLister = {
     list: async ({ userId }: { tenantId: string; userId?: string }) =>
       this.keys.filter((k) => userId === undefined || k.userId === userId).map((k) => ({ id: k.id, tenantId: TENANT, userId: k.userId, displayName: k.userId, status: k.revoked ? "revoked" : "active", createdAt: "", expiresAt: "", lastUsedAt: null })),
+  };
+  costingWrites = 0;
+  memoryCostingAdmin = {
+    get: async () => ({}) as never,
+    set: async () => { this.costingWrites++; return {} as never; },
   };
   agentKeyRevoker = {
     revoke: async ({ keyId }: { tenantId: string; keyId: string }) => {
@@ -330,6 +341,19 @@ class AccountsAuthzRbacLaw extends Law {
         if (expected === "ForbiddenError" && after !== before) this.violations.push(`revokeAgentKey(${keyId}) forbidden but state changed`);
         if (expected === "ok" && key && !key.revoked) this.violations.push(`revokeAgentKey(${keyId}) ok but key still active`);
         if (expected === "ForbiddenError" && this.keys.some((x) => x.revoked !== JSON.parse(before).find((y: { id: string }) => y.id === x.id).revoked)) this.violations.push("forbidden revoke changed another key");
+      }),
+      action("updateMemoryCosting", actor, async ({ a }) => {
+        const idx = a % this.m.length;
+        const res = await this.resolve(this.m[idx].token);
+        if (!res.ok) return;
+        const before = this.costingWrites;
+        let got = "ok";
+        try {
+          await new UpdateMemoryCosting({ memoryCostingAdmin: this.memoryCostingAdmin, expiryEnabled: true, auditLog: () => {} }).execute({ actingRole: res.role, actingUserId: `u${idx}`, tenantId: TENANT, patch: { observationsEnabled: true } });
+        } catch (e) { got = (e as Error).name; }
+        const expected = res.role === "admin" ? "ok" : "ForbiddenError";
+        if (got !== expected) this.violations.push(`updateMemoryCosting as ${res.role}: expected ${expected}, got ${got}`);
+        if (this.costingWrites !== before + (expected === "ok" ? 1 : 0)) this.violations.push(`updateMemoryCosting as ${res.role}: wrong number of port writes`);
       }),
       action("advance", { ms: Gen.int(0, 1500) }, ({ ms }) => { this.now += ms * 2; }),
     ];

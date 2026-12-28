@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
+import type { ForgetAllNotes } from "../../app/forget-all-notes.js";
 import type { ForgetNote } from "../../app/forget-note.js";
 import type { GetNote } from "../../app/get-note.js";
 import type { ListNotes } from "../../app/list-notes.js";
@@ -17,7 +18,7 @@ import type { NoteError } from "../../domain/types.js";
 import type { NotesAuthenticator } from "../identity/agent-key-authenticator.js";
 import { clientIpFrom } from "./client-ip.js";
 import type { FailureLimiter } from "./failure-limiter.js";
-import { noopNotesMetrics, type NotesMetrics, type RejectedReason } from "./notes-metrics.js";
+import { noopNotesMetrics, type NotesMetrics, type RejectedReason } from "../../domain/notes-metrics.js";
 
 export const NOTES_PATH_PREFIX = "/v1/notes";
 /** R3: request body at most 64 KiB. */
@@ -29,6 +30,8 @@ export interface NotesServerDeps {
   authenticator: NotesAuthenticator;
   remember: Pick<RememberNote, "execute">;
   forget: Pick<ForgetNote, "execute">;
+  /** `DELETE /v1/notes?confirm=true`: bulk-forget the caller's own notes (spec-shared-memory.md Phase 3, D12). */
+  forgetAll: Pick<ForgetAllNotes, "execute">;
   getNote: Pick<GetNote, "execute">;
   listNotes: Pick<ListNotes, "execute">;
   /** Per credential (R18). */
@@ -125,6 +128,12 @@ export function failureFromNoteError(error: NoteError, key?: string): Failure {
       };
     case "inbox_backlog":
       return { status: 429, code: "inbox_backlog", message: "too many notes are waiting to be indexed; retry shortly", retryAfterS: error.retryAfterS, reason: "inbox_backlog" };
+    case "confirm_required":
+      return { status: 422, code: "validation", message: "confirm must be true", field: "confirm", reason: "validation" };
+    case "not_found":
+      return { status: 404, code: "not_found", message: "no such note", reason: "not_found" };
+    case "pending":
+      return { status: 503, code: "pending", message: "the note is still being indexed; retry shortly", retryAfterS: error.retryAfterS, reason: "pending" };
     case "unavailable":
       return {
         status: 503,
@@ -136,6 +145,15 @@ export function failureFromNoteError(error: NoteError, key?: string): Failure {
         reason: "unavailable",
       };
   }
+}
+
+/** The metric side of a failed use case (shared by the HTTP edge and the MCP memory adapter). */
+export function recordNoteError(metrics: NotesMetrics, error: NoteError): void {
+  metrics.rejected(failureFromNoteError(error).reason);
+  if (error.kind === "possible_secret") metrics.secretRejected();
+  else if (error.kind === "limit_reached") metrics.limitReached(error.code === "note_limit_reached" ? "tenant" : "author");
+  else if (error.kind === "inbox_backlog") metrics.inboxBacklog();
+  else if (error.kind === "unavailable") metrics.pushError();
 }
 
 async function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
@@ -169,6 +187,13 @@ function parseStrictJson(raw: Buffer): unknown {
   }
 }
 
+/** Splits the optional per-note `ttl_days` off a remember body; the value is validated by RememberNote (integer 1..MAX_TTL_DAYS). */
+function splitTtl(raw: unknown): { payload: unknown; ttlDays?: unknown } {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw) || !("ttl_days" in raw)) return { payload: raw };
+  const { ttl_days: ttlDays, ...payload } = raw as Record<string, unknown>;
+  return { payload, ttlDays };
+}
+
 function requireJsonContentType(req: IncomingMessage): void {
   const header = req.headers["content-type"];
   const [type, ...params] = (typeof header === "string" ? header : "").split(";").map((p) => p.trim().toLowerCase());
@@ -180,13 +205,15 @@ function requireJsonContentType(req: IncomingMessage): void {
 
 type Route =
   | { kind: "list" }
+  | { kind: "forget_all" }
   | { kind: "note"; key: string }
   | { kind: "health" }
   | { kind: "unknown" };
 
-function route(pathname: string): Route {
+// The collection path is the GET-only list route; only a DELETE on it is the bulk-forget route kind.
+function route(pathname: string, method: string): Route {
   if (pathname === "/health") return { kind: "health" };
-  if (pathname === NOTES_PATH_PREFIX) return { kind: "list" };
+  if (pathname === NOTES_PATH_PREFIX) return method === "DELETE" ? { kind: "forget_all" } : { kind: "list" };
   if (pathname.startsWith(`${NOTES_PATH_PREFIX}/`)) {
     try {
       return { kind: "note", key: decodeURIComponent(pathname.slice(NOTES_PATH_PREFIX.length + 1)) };
@@ -264,23 +291,14 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
       return;
     }
     const f = failureFromNoteError(result.error, key);
-    recordNoteError(result.error);
+    recordNoteError(metrics, result.error);
     sendFailure(res, f);
   };
-
-  function recordNoteError(error: NoteError): void {
-    const f = failureFromNoteError(error);
-    metrics.rejected(f.reason);
-    if (error.kind === "possible_secret") metrics.secretRejected();
-    else if (error.kind === "limit_reached") metrics.limitReached(error.code === "note_limit_reached" ? "tenant" : "author");
-    else if (error.kind === "inbox_backlog") metrics.inboxBacklog();
-    else if (error.kind === "unavailable") metrics.pushError();
-  }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://internal");
     const method = req.method ?? "GET";
-    const r = route(url.pathname);
+    const r = route(url.pathname, method);
 
     if (r.kind === "health") {
       sendJson(res, 200, { status: "ok" });
@@ -290,7 +308,7 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
       sendJson(res, 404, { error_code: "not_found", message: "unknown route", retryable: false, suggested_next: [] });
       return;
     }
-    const allowed = r.kind === "list" ? ["GET"] : ["GET", "PUT", "DELETE"];
+    const allowed = r.kind === "list" ? ["GET"] : r.kind === "forget_all" ? ["DELETE"] : ["GET", "PUT", "DELETE"];
     if (!allowed.includes(method)) {
       metrics.rejected("method_not_allowed");
       sendJson(res, 405, { error_code: "method_not_allowed", message: `use ${allowed.join(", ")}`, retryable: false, suggested_next: [] }, { allow: allowed.join(", ") });
@@ -303,6 +321,25 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
     metrics.tenantSeen(caller.tenantId);
     const scopeIds = { tenantId: caller.tenantId, authorUuid: caller.authorUuid };
 
+    if (r.kind === "forget_all") {
+      // Only the literal `confirm=true` confirms; anything else touches nothing (400 before the use case runs).
+      const confirm = url.searchParams.get("confirm") === "true";
+      if (!confirm) {
+        metrics.forgetAll("denied", "user");
+        logger.warn("agent_notes.forget_all_denied", { tenantId: caller.tenantId, author: caller.authorUuid, reason: "confirm_required", via: "http" });
+        throw new HttpFailure({ status: 400, code: "confirm_required", message: "pass ?confirm=true to forget all your notes", field: "confirm", reason: "validation" });
+      }
+      respondResult(res, await deps.forgetAll.execute({ ...scopeIds, confirm, via: "http" }), undefined, (v) =>
+        sendJson(res, 202, {
+          status: v.status,
+          requested: v.requested,
+          pending_dropped: v.pendingDropped,
+          ...(v.remaining && { remaining: true, retry_after_s: v.retryAfterS }),
+          suggested_next: v.remaining ? ["repeat the identical command to finish"] : ["knowhow-axi notes"],
+        }),
+      );
+      return;
+    }
     if (r.kind === "list") {
       const q = parseListQuery(url);
       respondResult(res, await deps.listNotes.execute({ ...scopeIds, ...q }), undefined, (l) =>
@@ -311,7 +348,7 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
           count_mine: l.countMine,
           cap_tenant: l.capTenant,
           cap_author: l.capAuthor,
-          items: l.items.map((i) => ({ id: i.id, key: i.key, title: i.title, author: i.author, updated_at: i.updatedAt })),
+          items: l.items.map((i) => ({ id: i.id, key: i.key, title: i.title, author: i.author, updated_at: i.updatedAt, visibility: i.visibility })),
           has_more: l.hasMore,
           ...(l.cursor !== undefined && { cursor: l.cursor }),
           visibility_floor: l.visibilityFloor,
@@ -327,7 +364,7 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
         sendJson(res, 200, {
           key,
           state: s.state,
-          ...(s.state === "indexed" && { title: s.title, updated_at: s.updatedAt }),
+          ...(s.state === "indexed" && { title: s.title, updated_at: s.updatedAt, visibility: s.visibility }),
           ...(s.state === "parked" && s.reason !== undefined && { reason: s.reason }),
         }),
       );
@@ -335,7 +372,7 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
     }
     if (method === "DELETE") {
       respondResult(res, await deps.forget.execute({ ...scopeIds, key }), key, (v) => {
-        metrics.forgotten();
+        metrics.forgotten(v.visibility);
         sendJson(res, 202, { status: v.status, key: v.key });
       });
       return;
@@ -343,15 +380,18 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
 
     // PUT
     requireJsonContentType(req);
-    const payload = parseStrictJson(await readBody(req, maxBodyBytes));
-    respondResult(res, await deps.remember.execute({ ...scopeIds, authorDisplayName: caller.displayName, key, payload }), key, (v) => {
-      metrics.accepted();
+    const raw = parseStrictJson(await readBody(req, maxBodyBytes));
+    // Per-note lifetime (review F4): `ttl_days` is metadata, not a note field, so it is split off before the strict field grammar.
+    const { payload, ttlDays } = splitTtl(raw);
+    respondResult(res, await deps.remember.execute({ ...scopeIds, authorDisplayName: caller.displayName, key, payload, ...(ttlDays !== undefined && { ttlDays: ttlDays as number }) }), key, (v) => {
+      metrics.accepted(v.visibility);
       const p = (payload ?? {}) as { disputes?: unknown; paths?: unknown };
       if (Array.isArray(p.disputes) && p.disputes.length > 0) metrics.disputesWritten();
       if (Array.isArray(p.paths) && p.paths.length > 0) metrics.anchoredWritten();
       sendJson(res, 202, {
         status: v.status,
         key: v.key,
+        visibility: v.visibility,
         expected_searchable_within_s: EXPECTED_SEARCHABLE_WITHIN_S,
         visibility_floor: "internal",
         // nosemgrep: javascript.express.security.injection.raw-html-format.raw-html-format

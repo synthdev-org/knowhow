@@ -100,6 +100,12 @@ class LastAdminLaw extends Law {
     return !!u && u.role === "admin" && u.status === "active" && this.users.filter((x) => x.role === "admin" && x.status === "active").length === 1;
   }
 
+  // Real rule (writeAdminStanding): a role/status write revokes the user's pending invitations unless they were and stay an active admin.
+  private revokeSentUnlessStillAdmin(u: MUser, stillAdmin: boolean): void {
+    if (stillAdmin) return;
+    for (const i of this.invs) if (i.sender === u && i.state === "pending") i.state = "revoked";
+  }
+
   private async attempt(label: string, expected: string, run: () => Promise<unknown>): Promise<boolean> {
     let got = "ok";
     try {
@@ -128,7 +134,10 @@ class LastAdminLaw extends Law {
         const ok = await this.attempt(`changeRole(${by.role} -> ${tu?.role}/${tu?.status} => ${newRole})`, expected, () =>
           this.changeRole.execute({ actingRole: by.role, tenantId: this.tenantId, targetUserId: id, newRole }),
         );
-        if (ok && tu) tu.role = newRole;
+        if (ok && tu) {
+          this.revokeSentUnlessStillAdmin(tu, tu.role === "admin" && tu.status === "active" && newRole === "admin");
+          tu.role = newRole;
+        }
       }),
       action("removeMember", { ...actor, ...target }, async ({ actor: a, target: t }) => {
         const by = pickActor(a);
@@ -138,7 +147,10 @@ class LastAdminLaw extends Law {
         const ok = await this.attempt(`removeMember(${by.role} -> ${tu?.role}/${tu?.status})`, expected, () =>
           this.removeMember.execute({ actingRole: by.role, tenantId: this.tenantId, targetUserId: id }),
         );
-        if (ok && tu) tu.status = "suspended";
+        if (ok && tu) {
+          this.revokeSentUnlessStillAdmin(tu, false);
+          tu.status = "suspended";
+        }
       }),
       action("invite", { ...actor, email: Gen.int(0, 3), role: Gen.choice(ROLES) }, async ({ actor: a, email, role }) => {
         const by = pickActor(a);

@@ -1,6 +1,6 @@
 # Shared Memory — Technical PRD
 
-**Status: proposed (2026-12-25), not decided.** Nothing here is built. It amends `spec-agent-notes.md`,
+**Status: proposed (2026-12-25), not decided.** Phase 1 (visibility core) is built behind `AGENT_NOTES_PRIVATE_ENABLED` (default off); nothing else here is built. It amends `spec-agent-notes.md`,
 which is built but switched off (`AGENT_NOTES_ENABLED`, default false, enabled on no instance), so no
 live data has to change. Open questions at the end need owner answers before any phase starts.
 
@@ -162,21 +162,23 @@ write capability in D5, and the CLI stays for scripts.
   the query planner and counts correct. RLS (R7) is the backstop that makes a missing predicate a
   failed test instead of a leak.
 - D5. **Write over MCP uses a capability on the member credential, not a new endpoint.** The
-  write tools are registered only for a credential that carries `memory_write`, set at issue time
-  and visible on the key screen. This keeps one credential for read and write. It relaxes
-  agent-notes' two-way credential isolation (a notes key rejected on `/mcp`), which existed so a
-  write-only key could not read the knowledge base; with one credential the least-privilege split
-  becomes a capability choice (OQ2).
+  memory tools are registered on `/mcp` when `AGENT_NOTES_MCP_WRITE_ENABLED` is on and the caller
+  presents a member credential; the `memory_write` capability, set at issue time and visible on the
+  key screen, is checked in the handler (a read-only key must get a structured `isError`, so the tool
+  must exist for it; amended 2026-12-27, Phase 2 decision 1). This keeps one credential for read and
+  write. It relaxes agent-notes' two-way credential isolation (a notes key rejected on `/mcp`), which
+  existed so a write-only key could not read the knowledge base; with one credential the
+  least-privilege split becomes a capability choice (OQ2).
 - D6. **Admins can delete, not read.** A private note's body is invisible to every other person,
   including a tenant admin, through every product surface. Operators with database access are
   outside the product's guarantee, and the tenant guide states that.
 - D7. **Demotion is a normal edit.** `unshare` flips the same field; the next query excludes the
   note. No cached copy exists to recall, because results are not cached across viewers (checked in
   Phase 0, R8).
-- D8. **Improvement is derived, never destructive.** A later job (Phase 4) may write an
-  *observation* note that merges several notes on one subject, with `derived_from` refs to its
-  sources. Sources are kept as written. An observation's visibility is the narrowest of its
-  sources, so private notes never leak into a shared observation. This follows agent-notes D17
+- D8. **Improvement is derived, never destructive.** A later job (plan Phase 5) may write a
+  *belief document* (**amended 2026-12-27, P5-1**: not a note; see "Phase 5 decisions") that merges several notes on one subject, with `derived_from` refs to its
+  sources. Sources are kept as written. A belief's visibility is the narrowest of its
+  sources, so private notes never leak into a shared belief. This follows agent-notes D17
   (no irreversible merges) and uses the supersession and fact-context fields search already ranks.
 - D9. **MCP is where agents are.** Reverses agent-notes OQ15's default (see "Why MCP").
 
@@ -201,7 +203,7 @@ rules: validation, quotas and the tripwire stay in `agent-notes`.
 | Data | Owner | Change |
 |---|---|---|
 | Documents, chunks, embeddings | `indexing/` | new `visibility`, `owner_subject`, `shared_by`, `shared_at` columns; RLS policy on visibility |
-| `connector_push_inbox` | `connectors/runtime` | new `visibility` and `owner_subject` columns (same pattern as `scopes`) |
+| `connector_push_inbox` | `connectors/runtime` | new `visibility` and `owner_subject` columns via runtime migration `0012_*` (same pattern as `scopes`) |
 | Credential `memory_write` capability | `identity/` | new field on the member credential and its resolved `Principal` |
 | Viewer in the query context | `search/` and `mcp-server/` | one new server-injected field, never wire-visible |
 | Member-removal purge | `accounts/` orchestrates, `agent-notes/` executes | R15 |
@@ -263,11 +265,724 @@ data-ownership table, credential and visibility text, open questions and compari
 tenancy spec's RLS mechanism (`SET LOCAL app.tenant_id`, `rls-template.ts`); the identity spec's
 `Principal { tenantId, accessLevel, subject }`; the architecture and testing rules.
 
-**Not checked, stated as assumptions:** how many read paths exist and whether any caches across
-viewers (Phase 0); RLS cost with a second variable (OQ5); that notes truly produce no propositions,
-summaries, entities or conflicts when `INDEXING_*` enrichment flags are on (agent-notes G5 says zero
-LLM cost, but the guard that keeps notes out of enrichment was not traced); how the wiki ingress
-subject maps onto the viewer; the exact `app.subject` plumbing for background jobs.
+**Phase 0 findings, 2026-12-27 (P0-1; read from the repository, nothing run against a database).**
+
+1. **Read-path inventory.** V = needs the viewer predicate; D = derived only (inherits V from the
+   rows it reads, no own predicate); W = writer side (no viewer, must not become a search path).
+
+| Surface | Method | Class |
+|---|---|---|
+| `IndexQuery` | `searchCandidates` (dense, lexical and summary arms) | V, every arm |
+| `IndexQuery` | `getDetail`, `getAggregateDetail` | V (a guessed ref must 404) |
+| `IndexQuery` | `relatedEntitiesFor`, `neighbors`, `resolveEntity` | V (entity edges can name a private chunk) |
+| `IndexQuery` | `listDocuments`, `listEntities`, `listSummaries`, `listCommunities`, `listLinks` | V (listEntities, listSummaries, listCommunities, listLinks: D, check that private chunks add no edge or member) |
+| `DocumentCatalog` | `count`, `exists`, `find`, `list` | V for member-facing use; the tenant-cap `count` is deliberately all notes (item 6) |
+| `HitSourceLookup` | `lookup` | D (reads refs search already returned; still filter) |
+| `DocumentStore` | `listDocumentRefs`, `getStoredDocument` | W: stay viewer-less, never exposed as a search path |
+| `search` | cursor (`computeFilterHash`, `HardFilterContext`) | V: the viewer joins the filter hash, so a cursor from one viewer fails for another |
+| `wiki` | `GetRefQueryPort`, ingress, Confluence export | V, mapped to org-only (item 5) |
+| `accounts` | admin counts and activity | aggregate only (item 6) |
+| `agent-notes` | `ListNotes` team view, `countTotal` | V for `ListNotes`; `countTotal` is the cap (item 6) |
+
+   Other `IndexQuery`, `ReconciliationSource` and `ConflictAdmin` methods in `ports.ts` are
+   background or admin and go through the same review in Phase 1 (grep-checked: every
+   `IndexQuery`, `DocumentCatalog` and `HitSourceLookup` method appears above).
+2. **Cache finding.** Nothing caches search results across viewers. The only caches are:
+   `MemoizingReranker` (scores keyed by query plus candidate texts, safe because candidates are
+   filtered first); the ranking-policy components `WeakMap` (keyed by the caller's array); the
+   `RememberNote` `cachedCount` (counts only, keyed tenant or tenant plus author); rate limiters;
+   the connectors `lastGood` instance map (config, no content). `InMemoryQueryActivity` holds
+   per-tenant counts and latency buckets only, no content. Law for later phases: a new cache must
+   key on the viewer or hold no row content.
+3. **Identity gap.** `identity.api_key.subject` is free-form; only `agent_note_key` resolves to
+   `user:<userId>`. Decision proposed (owner to confirm before Phase 1): the viewer is the member
+   id; an API key with no member link is org-only (fail closed). The alternative is a nullable
+   `user_id` on `identity.api_key`. The viewer is never derived from the free-form `subject`.
+4. **Owner is a source_id prefix today.** `owner_subject` and `visibility` are new columns on
+   `documents` and `connector_push_inbox`. The migration backfills existing notes to `org` with
+   the owner taken from the `source_id` prefix (`<authorUuid>/`).
+5. **No-viewer callers.** The wiki ingress subject (`wiki:<key>` per the plan; the literal was not
+   found in code and must be confirmed in Phase 1), wiki export, background jobs and
+   `SynthesizeAnswer` map to no viewer and see `org` rows only. A missing or unresolvable viewer
+   must narrow, never widen. Places where a missing viewer could widen if coded carelessly:
+   a `WHERE viewer IS NULL OR ...` predicate, a default-argument viewer, the viewer-less
+   `DocumentStore` path, cursor decode with no viewer field, and `HitSourceLookup`.
+6. **Accepted metadata exposure.** Tenant-wide admin, activity and policy counts include private
+   chunks (aggregates only, no content or titles). The agent-notes tenant cap counts all notes.
+7. **Enrichment guard trace (P0-4).** The guard is a source-name override plus a per-row stamp:
+   - `LLM_FORBIDDEN_SOURCES = {conventions, agent-notes}` (`container-indexing-policy.ts:38`).
+     `sourcePolicyDefault` returns all-false for them and `applySourceLlmOverride` forces
+     `llmEnrichment`/`layer2`/`layer4` false after layer resolution, so a tenant default of true or a
+     container or project override cannot turn it on.
+   - Two parameterised stamp statements exist in `pg-container-indexing-policy-store.ts`:
+     `STAMP_TENANT_DEFAULT_BATCH_SQL` and the container-level `STAMP_BATCH_SQL` (reached via `stampBatch`,
+     `stamp`, `restamp`, `set`, `delete`). Review 2026-12-27 found the second had no forbidden-source
+     exclusion and `effectiveLlm()` ignores `applySourceLlmOverride`, so a container or project policy row
+     for `agent-notes` with `llmEnrichment=true` could stamp notes ON. Fixed: `STAMP_BATCH_SQL` now binds
+     `LLM_FORBIDDEN_SOURCE_LIST` as `$6` and never flips a forbidden source ON. That path was already
+     unreachable from the admin API only because `INDEXING_POLICY_SOURCES`
+     (`accounts/src/app/indexing-policy.ts`) omits `agent-notes`; that allowlist is the second barrier and
+     is pinned by the law.
+   - The override runs in `resolve-indexing-policy.ts` (success path and `failClosedPolicy`) and in
+     `pg-container-indexing-policy-store.ts:305`.
+   - The ingest stamps `documents.llm_enrichment=false`. The tenant-default restamp
+     (`STAMP_TENANT_DEFAULT_BATCH_SQL`) excludes `LLM_FORBIDDEN_SOURCE_LIST`, so the stamp never flips on.
+   - Consumers that filter on the stamp: RAPTOR (`pg-raptor-store.ts`), communities and entities
+     (`entity_documents.llm_enrichment`, `pg-community-store.ts`; stamp lookups in `pg-index-query.ts`), reconciliation (`NOT_POLICY_FLAGGED_SQL`,
+     `pg-reconciliation-source.ts`).
+   - Conclusion: notes yield no proposition, summary, entity, link, community or conflict rows. That is
+     the only reason those derived tables need no viewer predicate, so **visibility must never change a
+     note's source** (a new source name would drop the override). Phase 5 observations are the one place
+     that needs its own visibility. The law `laws/policy-never-reaches-llm.test.ts` now includes
+     `agent-notes` and `conventions` among its sources, over every flag combination, with
+     the live-source liveness guard (non-forbidden sources must still enrich). Its model keeps its own
+     hardcoded forbidden set as an independent oracle; `laws/enrichment-guard-pins.test.ts` asserts that
+     set equals `LLM_FORBIDDEN_SOURCE_LIST`, enumerates every parameterised `UPDATE documents SET
+     llm_enrichment` statement, and pins each consumer's real predicate with comments stripped. These are
+     text-level pins; a DB-backed stamping law is a Phase 1 entry item (no test database was configured here).
+8. **Read-after-write is asynchronous (P0-2; plan check (a)).** Read from the code, nothing run.
+   `remember` only writes a `connector_push_inbox` row through `IngestSourcedPushEvent` and
+   returns `accepted`. Chunking, embedding and indexing happen later in `DeliverPushEvents` on the
+   runtime scheduler tick (`CONNECTORS_RUNTIME_SCHEDULER_TICK_INTERVAL_MS`, default 60 s), at most
+   `DEFAULT_SOURCED_DRAIN_CAP` (20) rows per container per tick. A note is not searchable when
+   `remember` returns; the agent-notes target is 2 minutes at p95 (`spec-agent-notes.md` R22).
+   - **Tool description text (`knowhow_remember`, `knowhow_share`):** "Accepted, not yet
+     searchable. Allow up to about 2 minutes. Check `knowhow_my_memories` (or get) for state:
+     `pending`, `parked` or `indexed`." Output of `remember` carries `status: "accepted"` and the
+     same delay sentence; it never says "saved" alone.
+   - **Visibility and owner ride the inbox row.** New nullable fields beside `scopes TEXT[]`
+     (a NEW `connectors/runtime` migration `0012_*`; `0011_push_inbox_scopes.sql` already exists and added `scopes`) on `connector_push_inbox`: `visibility`,
+     `owner_subject`. They flow through `IngestSourcedPushEvent` (validated at write), `PushInboxRow`,
+     `pg-push-inbox-store`, `DeliverPushEvents.deliverOne` and `IndexDocumentInput`. The
+     delivery-time re-check mirrors the scopes check at `deliverOne`: a sourced upsert row with
+     missing or invalid `visibility` or `owner_subject` is PARKED (`SCOPES_REJECTED_ERROR` pattern,
+     a new park reason), never defaulted to `org`.
+   - **Share, unshare and forget reuse the same ordered path.** A visibility change is a new
+     upsert of the same `source_id`; `deleteOlderForSource` supersedes older unapplied rows, so an
+     older retried or parked row can never land after a newer one. Forget is the existing delete
+     event on the same path.
+   - **Law for Phase 1/2:** "a note is never indexed with a visibility other than the one pushed
+     (park on missing)" and "share, unshare and forget are idempotent and ordered".
+   - **Metrics:** see finding 11 (`visibility` added to the existing `agent_notes_*` counters; the
+     `connectors_push_inbox_deliver_lag_seconds` histogram watches the 2-minute promise).
+9. **RLS cost (OQ5): unmeasured (P0-5, 2026-12-27).** A Postgres on `127.0.0.1:3670` accepts
+   connections and a `knowhow_test` database exists (`pgvector` 0.8.6 available), so the earlier
+   "no test database reachable" note was wrong. The measurement was not run: the auto-mode check
+   blocked creating a throwaway database (`knowhow_test_oq5`) and a non-superuser role on that
+   shared server, and the work was not retried another way. No numbers exist. Decision stands as
+   the OQ5 fallback: the SQL predicate (`d.visibility = 'org' OR d.owner_subject = $viewer`) plus
+   the law test is the authoritative control; an RLS restrictive policy is a backstop only if
+   Phase 1 measures it affordable. Expected winner if measured: visibility and `owner_subject`
+   denormalised onto `chunks`/`embeddings` (a policy with an `EXISTS` join to `documents` runs
+   per candidate row and is expected to lose). Method for Phase 1, on a dedicated test database
+   (name contains `test`, `tools/assert-safe-test-postgres.ts` guard): seed 50k and 200k chunks
+   (384-dim, `idx_embeddings_hnsw`, 5 tenants, 20 percent private over 20 owners) through
+   `PgDocumentStore`; `SET LOCAL ROLE` to a non-superuser (superusers bypass RLS; see
+   `tenancy` `rls-isolation.integration.test.ts`); `EXPLAIN (ANALYZE, BUFFERS)` the dense arm with
+   `tenant_isolation` only, plus a RESTRICTIVE policy (a) with `EXISTS` to `documents`, (b) on
+   denormalised columns; p50 and p95 over 40 runs at `ef_search` 40 and 100 (`ann-settings.ts`).
+   Also record rows returned: HNSW filters after the index scan, so every extra predicate can
+   return fewer than `limit` rows (`hnsw.iterative_scan` mitigates). A scratch script was drafted
+   and not committed.
+   **P1-01 measurement (2026-12-27, `knowhow_test`, `tools/dense-arm-scale-check.ts --visibility`,
+   scratch schema `oq5_scale` dropped afterwards; 5 tenants, 20 percent private docs over 20 owners,
+   limit 50, 40 reps over 20 random queries, viewer `owner-0`).** **RLS was NOT measured**: the only
+   role on the server is the superuser (`knowhow`, bypasses RLS) and no `--read-role` was supplied (the
+   tool and this work item create no roles). SQL-predicate arms only (p50/p95 ms, mean rows returned of 50):
+   | chunks | ef_search | join to docs | denormalised columns |
+   | --- | --- | --- | --- |
+   | 50k | 40 | 1.7 / 2.3, 7.2 rows | 1.5 / 1.9, 7.2 rows |
+   | 50k | 100 | 2.3 / 3.4, 17.5 rows | 2.5 / 3.2, 17.5 rows |
+   | 200k | 40 | 4.8 / 7.2, 6.4 rows | 2.9 / 4.9, 6.4 rows |
+   | 200k | 100 | 8.5 / 10.7, 16.4 rows | 8.0 / 10.3, 16.4 rows |
+   Reading: the visibility predicate adds no measurable cost over the tenant filter; the join and the
+   denormalised form differ only at 200k/ef 40 (about 1.9 ms p50). The short returns (about 7 of 50 at
+   ef 40) are the existing HNSW filter-after-scan effect of the tenant filter (1 in 5 rows survives),
+   not the visibility predicate; `hnsw.iterative_scan` mitigation was not part of this run.
+   **Decision (provisional, RLS unmeasured):** (1) the SQL predicate in every read port plus the leak
+   law stays the authoritative control. (2) Denormalise: P1-04/P1-06 put `visibility` and
+   `owner_subject` on `chunks`/`embeddings` (it is never slower and an RLS policy cannot cheaply `EXISTS`
+   per row). (3) The RLS restrictive-policy backstop is NOT shipped on this evidence: ship it only if
+   an operator reruns with `--read-role <non-superuser role created out of band>` and the
+   `rls-denorm` arm stays within about 2x the `sql-denorm` p95. Raw numbers: `reports/oq5-visibility.json`.
+10. **Fail-closed register (P0-3; plan check (b); R8).** Every place a missing, unresolved or
+    forged viewer could widen scope, and the rule that closes it. Read from the repository; nothing
+    run. Normative for Phase 1 (search and tenancy specs carry the SQL and RLS text).
+    - **Search `QueryContext.viewer?` is optional on the wire-facing context only.** `undefined`
+      means org-only. The predicate is `(d.visibility = 'org' OR d.owner_subject = $viewer)`. A
+      NULL `$viewer` makes the second arm NULL (matches nothing), so the result is the org set. It
+      is never written `$n IS NULL OR ...`, `IS NOT DISTINCT FROM` or `COALESCE(..., true)`: the
+      strict-scope arm at `pg-index-query.ts` (`STRICT_SCOPE_FILTER_SQL`, `$12::text[] IS NULL OR ...`)
+      is vacuous-true on purpose for scopes and must not be copied for the viewer.
+    - **`mcp-server` `buildQueryContext` / `ResolvedIdentityForQuery`.** `subject` stays optional
+      there. The viewer is derived from the resolved principal only (member id, item 3), never from
+      the wire `query_context`. A wire `query_context.viewer` (or `owner`, `visibility`) is rejected
+      with the same invalid-input error as a wire `tenantId`; it is never merged or ignored
+      silently.
+    - **Defaulted fallbacks.** No `viewer ?? <anything>` and no `?? false` style default on the
+      viewer, the visibility or the owner. A missing `visibility` on a row read means `private`
+      (narrow); a missing one on a write is parked (item 8), never `org`.
+    - **Required below the seam.** `viewer: string | null` is a required field (null = org-only)
+      on every read-port request: `SearchCandidatesRequest`, `GetDetailRequest`,
+      `GetAggregateDetailRequest`, the `ListReq` types, entity and neighbor requests and every
+      `DocumentCatalog` call a member can reach. A type-level test fails the build if any of these
+      makes it optional, so a forgotten call site is a compile error, not an org-wide leak.
+    - **No-viewer callers run org-only.** Wiki Confluence export (`run-confluence-export`), wiki
+      ingress, `wiki-admin-cli`, `SynthesizeAnswer` inputs, reconciliation and the connector
+      scheduler pass `viewer: null`. None may be given an owner viewer to "see everything".
+      **Corrected 2026-12-27 (P3-1, Phase 3 decision P3-D2): the expiry sweep is not in this list.**
+      `viewer: null` sees only `org` notes, so a sweep using it would never find an expired private
+      note. The sweep is a writer-side (class W) job: it reads through a dedicated catalog method of
+      class `W` (like `countAll`), never through a member-facing read, and it only ever deletes.
+    - **Derived layers.** The summaries arm and every strict-scope exclusion of summaries read rows
+      that carry no owner. Either (a) summaries, entities, communities and links are never built
+      from a private document (a no-private-member rule enforced at build time, with a law), or
+      (b) the derived-layer proof from item 1 holds. Until one is proven, `private` documents are
+      excluded from RAPTOR, entity and community extraction. Phase 1 must pick (a) first.
+    - **RLS backstop.** The policy reads `current_setting('app.subject', true)` wrapped in
+      `NULLIF(..., '')`. Unset or empty gives NULL, so only `org` rows match: org-only, not an
+      error. The writer and background path needs an explicit decision: a RESTRICTIVE policy that
+      applies to `SELECT` only (so `INSERT`/`UPDATE`/`DELETE` by `DeliverPushEvents`, reindex and
+      expiry can still write private rows), or a separate bypass role used by those jobs. Phase 1
+      chooses and tests it; the default recommendation is the `SELECT`-only policy, since a bypass
+      role is a second credential to guard.
+    - **Cursor.** The viewer is appended last to `computeFilterHash` and serialized only when present
+      (the `strictScopes` INV-S6 pattern), so existing org-only cursors hash identically. A viewer
+      cursor never equals an org-only one; a mismatch maps to `CursorRejectionReason` `filter_hash`.
+    - **Laws for Phase 1:** (high) "a missing viewer never returns more than the org set" on every
+      read surface, enumerated from the port registries; (low) a type-level test that `viewer` is
+      never optional in a read-port request type; a SQL-text test that no viewer predicate contains
+      `IS NULL`, `IS NOT DISTINCT FROM` or `COALESCE`; a cursor-hash test that the viewer-less hash
+      is byte-identical to the pre-change hash and differs from every viewer hash.
+
+11. **Observability register (P0-11; no code in Phase 0).** Metrics Phases 1 and 2 must add. Rules:
+    the module defines a plain callback interface (`NotesMetrics` in
+    `packages/agent-notes/src/adapters/http/notes-metrics.ts`, plus a `noop` default) and never
+    imports OpenTelemetry; `apps/server/src/agent-notes-runtime/agent-notes-metrics.ts` builds the
+    instruments (architecture rule 13). Every label set is a closed enum, and every series is
+    zero-initialised so a rate query never sees a missing series. Test files: `NM` =
+    `notes-metrics.test.ts` (interface and noop completeness), `AM` = `agent-notes-metrics.test.ts`
+    (instrument names, label enums, zero-init). Each Phase 1 or 2 change names its metric in the
+    matching test; a metric without both tests does not count as done.
+
+    **Naming (decided).** Write-side metrics keep the existing `agent_notes_*` prefix and gain labels
+    (no second `memory_remember_total`); adapter-side metrics use `mcp_*`; `memory_*` is reserved for
+    cross-module read-side visibility signals. **No new metric carries a `tenant_id`, member id,
+    owner subject, note key, ref or `source_id` label; those belong in logs only.** `error.class` in
+    logs is a closed enum, never an error message.
+
+    | Metric | Labels (closed enum, zero-initialised) | Phase | Test |
+    |---|---|---|---|
+    | `memory_visibility_reads_total` | `surface` (search, fetch, related, list, count, wiki, export, admin), `viewer_kind` (`member`, `none`): 16 series. Increment once per request (not per arm or row) on a cached labelled handle; a surface whose `none` rate jumps after a refactor lost its viewer | 1 | AM, NM |
+    | `memory_viewer_missing_total` | `surface` (same enum), `reason` (`expected_no_member`: wiki ingress, export, plain API key; `member_credential_without_member_id`: an `agent_note_key` resolved with no member id, an identity bug; `wire_viewer_rejected`: a wire `viewer`/`owner`/`visibility` was sent). Alert only on the last two | 1 | AM, NM |
+    | `agent_notes_accepted_total`, `agent_notes_forgotten_total` (existing) | add `visibility` (`org`, `private`); the existing `agent_notes_rejected_total{reason}` and `agent_notes_push_error_total` stay as they are | 1 | AM, NM |
+    | `connectors_push_rejected_total{source,reason}` (added 2026-12-27) | `source` = the registered source or `unknown`; `reason` in `unregistered_source`, `container_mismatch`, `scopes_rejected`, `visibility_missing`; seeded at 0; a WARN `push_inbox.rejected` (no body) accompanies it. `agent_notes_forgotten_total` also carries `visibility=unknown` (a forget of a note not yet indexed); both counters are seeded over their enums | 1 | CR, AM |
+    | `agent_notes_expired_total` (**as built**) | `visibility` (`org`, `private`), seeded at 0: expiry is a deletion path distinct from `forget`. Counts deletes queued by a sweep, not rows already gone | 3 | AM, NM |
+    | `agent_notes_expiry_sweep_total{outcome}`, `agent_notes_expiry_sweep_duration_seconds`, `agent_notes_expiry_scheduler_info{state}` (P3-D3; **as built, P3-8/P3-14**: renamed from the earlier `..._runs_total`/`..._scheduler_state`) | `outcome` in `ok`, `partial`, `error` (no `skipped_flag_off`: a flag-off process starts no timer); histogram unit `s`, no labels; the info gauge is constant 1 with `state` in `running`, `idle_listener_off`, `idle_expiry_off` (was one `idle_flag_off`; the unused `NotesMetrics.schedulerState` was removed). No tenant label | 3 | AM, NM |
+    | Phase 3 lifecycle observability (**as built, 2026-12-27**) | `agent_notes_expiry_ticks_total{outcome=ok,list_failed,skipped_overlap}`; `agent_notes_expiry_tick_errors_total{where=tenant,list}`; `agent_notes_expiry_last_tick_timestamp_seconds` (heartbeat gauge, no labels, not set by a skipped tick); `agent_notes_expiry_deferred_total{reason=inbox_full,batch_cap}`; `agent_notes_expiry_errors_total{stage=catalog,backlog,push}`; `agent_notes_push_error_total` gains `source=request,sweep`; gauges `agent_notes_expired_pending_count` (capped at 1000) and `agent_notes_oldest_expired_age_seconds` with `tenant_id` under the same 200-tenant cap; `connectors_push_inbox_deletes_delivered_total` and `connectors_push_inbox_delete_lag_seconds` by `source`, `visibility`; `agent_notes_forget_all_total` gains `source=user,member_removal`; `agent_notes_forget_all_notes_requested` (histogram, `{note}`), `agent_notes_forget_all_pending_dropped_total`; `agent_notes_ttl_applied_total{source=explicit,default,none}`; `agent_notes_config_info` gains `default_ttl=none,set`; `accounts_member_removed_total{notes_cleanup=ok,partial,error,skipped_flag_off}`. All counters are seeded at 0; no author, key, member or error-text label. NOT built: `memory_expired_filtered_total` (reads do not filter expired rows, so there is nothing to count; the backlog gauges measure the gap instead) | 3 | AM, NM |
+    | `agent_notes_forget_all_total{outcome}` (P3-D4; **as built**) | `outcome` in `ok`, `partial`, `denied` (confirm missing), `error`; all seeded at 0. The planned `agent_notes_forget_all_deleted_total` is not built. No member or tenant label | 3 | AM, NM |
+    | `memory_admin_delete_total{outcome}` (P3-D8; the admin delete-by-ref also emits the `accounts.agent_note_deleted_by_admin` log line, with tenant, author and key, never a body; seeded at 0 since 2026-12-28) | not applicable | 3 | NM |
+    | `memory_share_total` | `direction` (`share`, `unshare`), `outcome` (`applied`, `noop` (already that visibility, or replay), `refused` (tripwire or forbidden source), `not_found`, `pending`, `unavailable`); amended 2026-12-28, was `result` with `ok`/`not_owner`/`error` | 2 | AM, NM |
+    | `mcp_memory_tool_calls_total` (replaces the line in `spec-mcp-server.md`) | `tool` (remember, share, forget, my_memories), `outcome` (`accepted`, `denied`, `invalid`, `error`), `denied_reason` (`none`, `no_capability`, `no_member`, `not_owner`) | 2 | AM, NM |
+    | `mcp_memory_tool_duration_seconds` | histogram, `tool` and `outcome` (amended 2026-12-27, decision 12a), unit `s`, default HTTP-style buckets | 2 | AM |
+    | `agent_notes_note_count` (existing sampled gauge) | add `visibility` (`org`, `private`). Amended 2026-12-28: the `tenant_id` attribute is dropped; the sampled gauges are fleet aggregates over every tenant (a tenant label was unbounded and, sampled from in-process recent tenants, blind to a stuck tenant after a restart). No member label is added | 1 | AM |
+    | `connectors_push_inbox_deliver_lag_seconds` (the one drain-lag metric, renamed from `agent_notes_remember_to_indexed_seconds` under the owning-module prefix rule; labels `source`, `visibility`; `memory_push_drain_lag_seconds` is dropped) | histogram, `visibility`, unit `s`, buckets 5, 15, 30, 60, 90, 120, 180, 300, 600; observed in `DeliverPushEvents.deliverOne` on success for source `agent-notes`, from the inbox row `created_at`. Measures the 2-minute promise; `agent_notes_oldest_pending_age_seconds` only shows the current worst backlog | 1 | AM |
+    | `private_note_purge_failed_total` (name fixed by `spec-accounts.md`), `memory_member_removal_private_deleted_total` (value = count of notes), `agent_notes_member_purge_duration_seconds` | none; histogram unit `s`. The earlier `memory_member_removal_failed_total` is dropped as a duplicate of the first | 3 | AM, NM |
+    | `member_note_purge_failures_total` (renamed 2026-12-28 from `member_note_purge_failed_total`; **as built, P3-14**: the name the code uses; `private_note_purge_failed_total` and the two sibling names above are not built) | counter without labels, created at the composition root on the `@knowhow/accounts` meter; counts a `RemoveMember` whose private-note purge failed | 3 | NM |
+    | parked rows | no new name: add `reason` = `visibility_missing` to the existing runtime parked metric (`source=agent-notes`) instead of `memory_push_parked_total`. Each parked row logs WARN with `tenantId`, `source_id` hash, `reason`, never the body | 1 | AM, NM |
+    | `indexing_enrichment_blocked_total` (renamed from `agent_notes_enrichment_blocked_total`, owning-module prefix) | `source` (`agent-notes`, `conventions`): `applySourceLlmOverride` forced LLM off for a forbidden source. Non-zero means policy or config asked for LLM on notes (drift); it is the only observer of the guard that makes derived tables safe without a viewer predicate | 1 | AM |
+    | `memory_budget_stop_total{job,reason}` (P4-D10; `memory_spend_limit_reached_total` was removed 2026-12-28, `period_limit` is its replacement; also `memory_settings_changed_total{field}`) | `job` (closed enum of memory jobs, e.g. `observations`). Spend itself is read from the `llm-usage` ledger, never a new per-tenant label | 4 | AM, NM |
+    | `agent_notes_config_info` (gauge, value 1) | `private_enabled` (`on`, `off`), `rls_backstop` (`on`, `off`), `viewer_mode` (`member_id`); plus one INFO log at boot with the same fields | 1 | AM |
+    | cursor rejection counter (existing, `filter_hash`) | no new label and no new metric. A viewer mismatch maps to `filter_hash`, so a spike after Phase 1 cannot be attributed to viewer binding; the blind spot is accepted and closed by one DEBUG log at rejection with `hasViewer` (true or false), never the viewer value | 1 | AM (log) |
+
+    **Owning port per signal (architecture rule 13; corrected 2026-12-27).** `NotesMetrics` is the
+    `agent-notes` module's callback and only carries signals that module observes (`agent_notes_*` accepted,
+    forgotten, expired, note_count, config_info, `memory_share_total`, `mcp_memory_*` via mcp-server's own
+    port). Cross-module signals ride the OWNING module's port, each a plain callback interface plus noop,
+    instruments built at the composition root, and take that module's prefix:
+    - `memory_visibility_reads_total` / `memory_viewer_missing_total`: one port each in `search`, `wiki`
+      and `accounts` (export, admin), all feeding the same server-built instruments.
+    - `agent_notes_remember_to_indexed_seconds` is renamed `connectors_push_inbox_deliver_lag_seconds{source,visibility}`
+      (P1-03: the owning module is `connectors/runtime`, whose existing metrics already use the `connectors_`
+      prefix, e.g. `connectors_push_deliveries_total`; the older `push_inbox_parked_*` names stay as they are)
+      and the parked `reason=visibility_missing` stays on the runtime metric; both ride a `connectors/runtime`
+      metrics port, observed in `DeliverPushEvents.deliverOne`.
+    - `agent_notes_enrichment_blocked_total` is renamed `indexing_enrichment_blocked_total{source}`, rides
+      `indexing`'s port, and is counted at the callers of `applySourceLlmOverride`
+      (`resolve-indexing-policy`, the policy store `resolve`), never inside it: that function stays pure.
+
+    **Refused: `memory_visibility_denied_total` for `fetch` and `related`.** The spec requires a foreign
+    private ref to be byte-identical to an absent one. A counter that fires only when the predicate hid
+    an existing row would be an existence oracle for anyone who can read metrics, and counting every
+    miss is just a miss counter. So no such counter exists for `fetch`/`related`. `share` and `forget`
+    already know the caller is not the owner (`memory_share_total{result=not_owner}`,
+    `mcp_memory_tool_calls_total{denied_reason=not_owner}`), and that is the only denial signal.
+
+    **Audit logs (structured, never the body or title).** `event` is one of `memory.share`,
+    `memory.unshare`, `memory.forget`, `memory.denied`; fields: `tenantId`, actor member id, note key
+    (or its hash), `from_visibility`, `to_visibility`, `result`, request id. Making a private note
+    `org` is the sensitive-data-exposure event of the feature, so every `share` logs INFO. A denial
+    (`not_owner`, `no_capability`, `wire_viewer_rejected`) logs WARN once with the same fields. Member
+    removal logs INFO on success with `tenantId`, `memberId`, `deleted_count`, and WARN/ERROR on
+    failure with `failed_step` (`purge`, `keys`, `sessions`) and a closed `error.class`; `memberId`
+    is a log field only, never a label.
+
+    **Migration 0027 outcome.** The backfill emits one structured log line (no per-row log) with
+    `notes_backfilled`, `owner_unparseable_count`, `duration_ms`, at WARN when
+    `owner_unparseable_count > 0`: those rows stay shared `org` notes, a privacy-relevant outcome.
+
+**Laws later phases must implement (full per-phase table: `plan-agent-memory.md`, "Laws per phase"):** (high level) no read surface returns a private document to a
+non-owner, enumerated from the registries; a missing viewer returns `org` rows only; a cursor is
+bound to its viewer. (low level) every `IndexQuery` arm carries the predicate with RLS removed;
+no cache holds row content across viewers; `agent-notes` stays in `LLM_FORBIDDEN_SOURCES`.
+`tools/module-graph.json` is not edited until the `mcp-server -> agent-notes` edge is built.
+
+**Not checked:** `app.subject` plumbing for background jobs; wiki export internals. Entity-edge
+exposure for private chunks is closed by finding 1 and 7 (notes have no derived rows).
+**Phase 1 check item (finding 10, `buildQueryContext`):** whether mcp-server's wire schema currently
+rejects or silently drops unknown `query_context` keys was not read in Phase 0. Phase 1 adds a test
+that each of `viewer`, `owner`, `visibility` is rejected (same invalid-input error as a wire `tenantId`)
+and increments `memory_viewer_missing_total{reason=wire_viewer_rejected}`; if the schema is permissive,
+tighten it first.
+
+## Phase 1 decisions (P1-03, 2026-12-27)
+
+Normative for Phase 1; every other spec points here. Flag, column, migration and metric names below are
+the only spellings; a grep of `docs/` must find them identically.
+
+1. **`/mcp` has no member credential in Phase 1.** No `/mcp` credential resolves to a member id, so
+   `viewer` is `null` on every real MCP request and `/mcp` reads the `org` set only (fail closed). The
+   D5 relaxation (a `memory_write` member credential on `/mcp`) is Phase 2. Member viewers are exercised in
+   Phase 1 through `QueryContext.viewer` (tests, laws) and the notes listener (`agent-notes`, port 3680).
+2. **`Principal.memberId` is set only by `AgentKeyResolver`** (from the `agent_note_key` `user_id`). An
+   `api_key` or `wiki_request` principal without `memberId` is org-only. Never read from the wire.
+3. **Flag `AGENT_NOTES_PRIVATE_ENABLED`**: literal `true` only, default off (anything else is off).
+   Pure write-side switch: off means every write, including an explicit `--visibility private`, is pushed
+   as `org` (existing behaviour); on means new notes default to `private`. The read predicate
+   `(visibility = 'org' OR owner_subject = $viewer)` is applied regardless of the flag, so turning the
+   flag off never widens reads of rows already `private`. Reported by `agent_notes_config_info{private_enabled}`.
+4. **Counts.** A member-facing `count_total` (`GET /v1/notes`, wiki, list) is viewer-scoped (org rows plus
+   the viewer's own). The `RememberNote` tenant-cap count and the `agent_notes_note_count` gauge stay
+   all-notes, writer-side, never exposed to members (finding 6).
+5. **Derived layers.** `private` documents are excluded from RAPTOR, entity and community extraction
+   (finding 10, option (a)), enforced at build time and by a law, in addition to notes being in
+   `LLM_FORBIDDEN_SOURCES`.
+6. **Metric naming.** The runtime lag histogram is `connectors_push_inbox_deliver_lag_seconds{source,visibility}`
+   (owning-module prefix `connectors_`), not `push_inbox_deliver_lag_seconds`; the enrichment-guard counter is
+   `indexing_enrichment_blocked_total{source}`. Applied in finding 11 and everywhere else. Lead
+   confirmation was not obtainable in this item; this is the proposed resolution, reversible by a rename
+   in finding 11 only.
+7. **Dedup fingerprint.** `computeIngestFingerprint` includes `visibility` and, when `private`,
+   `owner_subject`, so a `share`/`unshare` of identical content is never skipped as unchanged and two
+   owners' identical private notes never collide. Must land before the flag is enabled anywhere.
+8. **Storage and migrations.** Indexing migration `0027_*` (`documents`, backfill existing notes to `org`)
+   and `connectors/runtime` migration `0012_*` (`connector_push_inbox` `visibility`, `owner_subject`).
+   OQ5 (P1-01): `visibility`/`owner_subject` are denormalised onto `chunks` and `embeddings`; the RLS
+   backstop is not shipped unless an operator reruns the measurement with a non-superuser read role
+   (`agent_notes_config_info{rls_backstop}` is `off` until then).
+
+## Phase 2 decisions (P2-01, 2026-12-27)
+
+Normative for Phase 2; every other spec points here. Names below are the only spellings. These were taken by
+the implementing agent where the plan left them open; the lead may veto any of them before P2-05.
+
+1. **D5 amended: register on flag, check in the handler.** `knowhow_remember`, `knowhow_share`,
+   `knowhow_forget` and `knowhow_my_memories` are registered when `AGENT_NOTES_MCP_WRITE_ENABLED` is on and
+   the caller has a member credential (a principal with `memberId`). The `memory_write` capability is checked
+   in each handler, because a read-only key needs a structured `isError` the model can act on, so the tool
+   must exist for it. A caller with no member credential (plain `api_key`, OAuth) does not see the tools.
+2. **New closed MCP error code `CAPABILITY_REQUIRED`** (class `PERMISSION_DENIED`), returned when a member
+   credential lacks `memory_write`; the message names the fix ("ask an admin to issue a key with write
+   access"). The notes use-case error codes (secret tripwire, grammar, quota, `not_found`, `not_owner`,
+   `parked`) are carried in `details.code` of a `INVALID_ARGUMENT`/`NOT_FOUND`/`PERMISSION_DENIED` result,
+   not as new top-level codes. The closed top-level set in `spec-mcp-server.md` gains only
+   `CAPABILITY_REQUIRED`.
+3. **Capability default false, set at issue time, shown on the key screen** (D5/OQ2). Migration
+   `identity` `0007_*` adds `memory_write BOOLEAN NOT NULL DEFAULT false` to `identity.agent_key` and
+   `resolve_agent_key` returns it. Existing keys stay read-only. Changing it means issuing a new key.
+4. **`Principal.memoryWrite?: boolean` lives on `Principal` and is set only by `AgentKeyResolver`** (from the
+   row). It replaces Phase 0's proposed `capabilities` array (one capability exists; widen when a second
+   does). Never read from the wire; no other resolver sets it.
+5. **A member key on `/mcp` keeps `accessLevel` `public`** (no widening: the key reads what a public key
+   reads plus the owner's own private notes). `Principal` gains `displayName?: string` (the snapshotted key
+   `display_name`) so the write port can stamp the author without a second lookup.
+6. **`share`, `unshare` and `forget` are key-addressed in the caller's own namespace.** The owner comes from
+   the principal, never an argument. A key that is not the caller's is indistinguishable from an absent one
+   (`NOT_FOUND`). `not_owner` stays reserved for the Phase 3 admin-by-ref path.
+7. **`share` reads the stored body through a new owner-scoped catalog content read** (`DocumentCatalog`
+   gains `readOwned(tenant, owner, key)` returning the stored text and visibility, never another owner's),
+   re-runs `checkNoSecrets` and the render invariants, then re-pushes the same body verbatim with the new
+   visibility. No parse-back into fields. A body that now trips the tripwire is refused with
+   `INVALID_ARGUMENT` and stays private.
+8. **`shared_by` / `shared_at` are stamped through runtime migration `0013_*`** (`connector_push_inbox`
+   columns, carried to the `documents` columns Phase 0 already added). Stamped on a `private` to `org`
+   transition only; cleared on `unshare`; a replay of the same transition keeps the first stamp.
+9. **`remember` visibility input.** Omitted: `private` when `AGENT_NOTES_PRIVATE_ENABLED`, else `org`
+   (Phase 1 behaviour). Explicit `org` is honoured only when `AGENT_NOTES_PRIVATE_ENABLED` is on (off means
+   everything is `org` anyway). On an existing `private` note an explicit `org` is routed through `ShareNote`
+   (so it gets the tripwire, stamp and audit); a rewrite with the input omitted keeps the stored visibility
+   (Phase 1 F1).
+10. **New flag `AGENT_NOTES_MCP_WRITE_ENABLED`**: literal `true` only, default off, independent of
+    `AGENT_NOTES_ENABLED` (the notes listener) but **requiring `AGENT_NOTES_PRIVATE_ENABLED=true`: config load
+    throws otherwise** (review S1: without it every remember is org-visible while the tool text promises
+    private-until-shared). Reported by
+    `agent_notes_config_info{mcp_write_enabled}`. Once a `knk_` key reaches `/mcp`, private notes are
+    readable there, so `AGENT_NOTES_PRIVATE_ENABLED` must stay off until the P2-12 leak run passes. The RLS
+    subject backstop is still unshipped (Phase 1 decision 8): the SQL viewer filter is the only layer.
+    Wiring (P2-09, `apps/server/src/main.ts`): one `AgentKeyResolver` instance serves the notes listener and, only
+    when this flag is on, the `/mcp` dispatcher (`agent_note_key`); flag off keeps a `knk_` token at `/mcp` a 401.
+    The `memoryWrite` port and its two metric callbacks join `mcpServerDeps` only when the flag is on. Enabling
+    `AGENT_NOTES_PRIVATE_ENABLED` remains forbidden until the Phase 2 leak e2e is green.
+11. **The edge is realised at the composition root.** `MemoryWritePort` (plain DTOs, owned by
+    `mcp-server/app`) is implemented by an adapter in `apps/server` over `agent-notes/app`. `mcp-server`
+    imports nothing from `agent-notes`, so `tools/module-graph.json` gets no new import edge unless
+    `lint:boundary` demands one (rule 5: composition roots may wire anything).
+12. **Observability names** (closed labels, none named `member`, `owner`, `ref`, `key`):
+    `mcp_memory_tool_calls_total{tool,outcome,denied_reason}`, `mcp_memory_tool_duration_seconds{tool}` (unit
+    `s`), `memory_share_total{direction,outcome}` (as amended 2026-12-28: `outcome=applied|noop|refused|not_found|pending|unavailable`; `agent_notes_share_transitions_total` was merged into it), and `agent_notes_config_info{mcp_write_enabled}`.
+12a. **Observability amendment (2026-12-27, Phase 2 follow-up).** `mcp_memory_tool_calls_total{outcome}` gains `error`
+    (an unexpected non-`McpToolError` throw: counted, logged ERROR with the constructor name only); `denied_reason`
+    gains `not_configured` (the write port is unwired: a deployment fault, not a read-only key);
+    `mcp_memory_tool_duration_seconds{tool,outcome}` (6 outcomes, 4 tools). New counters, both `memory_write=true|false`
+    seeded at 0: `agent_key_issued_total` (accounts, a `true` issue is a privilege grant) and `agent_key_resolved_total`
+    (identity, the denominator for `agent_key_rejected_total`). New structured logs (ids only, never a token, key
+    hash, title or body): `accounts.agent_key_issued` / `accounts.agent_key_revoked` (tenantId, actorUserId, keyId,
+    memoryWrite, expiresAt), `identity.agent_key_rejected` WARN for revoked/expired only (tenantId, userId; the stored
+    record has no key id; the unknown case is counted, never logged, so a token spray cannot flood the log),
+    `mcp.memory_tool_denied` WARN / `mcp.memory_tool_failed` WARN (unavailable) or ERROR (error), `memory.failed`
+    (operation, closed reason = error kind, severity) and `memory.remember` INFO (replaced, `via=mcp`).
+    `memory_visibility_reads_total{surface=list}` is now incremented by `knowhow_my_memories`; **the `count` surface
+    has no call site and stays a permanent zero** (counts ride on `list`/`search`); do not read it as healthy.
+    Not added: `agent_notes_accepted_total{channel}` (the log carries `via`), a visibility label on
+    `indexing_dedup_total` (the fingerprint includes visibility, pinned by `laws/dedup-fingerprint-visibility.test.ts`,
+    so a cross-visibility hit cannot occur), `memory_tool_unavailable_total{tool,cause}` (`agent_notes_rejected_total{reason}`
+    already splits the causes). `connectors_push_rejected_total{source,reason}` already covers sourced-push refusals.
+    `memory_share_total` and `agent_notes_share_transitions_total` overlapped; merged 2026-12-28 into `memory_share_total{direction,outcome}` with the full outcome set, so a secret-tripwire refusal is distinguishable from infrastructure down. No new metric has a tenant, member or key label.
+13. **Installer registration with the member key and `R13` visibility on search results stay in Phase 3.**
+
+## Phase 3 decisions (P3-1, 2026-12-27)
+
+Normative for Phase 3; `spec-agent-notes.md` "Cleanup and lifecycle", `spec-indexing.md`, `spec-accounts.md`,
+`spec-mcp-server.md` and `plan-agent-memory.md` point here. Decisions are numbered P3-D1 to P3-D9; every
+traceability row added later for Phase 3 cites one of these numbers. Taken by the implementing agent where the
+plan left them open; the lead may veto any of them before code is written.
+
+**P3-D1. Expiry is stored in a new nullable `documents.expires_at`.** `documents.updated_at` cannot carry a TTL:
+`ShareNote` re-pushes the stored note on share and unshare, and `TOUCH_UNCHANGED` touches the row, so either would
+silently extend a note's life. Rules: `remember` sets `expires_at = now + ttl` when a TTL is given, else
+`now + AGENT_NOTES_DEFAULT_TTL_DAYS` when that config is set, else `NULL` (never). A re-`remember` of the same key
+replaces the value (it is a full replace, like every other field). `share` and `unshare` preserve it: they re-push
+the stored note, so the stored expiry travels with the push event (an optional `expiresAt` on the push-inbox
+payload and a nullable `connector_push_inbox.expires_at`, runtime migration `0014_*`; indexing migration `0028_*`
+for `documents.expires_at`, nullable, no backfill, a partial index on `expires_at WHERE expires_at IS NOT NULL`).
+The dedup fingerprint does not include `expires_at` (a TTL-only change must still reach the row: the fingerprint
+check is bypassed when the stored `expires_at` differs; decided in the build item). Rejected: sweeping on
+`updated_at` with a global age (drops per-note TTL and lets share re-pushes extend life).
+
+**P3-D2. The sweep is writer-side (class W).** `DocumentCatalog` gains `listExpired(tenant, source, now, limit)`
+returning `{sourceId, visibility}` only (no body, no title), registered in `read-surfaces.ts` as class `W`, next to
+`countAll`. It does not take a `viewer`. The earlier text that expiry sweeps pass `viewer: null` is withdrawn (see
+the corrected bullet under the Phase 1 "No-viewer callers" item). An expired note is also hidden from members at
+read time, before the sweep runs: every member read path adds `expires_at IS NULL OR expires_at > now()`, so
+the sweep delay (one scheduler period) is not a visibility window.
+
+**P3-D3. Default TTL and sweep visibility.** `AGENT_NOTES_DEFAULT_TTL_DAYS` is injectable config: a positive
+integer, unset means never, anything else fails config load. The per-tenant setting is Phase 4 and will override it.
+`ExpireStaleNotes` runs on its own scheduler under `agent-notes/adapters/scheduler/`, wired at `main.ts` only when
+`AGENT_NOTES_EXPIRY_ENABLED` is on (literal `true`, default off, independent of the listener flag; it also needs
+`AGENT_NOTES_ENABLED`). Flag off: no timer is created and the scheduler reports `idle_flag_off`. The sweep deletes
+through the single push-inbox delete path (P3-D4), one tenant at a time, in bounded batches, and logs per run:
+`tenantCount`, `expired`, `errors`, duration (no keys, no bodies). A tenant failure does not stop the others
+(`outcome=partial`). Metrics: the table rows above.
+
+**P3-D4. Forget-all, caller's notes only.** `knowhow-axi forget --all` and an MCP `knowhow_forget` call with
+`all: true` (same tool, no new tool) delete every note in the caller's own namespace, in both visibilities.
+The prefix is built server-side from the authenticated member id (`{authorUuid}/`), never from an argument.
+An explicit `confirm: true` is required (`confirm_missing` is an `INVALID_ARGUMENT` that states how many notes
+would be deleted, so the agent can ask its user). It also drops the caller's pending (not yet delivered) upserts by
+prefix, so a queued upsert cannot land after the delete (the delete-vs-pending-upsert race). Deletes go through the
+single push-inbox delete path, one `delete` event per key, so they are accepted-then-applied exactly like a
+single `forget`: the response is `accepted` with a count, and the notes are gone once the drain runs. Idempotent: a
+repeat finds nothing and exits 0. It is rate-limited like other memory writes. The key list comes from the
+catalog (`listOwnedKeys`, owner-scoped), not from the inbox, so notes already delivered are covered.
+
+**P3-D5. Tenant enumeration for the sweep.** `agent-notes/domain` owns a narrow `TenantEnumerator` port
+(`listTenantIds(): Promise<string[]>`); the composition root backs it with `tenancy/`'s `PgTenantLister`. The
+module does not import `tenancy/`'s adapter, and an unusable tenant is skipped, not failed.
+
+**P3-D6. Erasure wording (what is and is not guaranteed).** Checked against the store: indexing deletes the
+document row, its chunks, embeddings and `fact_context` in one transaction.
+*Guaranteed:* once the drain has applied the delete (forget, forget-all, expiry or member-removal purge), the note
+is absent from search, fetch, related, list, count, wiki and export reads, and no chunk or embedding row for it
+remains. A law proves this by retrieval, not by row count.
+*Not guaranteed:* PostgreSQL dead tuples remain on disk until autovacuum reclaims them; HNSW and GIN index entries
+persist until vacuum; WAL and any replica retain the bytes; backups keep them until rotation (`docs/ops/hosting.md`
+describes only a manual `just db-backup`, so the operator's rotation is the only bound); and an `org` note already
+exported to Confluence stays there (the page-map store does not retract). The only permitted wording is:
+**"absent from every read path; bytes may persist until vacuum and backup rotation."** No stronger erasure law,
+claim or CLI text is allowed. This was inferred from PostgreSQL behaviour and not measured on this store.
+
+**P3-D7. Quota count cache.** The note-count quota cache (`countCacheTtlMs`, 5 s) can be stale after a bulk delete,
+so a writer may be refused for up to 5 s after `forget --all` or a sweep. Accepted, as the existing bounded-staleness
+rule (agent-notes R19) already states; no cache invalidation is added.
+
+**P3-D8. Accounts orchestration (R15 and D6).** `accounts/` orchestrates and `agent-notes/` executes, through a
+port owned by `accounts/` (`PrivateNotePurge`: `purgePrivateNotes(tenantId, memberId)` and
+`deleteNoteByRef(tenantId, ref)`), implemented by a composition-root adapter over agent-notes use cases (no
+`accounts` to `agent-notes` import; checked against `tools/module-graph.json` in the build item).
+*R15:* `RemoveMember` order becomes `updateStatus`, revoke all keys, revoke sessions, then purge private notes
+(independent of the others: settle all, rethrow, as the existing key/session steps do). Purge deletes only
+`private` notes in that member's namespace through the same delete path as P3-D4, keeps `org` notes, and is
+idempotent (a retry after partial failure finishes the job). Failure increments `private_note_purge_failed_total`
+and is logged; the removal itself still succeeds (the member is already suspended and keyless).
+*D6:* an admin deletes a note by ref (`DELETE /api/accounts/memory/notes`, body `{ref}`), `manage` on a new CASL
+subject `MemoryNote`, admins only. The use case never reads the body: it resolves the ref to `(tenant, source_id)`,
+checks tenant match and that the source is `agent-notes`, and queues the delete. A private note is deletable by
+an admin without being readable. Logged with `tenantId`, actor, ref hash (never the body). Metric
+`memory_admin_delete_total`. This closes agent-notes OQ12 for deletion only; reading stays impossible.
+
+**P3-D9. Flags.** New: `AGENT_NOTES_EXPIRY_ENABLED` (P3-D3; built 2026-12-27 with `AGENT_NOTES_EXPIRY_INTERVAL_MS`, default 3600000, and `AGENT_NOTES_EXPIRY_BATCH`, default 100, deletes per tenant per tick; the `agent_notes_expiry_scheduler_info{state=running|idle_flag_off}` gauge and the `agent-notes: config` log line carry the state), `AGENT_NOTES_DEFAULT_TTL_DAYS` (P3-D3). Forget-all,
+member-removal purge and admin delete ride existing flags (`AGENT_NOTES_MCP_WRITE_ENABLED`,
+`AGENT_NOTES_PRIVATE_ENABLED`, `AGENT_NOTES_ENABLED`); all default off, so a default deployment is unchanged.
+
+### Phase 3 as built (P3-14, 2026-12-27)
+
+Normative where it differs from P3-D1 to P3-D9 above: **this block wins**. The decisions were taken before the code;
+the code settled some of them differently, and two were not built. Nothing here was measured on a live instance.
+
+| Decision | As built | Not built or changed |
+|---|---|---|
+| P3-D1 `expires_at` | `documents.expires_at` (indexing `0028_*`), `connector_push_inbox.expires_at` (runtime `0014_*`), optional `expiresAt` on the push payload, written on every upsert; `RememberNote` computes it from `ttlDays` or the default; a re-`remember` restarts the clock; a write without `expiresAt` keeps the stored one. `share`/`unshare` carry it. | **Per-note TTL is not exposed on any transport**: `ttl_days` is not an MCP argument, not a REST body field and not a `knowhow-axi` flag. Only `AGENT_NOTES_DEFAULT_TTL_DAYS` (config, 1 to a max) reaches the use case today. The amendment text in `spec-mcp-server.md` is corrected to say so. |
+| P3-D2 read-time hide | The sweep is class W (`listExpired`, `read-surfaces.ts`), no viewer, no body. | **The read-time `expires_at IS NULL OR expires_at > now()` predicate was NOT added to any member read path.** An expired note stays searchable and fetchable until the sweep deletes it (up to one sweep interval, default 1 hour, plus the inbox drain). The e2e test pins that ("searchable until the sweep passes its expiry"). With `AGENT_NOTES_EXPIRY_ENABLED` off, an expired note is never deleted. Adding the predicate is open work (it touches the dense and lexical arms and needs its own law). |
+| P3-D3 flags | `AGENT_NOTES_EXPIRY_ENABLED` (literal `true`, needs `AGENT_NOTES_ENABLED`), `AGENT_NOTES_EXPIRY_INTERVAL_MS` (default 3600000), `AGENT_NOTES_EXPIRY_BATCH` (default 100 deletes per tenant per tick), `AGENT_NOTES_DEFAULT_TTL_DAYS`. Flag off builds no timer; the gauge reports `idle_flag_off` (law `memory-flags-off`). | None. |
+| P3-D4 forget-all | `ForgetAllNotes`: `confirm` must be literal `true` (else `denied`, nothing touched), drops the caller's pending upserts by prefix (`deleteUpsertsForPrefix`), pages the caller's notes through `NoteCatalog.list`, queues one delete per key through the single `NotePusher` path, bounded by the inbox room (`remaining` plus `retryAfterS`: repeat the command). Transports: `DELETE /v1/notes?confirm=true` (202), MCP `knowhow_forget {all:true, confirm:true}`, `knowhow-axi forget --all --confirm`. | The catalog method is the existing owner-scoped `list`, not a new `listOwnedKeys`. A read-only member key may forget all (retraction needs no `memory_write`). |
+| P3-D5 tenants | The scheduler takes a `listActiveTenantIds` function in its options; the composition root supplies it. | No `TenantEnumerator` port was added. |
+| P3-D6 erasure | Verified by retrieval: law `agent-notes-expiry-forget-retrieval` (every read surface answers like an unknown id, no document, chunk, proposition, embedding or `fact_context` row remains) and the R20c integration test. | Physical erasure is not claimed (see the tenant guide section "What deleting a note guarantees"). The MCP `knowhow_forget` description now carries the bounded sentence. Dead-tuple, WAL and backup behaviour was inferred, not measured. |
+| P3-D7 quota cache | Unchanged: up to 5 s of staleness. | None. |
+| P3-D8 accounts | `RemoveMember` settles key revoke, session revoke and `purgeMemberNotes` together; a purge failure increments `member_note_purge_failures_total`, is logged, and throws `MemberNotePurgeFailedError` after the other steps ran (the removal's suspension stands; repeat the removal to finish). The composition root adapts `MemberNotePurger` to `ForgetAllNotes` with `privateOnly: true`. Admin delete: `DELETE /api/accounts/agent-notes/{authorUuid}/{key}` (204 either way, no body read), CASL `delete` on subject `AgentNote` (admins), use case `DeleteAgentNoteByRef`; absent (404) when agent notes are off. | The port names are `MemberNotePurger` and `AgentNoteDeleter` in `accounts/src/domain/agent-note-ports.ts`; the route is the agent-notes one above, not `/api/accounts/memory/notes`; the subject is `AgentNote`, not `MemoryNote`; the planned `memory_admin_delete_total` is not built. A purge that reports `remaining` (inbox backlog) throws, so the removal reports failure and a retry finishes the rest. No integration or e2e test removes a member through the real stack: removal is covered by unit tests, the `privateOnly` forget-all unit test and the retrieval law's removal path. |
+| P3-D9 flags | As P3-D3 plus the existing flags. All default off. | None. |
+
+### Phase 3 review fixes (2026-12-27)
+
+Wins over the table above where they differ.
+
+- **Read-time hide (P3-D2) is now built.** `viewerFilterSql` adds `expires_at IS NULL OR expires_at > now()` (database clock), so
+  every read that composes the one viewer predicate (search, fetch, related, list, wiki, export) refuses an expired note before any
+  sweep. The sweep (`listExpired`) stays class W and ignores it. Consequence: `catalog.list`, which forget-all and the member purge
+  enumerate, also skips expired rows; the sweep deletes those, which is why a default TTL now requires the sweep flag.
+- **Fail closed config.** `AGENT_NOTES_DEFAULT_TTL_DAYS` without `AGENT_NOTES_EXPIRY_ENABLED=true` refuses to boot.
+- **Per-note TTL** is exposed on REST (`ttl_days`), MCP (`ttl_days`) and the CLI (`--ttl-days`); `RememberNote` validates it.
+- **Re-remember refreshes the clock.** The ingest dedup touch path now also writes a non-null `expiresAt`; a write without one still keeps the stored value, so a note cannot lose or shorten an expiry by being rewritten (to clear it, forget and re-remember).
+- **Member removal (R15)** now drops the member's pending PRIVATE upserts (`deleteUpsertsForPrefix` takes an optional `visibility`; the inbox carries it), so a queued edit of an indexed private note no longer hides it behind the "delete pending" skip, and runs the purge only AFTER the key revoke settled, so no key-authorised write can land behind the scan. Pending org upserts are kept.
+- **Admin delete-by-ref** records `actingUserId` on its audit line and counts `memory_admin_delete_total{outcome=ok|error}`. It still bypasses the inbox backlog guard and has no rate limit (not built).
+- **Bulk forget needs `memory_write`** (S5); single-key forget stays open to a read-only key.
+- **Known, accepted window (F3).** The sweep pushes an unconditional delete by key. A member who re-remembers a note between the sweep's `listExpired` and the delivery of its delete loses the new note. The inbox event has no `expires_at <= now` precondition. The window is one sweep tick.
+- **Not changed.** F5 (stop the scheduler on shutdown): the server has no graceful shutdown path at all (no signal handler, pools are never closed), so there is no hook to add the stop to; the timer is `unref`'d.
+
+## Phase 4 decisions (P4-1, 2026-12-27)
+
+Numbering: "Phase 4" in this section is `plan-agent-memory.md` Phase 4; this spec's own Phasing item 4 (derived
+observations) is plan Phase 5.
+
+Normative for Phase 4 (admin-panel costing settings and the budget primitive; the observations job itself is
+Phase 5). `spec-accounts.md`, `spec-indexing.md`, `spec-llm-observability.md`, `spec-agent-notes.md`,
+`spec-tenancy.md`, `spec-modules.md` and `plan-agent-memory.md` point here. Decisions are P4-D1 to P4-D10; every
+Phase 4 traceability row cites one. Taken by the implementing agent where the plan left them open; the lead may
+veto any of them before code is written. Three are flagged for lead confirmation: P4-D2 (tier enum), P4-D7 (members
+read spend), P4-D5 (last-run fields on the settings row).
+
+**P4-D1. Table owner and pattern.** `indexing/` owns the new table `memory_costing_settings` (one row per tenant,
+`tenant_id` primary key, RLS by the existing tenant policy) in migration `0029_memory_costing_settings`, following
+`EnrichmentLayerConfig` (migration `0016`): two ports in `indexing/domain/ports.ts`, a resolver (`resolve(tenantId)`,
+read by the Phase 5 job and by the agent-notes TTL seam) and an admin (`get`/`set`, read by `accounts/` only), and an
+`accounts/` wrapper that authorises and then delegates. The module that consumes the settings never imports
+`indexing/`: the composition root bridges, as in P2-10. `tools/module-graph.json` is unchanged (no new edge).
+A tenant with no row reads as the defaults (observations off, no limit, no TTL), so the migration needs no backfill.
+**Amended (2026-12-27, review fixes): opt-in with a budget.** Enabling observations needs a spend limit or a per-run
+token cap in the merged state (stored row plus patch); `UpdateMemoryCosting` refuses the write with a validation error on
+`observationsEnabled` otherwise, and refuses clearing the last budget of an enabled tenant. A tenant with no row is still
+read as the defaults (off). The resolver's read-error hook (`onResolveError`) is wired at the composition root: a failed
+settings read still fails open to the defaults, but is logged (`memory_costing.resolve_failed`) and counted
+(`storeCall("resolve", error)`), so a database blip is not silent.
+
+**P4-D2. Model tier is a closed enum, never free text.** No per-tenant model registry exists: models are wired per
+instance (`LLM_PROVIDER_*`, and `INDEXING_LLM_PROVIDER` per ADR 0008). The setting is therefore
+`modelTier` in `general | indexing` (which instance-wired scope the job uses), plus optional `groupingModelTier` and
+`beliefModelTier` from the same enum (null means use `modelTier`). Free-text model names are rejected at the
+boundary (validation, 400), because they would let a tenant name a model the operator never priced or approved.
+Default `indexing` (the slower, cheaper scope that ADR 0008 routes background work to).
+
+**P4-D3. Money is integer micro-USD.** `spend_limit_micro_usd BIGINT NULL` (1 USD = 1,000,000), never a float.
+The admin API accepts and returns `spendLimitMicroUsd` as an integer; the screen converts to and from dollars at the
+edge. `spend_period` is `daily | monthly` (UTC calendar day or month, the same boundaries `llm-usage` summaries use).
+`per_run_token_cap` is an integer token count and is the guard of last resort (P4-D4). `alert_percent` is an
+integer 1-99 or null (validator, migration CHECK and wire contract; 100 would never fire because the period limit stops
+first). The once-per-window alert memory is in-process, best-effort: a restart or a second replica can repeat an alert.
+
+**P4-D4. Spend comes only from the ledger.** Two new additive `CallSite` literals, `observations_grouping` and
+`observations_belief` (`llm_usage_log.call_site` is plain TEXT, no CHECK, so no `llm-usage` migration). Spend so far
+this period is `llm-usage`'s `summarize(groupBy: call_site)` over the period window, filtered to those two call
+sites, summed. A group's `costUsd` of `null` (unpriced model) is **never** treated as 0: the guard then cannot price
+the period. **Amended (2026-12-27, review fixes):** the priced rows are a certain lower bound, so a limit already crossed
+by them stops the run (`period_limit`) even when another row is unpriced; otherwise, when a money limit is set and the
+period is unpriced, the guard fails closed (`unpriced_limit`), because a money limit cannot be enforced on an unpriced
+model; with no money limit it enforces the per-run token cap only (`unpriced_no_cap` when there is no cap either). The
+panel shows "unpriced" in place of a figure. One shared `summarizeObservationsSpend` and `periodStart` in `llm-usage`
+feed both the guard and the spend readout, so they cannot drift. Figures are never computed from a vendor price claim or a hard-coded table. The budget primitive
+(`MemoryBudgetGuard`, pure, in the module that will run the job) takes the settings, a spend reader port and a clock;
+`beforeCall(estimatedTokens)` returns `continue` or `stop(reason)` with reason in `limit_reached | token_cap |
+unpriced_over_token_cap | disabled`. It is called before every model call, so the limit stops a run before the next
+call, and it re-reads spend every call (concurrent calls already in flight may overshoot by at most the
+concurrency cap times one call; documented, not hidden).
+
+**P4-D5. Last-run fields live on the settings row.** `last_run_at`, `last_stop_reason`, `last_run_notes_processed`
+are nullable columns on `memory_costing_settings`, written only by the Phase 5 job through the `MemoryCostingRunRecorder`
+port (`recordRun(tenantId, {at, stopReason, notesProcessed})`, built in Phase 4 review fixes: an UPDATE that leaves a tenant
+without a row alone, with `stopReason` a closed snake_case token) and read-only in the admin API and screen. Until the job
+exists they are always null and the screen shows "Never" and "None". Rejected: a separate run table (Phase 5 may add one for history if the measurement in
+its Step A asks for it).
+
+**P4-D6. Default TTL.** `default_note_ttl_days INTEGER NULL` per tenant replaces the Phase 3 env value as the
+primary default. Precedence for a new write: explicit `ttlDays` on the call, then the tenant setting, then
+`AGENT_NOTES_DEFAULT_TTL_DAYS`, then none. It applies to **future writes only**: existing notes keep their stored
+`expires_at` (P3-D1), so lowering it never mass-expires anything. Per S3 the admin API rejects (400,
+`ttl_requires_expiry_sweep`) a non-null TTL while `AGENT_NOTES_EXPIRY_ENABLED` is off, because a TTL no sweep
+enforces is a promise the system would not keep. A resolver failure on a write falls back to the env value and
+logs a WARN; it never fails the write.
+
+**P4-D7. Authorisation.** New CASL subject `MemoryCosting`: `read` for both roles, `manage` for admin only. Members
+may read the settings and the spend/last-run readout (confirm with the lead): the spend is a tenant-level
+operating figure, contains no note content and no member identity, and members already see the tenant's other
+admin-panel status screens. A member write is a 403 and is tested. The tenant always comes from the session.
+
+**P4-D8. Flags.** `OBSERVATIONS_ADMIN_ENABLED` (literal `true`, default off) gates the `/api/accounts/memory-costing*`
+routes (404 when off), the admin nav entry, and a new session field `observationsEnabled` that the SPA uses to
+show the entry. The per-tenant `observations on/off` setting (default off, OQ4 opt-in) is the real gate for
+Phase 5; this flag only exposes the screen. Phase 4 starts no job. Phase 5 adds its own job flag.
+
+**P4-D9. Audit log.** A settings change emits one structured INFO line `memory_costing.settings_changed`
+(the `indexing-policy` precedent: no audit table) with `tenantId`, acting user id, the changed field names and
+before/after scalar values (all scalars; there are no free-text fields). A rejected write logs WARN with the
+reason. There is no audit table in Phase 4: the audit is log-only (not durable or queryable), and the "before" value is a
+separate read, so two concurrent admin writes can log a stale before (the upsert itself is atomic).
+
+**P4-D10. Metrics (closed enums, no tenant or member label, no spend gauge).**
+`memory_budget_stop_total{job,reason}` (`job` closed to `observations`; `reason` in the P4-D4
+set; `period_limit` is the spend limit being reached; the separate `memory_spend_limit_reached_total` was removed 2026-12-28 as a duplicate), `memory_settings_changed_total{field}` (`field` in the closed settings field list). All seeded at 0. Spend
+stays readable only from the `llm-usage` ledger; a per-tenant spend gauge is not built (cardinality rule, Phase 1
+metric rules).
+Follow-up (2026-12-27): the extra counters, histograms and logs are listed in `docs/ops/hosting.md` (Phase 4 observability follow-up).
+Not built, with the reason: a per-tenant spend gauge and a `memory_costing_tenants_enabled` gauge (each needs a per-scrape cross-tenant
+ledger or RLS-table query and a tenant label; Phase 5 should record a per-run cost histogram instead, and the startup line
+`memory_costing.composed` shows flag state); a defaults-served counter (low value). Phase 5 job metrics are specified in that section, not built.
+
+**Mapping to implementation items.** P4-D1 to P4-4 (table, store, migration lists) and P4-5; P4-D2/D3 to P4-4/P4-5
+validation; P4-D4 to P4-2 (call sites) and P4-3 (guard); P4-D5 to P4-4/P4-9; P4-D6 to P4-7; P4-D7 to P4-5/P4-6;
+P4-D8 to P4-6/P4-8/P4-9; P4-D9 and P4-D10 to P4-5/P4-8; laws to P4-10; e2e to P4-11; exit to P4-12.
+
+**Phase 4 as built (P4-12, 2026-12-27).** The decisions above held. Differences to read as normative: the budget primitive is `BudgetGuard` in
+`packages/llm-usage/src/app/budget-guard.ts` (not a `MemoryBudgetGuard` in the job's module); there is no per-tenant spend gauge or counter (P4-D10 stands:
+spend is read from the ledger only). Exit run: typecheck, `lint:boundary`, `lint:schema` (51 tables), unit 12939 tests, integration 1312 tests, laws 116 of 116
+all green except one Doppler-injected env failure in `knowhow-axi`'s install test; the traceability table is in `plan-agent-memory.md` "Phase 4 traceability".
+Unverified: no real observations run (Phase 5), and the admin screen was not opened in a browser.
+
+## Phase 5 decisions (P5-1, 2026-12-27)
+
+Numbering: "Phase 5" is `plan-agent-memory.md` Phase 5 (this spec's own Phasing item 4, observations). Normative for the
+beliefs job. `spec-agent-notes.md`, `spec-indexing.md`, `spec-llm-observability.md`, `spec-modules.md`, `spec-search.md`,
+`spec-mcp-server.md`, `docs/ops/hosting.md`, the tenant guide and `plan-agent-memory.md` point here. Decisions are P5-D1 to P5-D9.
+"Observation" in D8, OQ4 and the plan means a **belief document** from here on. Taken by the implementing agent; the lead may veto.
+
+**P5-D1. A new source, written straight through `DocumentIngest`.** Beliefs use the new source name `agent-beliefs`, written
+by the job through `indexing/`'s `DocumentIngest` (as `conventions/` does with its `PROFILE_SOURCE`), never through the push inbox and
+never as source `agent-notes`. Reasons: `agentNotesVisibilityAllowed` needs a user-uuid owner and an author-prefixed `sourceId`,
+which an org belief lacks; and a belief under source `agent-notes` would count against `tenantCap`/`authorCap`, appear in `ListNotes`
+and `my_memories`, and be erased by forget-all. The job lives in `agent-notes/` and reaches `DocumentIngest` through the existing
+`agent-notes -> indexing` edge. This does not break "visibility never changes a note's source": a belief is not a note.
+
+**P5-D2. Guarded like a note.** `agent-beliefs` joins `LLM_FORBIDDEN_SOURCES` (no proposition, summary, entity, community or conflict
+row is ever derived from a belief; the law `laws/policy-never-reaches-llm.test.ts` and `laws/enrichment-guard-pins.test.ts` cover it),
+carries an explicit-visibility assertion in `index-document`'s `NOTE_SOURCE` handling (a belief without `visibility` is rejected, never
+defaulted), and is **unverified**: origin label `agent_belief` (a derived origin, distinct from `agent_note`), always added to
+`loadUnverifiedSources` whatever `SEARCH_UNVERIFIED_SOURCES` says. Results and fetches of a belief carry `unverified: true`,
+`origin: "agent_belief"` and the derived-from refs. Beliefs pass the same viewer filter as notes (org beliefs for every viewer, a
+private belief for its owner only).
+
+**P5-D3. Identity.** `sourceId` is `org/<hash>` for an org belief and `<ownerUuid>/<hash>` for a private one; `hash` is the sha256 (hex,
+first 32 characters) of the sorted evidence refs joined by a newline. The `<ownerUuid>` prefix is the viewer-filter owner; `org/` is
+not a UUID, so a belief can never be mistaken for a member's note namespace.
+
+**P5-D4. Unchanged-set skip with no migration.** The evidence-set hash is rendered in the belief's header (`Evidence-Hash:`) and read
+back by a writer-side reader, `BeliefDocumentLookup` (a new read port owned by `indexing/`, one query over `documents` for a tenant and the
+source `agent-beliefs`, returning `sourceId` and stored content, consumed by `agent-notes/` through its own `BeliefStore` port, bridged
+at the composition root). A group whose recomputed hash equals the stored one is skipped without a model call. Because the `sourceId` is
+itself derived from the evidence refs, an evidence change yields a new `sourceId`; the old belief is deleted in the same run.
+No new table and no migration (so the `0029` migration-list churn is not repeated).
+
+**P5-D5. Drop-out rules.** Evidence is re-read each run through a narrow `NoteEvidenceReader` port. A note drops out of evidence when it
+is forgotten, expired (`expires_at <= now`), or disputed. Disputed is read by parsing the `Disputes:` header line of the stored note
+content, **as untrusted text** (author-controlled; the parse accepts only well-formed note refs, anything else is ignored and counted).
+A belief with no evidence left is deleted. A belief is never edited in place by a model: a changed evidence set is a new document.
+
+**P5-D6. Member removal.** A removed member's private notes are purged by `purgeMemberNotes` (P3-D8), so on the next run their private
+beliefs have no evidence and are deleted; the job also purges any private belief whose owner has no remaining notes. The window
+between removal and the next run exists, but the owner is suspended and cannot read it. An owner-keyed purge inside `purgeMemberNotes`
+is the escape hatch if that window is unacceptable (not built). Org beliefs built from a removed member's still-shared notes keep
+those notes as evidence (shared notes stay, P3-D8).
+
+**P5-D7. Flags.** `OBSERVATIONS_JOB_ENABLED` (literal `true`, default off) starts the scheduler. It requires `OBSERVATIONS_ADMIN_ENABLED`
+and `AGENT_NOTES_ENABLED`, else the server refuses to boot. Per tenant, the job runs only when the Phase 4 setting `observationsEnabled`
+is on. Flags off: no scheduler, no timer, no port constructed. The run is gated by the Phase 4 settings read per run (budget guard before
+every model call, concurrency cap, minimum interval, cluster cap, tier or separate grouping/belief tiers); stopping on budget is a clean
+outcome recorded through `MemoryCostingRunRecorder` (`stopReason` is the P4-D4 reason token, `notesProcessed` the notes read).
+
+**P5-D8. The model output is untrusted data.** Every model reply is schema-validated (closed shape: grouping returns lists of known
+evidence refs only; a belief returns a title, a body and the refs it used, which must be a subset of the group), size-capped,
+scanned by the secret tripwire (`@knowhow/secret-shapes`) and the injection tripwire (`@knowhow/injection-shapes`, a leaf: `agent-notes/`
+imports it with no new module-graph edge) and rendered with the body inside a fence, as notes are. A rejected output writes nothing, counts a
+rejection by reason, and never fails the run. Input to the model is the evidence bodies of one visibility class only: an org group
+holds org notes only; a private group holds one owner's private notes only; a group never mixes owners, and an org belief is never
+built from, nor shown, any private text (tested at the store: no private body in an org belief's content).
+
+**P5-D9. Ships OFF; the owner decides.** The belief writer is fully built behind `OBSERVATIONS_JOB_ENABLED`, default off, with no default
+flip. Enabling is justified only by Step A, a measurement tool (`tools/agent-notes-noise-check.ts`, `pnpm bench:agent-notes-noise`) that reports duplicate and conflict noise on
+a note set and whether retrieval-time ranking already handles it; its result and its limits (fakes or a real model, which one) are recorded in
+the plan's Phase 5 record. A no-model result is stated as such. The in-repo evaluation of the plan's "Quality bar" (seeded recall set,
+duplicate/conflict rate with beliefs on and off, write-then-read latency, cost per tenant) is built as far as it is deterministic
+(`tools/agent-notes-quality-eval.ts`, `pnpm eval:agent-notes-quality`); what stays unmeasured is recorded, never inferred.
+
+**Metrics (closed enums, no tenant, owner or note label; seeded at 0). As built (P5-13); the names first written here were `observations_job_*` and were
+renamed to the `memory_` family when built.** `memory_observations_runs_total{outcome}` (`ok`, `stopped_budget`, `error`, `skipped_disabled`,
+`skipped_interval`; the use case's `completed`/`budget_stopped` map to `ok`/`stopped_budget`), `memory_observations_run_duration_seconds`,
+`memory_observations_run_tokens`, `memory_observations_llm_calls_total{call_site,outcome}`,
+`memory_observations_groups_total{result}` (`memory_observations_llm_errors_total` and `memory_observations_notes_processed_total` were removed 2026-12-28 as duplicates of `llm_calls_total{outcome=error}` and `corpus_notes`)
+(`written`, `skipped_unchanged`, `deleted`, `rejected`), `memory_observations_evidence_dropped_total{reason}` (`forgotten`, `disputed`, `expired`,
+`owner_gone`), `memory_observations_rejected_total{reason}` (`schema`, `secret`, `injection`, `size`, `evidence`), scheduler
+`memory_observations_ticks_total{outcome}`, `memory_observations_tick_errors_total{where}`, `memory_observations_last_tick_timestamp_seconds` and
+`memory_observations_scheduler_info{state}`. Budget stops keep the Phase 4 `memory_budget_stop_total{job,reason}`. Spend by call site is read from the `llm-usage` ledger, not a counter (P4-D10 stands). The Phase 4
+"Observations job metrics" hooks (per-run cost histogram) are served by `memory_observations_run_tokens` (tokens) plus the ledger (money).
+
+**Mapping to implementation items.** P5-D1/D3 to the writer and store items; P5-D2 to the constants, tripwire and read-surface items; P5-D4
+to `BeliefDocumentLookup`; P5-D5/D6/D8 to the job core; P5-D7 to the wiring item; P5-D9 to the measurement tools. Laws: LL7 (tier resolver) and
+Phase 5 row of "Laws per phase".
+
+### Phase 5 as built (P5-13, 2026-12-27)
+
+Built as decided, with these facts and limits (the plan's "Phase 5 record" and "Phase 5 traceability" carry the tests):
+
+- Code: grouping and rendering in `packages/agent-notes/src/domain/` (`belief-groups.ts`, `belief-evidence.ts`, `render-belief.ts`,
+  `validate-belief-output.ts`), the job in `app/observe-notes.ts` (`ObserveNotes`), the timer in `adapters/scheduler/observations-scheduler.ts`,
+  the bridges (budget-gated model, settings, `BeliefDocumentLookup`-backed store, run recorder) in
+  `apps/server/src/agent-notes-runtime/compose-observations.ts`, the tier resolver in `observation-model-tier.ts`, the corpus reader in
+  `indexing/`'s `pg-note-corpus-reader.ts`. No migration (P5-D4).
+- Flags: `OBSERVATIONS_JOB_ENABLED` default off; `OBSERVATIONS_JOB_INTERVAL_MS` is the tick period (added, not in P5-D7).
+- Known behaviour: notes the grouping model leaves ungrouped are offered to it again on every run, so a repeat run with unchanged notes makes a
+  grouping call but no belief-writing call and no write. A removed member's private belief is deleted on the next run (P5-D6 window, no owner-keyed purge built).
+- Measurement (P5-D9): Step A and the deterministic quality evaluation ran against a seeded 18-note set with a fake embedder and a stand-in belief model; no
+  real model and no real notes were measured. Ranking alone did not remove duplicates or conflicts on that set (duplicate rate 0.15, conflict rate 0.25 with
+  beliefs off), but "beliefs on" is an upper bound by construction. Enabling is the owner's call; the flag stays off.
+- Review fixes (2026-12-28): (1) a run skipped for `skipped_disabled` or `skipped_interval` still does a delete-only pass (no model call, no write, nothing recorded), so a belief that lost evidence leaves even while refinement is off; it does not run at all when `OBSERVATIONS_JOB_ENABLED` is off, so then stale beliefs stay until the job is on again. (2) Only lost evidence deletes: a belief whose notes are all live but edited survives a budget stop, an LLM error or a rejected reply until its rewrite lands. (3) Erasure window: forget, forget-all, unshare and member removal do not delete beliefs at once; the text lives on in its belief until the next scheduler tick (a tick at most every `OBSERVATIONS_JOB_INTERVAL_MS`, whatever `minIntervalMinutes` says) with the job on, and indefinitely with the job flag off. An owner-keyed immediate purge is not built. (4) A `Disputes:` header counts only from notes the belief's audience can see (org notes for all, a private note for its owner's beliefs only). (5) A private note whose stored `owner_subject` is not `user:<owner prefix of its source id>` is ungroupable. (6) `Derived-From` lists the group the belief was built from, not only the refs the model cited. (7) An errored run does not advance `lastRunAt`. (8) The corpus reader returns expired notes so the `expired` drop reason is real. (9) Known limit, pinned by a unit test: a note arriving after a belief exists is grouped only among unclaimed notes, so stored beliefs depend on history.
+- Unverified: no live enablement, no real-model belief quality, the admin screen was not opened in a browser, no live Prometheus.
 
 ## Open questions (owner decisions)
 
@@ -280,7 +995,7 @@ subject maps onto the viewer; the exact `app.subject` plumbing for background jo
   rule that a notes key cannot read the knowledge base.
 - **OQ3. What is a team?** Applied: the whole tenant in v1. Alternatives: map to `projects/`
   (but `projects/` has no member list), or a new `accounts/` group concept (Phase 5).
-- **OQ4. LLM consolidation.** Phase 4 spends LLM tokens per tenant. Opt-in per tenant with a
+- **OQ4. LLM consolidation. DECIDED 2026-12-27:** opt-in per tenant with a budget set in the admin panel (P4-D1 to P4-D10). Original question: Phase 4 spends LLM tokens per tenant. Opt-in per tenant with a
   budget, or not built at all?
 - **OQ5. RLS backstop.** If a second session variable proves too slow or too fragile for the
   dense scan, fall back to the SQL predicate plus the law test, and say so in the amendment.
@@ -295,5 +1010,11 @@ subject maps onto the viewer; the exact `app.subject` plumbing for background jo
 
 | Date | Decision |
 |---|---|
+| 2026-12-27 | Phase 5 built (P5-13): beliefs job shipped OFF (`OBSERVATIONS_JOB_ENABLED`, plus `OBSERVATIONS_JOB_INTERVAL_MS`); metrics built under the `memory_observations_*` names (supersede the `observations_job_*` names written in P5-1); measurement tools are `tools/agent-notes-noise-check.ts` and `tools/agent-notes-quality-eval.ts`; `agent-beliefs` also excluded from the container re-stamp; no real-model measurement was made, so enabling stays the owner's call. |
+| 2026-12-27 | Phase 5 decisions recorded (P5-1): beliefs are documents in the new source `agent-beliefs` (origin `agent_belief`, unverified, LLM-forbidden) written through `DocumentIngest`, not notes; `sourceId` `org/<hash>` or `<ownerUuid>/<hash>`; evidence hash in the header, read by `BeliefDocumentLookup`, no migration; flag `OBSERVATIONS_JOB_ENABLED` (needs `OBSERVATIONS_ADMIN_ENABLED` and `AGENT_NOTES_ENABLED`), default off; model output untrusted; Step A measurement before enabling is the owner's call. D8 reworded. |
+| 2026-12-27 | Phase 4 decisions recorded (P4-1): `memory_costing_settings` owned by `indexing/` (migration `0029`), closed model-tier enum, integer micro-USD, spend only from `llm-usage` call sites `observations_grouping`/`observations_belief` (NULL cost never 0), last-run fields on the settings row, tenant TTL for future writes with env fallback, CASL `MemoryCosting`, flag `OBSERVATIONS_ADMIN_ENABLED`, audit log line, three closed-enum metrics. OQ4 decided: opt-in with budget. |
+| 2026-12-27 | Phase 3 decisions recorded (P3-1): `documents.expires_at`, writer-side expiry sweep (the `viewer: null` wording for sweeps withdrawn), `AGENT_NOTES_DEFAULT_TTL_DAYS`, caller-only confirmed forget-all, `TenantEnumerator` port, bounded erasure wording, accepted 5 s quota-cache staleness, accounts-to-agent-notes purge and admin delete-by-ref. |
+| 2026-12-27 | Phase 2 review fixes: MCP write flag requires the private flag (config throws); MCP memory calls draw on the listener's tenant bucket and a per-member bucket (`rate_limited` with `retry_after_s`); `knowhow_forget` and unshare need only a member credential (retraction never needs `memory_write`); `ShareNote` refuses unshare when private notes are off, skips the render-invariant check when unsharing, and re-checks the inbox after reading the body (a write landing between that check and the push remains possible: no per-key lock); an org rewrite keeps the first `shared_by`/`shared_at` (upsert keeps the stamp when both rows are org); `memory_write` governs `/mcp` only, the notes listener (`PUT`/`DELETE` on port 3680) still accepts every active `knk_` key (accepted, see `spec-agent-notes.md` R6); the failure log omits the key of a rejected write. |
+| 2026-12-27 | Phase 2 decisions recorded (P2-01): tools registered on flag and capability-checked in the handler, `CAPABILITY_REQUIRED`, `Principal.memoryWrite`, key-addressed share/forget, flag `AGENT_NOTES_MCP_WRITE_ENABLED`. |
 | 2026-12-25 | OQ2 decided: capability on the member key (convenience over a separate write-only key). |
 | 2026-12-25 | Spec proposed from the owner's direction: act as an individual memory bank shared with the team; private by default. Reverses agent-notes' "no private notes" and "no MCP write tool" defaults; keeps zero-LLM write, caps, tripwire, disputes. |

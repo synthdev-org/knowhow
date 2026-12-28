@@ -204,7 +204,7 @@ const UPSERT_ENTITY_SQL = `
 const INSERT_ENTITY_DOCUMENTS_SQL = `
   INSERT INTO entity_documents (tenant_id, entity_id, document_id, llm_enrichment)
   SELECT $1, unnest($2::uuid[]), $3,
-         COALESCE((SELECT d.llm_enrichment FROM documents d WHERE d.tenant_id = $1 AND d.id = $3), false)
+         COALESCE((SELECT d.llm_enrichment AND d.visibility = 'org' FROM documents d WHERE d.tenant_id = $1 AND d.id = $3), false)
   ON CONFLICT (tenant_id, entity_id, document_id) DO UPDATE SET llm_enrichment = EXCLUDED.llm_enrichment
 `;
 

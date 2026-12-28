@@ -5,6 +5,7 @@
 
 import type { AgentKeyLister, AgentKeyRevoker } from "@knowhow/identity";
 
+import type { MetricCounter } from "../domain/authentication-method.js";
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
 import { ForbiddenError } from "../domain/errors.js";
 import type { Role } from "../domain/role.js";
@@ -12,6 +13,8 @@ import type { Role } from "../domain/role.js";
 export interface RevokeAgentKeyDeps {
   agentKeyRevoker: AgentKeyRevoker;
   agentKeyLister: AgentKeyLister;
+  /** `agent_key_revoked_total{actor=self|admin}`: one per successful revoke call. */
+  revoked?: MetricCounter;
 }
 
 export interface RevokeAgentKeyInput {
@@ -29,13 +32,15 @@ export class RevokeAgentKey {
     const ability = defineAbilityFor(input.actingRole);
     assertCan(ability, "revoke", "AgentKey");
 
-    if (!ability.can("manage", "AgentKey")) {
+    const isAdmin = ability.can("manage", "AgentKey");
+    if (!isAdmin) {
       const own = await this.deps.agentKeyLister.list({ tenantId: input.tenantId, userId: input.actingUserId });
       if (!own.some((key) => key.id === input.keyId)) {
         throw new ForbiddenError("revoke", "AgentKey");
       }
     }
     await this.deps.agentKeyRevoker.revoke({ tenantId: input.tenantId, keyId: input.keyId });
-    console.info("accounts: agent key revoked", { tenantId: input.tenantId, keyId: input.keyId, by: input.actingUserId });
+    this.deps.revoked?.add(1, { actor: isAdmin ? "admin" : "self" });
+    console.info("accounts.agent_key_revoked", { tenantId: input.tenantId, keyId: input.keyId, actorUserId: input.actingUserId });
   }
 }
