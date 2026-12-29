@@ -230,8 +230,6 @@ export interface McpServerDeps {
   reflectLog?: (event: string, fields: Record<string, unknown>) => void;
   /** Phase 2: absent = the four memory tools are not registered. */
   memoryWrite?: MemoryWritePort;
-  /** plan-memory-groups.md G3: true (AGENT_NOTES_GROUPS_ENABLED) lets knowhow_remember and knowhow_share target a group and says so in their descriptions; absent = byte-identical to before groups. */
-  memoryGroupsEnabled?: boolean;
   /** Feeds `mcp_memory_tool_calls_total{tool,outcome,denied_reason}`; one call per memory tool call. */
   onMemoryToolCall?: (tool: MemoryTool, outcome: MemoryToolOutcome, deniedReason?: MemoryDeniedReason) => void;
   /** Feeds `mcp_memory_tool_duration_seconds{tool,outcome}`. */

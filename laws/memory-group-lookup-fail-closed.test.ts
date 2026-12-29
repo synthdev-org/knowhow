@@ -2,8 +2,7 @@
 // (`createMemberGroups`) sits under the real `AgentKeyResolver`; the read underneath is made to throw, hang past the timeout, return a malformed
 // id, a non-array, or more than the cap. In every failure mode the resolved principal carries NO groups, the QueryContext built from it carries
 // no `viewerGroups`, and the SQL parameter (`viewerGroupsParam`) is empty, so a failing accounts read can only narrow a read to org + own private,
-// never widen it. A healthy read yields exactly the sorted, lower-cased live ids, and the counter records the right closed outcome. The flag-off
-// bridge never calls the read at all. Revocation is per request: a member removed between two requests is not in the second principal.
+// never widen it. A healthy read yields exactly the sorted, lower-cased live ids, and the counter records the right closed outcome. Revocation is per request: a member removed between two requests is not in the second principal.
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 import { afterAll, expect } from "vitest";
@@ -34,12 +33,10 @@ class GroupLookupFailClosedLaw extends Law {
   }
   actions() {
     return [
-      action("resolve", { mode: Gen.choice(MODES), enabled: Gen.bool() }, async ({ mode, enabled }) => {
+      action("resolve", { mode: Gen.choice(MODES) }, async ({ mode }) => {
         seen.add(mode);
-        let reads = 0;
         const read = {
           execute: async (): Promise<readonly string[]> => {
-            reads++;
             if (mode === "throw") throw new Error("accounts db down");
             if (mode === "hang") return new Promise<never>(() => undefined);
             if (mode === "malformed") return [G1, "not-a-uuid"];
@@ -55,18 +52,13 @@ class GroupLookupFailClosedLaw extends Law {
           noop,
           () => Date.now(),
           undefined,
-          { lookup: createMemberGroups(read, enabled), counter: { add: (_n: number, a?: Record<string, unknown>) => void outcomes.push(String(a?.outcome)) } as never, timeoutMs: 20 },
+          { lookup: createMemberGroups(read), counter: { add: (_n: number, a?: Record<string, unknown>) => void outcomes.push(String(a?.outcome)) } as never, timeoutMs: 20 },
         );
         const r = await resolver.resolve({ kind: "agent_note_key", token: "knk_abc" });
         if (!r.ok) return void this.problems.push(`${mode}: the credential itself did not resolve (a lookup failure must never fail the request)`);
         const groups = r.principal.groupIds ?? [];
         const ctx = buildQueryContext({ tenantId: r.principal.tenantId, accessLevel: r.principal.accessLevel, memberId: r.principal.memberId, groupIds: r.principal.groupIds, displayName: "A", memoryWrite: true } as never, undefined);
         const param = viewerGroupsParam(ctx.viewer, ctx.viewerGroups ?? []);
-        if (!enabled) {
-          if (reads !== 0) this.problems.push(`${mode}: groups off but the accounts read ran ${reads}x`);
-          if (groups.length !== 0 || param.length !== 0) this.problems.push(`${mode}: groups off but the principal carries groups`);
-          return;
-        }
         const want = mode === "ok" ? [G1, G2.toLowerCase()] : [];
         if (JSON.stringify(groups) !== JSON.stringify(want)) this.problems.push(`${mode}: principal groups ${JSON.stringify(groups)}, want ${JSON.stringify(want)}`);
         if (JSON.stringify(ctx.viewerGroups) !== JSON.stringify(want)) this.problems.push(`${mode}: QueryContext viewerGroups ${JSON.stringify(ctx.viewerGroups)}, want ${JSON.stringify(want)}`);
@@ -81,7 +73,7 @@ class GroupLookupFailClosedLaw extends Law {
           noop,
           () => Date.now(),
           undefined,
-          { lookup: createMemberGroups({ execute: async () => live }, true) },
+          { lookup: createMemberGroups({ execute: async () => live }) },
         );
         const first = await resolver.resolve({ kind: "agent_note_key", token: "knk_abc" });
         if (remove) live = [];

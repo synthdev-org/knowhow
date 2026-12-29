@@ -11,19 +11,18 @@ export interface MemberGroupReads {
 
 /**
  * The composition-root bridge between accounts/'s live membership read and the consumers of a viewer's group set
- * (identity/'s AgentKeyResolver, agent-notes/'s catalog, push validator, share/remember and the group jobs). With groups off it answers "no groups"
- * WITHOUT touching the group tables (a groupless deployment never reads them; plan-memory-groups.md G2), and "no group exists" to the jobs, so group
- * notes are inert. Never memoised: a cache is a revocation delay. Failure handling (fail closed to []) belongs to each caller.
+ * (identity/'s AgentKeyResolver, agent-notes/'s catalog, push validator, share/remember and the group jobs). Groups are always on (owner decision
+ * 2026-12-29). Never memoised: a cache is a revocation delay. Failure handling (fail closed to []) belongs to each caller; an optional read left
+ * unwired answers "no groups"/"no live group", never an error.
  */
 export function createMemberGroups(
   read: { execute(input: { tenantId: string; userId: string }): Promise<readonly string[]> },
-  enabled: boolean,
   more: MemberGroupReads = {},
 ): MemberGroupLookup & GroupMembership & GroupDirectory {
   return {
-    groupIdsFor: async (tenantId, userId) => (enabled ? await read.execute({ tenantId, userId }) : []),
-    isMember: async (tenantId, userId, groupId) => enabled && (await read.execute({ tenantId, userId })).includes(groupId),
-    groupsOf: async (tenantId, userId) => (enabled && more.memberGroups ? await more.memberGroups.execute({ tenantId, userId }) : []),
-    existing: async (tenantId, groupIds) => new Set(enabled && more.existingGroupIds && groupIds.length > 0 ? await more.existingGroupIds.execute({ tenantId, groupIds }) : []),
+    groupIdsFor: async (tenantId, userId) => read.execute({ tenantId, userId }),
+    isMember: async (tenantId, userId, groupId) => (await read.execute({ tenantId, userId })).includes(groupId),
+    groupsOf: async (tenantId, userId) => (more.memberGroups ? await more.memberGroups.execute({ tenantId, userId }) : []),
+    existing: async (tenantId, groupIds) => new Set(more.existingGroupIds && groupIds.length > 0 ? await more.existingGroupIds.execute({ tenantId, groupIds }) : []),
   };
 }

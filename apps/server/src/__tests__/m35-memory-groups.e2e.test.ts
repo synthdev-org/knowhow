@@ -107,7 +107,7 @@ describe("memory groups, end to end through the notes listener and /mcp", () => 
     keys.c = (await issuer.issue({ tenantId: tenant, userId: userC, displayName: "Cy", memoryWrite: true })).token;
 
     // Exactly the bridge main.ts builds: the live read of accounts' groups, never cached.
-    const memberGroups = createMemberGroups(new ListMemberGroupIds({ groups, directoryMaxStalenessMs: 24 * 60 * 60 * 1000 }), true, {
+    const memberGroups = createMemberGroups(new ListMemberGroupIds({ groups, directoryMaxStalenessMs: 24 * 60 * 60 * 1000 }), {
       memberGroups: new ListMemberGroups({ groups, directoryMaxStalenessMs: 24 * 60 * 60 * 1000 }),
       existingGroupIds: new ExistingGroupIds({ groups }),
     });
@@ -143,7 +143,7 @@ describe("memory groups, end to end through the notes listener and /mcp", () => 
         visibility: "group", ownerSubject: `user:${author}`, groupId: group,
       });
 
-    const config = { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true", AGENT_NOTES_GROUPS_ENABLED: "true", AGENT_NOTES_MCP_WRITE_ENABLED: "true" }), port: 0 };
+    const config = { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true", AGENT_NOTES_MCP_WRITE_ENABLED: "true" }), port: 0 };
     const agentKeyResolver = new AgentKeyResolver(new PgAgentKeyStore(pool as never), tenantResolver, { add: () => undefined }, Date.now, undefined, { lookup: memberGroups });
     const inboxStatus = new PushInboxStatusReader({ pushInboxStore, source: source.source, containerRef: source.containerRef, clock });
     const metrics = new Proxy({}, { get: () => () => undefined }) as never;
@@ -171,7 +171,6 @@ describe("memory groups, end to end through the notes listener and /mcp", () => 
         getRelated: new GetRelated({ indexQuery }),
         identityResolver: new DispatchingIdentityResolver({ api_key: new ApiKeyResolver(new PgApiKeyStore(pool), tenantResolver), agent_note_key: agentKeyResolver }),
         memoryWrite,
-        memoryGroupsEnabled: true,
         ...TEST_TOON_MCP_DEPS,
       },
       { readinessCheck: () => Promise.resolve(true) },

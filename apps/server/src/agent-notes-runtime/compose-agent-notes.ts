@@ -225,11 +225,11 @@ export interface AgentNotesGroupReconcileDeps extends Omit<AgentNotesComposeDeps
 
 /**
  * The orphaned-group-note hygiene scheduler (plan-memory-groups.md G3), or `undefined` (nothing constructed, no timer, no dependency touched)
- * unless the listener flag AND AGENT_NOTES_GROUPS_ENABLED are on. It is hygiene, not revocation: access ends when the membership rows go.
+ * unless the listener flag is on. It is hygiene, not revocation: access ends when the membership rows go.
  */
 export function composeGroupReconcileScheduler(deps: AgentNotesGroupReconcileDeps) {
   const { config } = deps;
-  if (!config.enabled || !config.groupsEnabled) return undefined;
+  if (!config.enabled) return undefined;
   const logger = deps.logger ?? consoleNotesLogger;
   const now = deps.now ?? (() => Date.now());
   const reconcile = new ReconcileGroupNotes({

@@ -1,6 +1,6 @@
 // lexlegis law (plan-agent-memory.md Phase 2 law HL7): the shared-memory feature is inert with its remaining flags off.
 // (The private-notes and observations flags were removed on 2026-12-28, owner decision: those features are always on; the
-// per-tenant `observationsEnabled` setting, default off, is the beliefs job's opt-in.)
+// per-tenant `observationsEnabled` setting, default off, is the beliefs job's opt-in. The groups flag was removed 2026-12-29, same decision: groups are always on.)
 //  - config: AGENT_NOTES_MCP_WRITE_ENABLED / AGENT_NOTES_ENABLED are on only for the literal "true", whatever else the
 //    environment holds ("1", "TRUE", " true", "yes", ...), and independent of each other;
 //  - registry: with no MemoryWritePort bound (what the composition root does with the MCP flag off) none of the four memory
@@ -17,7 +17,6 @@ import { RememberNote } from "../packages/agent-notes/src/app/remember-note.ts";
 import { composeAgentNotesExpiryScheduler } from "../apps/server/src/agent-notes-runtime/compose-agent-notes.ts";
 import { createAccountsServer } from "../packages/accounts/src/adapters/http/accounts-http-server.ts";
 import { buildDeps } from "../packages/accounts/src/adapters/http/http-test-support.ts";
-import { createMemberGroups } from "../apps/server/src/agent-notes-runtime/member-groups.ts";
 import { composeGroupReconcileScheduler } from "../apps/server/src/agent-notes-runtime/compose-agent-notes.ts";
 import { composeObservationsScheduler } from "../apps/server/src/agent-notes-runtime/compose-observations.ts";
 import { toonEncoder } from "../packages/mcp-server/src/index.ts";
@@ -94,14 +93,12 @@ class MemoryFlagsOffLaw extends Law {
         if (listed !== 1 || recorded !== 0) this.problems.push(`tick with the tenant switch off listed ${listed} tenants and recorded ${recorded} runs`);
         scheduler!.stop();
       }),
-      // Groups flag (G3): the reconcile scheduler is built only with BOTH flags literally "true"; off means no timer, no tenant list, no catalog read.
-      action("group_reconcile_flag", { a: Gen.int(0, VALUES.length - 1), g: Gen.int(0, VALUES.length - 1), both: Gen.bool() }, async ({ a, g, both }) => {
-        const ai = both ? 1 : a;
-        const gi = both ? 1 : g;
-        const env = { ...(VALUES[ai] !== undefined && { AGENT_NOTES_ENABLED: VALUES[ai] }), ...(VALUES[gi] !== undefined && { AGENT_NOTES_GROUPS_ENABLED: VALUES[gi] }) } as NodeJS.ProcessEnv;
+      // Group reconcile (G3): built only with AGENT_NOTES_ENABLED literally "true" (groups are always on, owner decision 2026-12-29); off means no timer, no tenant list, no catalog read.
+      action("group_reconcile_flag", { a: Gen.int(0, VALUES.length - 1), on1: Gen.bool() }, async ({ a, on1 }) => {
+        const ai = on1 ? 1 : a;
+        const env = { ...(VALUES[ai] !== undefined && { AGENT_NOTES_ENABLED: VALUES[ai] }) } as NodeJS.ProcessEnv;
         const config = loadAgentNotesConfig(env);
-        const on = VALUES[ai] === "true" && VALUES[gi] === "true";
-        if (config.groupsEnabled !== (VALUES[gi] === "true")) this.problems.push(`groups flag parsed wrongly for ${JSON.stringify(env)}`);
+        const on = VALUES[ai] === "true";
         let timers = 0;
         let listed = 0;
         const trap = new Proxy({}, { get: () => { throw new Error("touched"); } }) as never;
@@ -109,30 +106,8 @@ class MemoryFlagsOffLaw extends Law {
         reconcile[on ? "running" : "idle"]++;
         if ((scheduler !== undefined) !== on) return void this.problems.push(`group reconcile scheduler built=${scheduler !== undefined} for ${JSON.stringify(env)}`);
         scheduler?.start();
-        if (!on && (timers !== 0 || listed !== 0)) this.problems.push(`groups off scheduled ${timers} timers / listed ${listed} tenants for ${JSON.stringify(env)}`);
+        if (!on && (timers !== 0 || listed !== 0)) this.problems.push(`reconcile flag off scheduled ${timers} timers / listed ${listed} tenants for ${JSON.stringify(env)}`);
         scheduler?.stop();
-      }),
-      // The membership bridge with groups off never reads accounts and reports no groups, no live group, and not a member.
-      action("group_bridge_off", {}, async () => {
-        const trap = { execute: async () => { throw new Error("accounts touched with groups off"); } };
-        const m = createMemberGroups(trap as never, false, { memberGroups: trap as never, existingGroupIds: trap as never });
-        const [ids, of, existing, member] = await Promise.all([m.groupIdsFor(TENANT, ME), m.groupsOf(TENANT, ME), m.existing(TENANT, ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]), m.isMember(TENANT, ME, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")]).catch((e: unknown) => [String(e), [], new Set<string>(), false] as const);
-        if (typeof ids === "string" || ids.length !== 0 || of.length !== 0 || existing.size !== 0 || member) this.problems.push("the groups-off bridge reported groups, a live group or membership");
-      }),
-      // Tool surface with a port bound but groups OFF: a group argument or visibility is refused by the schema, and no description mentions groups.
-      action("tools_groups_off", {}, async () => {
-        const cfgs = new Map<string, { description?: string; inputSchema?: { safeParse(v: unknown): { success: boolean } } | Record<string, { safeParse(v: unknown): { success: boolean } }> }>();
-        const server = { registerTool: (n: string, cfg: never) => void cfgs.set(n, cfg), registerResource: () => undefined };
-        const deps = { search: {}, getRef: {}, getRelated: {}, identityResolver: {}, compactFactContextEnabled: false, toonEncodingEnabled: true, toonEncoder, memoryWrite: { remember: async () => ({}), share: async () => ({}), unshare: async () => ({}), forget: async () => ({}), forgetAll: async () => ({}), list: async () => ({}) } };
-        registerTools(server as never, deps as never, { tenantId: TENANT, accessLevel: "public", memberId: ME, displayName: "d", memoryWrite: true } as never);
-        for (const n of ["knowhow_remember", "knowhow_share", "knowhow_my_memories"]) {
-          const cfg = cfgs.get(n);
-          if (!cfg) { this.problems.push(`${n} not registered`); continue; }
-          if (/group/i.test(cfg.description ?? "")) this.problems.push(`${n} mentions groups with the flag off`);
-        }
-        const parse = (n: string, v: unknown) => { const s = cfgs.get(n)!.inputSchema as { safeParse?: (x: unknown) => { success: boolean } }; return s.safeParse ? s.safeParse(v).success : false; };
-        if (parse("knowhow_share", { key: "k0", visibility: "group", group: "g" }) || parse("knowhow_share", { key: "k0", group: "g" })) this.problems.push("share accepted a group with the flag off");
-        if (parse("knowhow_remember", { key: "k0", title: "t", body: "b", visibility: "group", group: "g" })) this.problems.push("remember accepted a group with the flag off");
       }),
       action("registry", { cap: Gen.choice<boolean | undefined>([true, false, undefined]) }, async ({ cap }) => {
         const names: string[] = [];
