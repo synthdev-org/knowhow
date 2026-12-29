@@ -24,13 +24,13 @@ export function resolveEnforcement(units: RuleUnit[]): void {
   for (const u of units) {
     if (u.sourceClass === "scripts" && u.path === "package.json") {
       const m = /^"([^"]+)":\s*"(.*)"$/.exec(u.text);
-      if (m) rootScripts.set(m[1]!, m[2]!);
+      if (m) rootScripts.set(m[1], m[2]);
     }
   }
   const visit = (cmd: string, link: Link, seen: Set<string>): void => {
     for (const seg of commandSegments(cmd)) {
       const tool = gateToolsOf(seg);
-      if (tool !== null) add(toolLinks, tool.split(" ")[0]!, link);
+      if (tool !== null) add(toolLinks, tool.split(" ")[0], link);
       const s = scriptInvoked(seg);
       if (s !== null && !seen.has(s)) {
         seen.add(s);

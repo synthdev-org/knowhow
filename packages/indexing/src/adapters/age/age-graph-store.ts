@@ -424,7 +424,7 @@ export class AgeGraphStore implements GraphStore {
           weight,
           JSON.stringify(relationship.metadata ?? {}),
         ]);
-        const linkId = linkRows[0]!.id;
+        const linkId = linkRows[0].id;
 
         const fc = relationship.factContext;
         const { rows: linkFactContextRows } = await client.query<{ id: string }>(UPSERT_LINK_FACT_CONTEXT_SQL, [
@@ -443,7 +443,7 @@ export class AgeGraphStore implements GraphStore {
           fc.region ?? null,
           fc.components,
         ]);
-        const linkFactContextId = linkFactContextRows[0]!.id;
+        const linkFactContextId = linkFactContextRows[0].id;
 
         // Layer 4 in-text supersession resolution (spec-indexing.md
         // "Population at enrichment (Layers 2/4)") — SAME
@@ -595,7 +595,7 @@ export class AgeGraphStore implements GraphStore {
             continue;
           }
         }
-        const lastRel = rels.length > 0 ? rels[rels.length - 1]! : "";
+        const lastRel = rels.length > 0 ? rels[rels.length - 1] : "";
 
         const existing = byEntity.get(entityId);
         if (!existing || pathDepth < existing.depth) {
@@ -711,7 +711,7 @@ export class AgeGraphStore implements GraphStore {
       entity.name,
       JSON.stringify({ ...(entity.metadata ?? {}), lastSeenDocumentId: documentId }),
     ]);
-    return rows[0]!.id;
+    return rows[0].id;
   }
 
   private async resolveEntityId(
@@ -728,7 +728,7 @@ export class AgeGraphStore implements GraphStore {
     if (rows.length === 0) {
       throw new UnresolvableEntityReferenceError(ref.type, ref.name);
     }
-    return rows[0]!.id;
+    return rows[0].id;
   }
 
   private async resolveDocumentTenant(documentId: string): Promise<string> {

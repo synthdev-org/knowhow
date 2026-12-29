@@ -66,7 +66,7 @@ export class PgGithubConnectionStore implements GithubConnectionStore {
             `VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb) RETURNING ${COLUMNS}`,
           [c.tenantId, c.id, c.accountLogin, c.accountType, c.appId, c.appSlug, c.clientId, JSON.stringify(c.sealedPrivateKey), JSON.stringify(c.sealedClientSecret)],
         );
-        return toConnection(rows[0]!);
+        return toConnection(rows[0]);
       } catch (error) {
         return translateUnique(error);
       }

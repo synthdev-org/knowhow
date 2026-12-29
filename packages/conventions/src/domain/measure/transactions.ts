@@ -73,7 +73,7 @@ function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
     const pkg = ctx.view.unitOf(f.path);
     if (pkg === null) continue;
     const tables = new Set<string>();
-    for (const text of sqlTexts(f)) for (const m of text.matchAll(TABLE_REF)) if (creators.has(m[1]!.toLowerCase())) tables.add(m[1]!.toLowerCase());
+    for (const text of sqlTexts(f)) for (const m of text.matchAll(TABLE_REF)) if (creators.has(m[1].toLowerCase())) tables.add(m[1].toLowerCase());
     if (tables.size > 0) naming.push({ path: f.path, own: [...tables].every((t) => creators.get(t)!.has(pkg)) });
   }
   if (naming.length > 0) {

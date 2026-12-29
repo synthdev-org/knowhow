@@ -97,7 +97,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     if (decls.length !== 1) continue;
     single++;
     const base = f.path.slice(f.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, ""); // dots are separators too: `user.service.ts` matches `UserService`
-    (normalize(base) === normalize(decls[0]!.name) ? matching : mismatching).push(f.path);
+    (normalize(base) === normalize(decls[0].name) ? matching : mismatching).push(f.path);
   }
   for (const [role, members] of topRoles(group(classes, (c) => c.role), MIN_ROLE_CLASSES)) {
     const tally = new Map<string, number>();
@@ -110,7 +110,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     const matching2 = members.filter((c) => suffixOf(c.name) === top[0]);
     const i = item(`naming:class-suffix:${role}:${top[0]}`, `classes in '${role}' directories with names ending in '${top[0]}'`, top[1], members.length, matching2.map((c) => c.path));
     // FLAG-5: a class name normally equals its file name, so when every matching class sits in a file whose last word is the suffix, the names show it.
-    out.push(matching2.every((c) => lastToken(c.path) === top[0]!.toLowerCase()) ? discoverable(i) : i);
+    out.push(matching2.every((c) => lastToken(c.path) === top[0].toLowerCase()) ? discoverable(i) : i);
   }
   if (single > 0) out.push(item("naming:file-stem-matches-symbol", "source files declaring exactly one class or interface whose file name matches the declared name", matching.length, single, matching));
   return out;

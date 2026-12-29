@@ -20,15 +20,15 @@ const ADR_SECTION = /^(?:Decisions?|Decision Outcome|Consequences|Rules?|Guideli
 export function adrAccepted(lines: readonly string[]): boolean {
   const at = lines.findIndex((l) => /^\s*(?:#{1,6}\s*)?[*_]*status[*_]*\s*(?::|$)/i.test(l));
   if (at < 0) return false;
-  const text = [lines[at]!, ...lines.slice(at + 1).filter((l) => l.trim() !== "").slice(0, 1)].join(" ");
-  const first = /^\s*(?:#{1,6}\s*)?[*_]*status[*_]*\s*:/i.test(lines[at]!) ? lines[at]! : text;
+  const text = [lines[at], ...lines.slice(at + 1).filter((l) => l.trim() !== "").slice(0, 1)].join(" ");
+  const first = /^\s*(?:#{1,6}\s*)?[*_]*status[*_]*\s*:/i.test(lines[at]) ? lines[at] : text;
   return /\b(?:accepted|adopted)\b/i.test(first) && !/\b(?:superseded|deprecated|rejected|proposed|draft)\b/i.test(first);
 }
 
 function lineOf(block: ProseBlock, offsets: number[], at: number): number {
   let k = 0;
-  while (k + 1 < offsets.length && offsets[k + 1]! <= at) k++;
-  return block.lines[k]!.no;
+  while (k + 1 < offsets.length && offsets[k + 1] <= at) k++;
+  return block.lines[k].no;
 }
 
 export function extractDocRules(content: string, opts: { adr: boolean }): DocResult {

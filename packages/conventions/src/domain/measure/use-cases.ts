@@ -51,7 +51,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   const single = classes.filter((c) => c.publicMethods.length === 1);
   if (classes.length >= MIN_M) out.push(item("usecase:app-classes-with-single-public-method", "classes in application-layer directories exposing exactly one public method", single.length, classes.length, single.map((c) => c.path)));
   if (single.length >= MIN_M) {
-    const named = single.filter((c) => ENTRY_NAMES.has(c.publicMethods[0]!));
+    const named = single.filter((c) => ENTRY_NAMES.has(c.publicMethods[0]));
     out.push(item("usecase:single-method-classes-with-entry-name", "single-public-method classes whose method is named execute, handle, run, invoke, call or perform", named.length, single.length, named.map((c) => c.path)));
   }
   if (perFile.length >= MIN_M) {

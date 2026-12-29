@@ -133,12 +133,12 @@ export class UmapGmmClusterEngine implements ClusterEngine {
         continue;
       }
 
-      const subVectors = globalCluster.map((index) => vectors[index]!);
+      const subVectors = globalCluster.map((index) => vectors[index]);
       const localClusters = await this.clusterOnePass(subVectors, this.localNNeighbors);
       for (const localCluster of localClusters) {
         // Remap local (subVectors-relative) indices back to the ORIGINAL
         // input's indices before returning.
-        finalClusters.push(localCluster.map((localIndex) => globalCluster[localIndex]!));
+        finalClusters.push(localCluster.map((localIndex) => globalCluster[localIndex]));
       }
     }
 
@@ -157,7 +157,7 @@ export class UmapGmmClusterEngine implements ClusterEngine {
 
   private async reduce(vectors: number[][], nNeighbors: number): Promise<number[][]> {
     const n = vectors.length;
-    const dims = vectors[0]!.length;
+    const dims = vectors[0].length;
     const effectiveNeighbors = Math.max(2, Math.min(nNeighbors, n - 1));
     const effectiveComponents = Math.min(this.umapOutputDimensions, dims, n - 1);
 

@@ -772,7 +772,7 @@ function buildImmediateParents(all: RawDeclaration[]): Map<RawDeclaration, RawDe
   const parents = new Map<RawDeclaration, RawDeclaration | undefined>();
   const stack: RawDeclaration[] = [];
   for (const decl of forStack) {
-    while (stack.length > 0 && stack[stack.length - 1]!.node.endIndex <= decl.node.startIndex) {
+    while (stack.length > 0 && stack[stack.length - 1].node.endIndex <= decl.node.startIndex) {
       stack.pop();
     }
     // A duplicate capture of the exact same node is never its own ancestor (mirrors the original
@@ -780,8 +780,8 @@ function buildImmediateParents(all: RawDeclaration[]): Map<RawDeclaration, RawDe
     let parentIndex = stack.length - 1;
     while (
       parentIndex >= 0 &&
-      stack[parentIndex]!.node.startIndex === decl.node.startIndex &&
-      stack[parentIndex]!.node.endIndex === decl.node.endIndex
+      stack[parentIndex].node.startIndex === decl.node.startIndex &&
+      stack[parentIndex].node.endIndex === decl.node.endIndex
     ) {
       parentIndex--;
     }
@@ -817,11 +817,11 @@ function findCallOwners(declarations: RawDeclaration[], calls: RawCall[]): Map<R
   const stack: RawDeclaration[] = [];
   let declIndex = 0;
   for (const call of callsForStack) {
-    while (declIndex < declsForStack.length && declsForStack[declIndex]!.node.startIndex <= call.node.startIndex) {
-      stack.push(declsForStack[declIndex]!);
+    while (declIndex < declsForStack.length && declsForStack[declIndex].node.startIndex <= call.node.startIndex) {
+      stack.push(declsForStack[declIndex]);
       declIndex++;
     }
-    while (stack.length > 0 && stack[stack.length - 1]!.node.endIndex <= call.node.startIndex) {
+    while (stack.length > 0 && stack[stack.length - 1].node.endIndex <= call.node.startIndex) {
       stack.pop();
     }
     owners.set(call, stack.length > 0 ? stack[stack.length - 1] : undefined);

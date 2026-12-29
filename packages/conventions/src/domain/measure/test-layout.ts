@@ -38,7 +38,7 @@ const KIND_DIRS: Record<(typeof KINDS)[number], string | null> = { e2e: "e2e", i
 export function kindOf(path: string): "unit" | (typeof KINDS)[number] {
   const segments = path.split("/");
   const base = segments.pop() ?? path;
-  for (const k of KINDS) if (new RegExp(`\\.${k}\\.|_${k}_test\\.go$`).test(base) || (KIND_DIRS[k] !== null && segments.includes(KIND_DIRS[k]!))) return k;
+  for (const k of KINDS) if (new RegExp(`\\.${k}\\.|_${k}_test\\.go$`).test(base) || (KIND_DIRS[k] !== null && segments.includes(KIND_DIRS[k]))) return k;
   return "unit";
 }
 

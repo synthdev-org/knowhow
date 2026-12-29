@@ -411,7 +411,7 @@ export class Search {
       callWithOneRetry(() =>
         this.deps.indexQuery.searchCandidates({
           tenantId: queryContext.tenantId,
-          vector: armVectors[i]!,
+          vector: armVectors[i],
           queryText: query,
           sourceTypes: effectiveSourceTypes,
           accessLevel: queryContext.accessLevel,
@@ -427,7 +427,7 @@ export class Search {
         }),
       ),
     );
-    const primary = settled[0]!;
+    const primary = settled[0];
     if (primary.status === "rejected") {
       throw new SearchUnavailable("indexQuery.searchCandidates failed", primary.reason);
     }
@@ -442,7 +442,7 @@ export class Search {
     const armCandidates = [primary.value];
     const usedRewrites: string[] = [];
     for (let i = 1; i < settled.length; i++) {
-      const arm = settled[i]!;
+      const arm = settled[i];
       if (arm.status === "rejected") {
         if (isContinuation) {
           throw new SearchUnavailable("indexQuery.searchCandidates failed", arm.reason);
@@ -450,10 +450,10 @@ export class Search {
         continue;
       }
       armCandidates.push(arm.value);
-      usedRewrites.push(rewrites[i - 1]!);
+      usedRewrites.push(rewrites[i - 1]);
     }
     const fused = armCandidates.length > 1 ? fuseCandidateArms(armCandidates, overfetchLimit) : undefined;
-    const candidates = fused !== undefined ? fused.candidates : armCandidates[0]!;
+    const candidates = fused !== undefined ? fused.candidates : armCandidates[0];
     const queryArms = armCandidates.length;
     const requestedArms = 1 + requestedExtra;
     // Embed drops happened in resolveVector; retrieval drops in the loop above.
@@ -1268,7 +1268,7 @@ export class Search {
       embeds.forEach((e, i) => {
         if (e.status === "fulfilled") {
           extraVectors.push(e.value);
-          rewrites.push(texts[i]!);
+          rewrites.push(texts[i]);
         }
       });
       return {
@@ -1316,6 +1316,6 @@ function rowArmsFor(
   results: Array<{ ref: Ref }>,
 ): number[] {
   const key = (ref: Ref): string => `${ref.type}:${ref.id}`;
-  const armByRef = new Map(fused.candidates.map((c, i) => [key(c.ref), fused.winningArms[i]!]));
+  const armByRef = new Map(fused.candidates.map((c, i) => [key(c.ref), fused.winningArms[i]]));
   return results.map((r) => armByRef.get(key(r.ref)) ?? -1);
 }

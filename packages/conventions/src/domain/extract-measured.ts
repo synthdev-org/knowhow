@@ -179,8 +179,8 @@ export function measureCompositionRoot(files: readonly RepoFile[], roots: Readon
     if (pkg === null) continue;
     for (const line of scanLines(f)) {
       for (const m of line.matchAll(NEW_EXPR)) {
-        const owner = declaringPackage(f, pkg, m[1]!, classPkgs, ctx);
-        if (owner !== null && implementers.has(key(owner, m[1]!))) sites.push({ path: f.path, pkg, role: layerOf(f.path, pkg), cls: m[1]!, cross: owner !== pkg });
+        const owner = declaringPackage(f, pkg, m[1], classPkgs, ctx);
+        if (owner !== null && implementers.has(key(owner, m[1]))) sites.push({ path: f.path, pkg, role: layerOf(f.path, pkg), cls: m[1], cross: owner !== pkg });
       }
     }
   }
@@ -190,7 +190,7 @@ export function measureCompositionRoot(files: readonly RepoFile[], roots: Readon
   out.push(item("compose:instantiations-outside-own-package", "instantiations of interface-implementing classes made from a package other than the class's own", cross.length, sites.length, cross.map((s) => `${s.path} new ${s.cls}`)));
   if (cross.length > 0) {
     const perPkg = cross.reduce((m, s) => m.set(s.pkg, (m.get(s.pkg) ?? 0) + 1), new Map<string, number>());
-    const [top, n] = [...perPkg].sort((a, b) => b[1] - a[1] || byString(a[0], b[0]))[0]!;
+    const [top, n] = [...perPkg].sort((a, b) => b[1] - a[1] || byString(a[0], b[0]))[0];
     out.push(item("compose:cross-package-instantiations-in-top-package", "cross-package instantiations made from the single package that makes the most of them", n, cross.length, [top]));
   }
   const roles = sites.reduce((m, s) => m.set(s.role, (m.get(s.role) ?? 0) + 1), new Map<string, number>());
@@ -291,7 +291,7 @@ export function measureTestConventions(files: readonly RepoFile[]): MeasuredItem
     for (const imp of f.analysis?.imports ?? []) {
       const s = imp.fromModule;
       if (s.startsWith(".") || s.startsWith("node:")) continue;
-      const mod = s.startsWith("@") ? s.split("/").slice(0, 2).join("/") : s.split("/")[0]!;
+      const mod = s.startsWith("@") ? s.split("/").slice(0, 2).join("/") : s.split("/")[0];
       (importers.get(mod) ?? importers.set(mod, new Set()).get(mod)!).add(f.path);
     }
   }

@@ -31,16 +31,16 @@ export const SCAN_TOKEN = /^[A-Za-z0-9_.@/$-]{2,60}$/;
 export function matchShape(unit: Pick<RuleUnit, "text" | "sourceClass" | "unitKind">): ShapeMatch | null {
   if (unit.sourceClass === "tsconfig") {
     const m = /^"([A-Za-z]{1,60})": true$/.exec(unit.text);
-    return m ? { shape: "tsconfig-setting", key: m[1]! } : null;
+    return m ? { shape: "tsconfig-setting", key: m[1] } : null;
   }
   if (unit.sourceClass === "ci" || unit.sourceClass === "hooks" || unit.sourceClass === "scripts") return { shape: "gate-link" };
   if (unit.unitKind !== "sentence") return null;
   const t = unit.text;
   let m: RegExpExecArray | null;
-  if ((m = S1[0]!.exec(t))) return { shape: "forbid-import", a: m[1]!, b: m[2]! };
-  if ((m = S1[1]!.exec(t)) || (m = S1[2]!.exec(t))) return { shape: "forbid-import", a: m[2]!, b: m[1]! };
-  if ((m = S3[0]!.exec(t)) || (m = S3[1]!.exec(t))) return SCAN_TOKEN.test(m[1]!) && SCAN_TOKEN.test(m[2]!) ? { shape: "prefer-over", x: m[1]!, y: m[2]! } : null;
-  if ((m = S2[0]!.exec(t)) || (m = S2[1]!.exec(t))) return SCAN_TOKEN.test(m[1]!) ? { shape: "forbid-token", t: m[1]! } : null;
-  if ((m = S6.exec(t))) return { shape: "test-framework", f: m[1]! };
+  if ((m = S1[0].exec(t))) return { shape: "forbid-import", a: m[1], b: m[2] };
+  if ((m = S1[1].exec(t)) || (m = S1[2].exec(t))) return { shape: "forbid-import", a: m[2], b: m[1] };
+  if ((m = S3[0].exec(t)) || (m = S3[1].exec(t))) return SCAN_TOKEN.test(m[1]) && SCAN_TOKEN.test(m[2]) ? { shape: "prefer-over", x: m[1], y: m[2] } : null;
+  if ((m = S2[0].exec(t)) || (m = S2[1].exec(t))) return SCAN_TOKEN.test(m[1]) ? { shape: "forbid-token", t: m[1] } : null;
+  if ((m = S6.exec(t))) return { shape: "test-framework", f: m[1] };
   return null;
 }

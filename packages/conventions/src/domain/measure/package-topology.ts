@@ -56,7 +56,7 @@ const EXT_STRIP = /\.(d\.ts|d\.mts|tsx?|mts|cts|jsx?|mjs|cjs)$/;
 export function withoutComments(text: string): string {
   let out = "";
   for (let i = 0; i < text.length; ) {
-    const c = text[i]!;
+    const c = text[i];
     if (c === "/" && text[i + 1] === "/") {
       while (i < text.length && text[i] !== "\n") i++;
       out += " ";

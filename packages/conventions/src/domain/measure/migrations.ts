@@ -62,7 +62,7 @@ function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
     for (const f of files) {
       if (!usableSql(f)) continue;
       const text = stripComments(f.content!);
-      for (const re of [RLS_ENABLE, RLS_POLICY]) for (const m of text.matchAll(re)) secured.add(m[1]!.toLowerCase());
+      for (const re of [RLS_ENABLE, RLS_POLICY]) for (const m of text.matchAll(re)) secured.add(m[1].toLowerCase());
     }
     const hit = tables.filter((t) => secured.has(t));
     out.push(item("data:tables-with-row-level-security", "SQL tables created in .sql files that have row-level security enabled or a policy defined", hit.length, tables.length, hit));

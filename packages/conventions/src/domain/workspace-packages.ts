@@ -109,7 +109,7 @@ function workspaceGlobs(files: readonly RepoFile[]): string[] {
       else if (/^\S/.test(line)) inPackages = false;
       else {
         const m = inPackages ? /^\s*-\s*(["']?)([^"'#]+?)\1\s*(#.*)?$/.exec(line) : null;
-        if (m) globs.push(m[2]!.trim());
+        if (m) globs.push(m[2].trim());
       }
     }
   }
@@ -245,7 +245,7 @@ export function resolveSpecifier(fromPath: string, spec: string, ctx: SpecifierC
       const hit = p.suffix === null ? spec === p.prefix : spec.startsWith(p.prefix) && spec.endsWith(p.suffix) && spec.length >= p.prefix.length + p.suffix.length;
       if (!hit) continue;
       const wild = p.suffix === null ? "" : spec.slice(p.prefix.length, spec.length - p.suffix.length);
-      const target = normalize(joinPath(c.baseDir, p.targets[0]!.replace("*", wild)));
+      const target = normalize(joinPath(c.baseDir, p.targets[0].replace("*", wild)));
       const toUnit = target === null ? null : unitOf(`${target}/x`, ctx.roots);
       return target === null || toUnit === null ? null : { toUnit, via: "alias", viaEntry: reachesEntry(ctx, toUnit, target) };
     }
@@ -282,7 +282,7 @@ export function classifyPackageImports(files: readonly RepoFile[], roots: Readon
     // The parser's import list omits `export { x } from "m"` / `export * from "m"` re-exports, which are real
     // dependencies (a barrel re-exporting another package): add them from the text of the file.
     const specifiers = new Set(file.analysis.imports.map((i) => i.fromModule));
-    if (file.content !== undefined && file.content.length <= MAX_STRING_CHARS) for (const m of file.content.matchAll(REEXPORT)) specifiers.add(m[1]!);
+    if (file.content !== undefined && file.content.length <= MAX_STRING_CHARS) for (const m of file.content.matchAll(REEXPORT)) specifiers.add(m[1]);
     for (const specifier of specifiers) {
       const r = resolveSpecifier(file.path, specifier, ctx);
       if (!r || r.toUnit === fromPackage) continue;
@@ -335,7 +335,7 @@ export function computePackageGraph(edges: readonly LayerEdge[], allPackages: nu
   };
   for (const v of [...adj.keys()].sort(byString)) if (!index.has(v)) visit(v);
   const pairs = [...adj.values()].reduce((n, s) => n + s.size, 0);
-  return { packages: allPackages, edges: pairs, cycles: cycles.sort((a, b) => byString(a[0]!, b[0]!)) };
+  return { packages: allPackages, edges: pairs, cycles: cycles.sort((a, b) => byString(a[0], b[0])) };
 }
 
 /** Import boundary discipline: share of cross-package imports through the package's public entry, and of imported packages never deep-imported. */

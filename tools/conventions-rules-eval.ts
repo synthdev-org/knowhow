@@ -149,8 +149,8 @@ export function independentFidelity(source: string | null, unit: Pick<RuleUnit, 
   for (const m of t.matchAll(/:\/\//g)) defanged.add(m.index! + 1);
   for (const m of t.matchAll(/www\./gi)) defanged.add(m.index! + 3);
   for (let i = 0; i < t.length; i++) {
-    const c = t[i]!;
-    const r = renderedQuote[i]!;
+    const c = t[i];
+    const r = renderedQuote[i];
     if (r === c) {
       // An unchanged character must be one D keeps: not a defang position, not outside the allowed set, not a double quote.
       if (defanged.has(i) || c === '"' || !D_ALLOWED.test(c)) return { ok: false, reason: "render_diff" };
@@ -165,7 +165,7 @@ export function independentFidelity(source: string | null, unit: Pick<RuleUnit, 
 /** The quote of a rendered rule line `- "<quote>" - <path>:L..`: a defanged quote contains no `"`, so the first closing `"` ends it. */
 export function quoteOf(line: string): string | null {
   const m = /^- "([^"]*)" - /.exec(line);
-  return m ? m[1]! : null;
+  return m ? m[1] : null;
 }
 
 export interface FidelityReport {
@@ -382,7 +382,7 @@ export function contextOf(source: string | null, startLine: number, endLine: num
   const from = Math.max(1, startLine - CONTEXT_LINES);
   const to = Math.min(lines.length, endLine + CONTEXT_LINES);
   const out: string[] = [];
-  for (let n = from; n <= to; n++) out.push(`${n}: ${secretShaped(lines[n - 1]!) ? "[line withheld: secret-shaped]" : lines[n - 1]!.slice(0, 400)}`);
+  for (let n = from; n <= to; n++) out.push(`${n}: ${secretShaped(lines[n - 1]) ? "[line withheld: secret-shaped]" : lines[n - 1].slice(0, 400)}`);
   return out.join("\n");
 }
 export const evidenceText = (u: RuleUnit): string[] => [
@@ -567,7 +567,7 @@ export function controlCandidates(repo: string, files: readonly { path: string; 
       const offsets: number[] = [];
       let pos = 0;
       const joined = block.lines.map((l) => { offsets.push(pos); pos += l.text.length + 1; return l.text; }).join(" ");
-      const lineAt = (at: number): number => { let k = 0; while (k + 1 < offsets.length && offsets[k + 1]! <= at) k++; return block.lines[k]!.no; };
+      const lineAt = (at: number): number => { let k = 0; while (k + 1 < offsets.length && offsets[k + 1] <= at) k++; return block.lines[k].no; };
       for (const [a, b] of splitSentences(joined)) {
         const raw = joined.slice(a, b);
         const text = normaliseRuleSpan(raw);

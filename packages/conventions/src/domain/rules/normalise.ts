@@ -18,7 +18,7 @@ export function normaliseRuleSpan(span: string): string {
   let s = stripInvisible(span).normalize("NFC").replace(/[ \t\r\n\u000B\u000C\u0085\u2028\u2029]+/g, " ").trim();
   s = s.replace(LIST_MARKER, "");
   const wrapped = /^(\*\*|__)(.+)\1$/.exec(s);
-  if (wrapped) s = wrapped[2]!.trim();
+  if (wrapped) s = wrapped[2].trim();
   // A sentence cut out of a wholly emphasised paragraph keeps one dangling marker: drop a lone leading or trailing `**`/`__` (its partner is outside the span).
   for (const tok of ["**", "__"]) {
     if (s.split(tok).length === 2) {

@@ -195,13 +195,13 @@ async function main(): Promise<void> {
     // plan's scope").
     const baselineOutput = buildFixture(/* useCompact */ false, fixture.hasMore);
     const baselineResult = successResult(baselineOutput, { responseFormat: "json", toonEncodingEnabled: true });
-    const baselineText = baselineResult.content[0]!.text;
+    const baselineText = baselineResult.content[0].text;
 
     // Candidate: the opt-in combination G1 measures — TOON encoding, compact
     // (4-field) fact_context.
     const candidateOutput = buildFixture(/* useCompact */ true, fixture.hasMore);
     const candidateResult = successResult(candidateOutput, { responseFormat: "toon", toonEncodingEnabled: true });
-    const candidateText = candidateResult.content[0]!.text;
+    const candidateText = candidateResult.content[0].text;
 
     measurements.push({
       name: fixture.name,

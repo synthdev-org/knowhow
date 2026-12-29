@@ -374,7 +374,7 @@ export class PgContainerIndexingPolicyStore
         input.layer2Enabled !== undefined,
         input.layer4Enabled !== undefined,
       ]);
-      const merged = toView(rows[0]!);
+      const merged = toView(rows[0]);
       const allNull = merged.llmEnrichment === null && merged.layer2Enabled === null && merged.layer4Enabled === null;
       if (allNull) {
         await client.query(DELETE_ALL_NULL_POLICY_SQL, [tenantId, source, key]);

@@ -237,7 +237,7 @@ async function routeJsonApi(ctx: AuthenticatedRequestContext, credential: Return
 
   const apiPageMatch = /^\/wiki\/api\/page\/(.+)$/.exec(url.pathname);
   if (apiPageMatch && method === "GET") {
-    await handleApiPage(ctx, apiPageMatch[1]!, credential);
+    await handleApiPage(ctx, apiPageMatch[1], credential);
     return true;
   }
 
@@ -338,7 +338,7 @@ async function routeDisplayApp(
 
   const displayPageMatch = /^\/wiki\/page\/(.+)$/.exec(url.pathname);
   if (displayPageMatch && method === "GET") {
-    const slug = decodeURIComponent(displayPageMatch[1]!);
+    const slug = decodeURIComponent(displayPageMatch[1]);
     await renderPageOrRedirect(res, deps, slug, queryContext, bannerHtml, credential);
     return true;
   }

@@ -92,7 +92,7 @@ export function verifyRules(units: readonly RuleUnit[], files: readonly RepoFile
     const sets = wanted.map(filesWith);
     if (sets.some((s) => s === null)) return null; // token budget spent: documented-only, never a silent partial count
     const items = wanted.map((tok, i) => ev("token-occurrence", `source files containing ${tok}`, sets[i]!.size, sources.length, sets[i]!, m.shape === "forbid-token" ? "S2:forbid-token" : "S3:prefer-over"));
-    if (m.shape === "prefer-over" && items[0]!.numerator === 0 && items[1]!.numerator === 0) return { abstain: "referent_missing" };
+    if (m.shape === "prefer-over" && items[0].numerator === 0 && items[1].numerator === 0) return { abstain: "referent_missing" };
     return { evidence: items };
   };
 

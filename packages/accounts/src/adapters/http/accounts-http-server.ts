@@ -1010,17 +1010,17 @@ async function routeMemberMutationRoutes(
 ): Promise<boolean> {
   const changeRoleMatch = /^\/api\/accounts\/members\/([^/]+)\/role$/.exec(url.pathname);
   if (changeRoleMatch && method === "PATCH") {
-    await handleChangeRole(req, res, memberRouteContext, decodeURIComponent(changeRoleMatch[1]!));
+    await handleChangeRole(req, res, memberRouteContext, decodeURIComponent(changeRoleMatch[1]));
     return true;
   }
   const removeMemberMatch = /^\/api\/accounts\/members\/([^/]+)$/.exec(url.pathname);
   if (removeMemberMatch && method === "DELETE") {
-    await handleRemoveMember(req, res, memberRouteContext, decodeURIComponent(removeMemberMatch[1]!));
+    await handleRemoveMember(req, res, memberRouteContext, decodeURIComponent(removeMemberMatch[1]));
     return true;
   }
   const revokeInvitationMatch = /^\/api\/accounts\/invitations\/([^/]+)$/.exec(url.pathname);
   if (revokeInvitationMatch && method === "DELETE") {
-    await handleRevokeInvitation(req, res, memberRouteContext, decodeURIComponent(revokeInvitationMatch[1]!));
+    await handleRevokeInvitation(req, res, memberRouteContext, decodeURIComponent(revokeInvitationMatch[1]));
     return true;
   }
   return false;
@@ -1043,7 +1043,7 @@ async function routeApiKeyRoutes(
   }
   const revokeApiKeyMatch = /^\/api\/accounts\/api-keys\/([^/]+)$/.exec(url.pathname);
   if (revokeApiKeyMatch && method === "DELETE") {
-    await handleRevokeApiKey(req, res, apiKeyRouteContext, decodeURIComponent(revokeApiKeyMatch[1]!));
+    await handleRevokeApiKey(req, res, apiKeyRouteContext, decodeURIComponent(revokeApiKeyMatch[1]));
     return true;
   }
   return false;
@@ -1121,7 +1121,7 @@ async function routeOAuthClientRoutes(
   }
   const revokeOAuthClientMatch = /^\/api\/accounts\/oauth-clients\/([^/]+)$/.exec(url.pathname);
   if (revokeOAuthClientMatch && method === "DELETE") {
-    await handleRevokeOAuthClient(req, res, oauthClientRouteContext, decodeURIComponent(revokeOAuthClientMatch[1]!));
+    await handleRevokeOAuthClient(req, res, oauthClientRouteContext, decodeURIComponent(revokeOAuthClientMatch[1]));
     return true;
   }
   return false;
@@ -1184,17 +1184,17 @@ async function routeWebhookContainerRoutes(
   }
   const updateWebhookContainerMatch = /^\/api\/accounts\/webhook-containers\/([^/]+)$/.exec(url.pathname);
   if (updateWebhookContainerMatch && method === "PUT") {
-    await handleUpdateWebhookContainer(req, res, webhookRouteContext, decodeURIComponent(updateWebhookContainerMatch[1]!));
+    await handleUpdateWebhookContainer(req, res, webhookRouteContext, decodeURIComponent(updateWebhookContainerMatch[1]));
     return true;
   }
   const disableWebhookContainerMatch = /^\/api\/accounts\/webhook-containers\/([^/]+)\/disable$/.exec(url.pathname);
   if (disableWebhookContainerMatch && method === "POST") {
-    await handleDisableWebhookContainer(req, res, webhookRouteContext, decodeURIComponent(disableWebhookContainerMatch[1]!));
+    await handleDisableWebhookContainer(req, res, webhookRouteContext, decodeURIComponent(disableWebhookContainerMatch[1]));
     return true;
   }
   const webhookContainerHealthMatch = /^\/api\/accounts\/webhook-containers\/([^/]+)\/health$/.exec(url.pathname);
   if (webhookContainerHealthMatch && method === "GET") {
-    await handleGetWebhookContainerHealth(req, res, webhookRouteContext, decodeURIComponent(webhookContainerHealthMatch[1]!));
+    await handleGetWebhookContainerHealth(req, res, webhookRouteContext, decodeURIComponent(webhookContainerHealthMatch[1]));
     return true;
   }
   return false;
@@ -1217,7 +1217,7 @@ async function routeWebhookTokenRoutes(
   }
   const revokeWebhookTokenMatch = /^\/api\/accounts\/webhook-tokens\/([^/]+)$/.exec(url.pathname);
   if (revokeWebhookTokenMatch && method === "DELETE") {
-    await handleRevokeWebhookToken(req, res, webhookRouteContext, decodeURIComponent(revokeWebhookTokenMatch[1]!));
+    await handleRevokeWebhookToken(req, res, webhookRouteContext, decodeURIComponent(revokeWebhookTokenMatch[1]));
     return true;
   }
   return false;
@@ -1290,12 +1290,12 @@ async function routeConflictRoutes(
   }
   const dismissConflictMatch = /^\/api\/accounts\/conflicts\/([^/]+)\/dismiss$/.exec(url.pathname);
   if (dismissConflictMatch && method === "POST") {
-    await handleDismissConflict(req, res, conflictRouteContext, decodeURIComponent(dismissConflictMatch[1]!));
+    await handleDismissConflict(req, res, conflictRouteContext, decodeURIComponent(dismissConflictMatch[1]));
     return true;
   }
   const revertConflictMatch = /^\/api\/accounts\/conflicts\/([^/]+)\/revert$/.exec(url.pathname);
   if (revertConflictMatch && method === "POST") {
-    await handleRevertResolution(req, res, conflictRouteContext, decodeURIComponent(revertConflictMatch[1]!));
+    await handleRevertResolution(req, res, conflictRouteContext, decodeURIComponent(revertConflictMatch[1]));
     return true;
   }
   return false;
@@ -1318,8 +1318,8 @@ async function routeConnectorActionRoutes(
       req,
       res,
       connectorActionRouteContext,
-      decodeURIComponent(retryConnectorSyncMatch[1]!),
-      decodeURIComponent(retryConnectorSyncMatch[2]!),
+      decodeURIComponent(retryConnectorSyncMatch[1]),
+      decodeURIComponent(retryConnectorSyncMatch[2]),
     );
     return true;
   }
@@ -1329,14 +1329,14 @@ async function routeConnectorActionRoutes(
       req,
       res,
       connectorActionRouteContext,
-      decodeURIComponent(clearConnectorQuarantineMatch[1]!),
-      decodeURIComponent(clearConnectorQuarantineMatch[2]!),
+      decodeURIComponent(clearConnectorQuarantineMatch[1]),
+      decodeURIComponent(clearConnectorQuarantineMatch[2]),
     );
     return true;
   }
   const redeliverParkedEventsMatch = /^\/api\/accounts\/webhook-containers\/([^/]+)\/redeliver$/.exec(url.pathname);
   if (redeliverParkedEventsMatch && method === "POST") {
-    await handleRedeliverParkedEvents(req, res, connectorActionRouteContext, decodeURIComponent(redeliverParkedEventsMatch[1]!));
+    await handleRedeliverParkedEvents(req, res, connectorActionRouteContext, decodeURIComponent(redeliverParkedEventsMatch[1]));
     return true;
   }
   return false;
@@ -1429,7 +1429,7 @@ async function routeConventionRuleRoutes(req: IncomingMessage, res: ServerRespon
   }
   const m = /^\/api\/accounts\/convention-rules\/([^/]+)\/decision$/.exec(path);
   if (m && method === "POST") {
-    await handleDecideConventionRule(req, res, ctx, decodeURIComponent(m[1]!));
+    await handleDecideConventionRule(req, res, ctx, decodeURIComponent(m[1]));
     return true;
   }
   return false;
@@ -1479,7 +1479,7 @@ async function routeGithubRoutes(req: IncomingMessage, res: ServerResponse, url:
   else {
     const m = /^\/api\/accounts\/github\/connections\/([^/]+)(\/repositories)?$/.exec(path);
     if (!m || m[1] === "start") return false;
-    const id = decodeURIComponent(m[1]!);
+    const id = decodeURIComponent(m[1]);
     if (m[2] === undefined && method === "DELETE") await handleDisconnectGithub(req, res, ctx, id);
     else if (m[2] !== undefined && method === "GET") await handleListGithubRepositories(req, res, ctx, id);
     else return false;

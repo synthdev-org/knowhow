@@ -61,7 +61,7 @@ export class PgCodeResolutionCursorStore implements CodeResolutionCursorStore {
       if (rows.length === 0) {
         return null; // "never run for this container" — a full pass.
       }
-      return toIso(rows[0]!.resolved_as_of);
+      return toIso(rows[0].resolved_as_of);
     });
   }
 

@@ -41,7 +41,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     if (layered.length > 0) {
       const counts = new Map<string, number>();
       for (const p of layered) counts.set(setKey(p), (counts.get(setKey(p)) ?? 0) + 1);
-      const [modal, n] = [...counts].sort((a, b) => b[1] - a[1] || byString(a[0], b[0]))[0]!;
+      const [modal, n] = [...counts].sort((a, b) => b[1] - a[1] || byString(a[0], b[0]))[0];
       out.push(item("roles:packages-sharing-modal-layer-set", "packages with at least two top-level layer-named directories using the most common set", n, layered.length, layered.filter((p) => setKey(p) !== modal)));
     }
   }

@@ -69,7 +69,7 @@ export async function startFakeCredentialedSources(): Promise<FakeCredentialedSo
       requests.push({ service: "github", path: url.pathname, authorization });
       if (bearer === undefined || !validGithub.has(bearer)) return json(res, 401, { message: "Bad credentials" });
       const m = /^\/github\/repos\/([^/]+\/[^/]+)\/issues(?:\/\d+\/comments)?$/.exec(url.pathname);
-      const issues = m ? githubRepos.get(m[1]!) : undefined;
+      const issues = m ? githubRepos.get(m[1]) : undefined;
       if (!m || !issues) return json(res, 404, { message: "Not Found" });
       if (url.pathname.endsWith("/comments")) return json(res, 200, []);
       return json(res, 200, issues.map((i) => ({ ...i, html_url: `https://example.test/${m[1]}/issues/${i.number}`, state: "open", comments: 0, user: { login: "bob" } })));

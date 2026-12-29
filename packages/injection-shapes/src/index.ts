@@ -114,8 +114,8 @@ function trimCutWord(text: string, start: number, cap: number): string {
   let b = Math.min(text.length, start + cap);
   // Back off at most MAX_TRIM characters: a longer run is not a phrase word, and the scan stays within the cap.
   const MAX_TRIM = 32;
-  if (a > 0 && W.test(text[a - 1]!) && W.test(text[a]!)) for (let n = 0; n < MAX_TRIM && a < b && W.test(text[a]!); n++) a++;
-  if (b < text.length && W.test(text[b - 1]!) && W.test(text[b]!)) for (let n = 0; n < MAX_TRIM && b > a && W.test(text[b - 1]!); n++) b--;
+  if (a > 0 && W.test(text[a - 1]) && W.test(text[a])) for (let n = 0; n < MAX_TRIM && a < b && W.test(text[a]); n++) a++;
+  if (b < text.length && W.test(text[b - 1]) && W.test(text[b])) for (let n = 0; n < MAX_TRIM && b > a && W.test(text[b - 1]); n++) b--;
   return text.slice(a, b);
 }
 

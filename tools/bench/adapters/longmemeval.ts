@@ -54,7 +54,7 @@ export function parseLongMemEval(json: string, limitQueries: number, seed: numbe
   for (const x of chosen) {
     x.haystack_session_ids.forEach((id, j) => {
       if (!docs.has(id)) {
-        docs.set(id, { id, title: id, content: x.haystack_sessions[j]!.map((t) => `${t.role}: ${t.content}`).join("\n") });
+        docs.set(id, { id, title: id, content: x.haystack_sessions[j].map((t) => `${t.role}: ${t.content}`).join("\n") });
       }
     });
     const missing = x.answer_session_ids.filter((a) => !x.haystack_session_ids.includes(a));

@@ -37,7 +37,7 @@ function featuresOf(ctx: MeasureContext): Map<string, Feature> {
     const segs = f.path.split("/");
     segs.pop();
     for (let i = 0; i < segs.length - 1 && i < MAX_ROOT_DEPTH; i++) {
-      if (!ROOT_NAMES.has(segs[i]!)) continue;
+      if (!ROOT_NAMES.has(segs[i])) continue;
       const root = segs.slice(0, i + 1).join("/");
       const child = `${root}/${segs[i + 1]}`;
       const byChild = children.get(root) ?? children.set(root, new Map()).get(root)!;
@@ -80,7 +80,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   const out: MeasuredItem[] = [];
 
   const withLayers = all.filter((f) => {
-    const dirs = new Set(f.files.map((p) => p.slice(f.dir.length + 1).split("/")).filter((s) => s.length > 1).map((s) => s[0]!).filter((d) => LAYER_DIRS.has(d)));
+    const dirs = new Set(f.files.map((p) => p.slice(f.dir.length + 1).split("/")).filter((s) => s.length > 1).map((s) => s[0]).filter((d) => LAYER_DIRS.has(d)));
     const roles = new Set(f.files.flatMap((p) => ROLE_FILE.exec(p.slice(p.lastIndexOf("/") + 1))?.[1] ?? []));
     return dirs.size >= 2 || roles.size >= 2;
   });

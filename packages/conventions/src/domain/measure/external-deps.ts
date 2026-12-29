@@ -34,7 +34,7 @@ function externalModule(file: RepoFile, spec: string, ctx: ReturnType<typeof spe
   if (spec === "" || spec.length > MAX_SPECIFIER_CHARS || /^[./#~]|^@\//.test(spec)) return null;
   if (resolveSpecifier(file.path, spec, ctx) !== null) return null;
   const parts = spec.split("/");
-  return spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!;
+  return spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
 }
 
 interface Analysed {
