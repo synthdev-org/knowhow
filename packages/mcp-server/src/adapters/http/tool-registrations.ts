@@ -83,6 +83,10 @@ const wireQueryContextShape = z
     viewer: z.unknown().optional(),
     owner: z.unknown().optional(),
     visibility: z.unknown().optional(),
+    groups: z.unknown().optional(),
+    group_id: z.unknown().optional(),
+    groupIds: z.unknown().optional(),
+    group: z.unknown().optional(),
   })
   .optional();
 

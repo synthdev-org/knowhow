@@ -36,6 +36,8 @@ export function computeIngestFingerprint(inputs: FingerprintInputs): string {
   if (containerKey !== undefined) fields.push(containerKey);
   // Appended only when private, so org/absent documents keep their existing stamps; a share/unshare or owner change must not dedup-skip.
   if (inputs.visibility === "private") fields.push("private", inputs.ownerSubject ?? "");
+  // Appended only for a group row, so every existing stamp stays valid; a retarget to another group (identical text) must write, never dedup-skip.
+  if (inputs.visibility === "group") fields.push("group", inputs.ownerSubject ?? "", inputs.groupId ?? "");
   // Appended only when stamped, so unshared documents keep their stamps; a re-share (new sharedAt) must write.
   if (inputs.sharedBy || inputs.sharedAt) fields.push("shared", inputs.sharedBy ?? "", inputs.sharedAt ?? "");
   return createHash("sha256").update(JSON.stringify(fields), "utf8").digest("hex");

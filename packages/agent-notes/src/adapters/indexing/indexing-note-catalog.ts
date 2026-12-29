@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { MalformedDocumentCatalogCursorError, type DocumentCatalog } from "@knowhow/indexing";
 import { withTimeout } from "@knowhow/timeouts";
 
-import { InvalidNoteCursorError, type NoteCatalog, type NoteCatalogItem } from "../../domain/ports.js";
+import { InvalidNoteCursorError, type GroupMembership, type NoteCatalog, type NoteCatalogItem } from "../../domain/ports.js";
 import type { NoteVisibility } from "../../domain/types.js";
 import { AGENT_NOTES_CONTAINER_REF, AGENT_NOTES_SOURCE } from "../../domain/scope.js";
 
@@ -20,39 +20,55 @@ const unqualify = (sourceId: string): string => (sourceId.startsWith(QUALIFIER) 
 const viewerSubject = (memberUuid: string | null): string | null => (memberUuid === null ? null : `user:${memberUuid}`);
 
 /** A page cursor is bound to the viewer, author filter and order that minted it: another viewer's cursor is refused, not followed. */
-const cursorBinding = (viewer: string | null, authorUuid: string | undefined, order: string): string =>
-  createHash("sha256").update(JSON.stringify([viewer, authorUuid ?? null, order])).digest("hex").slice(0, 16);
+const cursorBinding = (viewer: string | null, authorUuid: string | undefined, order: string, groups: readonly string[]): string =>
+  createHash("sha256").update(JSON.stringify(groups.length === 0 ? [viewer, authorUuid ?? null, order] : [viewer, authorUuid ?? null, order, [...groups].sort()])).digest("hex").slice(0, 16);
 
 export class IndexingNoteCatalog implements NoteCatalog {
   constructor(
     // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly catalog: DocumentCatalog,
+    // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
+    private readonly groups: GroupMembership,
     private readonly timeoutMs: number = CATALOG_TIMEOUT_MS,
   ) {}
+
+  /** The viewer's live group ids, resolved on every call (never cached: a TTL would be a revocation delay). No viewer or any failure is `[]`: narrows, never widens. */
+  private async groupsOf(tenantId: string, viewer: string | null): Promise<readonly string[]> {
+    if (viewer === null) return [];
+    try {
+      return await withTimeout(this.groups.groupIdsFor(tenantId, viewer), this.timeoutMs, "agent-notes group lookup");
+    } catch {
+      return [];
+    }
+  }
 
   count(tenantId: string, authorUuid?: string): Promise<number> {
     return withTimeout(this.catalog.countAll(tenantId, AGENT_NOTES_SOURCE, authorUuid === undefined ? undefined : qualify(`${authorUuid}/`)), this.timeoutMs, "agent-notes catalog count");
   }
 
-  countVisible(tenantId: string, viewer: string | null, authorUuid?: string): Promise<number> {
+  async countVisible(tenantId: string, viewer: string | null, authorUuid?: string): Promise<number> {
+    const groups = await this.groupsOf(tenantId, viewer);
     return withTimeout(
-      this.catalog.count(tenantId, AGENT_NOTES_SOURCE, viewerSubject(viewer), authorUuid === undefined ? undefined : qualify(`${authorUuid}/`)),
+      this.catalog.count(tenantId, AGENT_NOTES_SOURCE, viewerSubject(viewer), groups, authorUuid === undefined ? undefined : qualify(`${authorUuid}/`)),
       this.timeoutMs,
       "agent-notes catalog count",
     );
   }
 
-  exists(tenantId: string, sourceId: string, viewer: string | null): Promise<boolean> {
-    return withTimeout(this.catalog.exists(tenantId, AGENT_NOTES_SOURCE, qualify(sourceId), viewerSubject(viewer)), this.timeoutMs, "agent-notes catalog exists");
+  async exists(tenantId: string, sourceId: string, viewer: string | null): Promise<boolean> {
+    const groups = await this.groupsOf(tenantId, viewer);
+    return withTimeout(this.catalog.exists(tenantId, AGENT_NOTES_SOURCE, qualify(sourceId), viewerSubject(viewer), groups), this.timeoutMs, "agent-notes catalog exists");
   }
 
   async find(tenantId: string, sourceId: string, viewer: string | null): Promise<{ title: string; updatedAt: string; visibility: NoteVisibility; expiresAt?: string } | null> {
-    const found = await withTimeout(this.catalog.find(tenantId, AGENT_NOTES_SOURCE, qualify(sourceId), viewerSubject(viewer)), this.timeoutMs, "agent-notes catalog find");
+    const groups = await this.groupsOf(tenantId, viewer);
+    const found = await withTimeout(this.catalog.find(tenantId, AGENT_NOTES_SOURCE, qualify(sourceId), viewerSubject(viewer), groups), this.timeoutMs, "agent-notes catalog find");
     return found ? { title: found.title ?? "", updatedAt: found.updatedAt, visibility: found.visibility, ...(found.expiresAt !== undefined && { expiresAt: found.expiresAt }) } : null;
   }
 
   async readBody(tenantId: string, sourceId: string, viewer: string | null): Promise<{ title: string; content: string; visibility: NoteVisibility; expiresAt?: string } | null> {
-    const found = await withTimeout(this.catalog.findContent(tenantId, AGENT_NOTES_SOURCE, qualify(sourceId), viewerSubject(viewer)), this.timeoutMs, "agent-notes catalog readBody");
+    const groups = await this.groupsOf(tenantId, viewer);
+    const found = await withTimeout(this.catalog.findContent(tenantId, AGENT_NOTES_SOURCE, qualify(sourceId), viewerSubject(viewer), groups), this.timeoutMs, "agent-notes catalog readBody");
     return found ? { title: found.title ?? "", content: found.content, visibility: found.visibility, ...(found.expiresAt !== undefined && { expiresAt: found.expiresAt }) } : null;
   }
 
@@ -69,7 +85,8 @@ export class IndexingNoteCatalog implements NoteCatalog {
     tenantId: string,
     q: { viewer: string | null; authorUuid?: string; order: "newest" | "oldest"; limit: number; cursor?: string },
   ): Promise<{ items: NoteCatalogItem[]; hasMore: boolean; cursor?: string }> {
-    const binding = cursorBinding(q.viewer, q.authorUuid, q.order);
+    const groups = await this.groupsOf(tenantId, q.viewer);
+    const binding = cursorBinding(q.viewer, q.authorUuid, q.order, groups);
     let inner: string | undefined;
     if (q.cursor !== undefined) {
       const dot = q.cursor.indexOf(".");
@@ -80,6 +97,7 @@ export class IndexingNoteCatalog implements NoteCatalog {
       const page = await withTimeout(
         this.catalog.list(tenantId, AGENT_NOTES_SOURCE, {
           viewer: viewerSubject(q.viewer),
+          viewerGroups: groups,
           ...(q.authorUuid !== undefined && { authorPrefix: qualify(`${q.authorUuid}/`) }),
           order: q.order,
           limit: q.limit,

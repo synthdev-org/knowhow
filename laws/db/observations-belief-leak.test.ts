@@ -44,6 +44,25 @@ class BeliefLeakLaw extends Law {
         await this.world.ingestBelief(owner, visibility, chunks, props);
         for (const who of WHOS) await this.world.probeAll(who);
       }),
+      // plan-memory-groups.md G2: a stored group belief (G3 produces them; here it is written directly) is readable by its group
+      // alone, never by another group, a non-member or no viewer; membership changes and a group delete revoke it at once.
+      action("groupBelief", { group: Gen.choice(["X", "Y"] as const) }, async ({ group }) => {
+        await this.world.ingestBelief("A", "group", 1, false, group);
+        for (const who of WHOS) await this.world.probeAll(who);
+      }),
+      action("groupNote", { owner: Gen.choice(["A", "B"] as const), group: Gen.choice(["X", "Y"] as const) }, async ({ owner, group }) => {
+        if (await this.world.ingestGroup(owner, group, 1, false)) for (const who of WHOS) await this.world.probeAll(who);
+      }),
+      action("membership", { who: Gen.choice(["A", "B", "C", "D", "E"] as const), group: Gen.choice(["X", "Y"] as const), on: Gen.bool() }, async ({ who, group, on }) => {
+        await this.world.setMember(who, group, on);
+        for (const w of WHOS) await this.world.probeAll(w);
+      }),
+      action("deleteGroup", { group: Gen.choice(["X", "Y"] as const) }, async ({ group }) => {
+        this.world.deleteGroup(group);
+        for (const w of WHOS) await this.world.probeAll(w);
+        await this.world.revertGroup(group); // the reconcile: notes private, group beliefs deleted
+        for (const w of WHOS) await this.world.probeAll(w);
+      }),
       action("read", { who: Gen.choice(WHOS) }, async ({ who }) => {
         await this.world.probeAll(who);
       }),

@@ -9,7 +9,7 @@ const B = "22222222-2222-4222-8222-222222222222";
 const T = "t1";
 const NOW = new Date("2026-06-01T12:00:00Z");
 
-const note = (owner: string, key: string, visibility: "org" | "private", over: Partial<CorpusNote> = {}): CorpusNote => ({
+const note = (owner: string, key: string, visibility: "org" | "private" | "group", over: Partial<CorpusNote> = {}): CorpusNote => ({
   sourceId: `${owner}/${key}`, title: `title ${key}`, visibility, updatedAt: "2026-05-01T00:00:00Z", content: `header\n\n---\n\nbody ${key} ${visibility === "private" ? "PRIVATE-TEXT" : "shared"}`, ...over,
 });
 
@@ -53,6 +53,34 @@ class Harness {
 }
 
 describe("ObserveNotes", () => {
+  it("a group note never reaches any belief or model input (group beliefs are G3); its text is absent from org and private audiences", async () => {
+    const h = new Harness();
+    h.notes = [
+      note(A, "o1", "org"), note(B, "o2", "org"), note(A, "p1", "private"),
+      note(A, "g1", "group", { content: "header\n\n---\n\nGROUP-ONLY-TEXT" }), note(B, "g2", "group", { content: "header\n\n---\n\nGROUP-ONLY-TEXT-2" }),
+    ];
+    await h.run();
+    expect(JSON.stringify([h.writeInputs, [...h.stored.values()]])).not.toContain("GROUP-ONLY-TEXT");
+    expect(h.writeInputs.every((w) => w.visibility === "org" || w.visibility === "private")).toBe(true);
+    expect([...h.stored.values()].every((b) => b.visibility !== "group")).toBe(true);
+  });
+
+  it("a group-only corpus writes nothing", async () => {
+    const h = new Harness();
+    h.notes = [note(A, "g1", "group"), note(B, "g2", "group")];
+    await h.run();
+    expect(h.writeCalls).toBe(0);
+    expect(h.stored.size).toBe(0);
+  });
+
+  it("a stored group belief finds no live evidence and is deleted, never refreshed", async () => {
+    const h = new Harness();
+    h.notes = [note(A, "g1", "group"), note(B, "g2", "group")];
+    h.stored.set("group:33333333-3333-3333-3333-333333333333/abc", { sourceId: "group:33333333-3333-3333-3333-333333333333/abc", visibility: "group", evidenceRefs: [`${A}/g1`, `${B}/g2`], evidenceHash: "x", content: "stale" });
+    await h.run();
+    expect(h.stored.size).toBe(0);
+  });
+
   it("writes an org belief from org notes only; private text never reaches it or the model input", async () => {
     const h = new Harness();
     h.notes = [note(A, "o1", "org"), note(B, "o2", "org"), note(A, "p1", "private")];

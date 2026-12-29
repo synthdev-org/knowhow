@@ -17,7 +17,7 @@ import { Search } from "./search.js";
 import { lookupSourceMarks, type UnverifiedSourcePolicy } from "./source-marking.js";
 
 const BASE: QueryContext = { tenantId: "11111111-1111-1111-1111-111111111111", asOf: "2026-01-01T00:00:00Z", accessLevel: "internal", includeSuperseded: false };
-const WITH_VIEWER: QueryContext = { ...BASE, viewer: "user:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" };
+const WITH_VIEWER: QueryContext = { ...BASE, viewer: "user:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", viewerGroups: [] };
 const FACT: FactContext = {
   scopes: [], assertedAt: "2026-01-01T00:00:00Z", effectiveFrom: "2026-01-01T00:00:00Z", effectiveUntil: null, recurrence: null,
   epistemicStatus: "stated", trustTier: 1, sensitivity: "internal", environment: null, region: null, components: [],
@@ -41,7 +41,7 @@ function fakeIndexQuery(): IndexQuery {
   } as unknown as IndexQuery;
 }
 
-const viewerOf = (fn: unknown): unknown => (vi.mocked(fn as (...a: unknown[]) => unknown).mock.calls[0]![0] as { viewer: unknown }).viewer;
+const viewerOf = (fn: unknown): unknown => (vi.mocked(fn as (...a: unknown[]) => unknown).mock.calls[0]![0] as { viewer: unknown, viewerGroups: [] }).viewer;
 
 describe.each([
   ["a member viewer", WITH_VIEWER, "user:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"],
@@ -99,7 +99,7 @@ describe("lookupSourceMarks", () => {
   it("passes the viewer it is given to the lookup", async () => {
     const lookup = vi.fn(async () => []);
     const policy: UnverifiedSourcePolicy = { origins: new Map([["agent-notes", "agent_note"]]), lookup: { lookup } };
-    await lookupSourceMarks(policy, BASE.tenantId, "user:a", [{ type: "chunk", id: "c" }]);
-    expect(lookup).toHaveBeenCalledWith({ tenantId: BASE.tenantId, viewer: "user:a", refs: [{ type: "chunk", id: "c" }] });
+    await lookupSourceMarks(policy, BASE.tenantId, "user:a", [], [{ type: "chunk", id: "c" }]);
+    expect(lookup).toHaveBeenCalledWith({ tenantId: BASE.tenantId, viewer: "user:a", viewerGroups: [], refs: [{ type: "chunk", id: "c" }] });
   });
 });

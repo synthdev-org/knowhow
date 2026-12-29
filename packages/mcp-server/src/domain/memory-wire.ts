@@ -4,6 +4,8 @@
 import { capabilityRequired, notesFailure, notFound, type McpToolError } from "./errors.js";
 
 export type MemoryVisibility = "private" | "org";
+/** What a read or ack may report: `group` appears only once notes can be shared into a group (plan-memory-groups.md G3 adds the write surface). */
+export type MemoryReadVisibility = MemoryVisibility | "group";
 
 /** Taken from the resolved principal only, never from tool arguments. */
 export interface MemoryCaller {
@@ -40,19 +42,19 @@ export type MemoryResult<T> = { ok: true; value: T } | { ok: false; error: Memor
 export interface MemoryWriteAck {
   status: "accepted";
   key: string;
-  visibility: MemoryVisibility;
+  visibility: MemoryReadVisibility;
   /** True when the key already had a note and this write replaced it. */
   replaced: boolean;
 }
 export interface MemoryShareAck {
   status: "accepted" | "noop";
   key: string;
-  visibility: MemoryVisibility;
+  visibility: MemoryReadVisibility;
 }
 export interface MemoryForgetAck {
   status: "accepted";
   key: string;
-  visibility: MemoryVisibility | "unknown";
+  visibility: MemoryReadVisibility | "unknown";
 }
 export interface MemoryForgetAllAck {
   status: "accepted";
@@ -66,7 +68,7 @@ export interface MemoryForgetAllAck {
 export interface MemoryListItem {
   key: string;
   title: string;
-  visibility: MemoryVisibility;
+  visibility: MemoryReadVisibility;
   state: "indexed" | "pending" | "parked";
   updatedAt: string;
 }

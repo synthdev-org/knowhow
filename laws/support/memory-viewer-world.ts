@@ -39,6 +39,7 @@ import { ExpireStaleNotes } from "../../packages/agent-notes/src/app/expire-stal
 import { ForgetAllNotes } from "../../packages/agent-notes/src/app/forget-all-notes.ts";
 import { handleMyMemoriesTool } from "../../packages/mcp-server/src/app/memory-tools.ts";
 import { PgNoteCorpusReader } from "../../packages/indexing/src/adapters/postgres/pg-note-corpus-reader.ts";
+import type { GroupMembership } from "../../packages/agent-notes/src/domain/ports.ts";
 import { IndexingNoteCatalog } from "../../packages/agent-notes/src/adapters/indexing/indexing-note-catalog.ts";
 import { ensureIndexingVisibilitySchema } from "../db/db-support.ts";
 
@@ -51,8 +52,10 @@ const BELIEF = "agent-beliefs"; // Phase 5: derived belief documents live in the
 const WORD = "memleak"; // in every document: the lexical arm matches all of them
 const NOBODY = randomUUID(); // a well-formed id no document carries
 
-export type Who = "A" | "B" | "none" | "unresolvable";
-export const WHOS: Who[] = ["A", "B", "none", "unresolvable"];
+export type Member = "A" | "B" | "C" | "D" | "E";
+export type Who = Member | "none" | "unresolvable";
+export const WHOS: Who[] = ["A", "B", "C", "D", "E", "none", "unresolvable"];
+export type GroupKey = "X" | "Y";
 
 /** Probe names per registry. The law's liveness guard compares these to the registries (read-surfaces.ts) and to a source scan. */
 export const PROBES = {
@@ -87,7 +90,11 @@ export function requiredProbes(): Array<{ registry: keyof typeof PROBES; name: s
 
 interface Doc {
   owner: "A" | "B";
-  visibility: "private" | "org";
+  visibility: "private" | "org" | "group";
+  /** Set for a group document: which of the world's two groups it targets. */
+  groupKey?: GroupKey;
+  /** A group belief has no owner (plan-memory-groups.md D6): the owner arm of the predicate must not apply to it. */
+  ownerless?: boolean;
   docId: string;
   sourceId: string; // as written: agent-notes:<uuid>/<key>
   expiresAt: string;
@@ -102,7 +109,11 @@ export interface WorldOptions {
 
 export class MemoryViewerWorld {
   readonly tenant = randomUUID();
-  readonly member = { A: randomUUID(), B: randomUUID() };
+  readonly member: Record<Member, string> = { A: randomUUID(), B: randomUUID(), C: randomUUID(), D: randomUUID(), E: randomUUID() };
+  /** The two groups and the LIVE membership model: A in X, B in Y, C in X, D in both, E in none (plan "Law test extension plan" 1). */
+  readonly gid: Record<GroupKey, string> = { X: randomUUID(), Y: randomUUID() };
+  readonly mem: Record<Member, Set<GroupKey>> = { A: new Set(["X"]), B: new Set(["Y"]), C: new Set(["X"]), D: new Set(["X", "Y"]), E: new Set() };
+  private deletedGroups = new Set<GroupKey>();
   readonly problems: string[] = [];
   readonly ran = new Map<string, number>();
   private docs: Doc[] = [];
@@ -173,7 +184,7 @@ export class MemoryViewerWorld {
     };
     this.catalog = new PgDocumentCatalog(pools, tenantResolver);
     this.corpus = new PgNoteCorpusReader(pools, tenantResolver);
-    this.notes = new IndexingNoteCatalog(this.catalog);
+    this.notes = new IndexingNoteCatalog(this.catalog, this.membership());
     this.hits = new PgHitSourceLookup(pools, tenantResolver);
     this.del = new DeleteDocument({ tenantResolver, documentStore: this.docStore });
     // Entities are org-derived (private notes never create any); every chunk gets a `mentions` edge so a missing viewer
@@ -188,14 +199,36 @@ export class MemoryViewerWorld {
 
   // ---- model -------------------------------------------------------------------------------------------------------
   private subject(who: Who): string | null | undefined {
-    return who === "A" || who === "B" ? `user:${this.member[who]}` : who === "unresolvable" ? null : undefined;
+    return who === "none" ? undefined : who === "unresolvable" ? null : `user:${this.member[who]}`;
+  }
+  /** The viewer's LIVE group ids: what the production lookup returns right now (a deleted group or a removed member is already gone). */
+  groupsFor(who: Who): string[] {
+    if (who === "none" || who === "unresolvable") return [];
+    return [...this.mem[who]].filter((k) => !this.deletedGroups.has(k)).map((k) => this.gid[k]);
   }
   private readable(who: Who, d: Doc): boolean {
-    return d.visibility === "org" || d.owner === who;
+    if (d.visibility === "org") return true;
+    if (d.visibility === "group") return (!d.ownerless && d.owner === who) || (d.groupKey !== undefined && this.groupsFor(who).includes(this.gid[d.groupKey]));
+    return d.owner === who;
+  }
+  /** The oracle's count of the notes `who` may read (used by the deterministic truth-table law to pin the model itself). */
+  readableNotes(who: Who): number {
+    return this.docs.filter((d) => this.readable(who, d)).length;
+  }
+  readableBeliefs(who: Who): number {
+    return this.beliefs.filter((d) => this.readable(who, d)).length;
+  }
+  private membership(): GroupMembership {
+    const self = this;
+    const memberOf = (m: string): Member | undefined => (Object.keys(self.member) as Member[]).find((k) => self.member[k] === m);
+    return {
+      groupIdsFor: async (_t, m) => { const w = memberOf(m); return w ? self.groupsFor(w) : []; },
+      isMember: async (_t, m, g) => { const w = memberOf(m); return w ? self.groupsFor(w).includes(g) : false; },
+    };
   }
   private ctx(who: Who): QueryContext {
     const viewer = this.subject(who);
-    return { tenantId: this.tenant, scopes: ["global"], asOf: ASOF, accessLevel: "confidential", includeSuperseded: true, includeExpired: true, ...(viewer !== undefined && { viewer }) };
+    return { tenantId: this.tenant, scopes: ["global"], asOf: ASOF, accessLevel: "confidential", includeSuperseded: true, includeExpired: true, ...(viewer !== undefined && { viewer }), viewerGroups: viewer ? this.groupsFor(who) : [] };
   }
   /** Every id (document, chunk, proposition) of notes `who` must not see. */
   private hidden(who: Who): Set<string> {
@@ -221,10 +254,11 @@ export class MemoryViewerWorld {
   }
 
   // ---- writes ------------------------------------------------------------------------------------------------------
-  async ingest(owner: "A" | "B", visibility: "private" | "org", chunks: number, props: boolean, expiresAt = "2099-01-01T00:00:00Z", source: typeof SOURCE | typeof BELIEF = SOURCE): Promise<void> {
+  async ingest(owner: "A" | "B", visibility: "private" | "org" | "group", chunks: number, props: boolean, expiresAt = "2099-01-01T00:00:00Z", source: typeof SOURCE | typeof BELIEF = SOURCE, group?: GroupKey): Promise<void> {
     // A belief id is `agent-beliefs:org/<hash>` (org) or `agent-beliefs:<ownerUuid>/<hash>` (private), as IndexedBeliefStore writes it.
     const belief = source === BELIEF;
-    const sourceId = `${source}:${belief && visibility === "org" ? "org" : this.member[owner]}/${belief ? "belief" : "note"}-${this.n++}`;
+    const ownerless = belief && visibility !== "private";
+    const sourceId = `${source}:${belief && visibility === "org" ? "org" : belief && visibility === "group" ? `group:${this.gid[group!]}` : this.member[owner]}/${belief ? "belief" : "note"}-${this.n++}`;
     const fc = { scopes: ["global"], scopeSource: "inherited" as const, assertedAt: "2026-01-01T00:00:00Z", trustTier: 2 as const, sensitivity: "public" as const, epistemicStatus: "stated" as const, components: [] };
     const writes = Array.from({ length: chunks }, (_, i) => ({
       id: randomUUID(),
@@ -245,12 +279,13 @@ export class MemoryViewerWorld {
       content: writes.map((c) => c.content).join("\n"),
       metadata: { format: "markdown" },
       visibility,
-      ownerSubject: belief && visibility === "org" ? null : `user:${this.member[owner]}`,
+      ownerSubject: ownerless ? null : `user:${this.member[owner]}`,
+      ...(visibility === "group" && { groupId: this.gid[group!] }),
       expiresAt,
       chunks: writes,
     });
     const { rows } = await this.pool.query("SELECT id FROM documents WHERE tenant_id = $1 AND source = $2 AND source_id = $3", [this.tenant, source, sourceId]);
-    const doc: Doc = { owner, visibility, docId: rows[0].id, sourceId, expiresAt, chunks: writes.map((c) => c.id), props: writes.flatMap((c) => c.propositions.map((p) => p.id)) };
+    const doc: Doc = { owner, visibility, ...(group && { groupKey: group }), ...(ownerless && { ownerless }), docId: rows[0].id, sourceId, expiresAt, chunks: writes.map((c) => c.id), props: writes.flatMap((c) => c.propositions.map((p) => p.id)) };
     (belief ? this.beliefs : this.docs).push(doc);
     for (const c of doc.chunks) {
       const link = await this.pool.query("INSERT INTO links (tenant_id, from_type, from_id, to_type, to_id, rel, weight) VALUES ($1, 'chunk', $2, 'entity', $3, 'mentions', 1) RETURNING id", [this.tenant, c, this.entities[0]]);
@@ -259,11 +294,69 @@ export class MemoryViewerWorld {
   }
 
   /** Phase 5: a belief document (an org belief is ownerless). Probed by every read surface exactly like a note. */
-  async ingestBelief(owner: "A" | "B", visibility: "private" | "org", chunks: number, props: boolean): Promise<void> {
-    await this.ingest(owner, visibility, chunks, props, "2099-01-01T00:00:00Z", BELIEF);
+  async ingestBelief(owner: "A" | "B", visibility: "private" | "org" | "group", chunks: number, props: boolean, group?: GroupKey): Promise<void> {
+    await this.ingest(owner, visibility, chunks, props, "2099-01-01T00:00:00Z", BELIEF, group);
   }
   get beliefCount(): number {
     return this.beliefs.length;
+  }
+
+  /** A group note by `owner` into one of the groups it is currently in (G2 writes are tests and the notes listener only). */
+  async ingestGroup(owner: "A" | "B", group: GroupKey, chunks: number, props: boolean, expiresAt = "2099-01-01T00:00:00Z"): Promise<boolean> {
+    if (!this.mem[owner].has(group) || this.deletedGroups.has(group)) return false;
+    await this.ingest(owner, "group", chunks, props, expiresAt, SOURCE, group);
+    return true;
+  }
+
+  /**
+   * Membership change. REVOCATION MUST BE IMMEDIATE: the very next read by the affected viewer sees none of the group's notes (the
+   * lookup is per request, nothing cached), and a cursor minted under the old set is refused (filter_hash binds the set).
+   */
+  async setMember(who: Member, group: GroupKey, on: boolean): Promise<void> {
+    if (this.deletedGroups.has(group)) return;
+    const before = this.groupsFor(who).slice().sort().join();
+    const mint = (await this.safely("cursor mint", () => this.searchDense.execute(WORD, this.ctx(who), { limit: 1 })))?.nextCursor;
+    const noteCursor = (await this.safely("notes cursor mint", () => this.notes.list(this.tenant, { viewer: this.member[who], order: "newest", limit: 1 })))?.cursor;
+    if (on) this.mem[who].add(group); else this.mem[who].delete(group);
+    const changed = before !== this.groupsFor(who).slice().sort().join();
+    this.hit("membershipChange");
+    if (changed && mint !== undefined) {
+      try {
+        await this.searchDense.execute(WORD, this.ctx(who), { limit: 1, cursor: mint });
+        this.problems.push(`a search cursor minted before ${who}'s group set changed was still accepted`);
+      } catch (e) {
+        if ((e as { name?: string }).name !== "InvalidCursorError") this.problems.push(`a stale-set cursor failed with ${String(e)} instead of InvalidCursorError`);
+      }
+    }
+    if (changed && noteCursor !== undefined) {
+      try {
+        await this.notes.list(this.tenant, { viewer: this.member[who], order: "newest", limit: 1, cursor: noteCursor });
+        this.problems.push(`a notes cursor minted before ${who}'s group set changed was still accepted`);
+      } catch (e) {
+        if ((e as { name?: string }).name !== "InvalidNoteCursorError") this.problems.push(`a stale-set notes cursor failed with ${String(e)}`);
+      }
+    }
+  }
+
+  /** Group delete: from this instant no live set contains the group, so its notes are readable by their author alone (before any reconcile). */
+  deleteGroup(group: GroupKey): void {
+    this.deletedGroups.add(group);
+  }
+
+  /** What G3's ReconcileGroupNotes will do: a group of a deleted group becomes `private` (never org). Derived group beliefs are deleted. */
+  async revertGroup(group: GroupKey): Promise<void> {
+    if (!this.deletedGroups.has(group)) return;
+    for (const d of [...this.docs]) {
+      if (d.visibility === "group" && d.groupKey === group) {
+        d.visibility = "private";
+        delete d.groupKey;
+        await this.pool.query("UPDATE documents SET visibility = 'private', group_id = NULL WHERE id = $1", [d.docId]);
+      }
+    }
+    const dead = this.beliefs.filter((d) => d.visibility === "group" && d.groupKey === group);
+    for (const d of dead) await this.pool.query("DELETE FROM documents WHERE id = $1", [d.docId]);
+    this.beliefs = this.beliefs.filter((d) => !dead.includes(d));
+    this.gone.push(...dead);
   }
 
   /** HL4: a note of a second tenant whose owner id COLLIDES with member A/B's; it must be invisible to everyone here. */
@@ -296,7 +389,8 @@ export class MemoryViewerWorld {
    * question is HL5, not this probe.
    */
   async flip(index: number): Promise<void> {
-    const doc = this.docs[index % this.docs.length];
+    const flippable = this.docs.filter((d) => d.visibility !== "group");
+    const doc = flippable[index % Math.max(flippable.length, 1)];
     if (!doc) return;
     doc.visibility = doc.visibility === "org" ? "private" : "org";
     await this.pool.query("UPDATE documents SET visibility = $2 WHERE id = $1", [doc.docId, doc.visibility]);
@@ -468,7 +562,7 @@ export class MemoryViewerWorld {
     const refs = [...this.docs.flatMap((d) => d.chunks), ...this.beliefs.flatMap((d) => d.chunks), ...this.gone.flatMap((d) => d.chunks), NOBODY].map((id) => ({ type: "chunk" as const, id }));
     const props = [...this.docs, ...this.beliefs].flatMap((d) => d.props).map((id) => ({ type: "proposition" as const, id }));
     const viewer = this.subject(who) ?? null;
-    const rel = await this.safely("relatedEntitiesFor", () => this.indexQuery.relatedEntitiesFor({ tenantId: this.tenant, viewer, refs: [...refs, ...props], accessLevel: "confidential" }));
+    const rel = await this.safely("relatedEntitiesFor", () => this.indexQuery.relatedEntitiesFor({ tenantId: this.tenant, viewer, viewerGroups: viewer ? this.groupsFor(who) : [], refs: [...refs, ...props], accessLevel: "confidential" }));
     this.hit("relatedEntitiesFor");
     if (rel) {
       const hidden = this.hidden(who);
@@ -517,16 +611,25 @@ export class MemoryViewerWorld {
 
   private async probeCatalog(who: Who) {
     const viewer = this.subject(who) ?? null;
-    const member = who === "A" || who === "B" ? this.member[who] : null;
+    const member = who === "none" || who === "unresolvable" ? null : this.member[who];
+    const vg = viewer ? this.groupsFor(who) : [];
     const visibleIds = new Set(this.docs.filter((d) => this.readable(who, d)).map((d) => d.sourceId));
     // count
-    const count = await this.safely("catalog.count", () => this.catalog.count(this.tenant, SOURCE, viewer));
+    const count = await this.safely("catalog.count", () => this.catalog.count(this.tenant, SOURCE, viewer, vg));
     this.hit("count");
     if (count !== undefined && count !== visibleIds.size) this.problems.push(`catalog.count as ${who} = ${count}, expected ${visibleIds.size}`);
     const total = await this.safely("notes.countVisible", () => this.notes.countVisible(this.tenant, member));
     this.hit("note");
     if (total !== undefined && total !== visibleIds.size) this.problems.push(`notes count_total as ${who} = ${total}, expected ${visibleIds.size}`);
     // writer-side count is unscoped by design (class W): it must see everything, or the cap would undercount
+    const byVis = await this.safely("catalog.countByVisibility", () => this.catalog.countByVisibility(this.tenant, SOURCE));
+    this.hit("countByVisibility");
+    if (byVis !== undefined) {
+      for (const v of ["org", "private", "group"] as const) {
+        const want = this.docs.filter((d) => d.visibility === v).length;
+        if (byVis[v] !== want) this.problems.push(`catalog.countByVisibility ${v} = ${byVis[v]}, expected the tenant-wide ${want} (the cap and the gauge count every note, not the viewer's)`);
+      }
+    }
     const all = await this.safely("catalog.countAll", () => this.catalog.countAll(this.tenant, SOURCE));
     if (all !== undefined && all !== this.docs.length) this.problems.push(`catalog.countAll = ${all}, expected ${this.docs.length}`);
     // listExpired is class W like countAll: exempt from the viewer-leak check (it must see every row of THIS tenant, private
@@ -549,9 +652,9 @@ export class MemoryViewerWorld {
     for (const d of this.gone) {
       const noteId = d.sourceId.slice(`${SOURCE}:`.length);
       const probes = [
-        await this.safely("catalog.exists", () => this.catalog.exists(this.tenant, SOURCE, d.sourceId, viewer)),
-        await this.safely("catalog.find", () => this.catalog.find(this.tenant, SOURCE, d.sourceId, viewer)),
-        await this.safely("catalog.findContent", () => this.catalog.findContent(this.tenant, SOURCE, d.sourceId, viewer)),
+        await this.safely("catalog.exists", () => this.catalog.exists(this.tenant, SOURCE, d.sourceId, viewer, vg)),
+        await this.safely("catalog.find", () => this.catalog.find(this.tenant, SOURCE, d.sourceId, viewer, vg)),
+        await this.safely("catalog.findContent", () => this.catalog.findContent(this.tenant, SOURCE, d.sourceId, viewer, vg)),
         await this.safely("notes.exists", () => this.notes.exists(this.tenant, noteId, member)),
         await this.safely("notes.find", () => this.notes.find(this.tenant, noteId, member)),
       ];
@@ -560,9 +663,9 @@ export class MemoryViewerWorld {
     }
     for (const d of this.docs) {
       const ok = this.readable(who, d);
-      const exists = await this.safely("catalog.exists", () => this.catalog.exists(this.tenant, SOURCE, d.sourceId, viewer));
-      const found = await this.safely("catalog.find", () => this.catalog.find(this.tenant, SOURCE, d.sourceId, viewer));
-      const content = await this.safely("catalog.findContent", () => this.catalog.findContent(this.tenant, SOURCE, d.sourceId, viewer));
+      const exists = await this.safely("catalog.exists", () => this.catalog.exists(this.tenant, SOURCE, d.sourceId, viewer, vg));
+      const found = await this.safely("catalog.find", () => this.catalog.find(this.tenant, SOURCE, d.sourceId, viewer, vg));
+      const content = await this.safely("catalog.findContent", () => this.catalog.findContent(this.tenant, SOURCE, d.sourceId, viewer, vg));
       this.hit("exists");
       this.hit("find");
       this.hit("findContent");
@@ -581,7 +684,7 @@ export class MemoryViewerWorld {
       const seen: string[] = [];
       let cursor: string | undefined;
       for (let page = 0; page < 30; page++) {
-        const res = await this.safely("catalog.list", () => this.catalog.list(this.tenant, SOURCE, { viewer, order, limit: 2, ...(cursor ? { cursor } : {}) }));
+        const res = await this.safely("catalog.list", () => this.catalog.list(this.tenant, SOURCE, { viewer, viewerGroups: vg, order, limit: 2, ...(cursor ? { cursor } : {}) }));
         if (!res) break;
         this.hit("list");
         seen.push(...res.items.map((i) => i.sourceId));
@@ -614,7 +717,7 @@ export class MemoryViewerWorld {
     const mint = (await this.safely("notes.list", () => this.notes.list(this.tenant, { viewer: member, order: "newest", limit: 1 })))?.cursor;
     if (mint !== undefined) {
       for (const other of WHOS) {
-        const otherMember = other === "A" || other === "B" ? this.member[other] : null;
+        const otherMember = other === "none" || other === "unresolvable" ? null : this.member[other];
         if (otherMember === member) continue;
         try {
           await this.notes.list(this.tenant, { viewer: otherMember, order: "newest", limit: 1, cursor: mint });
@@ -648,7 +751,7 @@ export class MemoryViewerWorld {
       ...[...this.docs, ...this.beliefs].flatMap((d) => d.chunks.map((id) => ({ type: "chunk" as const, id }))),
       ...[...this.docs, ...this.beliefs].flatMap((d) => d.props.map((id) => ({ type: "proposition" as const, id }))),
     ];
-    const got = await this.safely("hitSource.lookup", () => this.hits.lookup({ tenantId: this.tenant, viewer, refs }));
+    const got = await this.safely("hitSource.lookup", () => this.hits.lookup({ tenantId: this.tenant, viewer, viewerGroups: viewer ? this.groupsFor(who) : [], refs }));
     this.hit("lookup");
     if (got) this.noLeak("hitSource.lookup", who, got.map((g) => g.ref.id));
   }

@@ -22,6 +22,7 @@ import {
   RuntimeNotePusher,
   ShareNote,
   TokenBucketRateLimiter,
+  type GroupMembership,
   type ScheduleExpiryTick,
   type NotesLimits,
   type NotesLogger,
@@ -38,6 +39,8 @@ export interface AgentNotesComposeDeps {
   ingest: Pick<IngestSourcedPushEvent, "execute" | "dropUpsertsForPrefix">;
   inboxStatus: Pick<PushInboxStatus, "pendingCount" | "statusOf">;
   documentCatalog: DocumentCatalog;
+  /** Live per-call group lookup for member-facing note reads (plan-memory-groups.md D1/D3). */
+  groupMembership: GroupMembership;
   agentKeyResolver: Pick<AgentKeyResolver, "resolve">;
   metrics: NotesMetrics;
   onMemberIdMissing?: () => void;
@@ -108,7 +111,7 @@ export function composeAgentNotesUseCases(deps: Omit<AgentNotesComposeDeps, "use
   const logger = deps.logger ?? consoleNotesLogger;
   const now = deps.now ?? (() => Date.now());
   const pusher = new RuntimeNotePusher(deps.ingest, () => new Date(now()));
-  const catalog = new IndexingNoteCatalog(deps.documentCatalog);
+  const catalog = new IndexingNoteCatalog(deps.documentCatalog, deps.groupMembership);
   const inbox = new RuntimeNoteInboxStatus(deps.inboxStatus);
   return {
     remember: new RememberNote({ pusher, catalog, inbox, limits, logger, now, metrics, ...(deps.tenantSettings && { tenantSettings: deps.tenantSettings }) }),
@@ -186,7 +189,7 @@ export function composeAgentNotesExpiryScheduler(deps: AgentNotesExpiryDeps) {
   const now = deps.now ?? (() => Date.now());
   const expire = new ExpireStaleNotes({
     pusher: new RuntimeNotePusher(deps.ingest, () => new Date(now())),
-    catalog: new IndexingNoteCatalog(deps.documentCatalog),
+    catalog: new IndexingNoteCatalog(deps.documentCatalog, deps.groupMembership),
     inbox: new RuntimeNoteInboxStatus(deps.inboxStatus),
     limits: notesLimitsFrom(config),
     metrics,

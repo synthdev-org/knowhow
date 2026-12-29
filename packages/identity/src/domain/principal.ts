@@ -42,6 +42,11 @@ export interface Principal {
    * `AgentKeyResolver`, from the stored column. Absent on every other credential kind.
    */
   memoryWrite?: boolean;
+  /**
+   * The member's live group ids (plan-memory-groups.md D1), resolved per request by `AgentKeyResolver` through `MemberGroupLookup`
+   * and set ONLY there, never from the wire, a cursor or a header. Absent or `[]` = no groups. A failed or timed-out lookup is `[]`.
+   */
+  groupIds?: readonly string[];
   /** Display name snapshot of the agent key, set ONLY by `AgentKeyResolver`. */
   displayName?: string;
 }

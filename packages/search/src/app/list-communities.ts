@@ -21,6 +21,7 @@ export class ListCommunities {
       tenantId: queryContext.tenantId,
       accessLevel: queryContext.accessLevel,
       viewer: queryContext.viewer ?? null,
+      viewerGroups: queryContext.viewerGroups ?? [],
       asOf: queryContext.asOf,
       updatedSince: listOpts.updatedSince,
       limit: listOpts.limit,

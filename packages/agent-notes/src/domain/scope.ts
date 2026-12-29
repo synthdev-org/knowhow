@@ -18,17 +18,20 @@ const NOTE_SCOPE_RE = /^note:(?:[a-z0-9][a-z0-9._-]{0,99}(?:\/[a-z0-9][a-z0-9._-
 export const agentNotesScopesAllowed = (scopes: readonly string[]): boolean =>
   scopes.length === 1 && typeof scopes[0] === "string" && NOTE_SCOPE_RE.test(scopes[0]);
 
+const GROUP_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const OWNER_RE = /^user:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Runtime `visibilityAllowed` (ingest and delivery): a known visibility and an owner that is a `user:<uuid>`; never defaulted. */
 /** The owner must also be the author prefix of the note's source id (`<author uuid>/<key>`), so Forget/Get by that prefix can always reach it. */
 /** `sharedBy`, when set, must be the owner and the note must be org (only the owner shares, and only into org). */
-export const agentNotesVisibilityAllowed = (visibility: string, ownerSubject: string | null, sourceId: string, sharedBy?: string | null): boolean =>
-  (visibility === "org" || visibility === "private") &&
+/** plan-memory-groups.md D5: `group` needs a uuid `groupId` and no share stamp; org and private must carry none. Membership itself is the async `groupAllowed` check. */
+export const agentNotesVisibilityAllowed = (visibility: string, ownerSubject: string | null, sourceId: string, sharedBy?: string | null, groupId?: string | null): boolean =>
+  (visibility === "org" || visibility === "private" || visibility === "group") &&
   ownerSubject !== null &&
   OWNER_RE.test(ownerSubject) &&
   sourceId.startsWith(`${ownerSubject.slice("user:".length)}/`) &&
-  (sharedBy === undefined || sharedBy === null || (sharedBy === ownerSubject && visibility === "org"));
+  (sharedBy === undefined || sharedBy === null || (sharedBy === ownerSubject && visibility === "org")) &&
+  (visibility === "group" ? typeof groupId === "string" && GROUP_ID_RE.test(groupId) : groupId === undefined || groupId === null);
 
 /** The scope tag the module computes from a validated repo (R12). */
 export const noteScopesFor = (repo: string | undefined): string[] => [`note:${repo ?? "_"}`];

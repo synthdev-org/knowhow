@@ -48,6 +48,7 @@ export class GetRelated {
           // names.
           accessLevel: queryContext.accessLevel,
           viewer: queryContext.viewer ?? null,
+          viewerGroups: queryContext.viewerGroups ?? [],
         }),
       );
     } catch (cause) {
@@ -75,6 +76,7 @@ export class GetRelated {
           relFilter,
           accessLevel: queryContext.accessLevel,
           viewer: queryContext.viewer ?? null,
+          viewerGroups: queryContext.viewerGroups ?? [],
           asOf: queryContext.asOf,
           includeSuperseded: queryContext.includeSuperseded,
           // GetRelated never infers either (see get-ref.ts's identical

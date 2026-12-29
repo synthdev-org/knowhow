@@ -414,6 +414,7 @@ export class Search {
           sourceTypes: effectiveSourceTypes,
           accessLevel: queryContext.accessLevel,
           viewer: queryContext.viewer ?? null,
+          viewerGroups: queryContext.viewerGroups ?? [],
           asOf: queryContext.asOf,
           includeSuperseded: queryContext.includeSuperseded,
           includeExpired: hardFilterContext.includeExpired,
@@ -554,7 +555,7 @@ export class Search {
         page.map((item) => item.ref),
         { timeoutMs: this.deps.conventionsPointerTimeoutMs, onFailure: this.deps.onConventionsPointerFailure },
       ),
-      this.lookupSources(queryContext.tenantId, queryContext.viewer ?? null, page.map((item) => item.ref)),
+      this.lookupSources(queryContext.tenantId, queryContext.viewer ?? null, queryContext.viewerGroups ?? [], page.map((item) => item.ref)),
     ]);
     const markedResults =
       sourceMarks.marks.size === 0
@@ -768,11 +769,11 @@ export class Search {
    * Source lookup for marking and/or the counters' source label. Marking fails closed (an unmarked agent note must never be returned), but
    * when marking is off the lookup only feeds a label: a failure then degrades that label to "" (bucket "other"), counted, never the search.
    */
-  private async lookupSources(tenantId: string, viewer: string | null, refs: readonly Ref[]): ReturnType<typeof lookupSourceMarks> {
+  private async lookupSources(tenantId: string, viewer: string | null, viewerGroups: readonly string[], refs: readonly Ref[]): ReturnType<typeof lookupSourceMarks> {
     const injectionLabel = this.deps.injectionAnnotationEnabled === true && this.deps.onInjectionSuspected !== undefined;
     const needSources = this.deps.onResultSources !== undefined || injectionLabel;
     try {
-      return await lookupSourceMarks(this.deps.unverifiedSources, tenantId, viewer, refs, needSources);
+      return await lookupSourceMarks(this.deps.unverifiedSources, tenantId, viewer, viewerGroups, refs, needSources);
     } catch (error) {
       if (!needSources || (this.deps.unverifiedSources?.origins.size ?? 0) > 0) throw error;
       console.warn("search: source label lookup degraded to unknown", { annotation: "injection", error: error instanceof Error ? error.name : "unknown" });
@@ -962,6 +963,7 @@ export class Search {
           refs: refs satisfies RelatedEntitiesForRequest["refs"],
           accessLevel: queryContext.accessLevel,
           viewer: queryContext.viewer ?? null,
+          viewerGroups: queryContext.viewerGroups ?? [],
         }),
       );
       return page.map((result) => ({

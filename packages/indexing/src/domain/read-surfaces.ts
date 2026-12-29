@@ -24,6 +24,7 @@ export const INDEX_QUERY_SURFACE = {
 export const DOCUMENT_CATALOG_SURFACE = {
   count: "V",
   countAll: "W",
+  countByVisibility: "W",
   exists: "V",
   find: "V",
   findContent: "V",

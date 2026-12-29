@@ -46,6 +46,7 @@ interface PushInboxDbRow {
   scopes: string[] | null;
   visibility: PushVisibility | null;
   owner_subject: string | null;
+  group_id: string | null;
   shared_by: string | null;
   shared_at: string | Date | null;
   expires_at: string | Date | null;
@@ -74,6 +75,7 @@ function toPushInboxRow(row: PushInboxDbRow): PushInboxRow {
     scopes: row.scopes,
     visibility: row.visibility,
     ownerSubject: row.owner_subject,
+    groupId: row.group_id,
     sharedBy: row.shared_by,
     sharedAt: row.shared_at === null ? null : toIso(row.shared_at),
     expiresAt: row.expires_at === null ? null : toIso(row.expires_at),
@@ -81,11 +83,11 @@ function toPushInboxRow(row: PushInboxDbRow): PushInboxRow {
 }
 
 const PUSH_INBOX_COLUMNS = `tenant_id, id, source, container_ref, event, attempts,
-         next_attempt_at, last_error, received_at, scopes, visibility, owner_subject, shared_by, shared_at, expires_at`;
+         next_attempt_at, last_error, received_at, scopes, visibility, owner_subject, group_id, shared_by, shared_at, expires_at`;
 
 const INSERT_PUSH_INBOX_SQL = `
-  INSERT INTO connector_push_inbox (tenant_id, source, container_ref, event, scopes, visibility, owner_subject, shared_by, shared_at, expires_at)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+  INSERT INTO connector_push_inbox (tenant_id, source, container_ref, event, scopes, visibility, owner_subject, shared_by, shared_at, expires_at, group_id)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `;
 
 // Atomic claim (push-inbox-store.ts's CLAIM_LEASE_MS doc comment) — an
@@ -253,6 +255,7 @@ export class PgPushInboxStore implements PushInboxStore {
         input.sharedBy ?? null,
         input.sharedAt ?? null,
         input.expiresAt ?? null,
+        input.groupId ?? null,
       ]);
     });
   }

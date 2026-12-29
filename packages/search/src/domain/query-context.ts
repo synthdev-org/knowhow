@@ -67,6 +67,11 @@ export interface QueryContext {
    * resolvable viewer, so only org-visible rows are readable. Appended last; threaded to indexing in a later step.
    */
   viewer?: string | null;
+  /**
+   * plan-memory-groups.md D1: the viewer's live group ids, server-injected from `Principal.groupIds` (never caller-supplied, never
+   * from a cursor). Absent = `[]` = no groups. Ignored when `viewer` is null. Bound to indexing as the `uuid[]` group set.
+   */
+  viewerGroups?: readonly string[];
 }
 
 // The exact, and ONLY, hard-filter-relevant subset of QueryContext that may
@@ -109,6 +114,8 @@ export interface HardFilterContext {
   strictScopes?: string[];
   // spec-shared-memory.md R5/R8: binds a cursor to the viewer that minted it. Serialised only when non-null.
   viewer?: string | null;
+  // plan-memory-groups.md D1: appended after viewer, only when non-empty (and a viewer exists), so groupless hashes are byte-identical.
+  viewerGroups?: readonly string[];
 }
 
 export function toHardFilterContext(context: QueryContext): HardFilterContext {
@@ -125,5 +132,6 @@ export function toHardFilterContext(context: QueryContext): HardFilterContext {
     includeExpired: context.includeExpired ?? false,
     includePastExpired: false,
     ...(context.viewer != null ? { viewer: context.viewer } : {}),
+    ...(context.viewer != null && context.viewerGroups !== undefined && context.viewerGroups.length > 0 ? { viewerGroups: context.viewerGroups } : {}),
   };
 }

@@ -60,7 +60,7 @@ import { createSyncMetrics } from "./sync-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
 import { allowedRootsFor, loadCodeRootsConfig } from "./config/code-roots.config.js";
-import { agentNotesSourcedPushSource, RuntimeNotePusher } from "@knowhow/agent-notes";
+import { agentNotesSourcedPushSource, agentNotesSourcedPushSourceWith, RuntimeNotePusher } from "@knowhow/agent-notes";
 import { loadAgentNotesConfig } from "./config/agent-notes.config.js";
 import { createCredentialDefaultScopesApplied, createCredentialDefaultScopesIssued, createProjectsResourceReadHook, createSearchAnnotationHooks } from "./search-observability.js";
 import { loadUnverifiedSources, recordResultsReturned, seedCursorRejectedLabels, seedResultSourceLabels } from "./search-result-source-observability.js";
@@ -68,7 +68,8 @@ import { loadProjectsConfig } from "./config/projects.config.js";
 import { createMemoryWritePort } from "./agent-notes-runtime/memory-write-port.js";
 import { composeMemoryCosting } from "./agent-notes-runtime/compose-memory-costing.js";
 import { composeObservationsScheduler } from "./agent-notes-runtime/compose-observations.js";
-import { createAccountsMemberCounters, createGroupInstruments, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
+import { createMemberGroups } from "./agent-notes-runtime/member-groups.js";
+import { createAccountsMemberCounters, createGroupInstruments, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, MEMORY_VIEWER_KINDS, createGroupLookupCounter, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
 import { composeAgentNotesExpiryScheduler, composeAgentNotesLimiters, composeAgentNotesUseCases, consoleNotesLogger, startAgentNotesListener } from "./agent-notes-runtime/compose-agent-notes.js";
 import { withAgentNotesContextDefaults } from "./agent-notes-runtime/context-defaults.js";
 import { loadProjectsGithubConfig } from "./config/projects-github.config.js";
@@ -509,6 +510,7 @@ import {
   Logout,
   PgInvitationRepository,
   PgGroupRepository,
+  ListMemberGroupIds,
   PgInviteLinkRepository,
   AddGroupMember,
   CreateGroup,
@@ -1512,12 +1514,18 @@ async function main(): Promise<void> {
   const oauthResolver: IdentityResolver = new OAuthResolver(oauthClientStore, oauthTokenVerifier, tenantResolver, oauthResolutionFailures);
   // One agent-key resolver instance (and rejected counter) for the notes listener and /mcp. It is registered on /mcp
   // only under AGENT_NOTES_MCP_WRITE_ENABLED: flag off, a knk_ token there stays an unknown credential (401).
+  // plan-memory-groups.md D1/D2: ONE live membership bridge (accounts' ListMemberGroupIds) behind both ports. Flag off: always `[]`/false, so a
+  // groupless deployment never reads the group tables. Never memoised (a TTL would be a revocation delay); every failure is fail-closed by its caller.
+  const listMemberGroupIds = new ListMemberGroupIds({ groups: new PgGroupRepository(pools.default), directoryMaxStalenessMs: 24 * 60 * 60 * 1000 });
+  const memberGroups = createMemberGroups(listMemberGroupIds, agentNotesConfig.groupsEnabled);
+  const agentNotesPushSource = agentNotesSourcedPushSourceWith(memberGroups);
   const agentKeyResolver = new AgentKeyResolver(
     new PgAgentKeyStore(pools.default),
     tenantResolver,
     createAgentKeyRejectedCounter(metrics.getMeter("@knowhow/identity")),
     Date.now,
     createAgentKeyResolvedCounter(metrics.getMeter("@knowhow/identity")),
+    { lookup: memberGroups, counter: createGroupLookupCounter(metrics.getMeter("@knowhow/identity")) },
   );
   const mcpIdentityResolver: IdentityResolver = new DispatchingIdentityResolver({
     api_key: apiKeyResolver,
@@ -2146,11 +2154,11 @@ async function main(): Promise<void> {
     description: "Sourced push events rejected at ingest, by registered source (unknown if unregistered) and reason",
   });
   for (const source of [agentNotesSourcedPushSource.source, "unknown"]) {
-    for (const reason of ["unregistered_source", "container_mismatch", "scopes_rejected", "visibility_missing"]) connectorsPushRejectedCounter.add(0, { source, reason });
+    for (const reason of ["unregistered_source", "container_mismatch", "scopes_rejected", "visibility_missing", "group_invalid"]) connectorsPushRejectedCounter.add(0, { source, reason });
   }
   const ingestSourcedPushEvent = new IngestSourcedPushEvent({
     pushInboxStore,
-    sources: [agentNotesSourcedPushSource],
+    sources: [agentNotesPushSource],
     onRejected: (source, reason) => {
       connectorsPushRejectedCounter.add(1, { source, reason });
       // eslint-disable-next-line no-console
@@ -2176,7 +2184,7 @@ async function main(): Promise<void> {
   // an expected org-only read is the viewer_kind="none" series of memory_visibility_reads_total, not a "missing" viewer.
   const memoryInstruments = createMemoryVisibilityInstruments(metrics.getMeter("@knowhow/search"));
   const memoryToolInstruments = createMemoryToolInstruments(metrics.getMeter("@knowhow/mcp-server"));
-  const onMemoryVisibilityRead = (surface: (typeof MEMORY_SURFACES)[number], viewerKind: "member" | "none"): void => {
+  const onMemoryVisibilityRead = (surface: (typeof MEMORY_SURFACES)[number], viewerKind: (typeof MEMORY_VIEWER_KINDS)[number]): void => {
     memoryInstruments.reads.add(1, { surface, viewer_kind: viewerKind });
   };
   // rls_backstop is a constant false: the RLS second variable is not shipped (spec-shared-memory.md finding 9).
@@ -2212,10 +2220,8 @@ async function main(): Promise<void> {
     },
     listTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
     noteCount: async (tenantId) => {
-      // writer-side total minus the org-only (null viewer) count = private; no new port method needed
-      const total = await agentNotesDocumentCatalog.countAll(tenantId, agentNotesSourcedPushSource.source);
-      const org = await agentNotesDocumentCatalog.count(tenantId, agentNotesSourcedPushSource.source, null);
-      return { org, private: Math.max(0, total - org) };
+      // writer side (class W): every visibility, split in one grouped query
+      return agentNotesDocumentCatalog.countByVisibility(tenantId, agentNotesSourcedPushSource.source);
     },
   });
 
@@ -2281,7 +2287,7 @@ async function main(): Promise<void> {
   for (const source of ["webhook", agentNotesSourcedPushSource.source]) {
     connectorsPushDeliveryTimeoutsCounter.add(0, { source });
     for (const outcome of ["delivered", "retried", "parked"]) connectorsPushDeliveriesCounter.add(0, { source, outcome });
-    for (const reason of ["failures_ceiling", "scopes_rejected"]) connectorsWebhookInboxParkedCounter.add(0, { source, reason });
+    for (const reason of ["failures_ceiling", "scopes_rejected", "group_invalid"]) connectorsWebhookInboxParkedCounter.add(0, { source, reason });
   }
   // Phase 1 (batch payloads) — plan-webhook-completion.md.
   const connectorsWebhookBatchRejectedCounter = connectorsWebhookMeter.createCounter("connectors_webhook_batch_rejected_total", {
@@ -2388,7 +2394,7 @@ async function main(): Promise<void> {
         console.warn("agent-notes: a note was parked; its author sees state=parked", { tenantId, reason });
       }
     },
-    sourcedSources: [agentNotesSourcedPushSource],
+    sourcedSources: [agentNotesPushSource],
     purgeParked: purgeParkedPushEvents,
     onDeliverLag: (seconds, source, visibility) => connectorsPushDeliverLagHistogram.record(seconds, { source, visibility }),
     onDeleteDelivered: onPushDeleteDelivered,
@@ -2589,6 +2595,7 @@ async function main(): Promise<void> {
     ingest: ingestSourcedPushEvent,
     inboxStatus: agentNotesInboxStatus,
     documentCatalog: agentNotesDocumentCatalog,
+    groupMembership: memberGroups,
     metrics: agentNotesTelemetry.metrics,
   });
   const agentNotesLimiters = composeAgentNotesLimiters(agentNotesConfig);
@@ -2598,6 +2605,7 @@ async function main(): Promise<void> {
     ingest: ingestSourcedPushEvent,
     inboxStatus: agentNotesInboxStatus,
     documentCatalog: agentNotesDocumentCatalog,
+    groupMembership: memberGroups,
     metrics: agentNotesTelemetry.metrics,
     listActiveTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
   });
@@ -2628,6 +2636,7 @@ async function main(): Promise<void> {
       ingest: ingestSourcedPushEvent,
       inboxStatus: agentNotesInboxStatus,
       documentCatalog: agentNotesDocumentCatalog,
+      groupMembership: memberGroups,
       agentKeyResolver,
       metrics: agentNotesTelemetry.metrics,
       useCases: agentNotesUseCases,
@@ -3334,7 +3343,7 @@ async function main(): Promise<void> {
     onProjectsResourceRead,
     onStrictScopeRejected: () => searchAnnotationHooks.onStrictScope("rejected_invalid"),
     onVisibilityRead: onMemoryVisibilityRead,
-    onViewerMissing: (surface: (typeof MEMORY_SURFACES)[number], reason: "wire_viewer_rejected") => memoryInstruments.viewerMissing.add(1, { surface, reason }),
+    onViewerMissing: (surface: (typeof MEMORY_SURFACES)[number], reason: "wire_viewer_rejected" | "groups_without_member") => memoryInstruments.viewerMissing.add(1, { surface, reason }),
     ...(agentNotesConfig.mcpWriteEnabled
       ? {
           memoryWrite: createMemoryWritePort({ useCases: agentNotesUseCases, limiters: agentNotesLimiters, metrics: agentNotesTelemetry.metrics, logger: consoleNotesLogger, onVisibilityRead: onMemoryVisibilityRead }),

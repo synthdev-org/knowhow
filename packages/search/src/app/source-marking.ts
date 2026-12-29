@@ -12,7 +12,7 @@ export type MarkableRef = { type: "chunk" | "proposition"; id: string };
 
 export interface HitSourceLookupPort {
   // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
-  lookup(request: { tenantId: string; viewer: string | null; refs: MarkableRef[] }): Promise<{ ref: Ref; source: string; visibility?: "private" | "org" }[]>;
+  lookup(request: { tenantId: string; viewer: string | null; viewerGroups: readonly string[]; refs: MarkableRef[] }): Promise<{ ref: Ref; source: string; visibility?: "private" | "org" | "group"; groupId?: string }[]>;
 }
 
 /** Wire marking fields; `origin` is the injected per-source label (e.g. "agent_note"). */
@@ -48,6 +48,7 @@ export async function lookupSourceMarks(
   policy: UnverifiedSourcePolicy | undefined,
   tenantId: string,
   viewer: string | null,
+  viewerGroups: readonly string[],
   refs: readonly Ref[],
   needSources = false,
 ): Promise<SourceLookupResult> {
@@ -56,7 +57,7 @@ export async function lookupSourceMarks(
   if (policy === undefined || (policy.origins.size === 0 && !needSources) || markable.length === 0) return result;
   let found;
   try {
-    found = await callWithOneRetry(() => policy.lookup.lookup({ tenantId, viewer, refs: markable }));
+    found = await callWithOneRetry(() => policy.lookup.lookup({ tenantId, viewer, viewerGroups, refs: markable }));
   } catch (cause) {
     throw new IndexQueryUnavailable("hitSourceLookup failed", cause);
   }

@@ -140,6 +140,7 @@ export { DispatchingIdentityResolver } from "./app/dispatching-identity-resolver
 // issue/list/revoke/revoke-all management ports. accounts/app wraps the
 // management ports; agent-notes (Phase 3) consumes the resolver.
 export { hashAgentKey } from "./domain/hash-token.js";
+export { MEMBER_GROUP_LOOKUP_CAP, type MemberGroupLookup, type MemberGroupLookupOutcome } from "./domain/member-group-lookup.js";
 export { AGENT_KEY_PREFIX } from "./domain/agent-key-store.js";
 export type { AgentKeyRecord, AgentKeyStatus, AgentKeyStore } from "./domain/agent-key-store.js";
 export { AgentKeyLimitReachedError } from "./domain/agent-key-issuer.js";
@@ -152,7 +153,7 @@ export type {
   IssuedAgentKey,
   IssueAgentKeyInput,
 } from "./domain/agent-key-issuer.js";
-export { AgentKeyResolver, type AgentKeyResolved } from "./app/agent-key-resolver.js";
+export { AgentKeyResolver, type AgentKeyGroupOptions, type AgentKeyResolved } from "./app/agent-key-resolver.js";
 export { PgAgentKeyStore } from "./adapters/postgres/pg-agent-key-store.js";
 export { PgAgentKeyIssuer } from "./adapters/postgres/pg-agent-key-issuer.js";
 export { PgAgentKeyLister } from "./adapters/postgres/pg-agent-key-lister.js";

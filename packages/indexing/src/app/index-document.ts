@@ -102,6 +102,13 @@ function assertVisibilityValid(input: IndexDocumentInput): void {
   if (input.visibility === "private" && !input.ownerSubject) {
     throw new Error("index document: a private document requires ownerSubject");
   }
+  // plan-memory-groups.md D6: a `group` row needs its group id, and no other visibility may carry one (the DB checks agree).
+  if (input.visibility === "group" && !input.groupId) {
+    throw new Error("index document: a group document requires groupId");
+  }
+  if (input.visibility !== "group" && input.groupId) {
+    throw new Error("index document: groupId is only valid with group visibility");
+  }
 }
 
 export class IndexDocument {
@@ -182,6 +189,7 @@ export class IndexDocument {
           containerKey: input.containerKey,
           visibility: input.visibility,
           ownerSubject: input.ownerSubject,
+          groupId: input.groupId,
           sharedBy: input.sharedBy,
           sharedAt: input.sharedAt,
         });
@@ -189,7 +197,7 @@ export class IndexDocument {
           input.tenantId,
           document.source,
           document.sourceID,
-          { contentSha256: contentHash, title: document.title, sourceUrl: document.sourceUrl, metadata: document.metadata, visibility: input.visibility ?? "org", ownerSubject: input.ownerSubject ?? null },
+          { contentSha256: contentHash, title: document.title, sourceUrl: document.sourceUrl, metadata: document.metadata, visibility: input.visibility ?? "org", ownerSubject: input.ownerSubject ?? null, groupId: input.groupId ?? null },
           DEDUP_STATE_TIMEOUT_MS,
         );
         lookupSeconds = (performance.now() - lookupStart) / 1000;

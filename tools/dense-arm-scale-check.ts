@@ -301,7 +301,10 @@ async function seedOq5(pool: Pool, chunks: number, from: number, args: ScaleArgs
   return seeded;
 }
 
-type Oq5Arm = "sql-join" | "sql-denorm" | "rls-join" | "rls-denorm" | "grp-join" | "grp-denorm";
+type Oq5Arm = "sql-join" | "sql-denorm" | "rls-join" | "rls-denorm" | "grp-join" | "grp-denorm" | "rls-grp-denorm";
+// G2 (plan-memory-groups.md OQ5): the group-aware RLS backstop. `app.groups` is a comma list parsed with NULLIF, so an unset or empty
+// setting is the empty set and a malformed id fails the uuid cast (the query errors, it never widens).
+const OQ5_RLS_GROUP_POLICY = `CREATE POLICY vis ON oq5_scale.emb AS RESTRICTIVE USING (visibility = 'org' OR owner_subject = current_setting('app.viewer', true) OR (visibility = 'group' AND group_id = ANY (string_to_array(NULLIF(current_setting('app.groups', true), ''), ',')::uuid[])))`;
 const OQ5_POLICY: Record<"rls-join" | "rls-denorm", string> = {
   "rls-join": `CREATE POLICY vis ON oq5_scale.emb AS RESTRICTIVE USING (EXISTS (SELECT 1 FROM oq5_scale.docs d WHERE d.id = emb.doc_id AND (d.visibility = 'org' OR d.owner_subject = current_setting('app.viewer', true))))`,
   "rls-denorm": `CREATE POLICY vis ON oq5_scale.emb AS RESTRICTIVE USING (visibility = 'org' OR owner_subject = current_setting('app.viewer', true))`,
@@ -314,7 +317,7 @@ async function oq5Query(pool: Pool, arm: Oq5Arm, role: string | undefined, tenan
     if (arm.startsWith("rls")) {
       await client.query(`SET LOCAL ROLE ${role}`); // role name validated by parseScaleArgs
     }
-    await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.viewer', $2, true)", [tenant, OQ5_VIEWER]);
+    await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.viewer', $2, true), set_config('app.groups', $3, true)", [tenant, OQ5_VIEWER, viewerGroups.join(",")]);
     await client.query(`SET LOCAL hnsw.ef_search = ${ef}`);
     // grp-* arms are the plan's D2 predicate (one extra OR arm, `$4::uuid[]`); a bound array, never a join to a member table.
     const groupArm = `(d.visibility = 'group' AND d.group_id = ANY($4::uuid[]))`;
@@ -458,6 +461,27 @@ async function runVisibility(pool: Pool, args: ScaleArgs): Promise<number> {
         if (arm.startsWith("rls")) {
           await pool.query("DROP POLICY IF EXISTS vis ON oq5_scale.emb");
         }
+      }
+      if (args.readRole) {
+        // The same group predicate, enforced by RLS on a non-superuser role, against grp-denorm (identical SQL predicate, no RLS).
+        await pool.query("DROP POLICY IF EXISTS vis ON oq5_scale.emb");
+        await pool.query(OQ5_RLS_GROUP_POLICY);
+        for (const n of args.groups) {
+          for (const ef of efs) {
+            const tenant = tenantIds[0]!;
+            const viewerGroups = groupPool.slice(0, n);
+            await oq5Query(pool, "rls-grp-denorm", args.readRole, tenant, queries[0]!, ef, viewerGroups); // warm
+            const ms: number[] = [];
+            const rows: number[] = [];
+            for (let r = 0; r < args.reps; r += 1) {
+              const t = await timed(() => oq5Query(pool, "rls-grp-denorm", args.readRole, tenant, queries[r % queries.length]!, ef, viewerGroups));
+              ms.push(t.ms);
+              rows.push(t.value);
+            }
+            (perArm[`rls-grp-denorm-g${n}`] ??= {})[`ef${ef}`] = { p50Ms: percentile(ms, 50), p95Ms: percentile(ms, 95), meanRows: rows.reduce((a, b) => a + b, 0) / rows.length, minRows: Math.min(...rows) };
+          }
+        }
+        await pool.query("DROP POLICY IF EXISTS vis ON oq5_scale.emb");
       }
       for (const { arm, n } of groupArms) {
         for (const ef of efs) {

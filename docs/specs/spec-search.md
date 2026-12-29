@@ -1340,3 +1340,7 @@ cross-encoder a drop-in rather than a redesign.
 ## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
 
 Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. `QueryContext` gains an optional `viewerGroups` (server-injected, never from the wire; absent means none). The group set is appended to the cursor filter hash after the viewer, as the sorted set and only when non-empty, so every groupless cursor hashes byte-identically; a cursor minted before a membership change fails `filter_hash`. The single mapping to the indexing read ports defaults only to `[]`. `MemoizingReranker` and the ranking-policy `WeakMap` are unaffected (candidates are filtered first).
+
+## Amendment 2026-12-29: memory groups, visibility core (plan-memory-groups.md G2; built)
+
+`QueryContext.viewerGroups?: readonly string[]` is set from the principal only (`mcp-server` `buildQueryContext`); a wire group field is rejected. Every `search/` use case maps it to the required `viewerGroups` of the indexing request (`?? []` only, never a non-empty default; a viewer-less request carries `[]`). `computeFilterHash` appends the sorted, deduplicated group set only when a viewer exists and the set is non-empty, so groupless hashes are byte-identical to the pre-groups ones and a cursor minted under one set fails `filter_hash` under another (a membership change revokes pagination). `lookupSourceMarks` carries the set to `HitSourceLookup`. Pinned by `laws/cursor-viewer-binding.test.ts` and `memory_viewer_isolation`.

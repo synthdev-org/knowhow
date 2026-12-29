@@ -69,16 +69,21 @@ export interface WireQueryContext {
   viewer?: unknown;
   owner?: unknown;
   visibility?: unknown;
+  /** plan-memory-groups.md D1: the group set comes ONLY from the principal; every spelling on the wire is rejected like `viewer`. */
+  groups?: unknown;
+  group_id?: unknown;
+  groupIds?: unknown;
+  group?: unknown;
 }
 
-const FORBIDDEN_WIRE_KEYS = ["viewer", "owner", "visibility"] as const;
+const FORBIDDEN_WIRE_KEYS = ["viewer", "owner", "visibility", "groups", "group_id", "groupIds", "group"] as const;
 
 export type MemorySurface = "search" | "fetch" | "related";
 
 /** Optional metric callbacks (closed enums only; no member/owner/ref label). Best-effort, wired at the composition root. */
 export interface MemoryReadHooks {
-  onViewerMissing?: (surface: MemorySurface, reason: "wire_viewer_rejected") => void;
-  onVisibilityRead?: (surface: MemorySurface, viewerKind: "member" | "none") => void;
+  onViewerMissing?: (surface: MemorySurface, reason: "wire_viewer_rejected" | "groups_without_member") => void;
+  onVisibilityRead?: (surface: MemorySurface, viewerKind: "member_with_groups" | "member_no_groups" | "none") => void;
 }
 
 /** `buildQueryContext` plus the memory metrics; a rejected wire viewer is counted, then rethrown. */
@@ -103,7 +108,9 @@ export function buildObservedQueryContext(
     throw cause;
   }
   try {
-    hooks.onVisibilityRead?.(surface, ctx.viewer == null ? "none" : "member");
+    hooks.onVisibilityRead?.(surface, ctx.viewer == null ? "none" : (ctx.viewerGroups?.length ?? 0) > 0 ? "member_with_groups" : "member_no_groups");
+    // A group set with no member behind it is dropped by buildQueryContext; count the anomaly (it cannot arise from AgentKeyResolver).
+    if (ctx.viewer == null && (identity.groupIds?.length ?? 0) > 0) hooks.onViewerMissing?.(surface, "groups_without_member");
   } catch {
     // telemetry is best-effort
   }
@@ -119,6 +126,8 @@ export interface ResolvedIdentityForQuery {
   scopes?: string[];
   /** The authenticated member's id (`Principal.memberId`); becomes `QueryContext.viewer`. Absent = org-only reads. */
   memberId?: string;
+  /** `Principal.groupIds`: the member's live group ids, set only by `AgentKeyResolver`. Ignored without a `memberId`. */
+  groupIds?: readonly string[];
   /** `Principal.memoryWrite`: the member key's write capability. Read only by the memory tool handlers. */
   memoryWrite?: boolean;
   /** `Principal.displayName`: the key's display name, the note author stamp. */
@@ -224,6 +233,7 @@ export function buildQueryContext(identity: ResolvedIdentityForQuery, wire: Wire
     tenantId: identity.tenantId,
     accessLevel: identity.accessLevel,
     viewer: identity.memberId !== undefined ? `user:${identity.memberId}` : null,
+    viewerGroups: identity.memberId !== undefined ? [...(identity.groupIds ?? [])] : [],
     scopes,
     ...(scopeMode !== undefined ? { scopeMode } : {}),
     asOf: wire?.as_of ?? new Date().toISOString(),

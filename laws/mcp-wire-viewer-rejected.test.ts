@@ -9,7 +9,9 @@ import { lawTest } from "@quodlex/lexlegis/vitest";
 import { toonEncoder } from "../packages/mcp-server/src/index.ts";
 import { registerTools } from "../packages/mcp-server/src/adapters/http/tool-registrations.ts";
 
-const KEYS = ["viewer", "owner", "visibility"] as const;
+// plan-memory-groups.md G2: a group set (or id) on the wire is rejected exactly like `viewer`; the set comes from the principal only.
+const KEYS = ["viewer", "owner", "visibility", "groups", "group_id", "groupIds", "group"] as const;
+const GROUP = "33333333-3333-4333-8333-333333333333";
 const VALUES = ["user:attacker", "org", "private", null, 1, {}, ["user:x"]];
 const ARGS: Record<string, Record<string, unknown>> = {
   knowhow_search: { query: "q" },
@@ -24,14 +26,14 @@ const ARGS: Record<string, Record<string, unknown>> = {
 // strict input schema (an `owner` / `viewer` / `tenant_id` argument fails to parse), checked on the registered schema.
 // `visibility` is the share TARGET on those tools, not a viewer, so it is not probed here.
 const MEMORY_TOOLS = new Set(["knowhow_remember", "knowhow_share", "knowhow_forget", "knowhow_my_memories"]);
-const MEMORY_FORBIDDEN = ["viewer", "owner", "tenant_id", "member_id"] as const;
+const MEMORY_FORBIDDEN = ["viewer", "owner", "tenant_id", "member_id", "groups", "group_id", "groupIds"] as const;
 
 class McpWireViewerRejectedLaw extends Law {
   violations: string[] = [];
   portCalls = 0;
   handlers = new Map<string, (args: unknown) => Promise<{ isError?: boolean; content: Array<{ text?: string }> }>>();
   schemas = new Map<string, { safeParse: (v: unknown) => { success: boolean } }>();
-  contexts: Array<{ viewer?: string | null }> = [];
+  contexts: Array<{ viewer?: string | null; viewerGroups?: readonly string[] }> = [];
 
   given() {
     this.violations = [];
@@ -61,7 +63,7 @@ class McpWireViewerRejectedLaw extends Law {
       },
       registerResource: () => undefined,
     };
-    registerTools(server as never, deps as never, { tenantId: "t", accessLevel: "internal", memberId: "m1", displayName: "k", memoryWrite: true });
+    registerTools(server as never, deps as never, { tenantId: "t", accessLevel: "internal", memberId: "m1", groupIds: [GROUP], displayName: "k", memoryWrite: true });
   }
 
   actions() {
@@ -87,6 +89,9 @@ class McpWireViewerRejectedLaw extends Law {
         for (const [name, args] of Object.entries(ARGS)) if (!MEMORY_TOOLS.has(name)) await this.handlers.get(name)?.(args);
         if (this.contexts.length !== Object.keys(ARGS).length - MEMORY_TOOLS.size || this.contexts.some((c) => c?.viewer !== "user:m1")) {
           this.violations.push(`viewer not taken from principal: ${JSON.stringify(this.contexts.map((c) => c?.viewer))}`);
+        }
+        if (this.contexts.some((c) => JSON.stringify(c?.viewerGroups) !== JSON.stringify([GROUP]))) {
+          this.violations.push(`viewerGroups not taken from principal: ${JSON.stringify(this.contexts.map((c) => c?.viewerGroups))}`);
         }
       }),
     ];

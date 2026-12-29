@@ -102,7 +102,7 @@ describe("GetRelated", () => {
 
     await useCase.execute("entity:e1", undefined, 1, undefined, QUERY_CONTEXT);
     const expectedIdSelector: ResolveEntityRequest = {
-      viewer: null,
+      viewer: null, viewerGroups: [],
       tenantId: QUERY_CONTEXT.tenantId,
       selector: { id: "e1" },
       accessLevel: QUERY_CONTEXT.accessLevel,
@@ -111,7 +111,7 @@ describe("GetRelated", () => {
 
     await useCase.execute("Acme", "organization", 1, undefined, QUERY_CONTEXT);
     const expectedNameSelector: ResolveEntityRequest = {
-      viewer: null,
+      viewer: null, viewerGroups: [],
       tenantId: QUERY_CONTEXT.tenantId,
       selector: { name: "Acme", type: "organization" },
       accessLevel: QUERY_CONTEXT.accessLevel,
@@ -128,7 +128,7 @@ describe("GetRelated", () => {
     await useCase.execute("entity:e1", undefined, 3, ["partner_of"], QUERY_CONTEXT);
 
     const expectedRequest: NeighborsRequest = {
-      viewer: null,
+      viewer: null, viewerGroups: [],
       tenantId: QUERY_CONTEXT.tenantId,
       entityID: "e1",
       depth: 3,

@@ -1067,7 +1067,9 @@ export interface IndexingActivityReader {
 export interface DocumentCatalogEntry {
   sourceId: string;
   title: string | null;
-  visibility: "private" | "org";
+  visibility: "private" | "org" | "group";
+  /** Present only for a `group` row. */
+  groupId?: string;
   /** ISO 8601 */
   updatedAt: string;
   /** ISO 8601; present only when the row has an expiry (point reads only; `list` omits it). */
@@ -1078,7 +1080,8 @@ export interface DocumentCatalogEntry {
 export interface DocumentCatalogContent {
   title: string | null;
   content: string;
-  visibility: "private" | "org";
+  visibility: "private" | "org" | "group";
+  groupId?: string;
   /** ISO 8601; present only when the row has an expiry. */
   expiresAt?: string;
 }
@@ -1086,6 +1089,8 @@ export interface DocumentCatalogContent {
 export interface DocumentCatalogListRequest {
   /** Required (spec-shared-memory.md R5): `null` reads `org` rows only; else org rows plus this owner's own. */
   viewer: string | null;
+  /** The viewer's live group ids; required. */
+  viewerGroups: readonly string[];
   authorPrefix?: string;
   order: "newest" | "oldest";
   limit: number;
@@ -1094,14 +1099,16 @@ export interface DocumentCatalogListRequest {
 
 export interface DocumentCatalog {
   /** Viewer-scoped count (member-facing). `viewer` is required: `null` counts `org` rows only. */
-  count(tenantId: string, source: string, viewer: string | null, authorPrefix?: string): Promise<number>;
+  count(tenantId: string, source: string, viewer: string | null, viewerGroups: readonly string[], authorPrefix?: string): Promise<number>;
   /** Writer-side count of EVERY row of the source, private included: the tenant cap and the note-count gauge only. Never member-facing. */
   countAll(tenantId: string, source: string, authorPrefix?: string): Promise<number>;
-  exists(tenantId: string, source: string, sourceId: string, viewer: string | null): Promise<boolean>;
+  /** Writer side only (note-count gauge): every live row of one source split by visibility. Never member-facing. */
+  countByVisibility(tenantId: string, source: string): Promise<Record<"org" | "private" | "group", number>>;
+  exists(tenantId: string, source: string, sourceId: string, viewer: string | null, viewerGroups: readonly string[]): Promise<boolean>;
   /** Point read of one document's title and update time (agent-notes R24); null when absent or not visible to `viewer`. */
-  find(tenantId: string, source: string, sourceId: string, viewer: string | null): Promise<DocumentCatalogEntry | null>;
+  find(tenantId: string, source: string, sourceId: string, viewer: string | null, viewerGroups: readonly string[]): Promise<DocumentCatalogEntry | null>;
   /** Stored title/body of one document; null when absent or not visible to `viewer` (same predicate as `find`). */
-  findContent(tenantId: string, source: string, sourceId: string, viewer: string | null): Promise<DocumentCatalogContent | null>;
+  findContent(tenantId: string, source: string, sourceId: string, viewer: string | null, viewerGroups: readonly string[]): Promise<DocumentCatalogContent | null>;
   list(tenantId: string, source: string, req: DocumentCatalogListRequest): Promise<{ items: DocumentCatalogEntry[]; nextCursor?: string }>;
   /**
    * Writer-side (class W): the expiry sweep only. Rows of the source with `expires_at <= now`, oldest expiry first, private
@@ -1119,7 +1126,7 @@ export interface DocumentCatalogExpiredRequest {
 
 export interface ExpiredDocument {
   sourceId: string;
-  visibility: "private" | "org";
+  visibility: "private" | "org" | "group";
   /** ISO 8601 */
   expiresAt: string;
 }
@@ -1133,9 +1140,11 @@ export interface NoteCorpusEntry {
   sourceId: string;
   title: string | null;
   content: string;
-  visibility: "private" | "org";
+  visibility: "private" | "org" | "group";
   /** `documents.owner_subject`; null for an org row written without one. */
   ownerSubject: string | null;
+  /** `documents.group_id`; present only for a `group` row. */
+  groupId?: string;
   /** ISO 8601; absent when the row never expires. */
   expiresAt?: string;
   /** ISO 8601 */
@@ -1161,5 +1170,5 @@ export interface HitSourceLookupRef {
 
 export interface HitSourceLookup {
   /** `visibility` (additive, plan-memory-reflect.md D7): the parent document's visibility, so a caller can tell a private source from an org one. */
-  lookup(request: { tenantId: string; viewer: string | null; refs: readonly HitSourceLookupRef[] }): Promise<Array<{ ref: HitSourceLookupRef; source: string; visibility?: "private" | "org" }>>;
+  lookup(request: { tenantId: string; viewer: string | null; viewerGroups: readonly string[]; refs: readonly HitSourceLookupRef[] }): Promise<Array<{ ref: HitSourceLookupRef; source: string; visibility?: "private" | "org" | "group"; groupId?: string }>>;
 }

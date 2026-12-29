@@ -9,7 +9,7 @@ import { IntervalScheduler } from "../adapters/scheduler/interval-scheduler.js";
 import { PARKED_NEXT_ATTEMPT_AT } from "../domain/push-inbox-store.js";
 import type { SourcedPushSource } from "../domain/sourced-push-source.js";
 import type { SyncEvent } from "../domain/spi.js";
-import { DeliverPushEvents, SCOPES_REJECTED_ERROR, VISIBILITY_REJECTED_ERROR } from "./deliver-push-events.js";
+import { DeliverPushEvents, GROUP_REJECTED_ERROR, SCOPES_REJECTED_ERROR, VISIBILITY_REJECTED_ERROR } from "./deliver-push-events.js";
 import { IngestSourcedPushEvent } from "./ingest-sourced-push-event.js";
 import { fakeDocumentIngest, fakePushInboxStore, fixedRandomSource, makePushInboxRow } from "./test-support.js";
 
@@ -67,7 +67,7 @@ describe("DeliverPushEvents sourced rows: visibility and owner", () => {
 
   it.each([
     ["null visibility", { visibility: null, ownerSubject: "user:u1" }],
-    ["invalid visibility", { visibility: "group" as never, ownerSubject: "user:u1" }],
+    ["invalid visibility", { visibility: "team" as never, ownerSubject: "user:u1" }],
     ["missing owner", { visibility: "private" as const, ownerSubject: null }],
   ])("parks a row with %s and never indexes it", async (_l, o) => {
     const { deliver, documentIngest, rows, onRowParked } = build([noteRow(1, o)], { sourcedSources: [VIS_NOTES] });
@@ -83,7 +83,46 @@ describe("DeliverPushEvents sourced rows: visibility and owner", () => {
     const { deliver, documentIngest } = build([noteRow(1, { visibility: "org", ownerSubject: "user:u1", sharedBy: "user:u1", sharedAt })], { sourcedSources: [{ ...NOTES, visibilityAllowed }] });
     await deliver.execute();
     expect(documentIngest.indexDocumentCalls[0]).toMatchObject({ sharedBy: "user:u1", sharedAt });
-    expect(visibilityAllowed).toHaveBeenCalledWith("org", "user:u1", "a/1", "user:u1");
+    expect(visibilityAllowed).toHaveBeenCalledWith("org", "user:u1", "a/1", "user:u1", null);
+  });
+
+  describe("group rows (plan-memory-groups.md D5): membership is re-checked at delivery", () => {
+    const G = "33333333-3333-3333-3333-333333333333";
+    const GROUP_NOTES = (groupAllowed?: SourcedPushSource["groupAllowed"]): SourcedPushSource => ({
+      ...NOTES,
+      visibilityAllowed: (v, o, _s, _by, g) => (v === "group" ? !!o && !!g : (v === "org" || v === "private") && !!o && !g),
+      ...(groupAllowed && { groupAllowed }),
+    });
+    const row = () => noteRow(1, { visibility: "group", ownerSubject: "user:u1", groupId: G });
+
+    it("delivers a group row to indexing with its group id when the owner is still a member", async () => {
+      const groupAllowed = vi.fn(async () => true);
+      const { deliver, documentIngest } = build([row()], { sourcedSources: [GROUP_NOTES(groupAllowed)] });
+      await deliver.execute();
+      expect(groupAllowed).toHaveBeenCalledWith(NOTES_TENANT, "user:u1", G);
+      expect(documentIngest.indexDocumentCalls[0]).toMatchObject({ visibility: "group", ownerSubject: "user:u1", groupId: G });
+    });
+
+    it.each([
+      ["the author left the group, or the group is gone", async () => false],
+      ["the membership check throws", async () => { throw new Error("db"); }],
+      ["no membership checker is registered", undefined],
+    ])("parks the row with group_invalid and never indexes it when %s", async (_l, check) => {
+      const { deliver, documentIngest, rows, onRowParked } = build([row()], { sourcedSources: [GROUP_NOTES(check)] });
+      await deliver.execute();
+      expect(documentIngest.indexDocumentCalls).toHaveLength(0);
+      expect(rows.get("n1")).toMatchObject({ nextAttemptAt: PARKED_NEXT_ATTEMPT_AT, lastError: GROUP_REJECTED_ERROR });
+      expect(onRowParked).toHaveBeenCalledWith(NOTES_TENANT, REF, "group_invalid");
+    });
+
+    it("a group row with no group id parks as a visibility rejection, before any membership call", async () => {
+      const groupAllowed = vi.fn(async () => true);
+      const { deliver, documentIngest, rows } = build([noteRow(1, { visibility: "group", ownerSubject: "user:u1", groupId: null })], { sourcedSources: [GROUP_NOTES(groupAllowed)] });
+      await deliver.execute();
+      expect(documentIngest.indexDocumentCalls).toHaveLength(0);
+      expect(groupAllowed).not.toHaveBeenCalled();
+      expect(rows.get("n1")).toMatchObject({ lastError: VISIBILITY_REJECTED_ERROR });
+    });
   });
 
   it("passes expiresAt into indexDocument, and omits it when the row has none", async () => {

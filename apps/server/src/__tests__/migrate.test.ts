@@ -354,6 +354,11 @@ describe("discoverModuleMigrations", () => {
         filename: "0030_memory_costing_capture_allowed.sql",
         path: path.join(INDEXING_MIGRATIONS_DIR, "0030_memory_costing_capture_allowed.sql"),
       },
+      {
+        module: "indexing",
+        filename: "0031_documents_group_visibility.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0031_documents_group_visibility.sql"),
+      },
     ]);
   });
 
@@ -469,6 +474,14 @@ describe("discoverModuleMigrations", () => {
         path: path.join(
           CONNECTORS_RUNTIME_MIGRATIONS_DIR,
           "0014_push_inbox_expires_at.sql",
+        ),
+      },
+      {
+        module: "connectors-runtime",
+        filename: "0015_push_inbox_group_id.sql",
+        path: path.join(
+          CONNECTORS_RUNTIME_MIGRATIONS_DIR,
+          "0015_push_inbox_group_id.sql",
         ),
       },
     ]);
@@ -755,7 +768,7 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 6 files, indexing: 26 files, connectors-runtime: 11 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 12 files, licensing: 2 files, projects: 3 files, conventions: 3 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 6 files, indexing: 27 files, connectors-runtime: 12 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 12 files, licensing: 2 files, projects: 3 files, conventions: 3 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
@@ -872,7 +885,8 @@ describe("runMigrations", () => {
     // + 5: indexing 0029_create_memory_costing_settings (plan-agent-memory.md P4-4)
     // + 5: accounts 0012_accounts_groups (plan-memory-groups.md G1)
     // + 5: indexing 0030_memory_costing_capture_allowed (plan-memory-auto-capture.md Phase 3)
-    expect(client.executedSql).toHaveLength(443);
+    // + 5: indexing 0031_documents_group_visibility, + 5: connectors-runtime 0015_push_inbox_group_id (plan-memory-groups.md G2)
+    expect(client.executedSql).toHaveLength(453);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

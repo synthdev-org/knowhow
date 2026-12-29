@@ -836,6 +836,23 @@ describe("IndexDocument visibility validation", () => {
     await expect(useCase.execute(makeInput({ visibility: "private" }))).rejects.toThrow(/ownerSubject/);
   });
 
+  it.each([
+    ["a group write without a group id", { visibility: "group" as const, ownerSubject: "user:a" }, /requires groupId/],
+    ["a group id on an org write", { visibility: "org" as const, groupId: "33333333-3333-3333-3333-333333333333" }, /only valid with group visibility/],
+    ["a group id on a private write", { visibility: "private" as const, ownerSubject: "user:a", groupId: "33333333-3333-3333-3333-333333333333" }, /only valid with group visibility/],
+  ])("rejects %s and never writes", async (_l, over, message) => {
+    const { useCase, documentStore } = makeUseCase({});
+    await expect(useCase.execute(makeInput({ source: "agent-notes", ...over }))).rejects.toThrow(message);
+    expect(documentStore.writes).toHaveLength(0);
+  });
+
+  it("accepts a group note with its group id and carries both to the write and the dedup lookup", async () => {
+    const { useCase, documentStore } = makeUseCase({});
+    const G = "33333333-3333-3333-3333-333333333333";
+    await useCase.execute(makeInput({ source: "agent-notes", visibility: "group", ownerSubject: "user:a", groupId: G }));
+    expect(documentStore.writes[0]!.doc).toMatchObject({ visibility: "group", ownerSubject: "user:a", groupId: G });
+  });
+
   it("accepts a note with explicit visibility and carries it to the write", async () => {
     const { useCase, documentStore } = makeUseCase({});
     await useCase.execute(makeInput({ source: "agent-notes", visibility: "private", ownerSubject: "user:a" }));
@@ -928,6 +945,7 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
       metadata: doc.metadata,
       visibility: "org",
       ownerSubject: null,
+      groupId: null,
     });
     expect(JSON.stringify(doc.metadata)).toContain("__knowhowIndexingReindexDefaults");
   });

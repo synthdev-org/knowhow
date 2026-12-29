@@ -171,7 +171,7 @@ import { gatherHybridCandidates, guardLexicalQueryText } from "../../domain/reci
 import type { LexicalOutcome } from "../../domain/reciprocal-rank-fusion.js";
 import { groupRelatedEntitiesForResult, mapGraphNodeToRelatedEdge } from "../../domain/related-mapping.js";
 import { pgVectorLiteral } from "./embedding-row.js";
-import { VIEWER_FILTER_SQL, viewerFilterSql } from "./viewer-filter.js";
+import { VIEWER_FILTER_SQL, viewerFilterSql, viewerGroupsParam } from "./viewer-filter.js";
 import type { PgPoolClient, TenantPoolMap } from "./pg-pool.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
 
@@ -682,7 +682,7 @@ export const SELECT_SUMMARY_MEMBER_CHUNKS_SQL = `
   JOIN fact_context fc ON fc.subject_type = $7::text AND fc.subject_id = c.id AND fc.tenant_id = c.tenant_id
   WHERE c.tenant_id = $6
     AND c.id = ANY($1::uuid[])
-    AND ${viewerFilterSql("d", "$12")}
+    AND ${viewerFilterSql("d", "$12", "$13")}
     AND ${SENSITIVITY_FILTER_SQL}
     AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
     AND ${SUPERSESSION_FILTER_SQL}
@@ -716,7 +716,7 @@ export const documentSensitivityGateSql = (rankParam: string): string => `
 export const SELECT_DOCUMENT_DETAIL_SQL = `
   SELECT d.id, d.source, d.source_url, d.title, d.content, d.updated_at, d.llm_enrichment
   FROM documents d
-  WHERE d.id = $1 AND d.tenant_id = $2 AND ${viewerFilterSql("d", "$4")}${documentSensitivityGateSql("$3")}
+  WHERE d.id = $1 AND d.tenant_id = $2 AND ${viewerFilterSql("d", "$4", "$5")}${documentSensitivityGateSql("$3")}
 `;
 
 export const SELECT_CHUNK_DETAIL_SQL = `
@@ -733,7 +733,7 @@ export const SELECT_CHUNK_DETAIL_SQL = `
   JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
   JOIN fact_context fc ON fc.subject_type = 'chunk' AND fc.subject_id = c.id AND fc.tenant_id = c.tenant_id
   ${CONFLICT_LATERAL_JOIN}
-  WHERE c.id = $1 AND c.tenant_id = $2 AND ${viewerFilterSql("d", "$3")}
+  WHERE c.id = $1 AND c.tenant_id = $2 AND ${viewerFilterSql("d", "$3", "$4")}
 `;
 
 // Layer 2, this stage: real query replacing the previous hardcoded `return
@@ -753,7 +753,7 @@ export const SELECT_PROPOSITION_DETAIL_SQL = `
   JOIN documents d ON d.id = p.document_id AND d.tenant_id = p.tenant_id
   JOIN fact_context fc ON fc.subject_type = 'proposition' AND fc.subject_id = p.id AND fc.tenant_id = p.tenant_id
   ${CONFLICT_LATERAL_JOIN}
-  WHERE p.id = $1 AND p.tenant_id = $2 AND ${viewerFilterSql("d", "$3")}
+  WHERE p.id = $1 AND p.tenant_id = $2 AND ${viewerFilterSql("d", "$3", "$4")}
 `;
 
 // -----------------------------------------------------------------------
@@ -841,7 +841,7 @@ export const RELATED_ENTITIES_FOR_SQL = `
     LEFT JOIN chunks rc ON t.ref_type = 'chunk' AND rc.id = t.ref_id AND rc.tenant_id = $1
     LEFT JOIN propositions rp ON t.ref_type = 'proposition' AND rp.id = t.ref_id AND rp.tenant_id = $1
     JOIN documents d ON d.tenant_id = $1 AND d.id = CASE t.ref_type WHEN 'chunk' THEN rc.document_id ELSE rp.document_id END
-    WHERE ${viewerFilterSql("d", "$5")}
+    WHERE ${viewerFilterSql("d", "$5", "$6")}
   )
   SELECT r.ref_id::text AS ref_id, e.id AS entity_id, e.name AS entity_name, e.type AS entity_type, l.rel
   FROM refs r
@@ -921,7 +921,7 @@ export const LIST_DOCUMENTS_SQL = `
   WHERE d.tenant_id = $1
     AND ($2::timestamptz IS NULL OR d.updated_at >= $2)
     AND ($3::uuid IS NULL OR d.id > $3)
-    AND ${viewerFilterSql("d", "$6")}${documentSensitivityGateSql("$5")}
+    AND ${viewerFilterSql("d", "$6", "$7")}${documentSensitivityGateSql("$5")}
   ORDER BY d.id ASC
   LIMIT $4
 `;
@@ -1339,6 +1339,7 @@ export class PgIndexQuery implements IndexQuery {
         // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- strict mode is rejected upstream unless `scopes` is non-empty (INV-S11).
         req.scopeMode === "strict" ? [...req.scopes!] : null,
         req.viewer,
+        viewerGroupsParam(req.viewer, req.viewerGroups),
       ];
 
       const dense = async (): Promise<CandidateHit[]> => {
@@ -1456,6 +1457,7 @@ export class PgIndexQuery implements IndexQuery {
           req.tenantId,
           sensitivityRank(req.accessLevel),
           req.viewer,
+          viewerGroupsParam(req.viewer, req.viewerGroups),
         ]);
         if (rows.length === 0) {
           return null;
@@ -1479,7 +1481,7 @@ export class PgIndexQuery implements IndexQuery {
       }
 
       if (req.ref.type === "chunk") {
-        const { rows } = await client.query<ChunkDetailRow>(SELECT_CHUNK_DETAIL_SQL, [req.ref.id, req.tenantId, req.viewer]);
+        const { rows } = await client.query<ChunkDetailRow>(SELECT_CHUNK_DETAIL_SQL, [req.ref.id, req.tenantId, req.viewer, viewerGroupsParam(req.viewer, req.viewerGroups)]);
         if (rows.length === 0) {
           return null;
         }
@@ -1510,6 +1512,7 @@ export class PgIndexQuery implements IndexQuery {
         req.ref.id,
         req.tenantId,
         req.viewer,
+        viewerGroupsParam(req.viewer, req.viewerGroups),
       ]);
       if (rows.length === 0) {
         return null;
@@ -1563,6 +1566,7 @@ export class PgIndexQuery implements IndexQuery {
           false,
           monthDayOrdinal(asOf),
           req.viewer,
+          viewerGroupsParam(req.viewer, req.viewerGroups),
         ]);
         memberRefs = members.rows.map((member) => ({ type: "chunk", id: member.id }));
       }
@@ -1701,6 +1705,7 @@ export class PgIndexQuery implements IndexQuery {
         req.refs.map((ref) => ref.type),
         sensitivityRank(req.accessLevel),
         req.viewer,
+        viewerGroupsParam(req.viewer, req.viewerGroups),
       ]);
 
       return groupRelatedEntitiesForResult(
@@ -1729,6 +1734,7 @@ export class PgIndexQuery implements IndexQuery {
         req.limit + 1,
         sensitivityRank(req.accessLevel),
         req.viewer,
+        viewerGroupsParam(req.viewer, req.viewerGroups),
       ]);
 
       return paginateRows(rows, req.limit, (row) => ({

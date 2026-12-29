@@ -184,6 +184,7 @@ describe("PgDocumentStore.writeDocument", () => {
       null,
       null,
       null,
+      null,
     ]);
     for (const col of ["visibility", "owner_subject"]) {
       expect(upsert?.sql).toMatch(new RegExp(`DO UPDATE SET[\\s\\S]*${col} = EXCLUDED\\.${col}`));
@@ -202,7 +203,7 @@ describe("PgDocumentStore.writeDocument", () => {
     await store.writeDocument(TENANT_ID, BASE_DOC);
 
     const upserts = calls.filter((c) => /INSERT INTO documents/i.test(c.sql));
-    expect(upserts[0]?.params).toHaveLength(16);
+    expect(upserts[0]?.params).toHaveLength(17);
     expect(upserts[0]?.params?.[7]).toBe("fp-1");
     expect(upserts[1]?.params?.[7]).toBeNull();
     // Cleared on EVERY write, so a fingerprint-less rewrite never leaves a stale stamp.
@@ -943,6 +944,7 @@ describe("PgDocumentStore.getDedupState", () => {
       null,
       JSON.stringify(INCOMING.metadata),
       "org",
+      null,
       null,
     ]);
   });

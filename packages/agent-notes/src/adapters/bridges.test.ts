@@ -79,11 +79,14 @@ describe("RuntimeNoteInboxStatus", () => {
   });
 });
 
+const NO_GROUPS = { groupIdsFor: vi.fn(async () => [] as string[]), isMember: vi.fn(async () => false) };
+
 describe("IndexingNoteCatalog", () => {
   const entry = (visibility: "org" | "private" = "org") => ({ sourceId: "agent-notes:a/k", title: "T", visibility, updatedAt: "u" });
   const base = () => ({
     count: vi.fn(async () => 2),
     countAll: vi.fn(async () => 3),
+    countByVisibility: vi.fn(async () => ({ org: 0, private: 0, group: 0 })),
     listExpired: vi.fn(async () => ({ items: [] })),
     exists: vi.fn(async () => true),
     find: vi.fn(async () => ({ sourceId: "a/k", title: null, visibility: "private" as const, updatedAt: "2026-01-01T00:00:00.000Z" })),
@@ -94,7 +97,7 @@ describe("IndexingNoteCatalog", () => {
 
   it("the cap count is writer-side (every note through countAll, never the viewer-scoped count) and a literal `uuid/` prefix scopes an author", async () => {
     const d = base();
-    const c = new IndexingNoteCatalog(d);
+    const c = new IndexingNoteCatalog(d, NO_GROUPS);
     await c.count(TENANT);
     await c.count(TENANT, UUID);
     expect(d.countAll).toHaveBeenNthCalledWith(1, TENANT, "agent-notes", undefined);
@@ -104,77 +107,77 @@ describe("IndexingNoteCatalog", () => {
 
   it("countVisible is the viewer-scoped count; a null viewer counts org only", async () => {
     const d = base();
-    const c = new IndexingNoteCatalog(d);
+    const c = new IndexingNoteCatalog(d, NO_GROUPS);
     expect(await c.countVisible(TENANT, UUID, UUID)).toBe(2);
     await c.countVisible(TENANT, null);
-    expect(d.count).toHaveBeenNthCalledWith(1, TENANT, "agent-notes", V, `agent-notes:${UUID}/`);
-    expect(d.count).toHaveBeenNthCalledWith(2, TENANT, "agent-notes", null, undefined);
+    expect(d.count).toHaveBeenNthCalledWith(1, TENANT, "agent-notes", V, [], `agent-notes:${UUID}/`);
+    expect(d.count).toHaveBeenNthCalledWith(2, TENANT, "agent-notes", null, [], undefined);
     expect(d.countAll).not.toHaveBeenCalled();
   });
 
   it("qualifies ids on the way in (the runtime stores `{containerRef}:{sourceId}`) and unqualifies list items", async () => {
     const d = base();
-    const c = new IndexingNoteCatalog(d);
+    const c = new IndexingNoteCatalog(d, NO_GROUPS);
     await c.find(TENANT, "a/k", null);
-    expect(d.find).toHaveBeenCalledWith(TENANT, "agent-notes", "agent-notes:a/k", null);
+    expect(d.find).toHaveBeenCalledWith(TENANT, "agent-notes", "agent-notes:a/k", null, []);
     expect((await c.list(TENANT, { viewer: null, order: "newest", limit: 1 })).items[0]!.sourceId).toBe("a/k");
   });
 
   it("readBody qualifies the id, reads as the caller, and maps a null title to empty", async () => {
     const d = base();
     d.findContent.mockResolvedValueOnce({ title: null, content: "C", visibility: "private" } as never);
-    expect(await new IndexingNoteCatalog(d).readBody(TENANT, "a/k", UUID)).toEqual({ title: "", content: "C", visibility: "private" });
-    expect(d.findContent).toHaveBeenCalledWith(TENANT, "agent-notes", "agent-notes:a/k", V);
-    expect(await new IndexingNoteCatalog(d).readBody(TENANT, "a/k", null)).toBeNull();
-    expect(d.findContent).toHaveBeenLastCalledWith(TENANT, "agent-notes", "agent-notes:a/k", null);
+    expect(await new IndexingNoteCatalog(d, NO_GROUPS).readBody(TENANT, "a/k", UUID)).toEqual({ title: "", content: "C", visibility: "private" });
+    expect(d.findContent).toHaveBeenCalledWith(TENANT, "agent-notes", "agent-notes:a/k", V, []);
+    expect(await new IndexingNoteCatalog(d, NO_GROUPS).readBody(TENANT, "a/k", null)).toBeNull();
+    expect(d.findContent).toHaveBeenLastCalledWith(TENANT, "agent-notes", "agent-notes:a/k", null, []);
   });
 
   it("exists and find read as the caller's member id (user:<uuid>), a null viewer as nobody", async () => {
     const d = base();
-    const c = new IndexingNoteCatalog(d);
+    const c = new IndexingNoteCatalog(d, NO_GROUPS);
     await c.exists(TENANT, "a/k", UUID);
     await c.find(TENANT, "a/k", UUID);
     await c.exists(TENANT, "a/k", null);
-    expect(d.exists).toHaveBeenNthCalledWith(1, TENANT, "agent-notes", "agent-notes:a/k", V);
-    expect(d.find).toHaveBeenCalledWith(TENANT, "agent-notes", "agent-notes:a/k", V);
-    expect(d.exists).toHaveBeenNthCalledWith(2, TENANT, "agent-notes", "agent-notes:a/k", null);
+    expect(d.exists).toHaveBeenNthCalledWith(1, TENANT, "agent-notes", "agent-notes:a/k", V, []);
+    expect(d.find).toHaveBeenCalledWith(TENANT, "agent-notes", "agent-notes:a/k", V, []);
+    expect(d.exists).toHaveBeenNthCalledWith(2, TENANT, "agent-notes", "agent-notes:a/k", null, []);
   });
 
   it("the team list passes the caller as viewer without an author prefix (org plus the caller's own private)", async () => {
     const d = base();
-    await new IndexingNoteCatalog(d).list(TENANT, { viewer: UUID, order: "newest", limit: 1 });
+    await new IndexingNoteCatalog(d, NO_GROUPS).list(TENANT, { viewer: UUID, order: "newest", limit: 1 });
     const req = (d.list.mock.calls[0] as unknown as [string, string, Record<string, unknown>])[2];
-    expect(req).toEqual({ viewer: V, order: "newest", limit: 1 });
+    expect(req).toEqual({ viewer: V, viewerGroups: [], order: "newest", limit: 1 });
   });
 
   it("find and readBody carry expiresAt when the row has one", async () => {
     const d = base();
     d.find.mockResolvedValueOnce({ sourceId: "a/k", title: "T", visibility: "org", updatedAt: "2026-01-01T00:00:00.000Z", expiresAt: "2026-02-01T00:00:00.000Z" } as never);
-    expect(await new IndexingNoteCatalog(d).find(TENANT, "a/k", null)).toMatchObject({ expiresAt: "2026-02-01T00:00:00.000Z" });
+    expect(await new IndexingNoteCatalog(d, NO_GROUPS).find(TENANT, "a/k", null)).toMatchObject({ expiresAt: "2026-02-01T00:00:00.000Z" });
     d.findContent.mockResolvedValueOnce({ title: "T", content: "C", visibility: "org", expiresAt: "2026-02-01T00:00:00.000Z" } as never);
-    expect(await new IndexingNoteCatalog(d).readBody(TENANT, "a/k", null)).toMatchObject({ expiresAt: "2026-02-01T00:00:00.000Z" });
+    expect(await new IndexingNoteCatalog(d, NO_GROUPS).readBody(TENANT, "a/k", null)).toMatchObject({ expiresAt: "2026-02-01T00:00:00.000Z" });
   });
   it("listExpired reads writer-side for the notes source, unqualifies ids and maps nextCursor to hasMore+cursor", async () => {
     const d = base();
     d.listExpired.mockResolvedValueOnce({ items: [{ sourceId: "agent-notes:a/k", visibility: "private", expiresAt: "e" }], nextCursor: "n" } as never);
-    const page = await new IndexingNoteCatalog(d).listExpired(TENANT, { now: "2027-01-01T00:00:00Z", limit: 5, cursor: "c" });
+    const page = await new IndexingNoteCatalog(d, NO_GROUPS).listExpired(TENANT, { now: "2027-01-01T00:00:00Z", limit: 5, cursor: "c" });
     expect(d.listExpired).toHaveBeenCalledWith(TENANT, "agent-notes", { now: "2027-01-01T00:00:00Z", limit: 5, cursor: "c" });
     expect(page).toEqual({ items: [{ sourceId: "a/k", visibility: "private", expiresAt: "e" }], hasMore: true, cursor: "n" });
-    expect(await new IndexingNoteCatalog(base()).listExpired(TENANT, { now: "x", limit: 1 })).toEqual({ items: [], hasMore: false });
+    expect(await new IndexingNoteCatalog(base(), NO_GROUPS).listExpired(TENANT, { now: "x", limit: 1 })).toEqual({ items: [], hasMore: false });
   });
 
   it("find tolerates a null title, carries visibility and returns null when absent", async () => {
     const d = base();
-    expect(await new IndexingNoteCatalog(d).find(TENANT, "a/k", null)).toEqual({ title: "", updatedAt: "2026-01-01T00:00:00.000Z", visibility: "private" });
+    expect(await new IndexingNoteCatalog(d, NO_GROUPS).find(TENANT, "a/k", null)).toEqual({ title: "", updatedAt: "2026-01-01T00:00:00.000Z", visibility: "private" });
     d.find.mockResolvedValueOnce(null as never);
-    expect(await new IndexingNoteCatalog(d).find(TENANT, "a/k", null)).toBeNull();
+    expect(await new IndexingNoteCatalog(d, NO_GROUPS).find(TENANT, "a/k", null)).toBeNull();
   });
 
   it("list maps nextCursor to hasMore+cursor, carries visibility, and passes the author prefix and order", async () => {
     const d = base();
-    const c = new IndexingNoteCatalog(d);
+    const c = new IndexingNoteCatalog(d, NO_GROUPS);
     const page = await c.list(TENANT, { viewer: UUID, authorUuid: UUID, order: "oldest", limit: 5 });
-    expect(d.list).toHaveBeenCalledWith(TENANT, "agent-notes", { viewer: V, authorPrefix: `agent-notes:${UUID}/`, order: "oldest", limit: 5 });
+    expect(d.list).toHaveBeenCalledWith(TENANT, "agent-notes", { viewer: V, viewerGroups: [], authorPrefix: `agent-notes:${UUID}/`, order: "oldest", limit: 5 });
     expect(page.items).toEqual([{ sourceId: "a/k", title: "T", updatedAt: "u", visibility: "private" }]);
     expect(page.hasMore).toBe(true);
     // The cursor handed on is bound to the viewer; the inner one is stripped before the catalog sees it.
@@ -186,7 +189,7 @@ describe("IndexingNoteCatalog", () => {
 
   it("a cursor minted for one viewer (or author, or order) is refused for another before the catalog is called", async () => {
     const d = base();
-    const c = new IndexingNoteCatalog(d);
+    const c = new IndexingNoteCatalog(d, NO_GROUPS);
     const a = await c.list(TENANT, { viewer: UUID, order: "newest", limit: 1 });
     d.list.mockClear();
     for (const other of [{ viewer: "22222222-2222-4222-8222-222222222222" }, { viewer: null }, { viewer: UUID, authorUuid: UUID }, { viewer: UUID, order: "oldest" as const }]) {
@@ -199,12 +202,74 @@ describe("IndexingNoteCatalog", () => {
   it("maps a cursor the catalog did not mint to InvalidNoteCursorError, other errors pass through", async () => {
     const { MalformedDocumentCatalogCursorError } = await import("@knowhow/indexing");
     const d = base();
-    const c = new IndexingNoteCatalog(d);
+    const c = new IndexingNoteCatalog(d, NO_GROUPS);
     const { cursor } = await c.list(TENANT, { viewer: null, order: "newest", limit: 1 });
     d.list.mockRejectedValueOnce(new MalformedDocumentCatalogCursorError());
     await expect(c.list(TENANT, { viewer: null, order: "newest", limit: 1, cursor: cursor! })).rejects.toBeInstanceOf(InvalidNoteCursorError);
     d.list.mockRejectedValueOnce(new Error("db"));
     await expect(c.list(TENANT, { viewer: null, order: "newest", limit: 1 })).rejects.toThrow("db");
+  });
+
+  describe("group set (plan-memory-groups.md D1/D3)", () => {
+    const G1 = "11111111-1111-1111-1111-111111111111";
+    const G2 = "22222222-2222-2222-2222-222222222222";
+    const withGroups = (ids: readonly string[] | Error | "hang") => ({
+      groupIdsFor: vi.fn(async () => {
+        if (ids === "hang") return new Promise<string[]>(() => undefined);
+        if (ids instanceof Error) throw ids;
+        return ids as string[];
+      }),
+      isMember: vi.fn(async () => false),
+    });
+
+    it("resolves the caller's live groups on EVERY call (never cached) and hands them to each member-facing read", async () => {
+      const d = base();
+      const g = withGroups([G1]);
+      const c = new IndexingNoteCatalog(d, g);
+      await c.countVisible(TENANT, UUID);
+      await c.exists(TENANT, "a/k", UUID);
+      await c.find(TENANT, "a/k", UUID);
+      await c.readBody(TENANT, "a/k", UUID);
+      await c.list(TENANT, { viewer: UUID, order: "newest", limit: 1 });
+      expect(g.groupIdsFor).toHaveBeenCalledTimes(5);
+      expect(g.groupIdsFor).toHaveBeenCalledWith(TENANT, UUID);
+      expect((d.count.mock.calls[0] as unknown[])[3]).toEqual([G1]);
+      expect((d.exists.mock.calls[0] as unknown[])[4]).toEqual([G1]);
+      expect((d.find.mock.calls[0] as unknown[])[4]).toEqual([G1]);
+      expect((d.findContent.mock.calls[0] as unknown[])[4]).toEqual([G1]);
+      expect((d.list.mock.calls[0] as unknown as [string, string, { viewerGroups: string[] }])[2].viewerGroups).toEqual([G1]);
+    });
+
+    it.each([
+      ["a throwing lookup", new Error("db down")],
+      ["a hung lookup (timeout)", "hang" as const],
+    ])("%s narrows to no groups, never widens", async (_name, failure) => {
+      const d = base();
+      const c = new IndexingNoteCatalog(d, withGroups(failure), 20);
+      await c.exists(TENANT, "a/k", UUID);
+      expect((d.exists.mock.calls[0] as unknown[])[4]).toEqual([]);
+    });
+
+    it("no viewer means no lookup at all", async () => {
+      const d = base();
+      const g = withGroups([G1]);
+      await new IndexingNoteCatalog(d, g).exists(TENANT, "a/k", null);
+      expect(g.groupIdsFor).not.toHaveBeenCalled();
+      expect((d.exists.mock.calls[0] as unknown[])[4]).toEqual([]);
+    });
+
+    it("a page cursor minted under one group set is refused under another (membership change revokes), and groupless cursors keep their old binding", async () => {
+      const d = base();
+      const first = await new IndexingNoteCatalog(d, withGroups([G1])).list(TENANT, { viewer: UUID, order: "newest", limit: 1 });
+      expect(first.cursor).toBeDefined();
+      await expect(new IndexingNoteCatalog(d, withGroups([G1, G2])).list(TENANT, { viewer: UUID, order: "newest", limit: 1, cursor: first.cursor! })).rejects.toThrow("invalid note cursor");
+      await expect(new IndexingNoteCatalog(d, NO_GROUPS).list(TENANT, { viewer: UUID, order: "newest", limit: 1, cursor: first.cursor! })).rejects.toThrow("invalid note cursor");
+      const same = await new IndexingNoteCatalog(d, withGroups([G1])).list(TENANT, { viewer: UUID, order: "newest", limit: 1, cursor: first.cursor! });
+      expect(same.items).toHaveLength(1);
+      // order of the set does not matter
+      const ab = await new IndexingNoteCatalog(d, withGroups([G1, G2])).list(TENANT, { viewer: UUID, order: "newest", limit: 1 });
+      await expect(new IndexingNoteCatalog(d, withGroups([G2, G1])).list(TENANT, { viewer: UUID, order: "newest", limit: 1, cursor: ab.cursor! })).resolves.toBeDefined();
+    });
   });
 });
 

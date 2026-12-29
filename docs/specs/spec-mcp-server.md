@@ -793,3 +793,7 @@ memory tools). Registered with the memory tools; it needs a member credential an
 `insufficient_sources`, `restricted_sources`, `synthesis_unavailable`, `reflect_disabled`, plus `budget_exhausted` and `rate_limited` in Phase 2/3.
 The tool description must state that it spends tokens, may be refused for budget, and that an answer derived from private notes must not be shared.
 There is no env kill switch: the tenant's `reflectEnabled` is the gate.
+
+## Amendment 2026-12-29: memory groups, visibility core (plan-memory-groups.md G2; built, no tool argument yet)
+
+`FORBIDDEN_WIRE_KEYS` gains `groups`, `group_id`, `groupIds` and `group`: each is rejected with `INVALID_ARGUMENT` and counted `wire_viewer_rejected`; the registered read-tool `query_context` schema carries them as unknown-typed so the rejection (not a schema error) fires. `viewerGroups` comes only from `principal.groupIds`; group ids without a member are dropped and counted `groups_without_member`. `memory_visibility_reads_total{viewer_kind}` for search, fetch and related is now `member_with_groups | member_no_groups | none` (`member` stays for list and count). Memory-write tools take no group argument until G3 (`laws/mcp-wire-viewer-rejected.test.ts` pins that `groups`/`group_id`/`groupIds` fail their strict schemas). Read results report `visibility: group` (never a group name).

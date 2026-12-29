@@ -24,7 +24,7 @@ const STORE = code("pg-container-indexing-policy-store.ts");
 // Consumers of the stamp: each regex is the real predicate that keeps forbidden-source documents out of a derived table.
 const CONSUMERS: Array<[string, RegExp[]]> = [
   ["pg-raptor-store.ts", [/d\.llm_enrichment = true/, /d\.llm_enrichment = false/]],
-  ["pg-community-store.ts", [/FROM documents WHERE tenant_id = \$1 AND \(llm_enrichment = false OR visibility = 'private'\)/, /ed\.llm_enrichment = false/]],
+  ["pg-community-store.ts", [/FROM documents WHERE tenant_id = \$1 AND \(llm_enrichment = false OR visibility IN \('private', 'group'\)\)/, /ed\.llm_enrichment = false/]],
   ["pg-reconciliation-source.ts", [/COALESCE\(pd\.llm_enrichment, false\)/, /d\.llm_enrichment = false/]],
   ["pg-index-query.ts", [/COALESCE\(d\.llm_enrichment, false\)/, /md\.llm_enrichment IS NOT TRUE/]],
 ];
