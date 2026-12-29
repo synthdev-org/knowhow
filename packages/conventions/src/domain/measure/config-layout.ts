@@ -29,7 +29,11 @@ function measure(ctx: MeasureContext) {
   if (sites.length === 0) return [];
   const inConfig = sites.filter((s) => isConfigPath(s.path));
   const readers = new Set(sites.map((s) => s.pkg));
-  const withConfig = new Set(ctx.view.sources.filter((f) => ctx.view.unitOf(f.path) !== null && hasShallowConfig(f.path, ctx.view.unitOf(f.path)!)).map((f) => ctx.view.unitOf(f.path)!));
+  const withConfig = new Set<string>();
+  for (const f of ctx.view.sources) {
+    const unit = ctx.view.unitOf(f.path);
+    if (unit !== null && hasShallowConfig(f.path, unit)) withConfig.add(unit);
+  }
   const without = [...readers].filter((p) => !withConfig.has(p)).sort(byString);
   return [
     item("env:reads-in-config-files", "literal environment-variable reads in non-test source located in a config, settings or env file", inConfig.length, sites.length, sites.filter((s) => !isConfigPath(s.path)).map((s) => s.path)),

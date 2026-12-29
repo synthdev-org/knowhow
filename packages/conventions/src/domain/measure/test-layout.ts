@@ -109,7 +109,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   const testKeys = new Set(tests.flatMap((t) => stemKey(t.path, true) ?? []));
   const sources = ctx.view.parsedSources.filter((f) => !isIndexOrTypes(f.path) && !isTestSupportPath(f.path) && familyOf(f.path) !== null);
   if (sources.length > 0) {
-    const without = sources.filter((f) => !testKeys.has(stemKey(f.path, false)!)).map((f) => f.path);
+    const without = sources.filter((f) => !testKeys.has(stemKey(f.path, false) ?? "")).map((f) => f.path);
     out.push(item("test:sources-with-colocated-test", "source files with a test file of the same name beside them", sources.length - without.length, sources.length, without));
   }
   return out.sort((a, b) => byString(a.id, b.id));

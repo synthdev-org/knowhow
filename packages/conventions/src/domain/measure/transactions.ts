@@ -28,7 +28,7 @@ const eligible = (f: RepoFile): boolean =>
   !isTestPath(f.path) && !isSensitivePath(f.path) && f.content !== undefined && f.content.length <= MAX_STRING_CHARS;
 
 function hasMarker(f: RepoFile, lines: readonly string[]): boolean {
-  if (f.path.endsWith(".sql")) return SQL_FILE_MARKER.test(f.content!.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => !/^\s*--/.test(l)).join("\n"));
+  if (f.path.endsWith(".sql")) return SQL_FILE_MARKER.test((f.content ?? "").replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => !/^\s*--/.test(l)).join("\n"));
   if (sqlTexts(f).some((t) => WHOLE_LITERAL.test(t.slice(1, -1).trim()))) return true;
   const go = f.path.endsWith(".go");
   const py = f.path.endsWith(".py");
@@ -55,7 +55,7 @@ function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
     if (role !== null) getOrSet(byRole, role, () => []).push(f.path);
   }
   for (const role of [...byRole.keys()].sort(byString)) {
-    const n = byRole.get(role)!.length;
+    const n = (byRole.get(role)?.length ?? 0);
     const it = item(`tx:boundary-files-in-role:${role}`, `transaction boundary files in a '${role}' directory`, n, boundary.length, byRole.get(role));
     // FLAG-4: a slice of at most half is an enumeration of examples that names already show; only a majority concentration says more.
     out.push(n * 2 <= boundary.length ? discoverable(it) : it);
@@ -74,7 +74,7 @@ function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
     if (pkg === null) continue;
     const tables = new Set<string>();
     for (const text of sqlTexts(f)) for (const m of text.matchAll(TABLE_REF)) if (creators.has(m[1].toLowerCase())) tables.add(m[1].toLowerCase());
-    if (tables.size > 0) naming.push({ path: f.path, own: [...tables].every((t) => creators.get(t)!.has(pkg)) });
+    if (tables.size > 0) naming.push({ path: f.path, own: [...tables].every((t) => creators.get(t)?.has(pkg) === true) });
   }
   if (naming.length > 0) {
     const own = naming.filter((n) => n.own).length;

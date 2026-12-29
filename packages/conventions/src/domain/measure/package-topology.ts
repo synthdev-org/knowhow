@@ -96,7 +96,7 @@ export function onlyReexports(content: string): boolean {
 function barrels(ctx: MeasureContext): MeasuredItem[] {
   const stems = new Set(unitPackages(ctx).flatMap((p) => p.entryStems));
   const entries: RepoFile[] = ctx.view.parsedSources.filter((f) => !f.path.endsWith(".d.ts") && stems.has(f.path.replace(EXT_STRIP, "")) && f.content !== undefined && f.content.length <= MAX_STRING_CHARS);
-  const ok = entries.filter((f) => onlyReexports(f.content!));
+  const ok = entries.filter((f) => onlyReexports((f.content ?? "")));
   return entries.length === 0 ? [] : [item("barrel:entry-files-with-only-reexports", "Package entry files with only re-exports", ok.length, entries.length, ok.map((f) => f.path))];
 }
 
@@ -109,7 +109,7 @@ function leafKernels(ctx: MeasureContext): MeasuredItem[] {
     getOrSet(fanIn, e.to, () => new Set()).add(e.from);
   }
   const hits = [...ctx.units].sort(byString).filter((u) => (fanIn.get(u)?.size ?? 0) >= KERNEL_MIN_FAN_IN && (fanOut.get(u)?.size ?? 0) <= KERNEL_MAX_FAN_OUT);
-  return ctx.units.size === 0 ? [] : [item("kernel:leaf-packages-with-high-fan-in", "Leaf packages imported by many packages", hits.length, ctx.units.size, hits.map((u) => `${u} (fan-in ${fanIn.get(u)!.size}, fan-out ${fanOut.get(u)?.size ?? 0})`))];
+  return ctx.units.size === 0 ? [] : [item("kernel:leaf-packages-with-high-fan-in", "Leaf packages imported by many packages", hits.length, ctx.units.size, hits.map((u) => `${u} (fan-in ${fanIn.get(u)?.size ?? 0}, fan-out ${fanOut.get(u)?.size ?? 0})`))];
 }
 
 /** Presence of a workspace tool, proof path only (never content in the detail). */

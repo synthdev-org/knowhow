@@ -47,7 +47,7 @@ function featuresOf(ctx: MeasureContext): Map<string, Feature> {
   const roots = [...children].filter(([, c]) => c.size >= MIN_FEATURES).map(([r]) => r).sort(byString);
   const outer = roots.filter((r) => !roots.some((o) => o !== r && r.startsWith(`${o}/`)));
   const out = new Map<string, Feature>();
-  for (const r of outer) for (const [dir, files] of children.get(r)!) out.set(dir, { dir, files: files.sort(byString) });
+  for (const r of outer) for (const [dir, files] of (children.get(r) ?? new Map<string, string[]>())) out.set(dir, { dir, files: files.sort(byString) });
   return out;
 }
 
