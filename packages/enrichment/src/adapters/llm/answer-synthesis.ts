@@ -133,18 +133,9 @@ function parseAnsweredResponse(answer: unknown, citedKeys: unknown, validCitatio
 
   const validKeys = new Set(validCitationKeys);
 
-  // Citation-marker injection guard (see this file's header comment):
-  // `source.content`/`source.title` are ingested, non-admin-authored text
-  // embedded verbatim into the prompt next to each source's real
-  // `[^citationKey]` marker. If that content contains a literal
-  // footnote-reference-shaped substring, the model can echo it into `answer`
-  // unchanged — a spoofed citation `citedKeys` alone would never catch,
-  // since `citedKeys` is a separate field the model could fill in correctly
-  // while still leaving a bogus/foreign inline marker in the prose. Scan the
-  // free-text answer itself (outside fenced code blocks, so a documented
-  // example of footnote syntax doesn't false-positive) for every inline
-  // reference marker and reject any whose key isn't a real source's
-  // citation key.
+  // Citation-marker injection guard (see file header): ingested source text can
+  // smuggle a spoofed `[^key]` into the answer, which `citedKeys` alone never
+  // catches. Scan the prose (outside code fences) and reject unknown keys.
   const { referenceKeys } = extractFootnoteMarkers(proseOutsideCodeFences);
   for (const key of referenceKeys) {
     if (!validKeys.has(key)) {
@@ -156,22 +147,10 @@ function parseAnsweredResponse(answer: unknown, citedKeys: unknown, validCitatio
 
   assertCitedKeysValid(citedKeys, validKeys);
 
-  // Return the keys actually EMBEDDED in `answer` (deduped), not the
-  // model's separately-declared `citedKeys` field (still validated above
-  // for shape/validity, but otherwise discarded). The two can legitimately
-  // desync — a real LLM self-consistency slip, not just a theoretical one —
-  // when the model writes an inline `[^key]` marker for a real source but
-  // forgets to also list it in `citedKeys`. `parseAnswerSynthesisResponse`
-  // only ever rejected an INVENTED inline marker; it never required every
-  // inline marker to also appear in `citedKeys`. Downstream,
-  // `SynthesizeAnswer` resolves the caller-facing citation list solely from
-  // the returned `citedKeys` (search/app/synthesize-answer.ts), so a marker
-  // missing from it renders as a dead in-page link (`display.ts`'s
-  // `[^key]` -> `<a href="#cite-key">` has no matching citation anchor to
-  // point at). Deriving the returned value from what's actually referenced
-  // closes that gap entirely, the same way `get-page.ts`'s page-synthesis
-  // citation list is filtered by `body.includes('[^ref]')` rather than
-  // trusted from a separate model-declared field.
+  // Return the keys actually embedded in `answer` (deduped), not the model's
+  // declared `citedKeys` (validated above, then discarded): the two can desync,
+  // and SynthesizeAnswer resolves citations only from the returned list, so a
+  // missing key would render as a dead in-page link.
   return { status: "answered" as const, answer, citedKeys: [...new Set(referenceKeys)] };
 }
 
