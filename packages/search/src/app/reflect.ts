@@ -24,8 +24,14 @@ export interface ReflectDeps {
   onCall?(outcome: ReflectCallOutcome, durationSeconds: number): void;
   /** Histogram hook: how many sources the model saw (cited count). */
   onSources?(count: number): void;
+  /** Counter hook (`memory_reflect_abstained_total{reason}`): closed set, so a model outage reads apart from a content gap. */
+  onAbstain?(reason: ReflectAbstainReason): void;
+  /** Warning hook: closed event name and fields without any content, query, id or error text. */
+  onWarn?(event: "memory.reflect_policy_failed", fields: { tenantId: string; error_class: string }): void;
   now?: () => number;
 }
+
+export type ReflectAbstainReason = "restricted_sources" | "insufficient_sources" | "synthesis_unavailable";
 
 export type ReflectCallOutcome = "answered" | "abstained" | "no_results" | "rate_limited" | "budget_exhausted" | "disabled" | "error";
 
@@ -40,7 +46,12 @@ export class Reflect {
     let decision: ReflectDecision;
     try {
       decision = await this.deps.policy.check(queryContext.tenantId, memberId);
-    } catch {
+    } catch (error) {
+      try {
+        this.deps.onWarn?.("memory.reflect_policy_failed", { tenantId: queryContext.tenantId, error_class: error instanceof Error ? error.constructor.name : typeof error });
+      } catch {
+        // telemetry is best-effort
+      }
       done("error");
       return { status: "abstained", reason: "synthesis_unavailable" }; // a policy read failure fails closed, no model call
     }
@@ -56,7 +67,13 @@ export class Reflect {
       throw error;
     }
     if (outcome.status === "answered") this.deps.onSources?.(outcome.citations.length);
+    if (outcome.status === "abstained") this.deps.onAbstain?.(toAbstainReason(outcome.reason));
     done(outcome.status);
     return outcome;
   }
+}
+
+/** The model's own editorial abstain (free text) is a content gap: anything outside the other two closed reasons maps to `insufficient_sources`. */
+function toAbstainReason(reason: string): ReflectAbstainReason {
+  return reason === "restricted_sources" || reason === "synthesis_unavailable" ? reason : "insufficient_sources";
 }

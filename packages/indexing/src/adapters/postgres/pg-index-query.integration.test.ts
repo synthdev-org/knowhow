@@ -951,6 +951,18 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(ids).not.toContain(confidentialChunkId);
     });
 
+    it("the internal source allowlist narrows before the limit: a matching source keeps its rows, another source or [] returns none, absent is unrestricted", async () => {
+      const search = (sources?: readonly string[]) =>
+        indexQuery.searchCandidates({
+          viewer: null, viewerGroups: [], tenantId, vector: fixtureEmbedding(1), queryText: "", sourceTypes: ["chunk"], accessLevel: "internal",
+          asOf: ASOF, includeSuperseded: false, includeExpired: false, limit: 50, ...(sources !== undefined ? { sources } : {}),
+        });
+      expect((await search(["fixture"])).map((h) => h.ref.id)).toContain(publicChunkId);
+      expect(await search(["agent-notes"])).toEqual([]);
+      expect(await search([])).toEqual([]);
+      expect((await search()).map((h) => h.ref.id)).toContain(publicChunkId);
+    });
+
     it("searchCandidates includes the chunk's Layer 1 summary prefix, read from metadata", async () => {
       const hits = await indexQuery.searchCandidates({
         viewer: null, viewerGroups: [],
@@ -1356,7 +1368,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
           await setupClient.query("SET LOCAL enable_bitmapscan = off");
           await setupClient.query("SET LOCAL enable_sort = off");
         }
-        const params = [pgVectorLiteral(fixtureEmbedding(1)), 3, false, ASOF, 10, tenant, ["chunk", "proposition"], false, true, false, 101, null, null, []];
+        const params = [pgVectorLiteral(fixtureEmbedding(1)), 3, false, ASOF, 10, tenant, ["chunk", "proposition"], false, true, false, 101, null, null, [], null];
         const { rows } = await setupClient.query<Record<string, string>>(`EXPLAIN ${sql}`, params);
         return rows.map((r) => r["QUERY PLAN"]).join("\n");
       } finally {

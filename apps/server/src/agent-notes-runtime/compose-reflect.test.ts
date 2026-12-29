@@ -47,6 +47,28 @@ describe("createReflectPolicy", () => {
   });
 });
 
+describe("rate token refund (2026-12-29 review)", () => {
+  it("refunds the token when the budget denies, so repeated budget denials never turn into rate_limited", async () => {
+    const t = setup(ON, { kind: "stop", reason: "period_limit" });
+    for (let i = 0; i < 5; i++) expect(await t.policy.check(T, "m")).toEqual({ allow: false, reason: "budget_exhausted" });
+  });
+
+  it("refunds the token when the budget read throws, then rethrows", async () => {
+    const t = setup(ON);
+    t.checkBeforeCall.mockRejectedValueOnce(new Error("db down"));
+    await expect(t.policy.check(T, "m")).rejects.toThrow("db down");
+    expect(await t.policy.check(T, "m")).toEqual({ allow: true });
+    expect(await t.policy.check(T, "m")).toEqual({ allow: true });
+    expect(await t.policy.check(T, "m")).toEqual({ allow: false, reason: "rate_limited" });
+  });
+
+  it("an allowed call keeps its token", async () => {
+    const t = setup({ ...ON, reflectMemberRatePerMin: 1 });
+    await t.policy.check(T, "m");
+    expect(await t.policy.check(T, "m")).toEqual({ allow: false, reason: "rate_limited" });
+  });
+});
+
 describe("MemberRateLimiter", () => {
   it("frees the minute window after a minute", () => {
     let now = 0;

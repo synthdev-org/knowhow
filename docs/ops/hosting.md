@@ -624,9 +624,9 @@ environment; retained for reference, not active.**
 `reflectEnabled` in the memory settings screen. Egress: a call sends the asking member's own private notes, group notes and shared notes (up to the top results)
 to the configured chat model; with a hosted provider that is data leaving the host. The consent text in the admin screen says so. Enabling needs a reflect spend limit
 (micro-USD per period, counted from call site `memory_reflect` only); the per-member rate defaults to 6 calls a minute (an hourly cap of 10 times that is fixed). Answers are
-never stored. **Metrics** (closed labels, seeded at 0, no tenant, member, key, query or note label): `memory_reflect_calls_total{outcome}` (answered, abstained, no_results, denied,
-rate_limited, budget_exhausted, disabled, error), `memory_reflect_duration_seconds{outcome}`, `memory_reflect_sources_used`, and `memory_budget_stop_total{job="reflect",reason}`.
-Logs: INFO `mcp.reflect_call` (tenant and member ids, query length, status, reason, citation count; never text), WARN `mcp.reflect_failed` (error class only).
+never stored. **Metrics** (closed labels, seeded at 0, no tenant, member, key, query or note label): `memory_reflect_calls_total{outcome}` (answered, abstained, no_results, denied, invalid,
+rate_limited, budget_exhausted, disabled, error), `memory_reflect_abstained_total{reason}` (restricted_sources, insufficient_sources, synthesis_unavailable: a model outage reads apart from a content gap), `memory_reflect_duration_seconds{outcome}`, `memory_reflect_sources_used`, and `memory_budget_stop_total{job="reflect",reason}`.
+Logs: INFO `mcp.reflect_call` (WARN when the reason is `budget_exhausted`; tenant and member ids, query length, status, reason, citation count; never text), WARN `mcp.reflect_failed` and WARN `memory.reflect_policy_failed` (tenant id and error class only). The per-member rate limit is in memory per process (N replicas allow N times the rate) and the budget is checked once before each call, so concurrent calls can overshoot it by the in-flight calls' cost (`spec-shared-memory.md` RF-D11).
 **Enablement checklist (nothing is enabled automatically; the owner decides each step):**
 1. The chat model for the instance is the one you accept the egress to (LM Studio on the host keeps it local).
 2. An admin sets a reflect spend limit, then switches `reflectEnabled` on for the tenant; tell members (`docs/tenant-guides/agent-notes.md` "Reflect").

@@ -171,7 +171,7 @@ import { gatherHybridCandidates, guardLexicalQueryText } from "../../domain/reci
 import type { LexicalOutcome } from "../../domain/reciprocal-rank-fusion.js";
 import { groupRelatedEntitiesForResult, mapGraphNodeToRelatedEdge } from "../../domain/related-mapping.js";
 import { pgVectorLiteral } from "./embedding-row.js";
-import { VIEWER_FILTER_SQL, viewerFilterSql, viewerGroupsParam } from "./viewer-filter.js";
+import { SOURCE_FILTER_SQL, VIEWER_FILTER_SQL, viewerFilterSql, viewerGroupsParam } from "./viewer-filter.js";
 import type { PgPoolClient, TenantPoolMap } from "./pg-pool.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
 
@@ -476,7 +476,8 @@ const DENSE_CHUNK_ARM_SQL = `    SELECT
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
       AND ${SUPERSESSION_FILTER_SQL}
       AND ${STRICT_SCOPE_FILTER_SQL}
-      AND ${VIEWER_FILTER_SQL}`;
+      AND ${VIEWER_FILTER_SQL}
+      AND ${SOURCE_FILTER_SQL}`;
 
 const DENSE_PROPOSITION_ARM_SQL = `    SELECT
       'proposition'::text AS ref_type,
@@ -497,7 +498,8 @@ const DENSE_PROPOSITION_ARM_SQL = `    SELECT
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
       AND ${SUPERSESSION_FILTER_SQL}
       AND ${STRICT_SCOPE_FILTER_SQL}
-      AND ${VIEWER_FILTER_SQL}`;
+      AND ${VIEWER_FILTER_SQL}
+      AND ${SOURCE_FILTER_SQL}`;
 
 const DENSE_SUMMARY_ARM_SQL = `    SELECT
       'summary'::text AS ref_type,
@@ -530,6 +532,8 @@ const DENSE_SUMMARY_ARM_SQL = `    SELECT
       AND 'summary' = ANY($7::text[])
       -- Strict scope (INV-S5): a summary carries no scope tags and aggregates chunks of any scope, so strict mode excludes it.
       AND $12::text[] IS NULL
+      -- A source allowlist ($15, internal) excludes summaries: they carry no document source.
+      AND $15::text[] IS NULL
       AND (
         CASE ${SUMMARY_SENSITIVITY_EXPR_SQL}
           WHEN 'public' THEN 0 WHEN 'internal' THEN 1
@@ -624,6 +628,7 @@ export const LEXICAL_CANDIDATES_SQL = `
       AND ${SUPERSESSION_FILTER_SQL}
       AND ${STRICT_SCOPE_FILTER_SQL}
       AND ${VIEWER_FILTER_SQL}
+      AND ${SOURCE_FILTER_SQL}
 
     UNION ALL
 
@@ -647,6 +652,7 @@ export const LEXICAL_CANDIDATES_SQL = `
       AND ${SUPERSESSION_FILTER_SQL}
       AND ${STRICT_SCOPE_FILTER_SQL}
       AND ${VIEWER_FILTER_SQL}
+      AND ${SOURCE_FILTER_SQL}
   ) lexical_candidates
   ORDER BY base_score DESC, ref_type ASC, ref_id ASC
   LIMIT $5
@@ -1340,6 +1346,8 @@ export class PgIndexQuery implements IndexQuery {
         req.scopeMode === "strict" ? [...req.scopes!] : null,
         req.viewer,
         viewerGroupsParam(req.viewer, req.viewerGroups),
+        // $15 — INTERNAL source allowlist (bound `text[]`), NULL = unrestricted.
+        req.sources === undefined ? null : [...req.sources],
       ];
 
       const dense = async (): Promise<CandidateHit[]> => {

@@ -40,6 +40,11 @@ export class MemberRateLimiter {
     return true;
   }
 
+  /** Gives back the most recent consumption (a call the budget then refused must not burn the member's rate window). */
+  refund(key: string): void {
+    this.hits.get(key)?.pop();
+  }
+
   private sweep(t: number): void {
     if (t - this.lastSweep < SWEEP_EVERY_MS) return;
     this.lastSweep = t;
@@ -50,7 +55,7 @@ export class MemberRateLimiter {
 export interface ReflectPolicyDeps {
   settings: Pick<MemoryCostingResolver, "resolve">;
   budgetGuard: Pick<BudgetGuard, "checkBeforeCall">;
-  limiter: Pick<MemberRateLimiter, "tryConsume">;
+  limiter: Pick<MemberRateLimiter, "tryConsume" | "refund">;
 }
 
 export function createReflectPolicy(deps: ReflectPolicyDeps): ReflectPolicyPort {
@@ -58,9 +63,18 @@ export function createReflectPolicy(deps: ReflectPolicyDeps): ReflectPolicyPort 
     async check(tenantId: string, memberId: string): Promise<ReflectDecision> {
       const s = await deps.settings.resolve(tenantId); // fails open to the defaults (reflect off), so a read error denies
       if (!s.reflectEnabled) return { allow: false, reason: "reflect_disabled" };
-      if (!deps.limiter.tryConsume(`${tenantId}|${memberId}`, s.reflectMemberRatePerMin)) return { allow: false, reason: "rate_limited" };
-      const d: BudgetDecision = await deps.budgetGuard.checkBeforeCall({ tenantId, limitMicroUsd: s.reflectSpendLimitMicroUsd, period: s.period, perRunTokenCap: null, runTokensSoFar: 0, alertPct: s.alertPct });
-      return d.kind === "ok" ? { allow: true } : { allow: false, reason: "budget_exhausted" };
+      const key = `${tenantId}|${memberId}`;
+      if (!deps.limiter.tryConsume(key, s.reflectMemberRatePerMin)) return { allow: false, reason: "rate_limited" };
+      let d: BudgetDecision;
+      try {
+        d = await deps.budgetGuard.checkBeforeCall({ tenantId, limitMicroUsd: s.reflectSpendLimitMicroUsd, period: s.period, perRunTokenCap: null, runTokensSoFar: 0, alertPct: s.alertPct });
+      } catch (error) {
+        deps.limiter.refund(key);
+        throw error;
+      }
+      if (d.kind === "ok") return { allow: true };
+      deps.limiter.refund(key); // a budget denial costs nothing, so it must not spend the rate token
+      return { allow: false, reason: "budget_exhausted" };
     },
   };
 }

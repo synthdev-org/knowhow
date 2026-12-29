@@ -59,3 +59,54 @@ describe("Reflect", () => {
     expect(t.calls.map((c) => c[0])).toEqual(["error"]);
   });
 });
+
+describe("Reflect observability (review 2026-12-29)", () => {
+  const hooks = () => {
+    const warns: Array<[string, Record<string, unknown>]> = [];
+    const abstains: string[] = [];
+    return { warns, abstains, onWarn: (e: string, f: Record<string, unknown>) => { warns.push([e, f]); }, onAbstain: (r: string) => { abstains.push(r); } };
+  };
+  const build = (policyError: Error | undefined, outcome: AnswerOutcome, h: ReturnType<typeof hooks>) => {
+    const calls: string[] = [];
+    const reflect = new Reflect({
+      policy: { check: async () => { if (policyError) throw policyError; return { allow: true }; } },
+      synthesizeAnswer: { execute: async () => outcome },
+      onCall: (o) => calls.push(o), onWarn: h.onWarn as never, onAbstain: h.onAbstain as never, now: () => 0,
+    });
+    return { reflect, calls };
+  };
+
+  it("a policy failure logs WARN memory.reflect_policy_failed with tenant and error class only, counts error, and is not an abstain reason", async () => {
+    const h = hooks();
+    const t = build(new TypeError("password=hunter2 select * from secrets"), { status: "no_results" }, h);
+    await t.reflect.execute("my secret query", "memory", "m1", CTX);
+    expect(h.warns).toEqual([["memory.reflect_policy_failed", { tenantId: CTX.tenantId, error_class: "TypeError" }]]);
+    expect(JSON.stringify(h.warns)).not.toMatch(/hunter2|secret query|m1/);
+    expect(t.calls).toEqual(["error"]);
+    expect(h.abstains).toEqual([]);
+  });
+
+  it("a throwing warn hook never changes the result", async () => {
+    const t = build(new Error("x"), { status: "no_results" }, { ...hooks(), onWarn: () => { throw new Error("sink"); } });
+    expect(await t.reflect.execute("q", "memory", "m1", CTX)).toEqual({ status: "abstained", reason: "synthesis_unavailable" });
+  });
+
+  it.each([
+    ["restricted_sources", "restricted_sources"],
+    ["insufficient_sources", "insufficient_sources"],
+    ["synthesis_unavailable", "synthesis_unavailable"],
+    ["the sources do not say (model free text)", "insufficient_sources"],
+  ])("abstain %s is counted as %s, never with the free text", async (reason, label) => {
+    const h = hooks();
+    await build(undefined, { status: "abstained", reason }, h).reflect.execute("q", "memory", "m1", CTX);
+    expect(h.abstains).toEqual([label]);
+  });
+
+  it("answers, no_results and denials add no abstain count", async () => {
+    const h = hooks();
+    await build(undefined, { status: "no_results" }, h).reflect.execute("q", "memory", "m1", CTX);
+    await build(undefined, { status: "answered", answer: "a", citations: [] }, h).reflect.execute("q", "memory", "m1", CTX);
+    expect(h.abstains).toEqual([]);
+  });
+});
+

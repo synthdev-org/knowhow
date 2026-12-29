@@ -66,9 +66,10 @@ describe("knowhow_reflect registration", () => {
     const on = await connect(deps(port()));
     const tool = (await on.client.listTools()).tools.find((t) => t.name === "knowhow_reflect")!;
     expect(tool.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: false });
-    for (const needle of ["spends tokens", "reflect_disabled", "rate_limited", "budget_exhausted", "contains_restricted", "unverified", "knowhow_fetch", "doc:", "chunk:", "prop:", "response_format", '{"query"']) {
+    for (const needle of ["spends tokens", "reflect_disabled", "rate_limited", "budget_exhausted", "contains_restricted", "unverified", "knowhow_my_memories", "response_format", '{"query"']) {
       expect(REFLECT_TOOL_DESCRIPTION).toContain(needle);
     }
+    expect(REFLECT_TOOL_DESCRIPTION).not.toContain("passed to knowhow_fetch"); // a member key cannot fetch memories
     expect(tool.description).toBe(REFLECT_TOOL_DESCRIPTION);
     await on.close();
   });
@@ -97,16 +98,20 @@ describe("knowhow_reflect handler", () => {
     expect(ctx).toMatchObject({ tenantId: "t1", viewer: "user:m1", viewerGroups: [GROUP] });
   });
 
-  it("memory scope reads at internal (notes are internal, member keys are public); scope all keeps the key's own level; a higher level is never lowered", async () => {
-    const levels = async (identity: ResolvedIdentityForQuery, scope?: string) => {
-      const p = port();
-      await call(deps(p), { query: "q", ...(scope !== undefined && { scope }) }, identity);
-      return (p.execute.mock.calls[0] as unknown as [string, string, string, { accessLevel: string }])[3].accessLevel;
-    };
-    expect(await levels({ ...MEMBER, accessLevel: "public" })).toBe("internal");
-    expect(await levels({ ...MEMBER, accessLevel: "public" }, "memory")).toBe("internal");
-    expect(await levels({ ...MEMBER, accessLevel: "public" }, "all")).toBe("public");
-    expect(await levels({ ...MEMBER, accessLevel: "restricted" })).toBe("restricted");
+  it("never widens the level itself (search/app widens only its memory-source retrieval) and never passes the restriction from the wire", async () => {
+    for (const scope of [undefined, "memory", "all"]) {
+      for (const level of ["public", "internal", "restricted"] as const) {
+        const p = port();
+        await call(deps(p), { query: "q", ...(scope !== undefined && { scope }) }, { ...MEMBER, accessLevel: level });
+        const args = p.execute.mock.calls[0] as unknown as [string, string, string, { accessLevel: string }, unknown];
+        expect(args[3].accessLevel).toBe(level);
+        expect(args[4]).toBeUndefined(); // no SearchOpts at all: memorySourcesOnly cannot arrive from the handler
+      }
+    }
+    // a wire attempt to supply it is rejected by the strict schema
+    const p = port();
+    expect((await call(deps(p), { query: "q", memorySourcesOnly: true }).catch(() => ({ isError: true }))).isError).toBe(true);
+    expect(p.execute).not.toHaveBeenCalled();
   });
 
   it("maps an answer: citations with prefixed refs, unverified, contains_restricted, suggested_next", async () => {
@@ -116,7 +121,7 @@ describe("knowhow_reflect handler", () => {
       status: "answered", answer: "Retries use jitter.", contains_restricted: true, unverified: true,
       citations: [{ key: "chunk:c1", ref: "chunk:c1", title: "Billing retries", quote: "Retries cap at 5.", trust_tier: 2, epistemic_status: "stated", unverified: true, origin: "agent_note" }],
     });
-    expect(body.suggested_next.length).toBeGreaterThan(0);
+    expect(body.suggested_next.map((n: { action: string }) => n.action)).toEqual(["knowhow_my_memories"]); // never knowhow_fetch: a member key cannot fetch memories
     expect(body).not.toHaveProperty("has_more");
   });
 
@@ -125,10 +130,10 @@ describe("knowhow_reflect handler", () => {
     expect(JSON.parse(textOf(r)).contains_restricted).toBe(true);
   });
 
-  it.each([["reflect_disabled"], ["rate_limited"], ["budget_exhausted"]] as const)("a %s denial is an abstained result with that reason and a knowhow_search hint", async (reason) => {
+  it.each([["reflect_disabled"], ["rate_limited"], ["budget_exhausted"]] as const)("a %s denial is an abstained result with that reason and a knowhow_my_memories hint", async (reason) => {
     const r = await call(deps(port({ status: "denied", reason })), { query: "q" });
     expect(r.isError).not.toBe(true);
-    expect(JSON.parse(textOf(r))).toMatchObject({ status: "abstained", reason, citations: [], contains_restricted: false, suggested_next: [{ action: "knowhow_search" }] });
+    expect(JSON.parse(textOf(r))).toMatchObject({ status: "abstained", reason, citations: [], contains_restricted: false, suggested_next: [{ action: "knowhow_my_memories" }] });
   });
 
   it("maps the model/search abstains and no_results", async () => {
@@ -167,7 +172,28 @@ describe("knowhow_reflect handler", () => {
     expect(r.isError).toBe(true);
     expect(textOf(r)).toContain("unavailable");
     expect(textOf(r) + JSON.stringify(reflectLog.mock.calls)).not.toContain("hunter2");
-    expect(reflectLog).toHaveBeenCalledWith("mcp.reflect_failed", expect.objectContaining({ errorClass: "TypeError" }));
+    expect(reflectLog).toHaveBeenCalledWith("mcp.reflect_failed", expect.objectContaining({ errorClass: "TypeError" }), "warn");
+  });
+
+  it("a budget_exhausted denial logs at WARN, other denials and answers at info", async () => {
+    const levelFor = async (outcome: Awaited<ReturnType<ReflectPort["execute"]>>) => {
+      const reflectLog = vi.fn();
+      await call(deps(port(outcome), { reflectLog }), { query: "q" });
+      return reflectLog.mock.calls[0]![2];
+    };
+    expect(await levelFor({ status: "denied", reason: "budget_exhausted" })).toBe("warn");
+    expect(await levelFor({ status: "denied", reason: "rate_limited" })).toBe("info");
+    expect(await levelFor(ANSWERED)).toBe("info");
+  });
+
+  it("counts a bad query as invalid (no port call, no query text in the error counter path)", async () => {
+    const onReflectInvalid = vi.fn();
+    const p = port();
+    // the schema rejects empty and over-long queries before the handler; a whitespace-only query reaches the handler's own check
+    const r = await call(deps(p, { onReflectInvalid }), { query: "   " });
+    expect(r.isError).toBe(true);
+    expect(onReflectInvalid).toHaveBeenCalledOnce();
+    expect(p.execute).not.toHaveBeenCalled();
   });
 });
 
