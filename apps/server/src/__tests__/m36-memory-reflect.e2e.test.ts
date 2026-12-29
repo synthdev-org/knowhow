@@ -111,7 +111,7 @@ describe("knowhow_reflect, end to end over /mcp", () => {
     keys.b = (await issuer.issue({ tenantId: tenant, userId: userB, displayName: "Bob" })).token;
     keys.c = (await issuer.issue({ tenantId: tenant, userId: userC, displayName: "Cy" })).token;
 
-    const memberGroups = createMemberGroups(new ListMemberGroupIds({ groups, directoryMaxStalenessMs: 24 * 60 * 60 * 1000 }), true);
+    const memberGroups = createMemberGroups(new ListMemberGroupIds({ groups, directoryMaxStalenessMs: 24 * 60 * 60 * 1000 }));
     const source = agentNotesSourcedPushSourceWith(memberGroups);
     const pushInboxStore = new PgPushInboxStore(pools, tenantResolver);
     const graphStore = new AgeGraphStore(pools, tenantResolver);
