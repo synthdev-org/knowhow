@@ -62,6 +62,8 @@ export interface NotesMetrics {
   secretRejected(): void;
   /** One count per accepted note whose key starts with `capture/` (D6: accepts only; proposals and rejects are never reported). No labels. */
   captureAccepted(): void;
+  /** The capture kill-switch setting could not be read (the write is refused, fail closed): distinguishes a store fault from an admin switching capture off. No labels. */
+  captureSettingFailed(): void;
   /** `source` separates a failing user request from a failing expiry sweep (default `request`). */
   // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   pushError(source?: "request" | "sweep"): void;
@@ -109,6 +111,7 @@ export const noopNotesMetrics: NotesMetrics = {
   inboxBacklog: () => undefined,
   secretRejected: () => undefined,
   captureAccepted: () => undefined,
+  captureSettingFailed: () => undefined,
   pushError: () => undefined,
   disputesWritten: () => undefined,
   anchoredWritten: () => undefined,

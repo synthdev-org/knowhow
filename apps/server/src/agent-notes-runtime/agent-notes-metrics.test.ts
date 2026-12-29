@@ -80,6 +80,7 @@ describe("agent-notes counters", () => {
     ["agent_notes_capture_accepted_total", (m) => m.captureAccepted(), { name: "agent_notes_capture_accepted_total", value: 1 }],
     ["agent_notes_push_error_total{source=request}", (m) => m.pushError(), { name: "agent_notes_push_error_total", value: 1, attrs: { source: "request" } }],
     ["agent_notes_push_error_total{source=sweep}", (m) => m.pushError("sweep"), { name: "agent_notes_push_error_total", value: 1, attrs: { source: "sweep" } }],
+    ["agent_notes_capture_setting_failures_total", (m) => m.captureSettingFailed(), { name: "agent_notes_capture_setting_failures_total", value: 1 }],
     ["agent_notes_tenant_ttl_fallback_total{reason}", (m) => m.ttlFallback("out_of_range"), { name: "agent_notes_tenant_ttl_fallback_total", value: 1, attrs: { reason: "out_of_range" } }],
     ["agent_notes_ttl_applied_total{source}", (m) => m.ttlApplied("default"), { name: "agent_notes_ttl_applied_total", value: 1, attrs: { source: "default" } }],
     ["agent_notes_expiry_ticks_total{outcome}", (m) => m.expiryTick("skipped_overlap"), { name: "agent_notes_expiry_ticks_total", value: 1, attrs: { outcome: "skipped_overlap" } }],
@@ -284,6 +285,7 @@ describe("phase 1 visibility metrics", () => {
     const r = recordingMeter();
     const t = createAgentNotesTelemetry(r.meter);
     expect(r.adds.filter((x) => x.name === "agent_notes_capture_accepted_total")).toEqual([{ name: "agent_notes_capture_accepted_total", value: 0 }]);
+    expect(r.adds.filter((x) => x.name === "agent_notes_capture_setting_failures_total")).toEqual([{ name: "agent_notes_capture_setting_failures_total", value: 0 }]);
     t.metrics.captureAccepted();
     expect(r.adds.filter((x) => x.name === "agent_notes_capture_accepted_total" && x.value > 0)).toEqual([{ name: "agent_notes_capture_accepted_total", value: 1 }]);
     for (const x of r.adds) for (const k of Object.keys(x.attrs ?? {})) expect(["member", "author", "owner", "ref", "key", "source_id", "tenant_id", "title", "body"]).not.toContain(k);

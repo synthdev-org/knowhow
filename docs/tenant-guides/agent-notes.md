@@ -186,7 +186,9 @@ with the same key, or `forget` it.
   machine and accept them one by one; an accepted proposal is an ordinary private note whose key starts with `capture/`. On the
   **Memory costing** page, the switch "Allow capture notes" (on by default) turns that off for your whole organisation: the server
   then refuses `capture/` keys with `capture_disabled`. Notes already saved stay (delete them with the usual admin delete). If the
-  setting cannot be read, the server refuses too. Members can also turn capture off themselves (`KNOWHOW_CAPTURE=0`, or uninstall).
+  setting cannot be read, the server refuses too (and counts it in `agent_notes_capture_setting_failures_total`, so you can tell a fault from your own switch).
+  The switch only gates keys that start with `capture/`: a client can still save the same text under another key, so it is a kill switch, not a content filter.
+  The server counts accepted capture notes only; it never learns how many proposals members saw (proposals stay on their machines), so it cannot report an acceptance rate. Members can also turn capture off themselves (`KNOWHOW_CAPTURE=0`, or uninstall).
 - Members see and revoke their own keys on the **Agent keys** page; admins see all keys with
   their expiry dates. Removing a member revokes all of their keys.
 - When you remove a member, their private notes are deleted and the notes they shared with the

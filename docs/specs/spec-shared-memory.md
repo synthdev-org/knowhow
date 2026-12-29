@@ -1009,9 +1009,13 @@ Sequenced by `docs/plans/plan-memory-auto-capture.md`. Closes OQ6.
   anything is written; ordinary keys are untouched, notes already saved stay. It fails CLOSED: a settings-store read error
   refuses `capture/` keys (the same read still fails open to the defaults for every other setting). A tenant with no row is
   allowed. The member-side switches stay `KNOWHOW_CAPTURE=0` and uninstall. The gate is the key prefix, so a hand-typed `capture/...` key is
-  gated too; it is a kill switch for the accept path, not an authentication of origin.
+  gated too; it is a kill switch for the accept path, not an authentication of origin and not a content classifier: it gates only the
+  `capture/` key prefix, so a client can write the same text under another key and it is accepted. A failed settings read is told apart from
+  an admin switch-off by counter `agent_notes_capture_setting_failures_total` (no labels, seeded at 0) and WARN `agent_notes.capture_setting_unreadable`
+  `{tenantId, errorClass}` (added 2026-12-29); the write is still refused with `capture_disabled`.
 - **Acceptance metric (D6).** Counter `agent_notes_capture_accepted_total` (no labels, seeded at 0) counts accepted notes whose
   key starts `capture/` on every write path (HTTP and MCP). Nothing about proposals, rejects or expiries is reported: those never leave the machine.
+  By design (D6) the server therefore has no proposals-shown denominator: an acceptance rate cannot be computed server-side, only the count of accepts.
 - Owner decisions D1-D9 of the plan are settled as recommended there. Phase 4 (server queue) is not built (D2 = local).
 
 ## Reflect decisions (plan-memory-reflect.md Phases 0-1, 2026-12-29)

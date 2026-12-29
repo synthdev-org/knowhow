@@ -47,6 +47,7 @@ function createNotesInstruments(meter: Meter) {
   const inboxBacklog = counter("agent_notes_inbox_backlog_total", "Writes refused because the tenant's push inbox backlog was full.");
   const secretRejected = counter("agent_notes_secret_rejected_total", "Writes refused by the secret tripwire.");
   const captureAccepted = counter("agent_notes_capture_accepted_total", "Accepted notes under the capture/ key prefix (capture proposals the member accepted). No labels; proposals and rejects are never counted (plan-memory-auto-capture D6).");
+  const captureSettingFailures = counter("agent_notes_capture_setting_failures_total", "Capture-prefix writes refused because the tenant capture setting could not be read (fail closed). No labels; a rise means a settings-store fault, not an admin turning capture off.");
   const pushError = counter("agent_notes_push_error_total", "Writes, forgets or expiry deletes that failed against the runtime or catalog, by source (request, sweep).");
   const memoryShare = counter("memory_share_total", "Memory share/unshare attempts by direction and outcome (applied, noop, refused, not_found, pending, unavailable). refused is the secret tripwire or a forbidden source; unavailable is infrastructure down.");
   const disputes = counter("agent_notes_disputes_total", "Notes written with a dispute reference.");
@@ -75,7 +76,7 @@ function createNotesInstruments(meter: Meter) {
     advice: { explicitBucketBoundaries: [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120] },
   });
   const capped = counter("agent_notes_drain_tick_capped_total", "Drain ticks where the agent-notes container hit its per-tick row cap (debug).");
-  return { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, captureAccepted, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped };
+  return { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, captureAccepted, captureSettingFailures, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped };
 }
 
 type NotesInstruments = ReturnType<typeof createNotesInstruments>;
@@ -99,6 +100,7 @@ function seedNotesInstruments(c: NotesInstruments): void {
   ];
   for (const [counter, label, values] of seeds) for (const value of values) counter.add(0, { [label]: value });
   captureAccepted.add(0);
+  c.captureSettingFailures.add(0);
   for (const outcome of FORGET_ALL_OUTCOMES) for (const source of FORGET_ALL_SOURCES) forgetAll.add(0, { outcome, source });
   for (const direction of SHARE_DIRECTIONS) for (const outcome of SHARE_OUTCOMES) memoryShare.add(0, { direction, outcome });
 }
@@ -121,7 +123,7 @@ function createRecentTenants() {
 export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
   const c = createNotesInstruments(meter);
   seedNotesInstruments(c);
-  const { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, captureAccepted, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped } = c;
+  const { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, captureAccepted, captureSettingFailures, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped } = c;
   const expiryLastTick = createLastSeenGauge(meter, "agent_notes_expiry_last_tick_timestamp_seconds", "Unix time the expiry scheduler last finished a tick (absent until the first); a stale value means a wedged scheduler.");
   const recent = createRecentTenants();
   return {
@@ -156,6 +158,7 @@ export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
       // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
       // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
       captureAccepted: () => captureAccepted.add(1),
+      captureSettingFailed: () => captureSettingFailures.add(1),
       pushError: (source = "request") => pushError.add(1, { source }),
       disputesWritten: () => disputes.add(1),
       // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
