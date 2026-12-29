@@ -17,7 +17,7 @@ export function createLastSeenGauge(meter: Meter, name: string, description: str
   };
 }
 
-export const BUDGET_JOBS = ["observations"] as const satisfies readonly BudgetJob[];
+export const BUDGET_JOBS = ["observations", "reflect"] as const satisfies readonly BudgetJob[];
 export const BUDGET_STOP_REASONS = ["period_limit", "run_token_cap", "unpriced_no_cap", "unpriced_limit", "spend_unreadable"] as const satisfies readonly BudgetStopReason[];
 
 export const COSTING_ROUTES = ["get", "put", "spend"] as const satisfies readonly MemoryCostingRoute[];

@@ -359,6 +359,11 @@ describe("discoverModuleMigrations", () => {
         filename: "0031_documents_group_visibility.sql",
         path: path.join(INDEXING_MIGRATIONS_DIR, "0031_documents_group_visibility.sql"),
       },
+      {
+        module: "indexing",
+        filename: "0032_memory_costing_reflect.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0032_memory_costing_reflect.sql"),
+      },
     ]);
   });
 
@@ -886,7 +891,8 @@ describe("runMigrations", () => {
     // + 5: accounts 0012_accounts_groups (plan-memory-groups.md G1)
     // + 5: indexing 0030_memory_costing_capture_allowed (plan-memory-auto-capture.md Phase 3)
     // + 5: indexing 0031_documents_group_visibility, + 5: connectors-runtime 0015_push_inbox_group_id (plan-memory-groups.md G2)
-    expect(client.executedSql).toHaveLength(453);
+    // + 5: indexing 0032_memory_costing_reflect (plan-memory-reflect.md Phase 2)
+    expect(client.executedSql).toHaveLength(458);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

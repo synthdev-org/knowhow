@@ -789,7 +789,7 @@ Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/p
 A fifth memory tool, `knowhow_reflect` (read-only): input `query` (1-1000 chars), `scope?: "memory" | "all"` (default `memory`),
 `response_format?`; no `viewer`, `owner`, `tenant`, `limit` or `model` argument (a wire `viewer`/`owner`/`visibility` is rejected as for the other
 memory tools). Registered with the memory tools; it needs a member credential and read capability only, not `memory_write`. Output:
-`{status: "answered"|"abstained"|"no_results", answer?, reason?, citations[], contains_private, suggested_next[]}`, no pagination. Abstain reasons:
+`{status: "answered"|"abstained"|"no_results", answer?, reason?, citations[], contains_restricted, suggested_next[]}`, no pagination. Abstain reasons:
 `insufficient_sources`, `restricted_sources`, `synthesis_unavailable`, `reflect_disabled`, plus `budget_exhausted` and `rate_limited` in Phase 2/3.
 The tool description must state that it spends tokens, may be refused for budget, and that an answer derived from private notes must not be shared.
 There is no env kill switch: the tenant's `reflectEnabled` is the gate.

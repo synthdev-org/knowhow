@@ -7,6 +7,17 @@ const bad = (patch: unknown) => {
   return r.ok ? null : r.errors;
 };
 
+describe("reflect settings", () => {
+  it("default off with no limit and 6 calls per minute", () => {
+    expect(DEFAULT_MEMORY_COSTING).toMatchObject({ reflectEnabled: false, reflectSpendLimitMicroUsd: null, reflectMemberRatePerMin: 6 });
+  });
+  it("reflectEnabled is a boolean, the reflect limit an integer micro-USD or null", () => {
+    expect(validateMemoryCostingPatch({ reflectEnabled: true, reflectSpendLimitMicroUsd: null }).ok).toBe(true);
+    for (const v of ["yes", 1, null]) expect(bad({ reflectEnabled: v })).not.toBeNull();
+    for (const v of [1.5, -1, "5"]) expect(bad({ reflectSpendLimitMicroUsd: v })).not.toBeNull();
+  });
+});
+
 describe("validateMemoryCostingPatch", () => {
   it("accepts a partial patch and returns only the supplied fields", () => {
     expect(validateMemoryCostingPatch({ observationsEnabled: true, alertPct: 80 })).toEqual({
@@ -42,6 +53,7 @@ describe("validateMemoryCostingPatch", () => {
     ["defaultTtlDays", 1, 3650],
     ["llmConcurrency", 1, 16],
     ["alertPct", 1, 99],
+    ["reflectMemberRatePerMin", 1, 600],
   ] as const)("%s accepts %i..%i and rejects outside and non-integers", (field, min, max) => {
     expect(validateMemoryCostingPatch({ [field]: min }).ok).toBe(true);
     expect(validateMemoryCostingPatch({ [field]: max }).ok).toBe(true);

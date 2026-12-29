@@ -503,8 +503,8 @@ describe("createMemoryCostingInstruments", () => {
     expect(r.adds.every((a) => a.value === 0)).toBe(true);
     expect(r.created).not.toContain("memory_spend_limit_reached_total");
     expect(r.created).not.toContain("memory_costing_settings_denied_total");
-    expect(r.adds.filter((a) => a.name === "memory_budget_stop_total").every((a) => (a.attrs as { job: string }).job === "observations")).toBe(true);
-    expect(r.adds.filter((a) => a.name === "memory_budget_stop_total").map((a) => (a.attrs as { reason: string }).reason).sort()).toEqual(["period_limit", "run_token_cap", "spend_unreadable", "unpriced_limit", "unpriced_no_cap"]);
+    expect(r.adds.filter((a) => a.name === "memory_budget_stop_total").every((a) => ["observations", "reflect"].includes((a.attrs as { job: string }).job))).toBe(true);
+    expect(r.adds.filter((a) => a.name === "memory_budget_stop_total" && (a.attrs as { job: string }).job === "observations").map((a) => (a.attrs as { reason: string }).reason).sort()).toEqual(["period_limit", "run_token_cap", "spend_unreadable", "unpriced_limit", "unpriced_no_cap"]);
     const fields = r.adds.filter((a) => a.name === "memory_settings_changed_total").map((a) => (a.attrs as { field: string }).field);
     expect(fields).toContain("observationsEnabled");
     expect(fields).toContain("defaultTtlDays");

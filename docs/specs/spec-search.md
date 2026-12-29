@@ -577,7 +577,7 @@ literal isn't forced to set it; the field is never actually omitted by productio
   `MEMORY_ORIGINS` (`agent_note`, `agent_belief`) eligible when `memoryEligible` is true, alongside `llmEnrichment === true`; the stamp is never
   read differently or written. `scope: "memory"` keeps only memory-origin results after retrieval (no source filter exists). New outcome
   `reflect_disabled` (abstain reason `reflect_disabled`, no model call) when the only candidates are memory sources and consent is off.
-  `AnswerOutcome` answered gains optional `containsPrivate` (reflect only), computed through an optional `visibilityLookup` (`HitSourceLookupPort`,
+  `AnswerOutcome` answered gains optional `containsRestricted` (reflect only), computed through an optional `visibilityLookup` (`HitSourceLookupPort`,
   rows gain additive `visibility`), failing closed. The wiki's call passes no options.
 - **v1 `sourceTypes` for `Search` is `['chunk', 'proposition']`** — the default
   (`DEFAULT_SEARCH_SOURCE_TYPES`). **Amended 2026-10-14

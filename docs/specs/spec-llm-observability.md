@@ -212,7 +212,7 @@ type CallSite =
   | 'wiki_page_synthesis'          // enrichment's PageSynthesizer arm — spec-wiki.md accepted
   | 'reconciliation_conflict_judgment'  // enrichment's ConflictJudge arm — spec-reconciliation.md
   | 'search_answer_synthesis'      // enrichment's AnswerSynthesizer arm — plan-complete-wiki.md
-  | 'memory_reflect'               // same arm, AnswerSynthesisInput.purpose 'reflect' (2026-12-29, plan-memory-reflect.md D4; additive, no migration)
+  | 'memory_reflect'               // same arm, AnswerSynthesisInput.purpose 'reflect' (2026-12-29, plan-memory-reflect.md D4; additive, no migration). Phase 2: a `BudgetGuard` with job `reflect` counts only this call site (`REFLECT_CALL_SITES`); the admin spend readout shows it as `spend.reflect`, never added to observations
   | 'conventions_naming'           // enrichment's ConventionAnalyst arm — spec-codebase-conventions.md (amended 2026-12-18)
   | 'conventions_discovery'        // same arm, open-ended idiom discovery
   | 'observations_grouping'        // observations job, grouping step — spec-shared-memory.md (amended 2026-12-27)

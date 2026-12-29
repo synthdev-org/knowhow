@@ -32,6 +32,23 @@ describe("UpdateMemoryCosting", () => {
     expect(memoryCostingAdmin.set).not.toHaveBeenCalled();
   });
 
+  it("enabling reflect needs a reflect spend limit (checked on the merged state); a limit makes it pass", async () => {
+    const { uc, memoryCostingAdmin } = setup();
+    await expect(uc.execute({ ...admin, patch: { reflectEnabled: true } })).rejects.toBeInstanceOf(ValidationError);
+    await expect(uc.execute({ ...admin, patch: { reflectEnabled: true, perRunTokenCap: 100 } })).rejects.toBeInstanceOf(ValidationError); // observations' cap does not budget reflect
+    expect(memoryCostingAdmin.set).not.toHaveBeenCalled();
+    await uc.execute({ ...admin, patch: { reflectEnabled: true, reflectSpendLimitMicroUsd: 1_000_000 } });
+    expect(memoryCostingAdmin.set).toHaveBeenCalledOnce();
+  });
+
+  it("clearing the reflect limit while reflect is on is refused; turning reflect off is always allowed", async () => {
+    const { uc, memoryCostingAdmin } = setup();
+    memoryCostingAdmin.get.mockResolvedValue(view({ reflectEnabled: true, reflectSpendLimitMicroUsd: 5 }));
+    await expect(uc.execute({ ...admin, patch: { reflectSpendLimitMicroUsd: null } })).rejects.toBeInstanceOf(ValidationError);
+    await uc.execute({ ...admin, patch: { reflectEnabled: false, reflectSpendLimitMicroUsd: null } });
+    expect(memoryCostingAdmin.set).toHaveBeenCalledOnce();
+  });
+
   it("rejects defaultTtlDays when expiry is disabled, accepts clearing it", async () => {
     const { uc, memoryCostingAdmin } = setup(false);
     await expect(uc.execute({ ...admin, patch: { defaultTtlDays: 30 } })).rejects.toBeInstanceOf(ValidationError);

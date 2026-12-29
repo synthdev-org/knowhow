@@ -1089,6 +1089,9 @@ export interface MemoryCostingDto {
   defaultTtlDays: number | null;
   llmConcurrency: number;
   alertPct: number | null;
+  reflectEnabled: boolean;
+  reflectSpendLimitMicroUsd: number | null;
+  reflectMemberRatePerMin: number;
   isDefault: boolean;
   lastRunAt: string | null;
   lastStopReason: string | null;
@@ -1117,6 +1120,9 @@ export const updateMemoryCostingRequestSchema = z
     defaultTtlDays: z.number().nullable(),
     llmConcurrency: z.number(),
     alertPct: z.number().nullable(),
+    reflectEnabled: z.boolean(),
+    reflectSpendLimitMicroUsd: z.number().nullable(),
+    reflectMemberRatePerMin: z.number(),
   })
   .partial()
   .strict();
@@ -1134,6 +1140,8 @@ export interface MemoryCostingSpendResponse {
     lastRunAt: string | null;
     lastStopReason: string | null;
     lastRunNotesProcessed: number | null;
+    /** `memory_reflect` ledger rows of the same period (reflect's own spend, separate from observations). */
+    reflect: { spendUsd: number; unpriced: boolean; inputTokens: number; outputTokens: number; callCount: number };
   };
 }
 

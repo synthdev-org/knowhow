@@ -35,6 +35,14 @@ function assertBudgetedWhenEnabled(before: MemoryCostingView, patch: MemoryCosti
   }
 }
 
+// Reflect consent needs its own money limit (RF-D5): no default limit, a per-call token cap cannot bound a period.
+function assertReflectBudgeted(before: MemoryCostingView, patch: MemoryCostingPatch): void {
+  const merged = { ...before, ...patch };
+  if (("reflectEnabled" in patch || "reflectSpendLimitMicroUsd" in patch) && merged.reflectEnabled && merged.reflectSpendLimitMicroUsd === null) {
+    throw new ValidationError("reflectEnabled", "set a reflect spend limit before enabling reflect");
+  }
+}
+
 function pickFields(view: MemoryCostingView, fields: readonly string[]): Record<string, unknown> {
   return Object.fromEntries(Object.entries(view).filter(([k]) => fields.includes(k)));
 }
@@ -47,6 +55,7 @@ export class UpdateMemoryCosting {
     const patch = this.validated(input.patch);
     const before = await this.deps.memoryCostingAdmin.get(input.tenantId);
     assertBudgetedWhenEnabled(before, patch);
+    assertReflectBudgeted(before, patch);
     // `before` is a separate read, so two concurrent admin writes can record a stale before in the audit line (the upsert itself is atomic).
     const after = await this.deps.memoryCostingAdmin.set(input.tenantId, patch);
     const changed = MEMORY_COSTING_FIELDS.filter((f) => f in patch);

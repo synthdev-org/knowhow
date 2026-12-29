@@ -36,6 +36,15 @@ describe("composeMemoryCosting", () => {
     warn.mockRestore();
   });
 
+  it("builds reflect's policy, which denies when the settings read fails (fails closed to reflect off)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { d } = deps();
+    const boom = { resolve: async () => { throw new Error("db down"); } } as unknown as MemoryCostingDeps["tenantResolver"];
+    const c = composeMemoryCosting({ ...d, tenantResolver: boom })!;
+    expect(await c.reflectPolicy.check("t", "m")).toEqual({ allow: false, reason: "reflect_disabled" });
+    vi.restoreAllMocks();
+  });
+
   it("logs the effective config at composition", () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     composeMemoryCosting(deps().d);

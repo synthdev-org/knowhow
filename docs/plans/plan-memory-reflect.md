@@ -56,11 +56,11 @@ Feasible and mostly reuse. The synthesized-answer path already exists end to end
   an answer.
 - **D7 Citations.** Reuse `AnswerCitation` (`{citationKey, ref, title, quote, trustTier, epistemicStatus, unverified,
   origin, injectionSuspected}`), resolved from the same result set the model saw (`sourceIndex` in
-  `synthesize-answer.ts`). Add a top-level `contains_private: boolean` (true when any cited or shown source is
+  `synthesize-answer.ts`). Add a top-level `contains_restricted: boolean` (true when any cited or shown source is
   `visibility=private`) so the calling agent does not paste a private-derived answer into a shared channel.
   The model may cite only keys present in the prompt (existing `parseAnswerSynthesisResponse` validation).
 - **D8 Wire and TOON.** Standard envelope: `{status: "answered"|"abstained"|"no_results", answer?, reason?,
-  citations[], contains_private, suggested_next[]}`, `response_format` json|toon through the existing
+  citations[], contains_restricted, suggested_next[]}`, `response_format` json|toon through the existing
   `toon-encoder.ts` and kill switch `TOON_ENCODING_ENABLED`. `has_more`/cursor do not apply (no pagination).
   Abstain reasons reuse the closed set (`insufficient_sources`, `restricted_sources`, `synthesis_unavailable`)
   plus `reflect_disabled`, `budget_exhausted`, `rate_limited` (each with a `suggested_next`: `knowhow_search`).
@@ -113,7 +113,7 @@ Exit: amendments written; findings recorded in `spec-shared-memory.md` as "Refle
 - R-RF2, R-RF3, R-RF4, R-RF5, R-RF6, R-RF8, R-RF9.
 - `packages/search/src/app/synthesize-answer.ts`: options `{memoryEligible, purpose}`; new eligibility predicate;
   outcome `reflect_disabled` path (no model call); never reads or writes stamps.
-- `packages/search/src/app/dtos.ts`: `AnswerOutcome` gains `containsPrivate`; `AnswerSynthesisOutcome` gains
+- `packages/search/src/app/dtos.ts`: `AnswerOutcome` gains `containsRestricted`; `AnswerSynthesisOutcome` gains
   `reflect_disabled`.
 - `packages/enrichment/src/domain/dtos.ts` and `.../ports.ts`: `AnswerSynthesisInput.purpose?: "answer" | "reflect"`.
   `.../adapters/llm/enricher.ts`: `callContext(purpose === "reflect" ? "memory_reflect" : "search_answer_synthesis")`.
@@ -125,7 +125,7 @@ Exit: amendments written; findings recorded in `spec-shared-memory.md` as "Refle
   enricher; the wiki instance keeps `memoryEligible: false` (pinned by a test).
 - Tests. Unit (many): eligibility truth table (stamp true/false x memory/KB x opt-in on/off x scope); a private note
   never in prompt for a non-owner viewer (fake `IndexQuery` honouring the viewer predicate, real `Search`, per rule
-  4); null viewer sees org only; `contains_private` set only when a private source is shown; injection-bearing note is
+  4); null viewer sees org only; `contains_restricted` set only when a private source is shown; injection-bearing note is
   fenced and annotated and the answer cannot cite an unknown key; call-site literal pinned; wiki instance rejects
   memory sources. Integration (one): `SynthesizeAnswer` over real Postgres adapters with a stub `ChatModel`
   recording the prompt: owner sees own private note in the prompt, another member and the wiki do not
@@ -138,7 +138,7 @@ Exit: amendments written; findings recorded in `spec-shared-memory.md` as "Refle
 - [x] One integration green on a throwaway `knowhow-postgres` container (never a shared DB): `apps/server/src/__tests__/reflect-eligibility.integration.test.ts` 5 tests (real `PgIndexQuery`, `PgHitSourceLookup`, real ingest and real stored stamp: owner sees own private note, other member and null viewer do not, stamp stays `false`, wiki call reaches no note). Also green on the same DB: `pg-document-catalog.integration`, `search-injection-annotation.integration`, `m30-agent-notes.e2e`.
 - [x] Stamp laws and strict-scope unchanged and green: `pnpm test:laws` 128 laws, 128 passed (enrichment-guard-pins, viewer_filter_sql_scan, policy laws included); `pnpm typecheck` and `pnpm lint:boundary` clean.
 - [x] No production caller reaches `memoryEligible: true`: the only callers of `SynthesizeAnswer.execute` are the wiki's (3 args; pinned) and tests.
-- Deviations: no second `reflectUseCase` instance in `main.ts` (options are per call; the second instance carries only its own `onOutcome` metric and lands with its first consumer in Phase 3); `containsPrivate` computed through an optional `visibilityLookup` dep and an additive `HitSourceLookup.visibility` field (indexing port and SQL), not from the `ScoredResult`; `scope=memory` is a post-filter (see Phase 0); the `memory_reflect` call site also touched accounts `CallSiteDto`, its parity test, the policy-guard test and the regenerated golden-corpus fixture (`tools/fixtures/golden-set-corpus.json`, a tree snapshot).
+- Deviations: no second `reflectUseCase` instance in `main.ts` (options are per call; the second instance carries only its own `onOutcome` metric and lands with its first consumer in Phase 3); `containsRestricted` computed through an optional `visibilityLookup` dep and an additive `HitSourceLookup.visibility` field (indexing port and SQL), not from the `ScoredResult`; `scope=memory` is a post-filter (see Phase 0); the `memory_reflect` call site also touched accounts `CallSiteDto`, its parity test, the policy-guard test and the regenerated golden-corpus fixture (`tools/fixtures/golden-set-corpus.json`, a tree snapshot).
 
 ### Phase 2: settings, budget and rate limit (size M)
 
@@ -163,6 +163,15 @@ Exit: amendments written; findings recorded in `spec-shared-memory.md` as "Refle
   real Postgres, RLS isolation across two tenants. E2E: none.
 - Exit: admin can turn reflect on only with a budget; a stopped budget returns `budget_exhausted` with zero model
   calls; wiki Ask and observations spend readouts unchanged.
+
+**Phase 2 status (2026-12-29): DONE** (built on the group-aware viewer: reflect reads through `viewerGroups`).
+- [x] Migration indexing `0032_memory_costing_reflect.sql`; fields in the domain validator, Pg store and resolver/admin view (`MemoryCostingSettings`).
+- [x] `BudgetGuard` job `reflect` over `REFLECT_CALL_SITES = ["memory_reflect"]` (`summarizeObservationsSpend` takes the site list; observations byte-identical, existing tests unchanged); `BUDGET_JOBS` and its seeded series gain `reflect`.
+- [x] `search/app` `Reflect` + `ReflectPolicyPort`; `apps/server/src/agent-notes-runtime/compose-reflect.ts` (policy, `MemberRateLimiter`), exposed as `composeMemoryCosting(...).reflectPolicy`.
+- [x] accounts: validation (reflect needs a reflect spend limit), contract, handlers, `spend.reflect`; admin screen fields and readout.
+- [x] `contains_private` renamed `contains_restricted` (plan "Dependencies" instruction; group notes count as restricted).
+- [x] Tests: `reflect.test.ts`, `compose-reflect.test.ts`, budget-guard reflect job, memory-costing validator, update use case, store integration (round trip and CHECKs), admin screen, migrate count, law `laws/reflect-leak-and-cost.test.ts` (negative control: widening the group set in the context made it fail with `user:A saw g2-note`).
+- Deviations: enabling requires a reflect spend limit only (a per-run token cap cannot bound a per-call tool); no per-tenant model tier for reflect (single injected chat model); no new `ReflectPolicyPort` integration test beyond the store/law layers (the policy is composed from tested parts).
 
 ### Phase 3: MCP tool, wire, descriptions, metrics (size M)
 
@@ -267,7 +276,7 @@ the beliefs job's grouping logic (batch, not interactive).
 - `spec-agent-notes.md`: "no model call on notes" statements get the reflect exception (notes still stamp
   `llm_enrichment=false`; reflect reaches them by explicit tenant consent); reconciliation and enrichment sections
   unchanged.
-- `spec-mcp-server.md`: shared shapes gain the reflect wire (`contains_private`, abstain reasons); tool list gains
+- `spec-mcp-server.md`: shared shapes gain the reflect wire (`contains_restricted`, abstain reasons); tool list gains
   `knowhow_reflect`; the "three tools" framing is already amended by the memory tools, extend it.
 - `spec-axi.md`: tool-description requirement and `response_format` apply to reflect (note, no `has_more`).
 - `spec-search.md`: `SynthesizeAnswer` options (`memoryEligible`, `purpose`), eligibility predicate, new outcome.
@@ -302,7 +311,7 @@ the beliefs job's grouping logic (batch, not interactive).
 - **New visibility level (e.g. team/group).** Reflect consumes visibility only through `QueryContext.viewer` and
   `Search`. If that item changes the viewer from one subject string to a subject plus group set, the type change
   lands in `query-context.ts`, the cursor binding and the leak laws, and Phase 1's two-member law must be
-  parametrised over the new level. `contains_private` should become "contains non-org content" (rename to
+  parametrised over the new level. `contains_restricted` should become "contains non-org content" (rename to
   `contains_restricted`) if a middle level appears. Sequence: reflect Phase 1 can land first on `private/org`;
   reflect Phase 3's wire field name should wait for that item's decision, or be added as additive.
 - **Mental models / standing pages.** Natural consumer of the same `AnswerSynthesizer` purpose and consent. Shared
