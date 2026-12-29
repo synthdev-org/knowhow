@@ -102,9 +102,9 @@ function sendFailure(res: ServerResponse, f: Failure): void {
   );
 }
 
-/** Maps the use cases' typed errors onto the spec's status/error-code table (D10). */
-// #lizard forgives
-export function failureFromNoteError(error: NoteError, key?: string): Failure {
+type InputError = Extract<NoteError, { kind: "validation" | "unknown_field" | "too_large" | "possible_secret" | "disputed_not_found" }>;
+
+function inputFailure(error: InputError): Failure {
   switch (error.kind) {
     case "validation":
       return { status: 422, code: "validation", message: error.message, field: error.field, reason: "validation" };
@@ -115,10 +115,16 @@ export function failureFromNoteError(error: NoteError, key?: string): Failure {
     case "possible_secret":
       // Pattern NAME only, never the matched text (R20b).
       return { status: 422, code: "possible_secret", message: `${error.field} looks like it contains a secret (${error.pattern}); remove it and retry`, field: error.field, extra: { pattern: error.pattern }, reason: "possible_secret" };
-    case "capture_disabled":
-      return { status: 403, code: "capture_disabled", message: "capture notes (key prefix capture/) are turned off for this organisation by an admin", reason: "capture_disabled" };
     case "disputed_not_found":
       return { status: 422, code: "disputed_not_found", message: `disputed note ${error.ref} does not exist`, field: "disputes", reason: "disputed_not_found" };
+  }
+}
+
+/** Maps the use cases' typed errors onto the spec's status/error-code table (D10). */
+export function failureFromNoteError(error: NoteError, key?: string): Failure {
+  switch (error.kind) {
+    case "capture_disabled":
+      return { status: 403, code: "capture_disabled", message: "capture notes (key prefix capture/) are turned off for this organisation by an admin", reason: "capture_disabled" };
     case "limit_reached":
       return {
         status: 409,
@@ -146,6 +152,8 @@ export function failureFromNoteError(error: NoteError, key?: string): Failure {
         suggestedNext: key === undefined ? [] : [`repeat the identical request for key ${key}`],
         reason: "unavailable",
       };
+    default:
+      return inputFailure(error);
   }
 }
 
@@ -297,70 +305,47 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
     sendFailure(res, f);
   };
 
-  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const url = new URL(req.url ?? "/", "http://internal");
+  type Scope = { tenantId: string; authorUuid: string };
+
+  async function handleForgetAll(url: URL, res: ServerResponse, caller: Caller, scopeIds: Scope): Promise<void> {
+    // Only the literal `confirm=true` confirms; anything else touches nothing (400 before the use case runs).
+    const confirm = url.searchParams.get("confirm") === "true";
+    if (!confirm) {
+      metrics.forgetAll("denied", "user");
+      logger.warn("agent_notes.forget_all_denied", { tenantId: caller.tenantId, author: caller.authorUuid, reason: "confirm_required", via: "http" });
+      throw new HttpFailure({ status: 400, code: "confirm_required", message: "pass ?confirm=true to forget all your notes", field: "confirm", reason: "validation" });
+    }
+    respondResult(res, await deps.forgetAll.execute({ ...scopeIds, confirm, via: "http" }), undefined, (v) =>
+      sendJson(res, 202, {
+        status: v.status,
+        requested: v.requested,
+        pending_dropped: v.pendingDropped,
+        ...(v.remaining && { remaining: true, retry_after_s: v.retryAfterS }),
+        suggested_next: v.remaining ? ["repeat the identical command to finish"] : ["knowhow-axi notes"],
+      }),
+    );
+    return;
+  }
+
+  async function handleList(url: URL, res: ServerResponse, scopeIds: Scope): Promise<void> {
+    const q = parseListQuery(url);
+    respondResult(res, await deps.listNotes.execute({ ...scopeIds, ...q }), undefined, (l) =>
+      sendJson(res, 200, {
+        count_total: l.countTotal,
+        count_mine: l.countMine,
+        cap_tenant: l.capTenant,
+        cap_author: l.capAuthor,
+        items: l.items.map((i) => ({ id: i.id, key: i.key, title: i.title, author: i.author, updated_at: i.updatedAt, visibility: i.visibility, ...(i.groupId !== undefined && { group_id: i.groupId }), ...(i.groupName !== undefined && { group_name: i.groupName }) })),
+        has_more: l.hasMore,
+        ...(l.cursor !== undefined && { cursor: l.cursor }),
+        visibility_floor: l.visibilityFloor,
+        ...(l.countTotal === 0 && { suggested_next: ["knowhow-axi remember <key> --title <title> --body <text>"] }),
+      }),
+    );
+  }
+
+  async function handleKeyed(req: IncomingMessage, res: ServerResponse, caller: Caller, scopeIds: Scope, key: string): Promise<void> {
     const method = req.method ?? "GET";
-    const r = route(url.pathname, method);
-
-    if (r.kind === "health") {
-      sendJson(res, 200, { status: "ok" });
-      return;
-    }
-    if (r.kind === "unknown") {
-      sendJson(res, 404, { error_code: "not_found", message: "unknown route", retryable: false, suggested_next: [] });
-      return;
-    }
-    const allowed = r.kind === "list" ? ["GET"] : r.kind === "forget_all" ? ["DELETE"] : ["GET", "PUT", "DELETE"];
-    if (!allowed.includes(method)) {
-      metrics.rejected("method_not_allowed");
-      sendJson(res, 405, { error_code: "method_not_allowed", message: `use ${allowed.join(", ")}`, retryable: false, suggested_next: [] }, { allow: allowed.join(", ") });
-      return;
-    }
-
-    const ip = clientIpFrom(req, trustedProxyCount);
-    const { caller, credentialKey } = await authenticate(req, ip);
-    limitRates(caller, credentialKey);
-    metrics.tenantSeen(caller.tenantId);
-    const scopeIds = { tenantId: caller.tenantId, authorUuid: caller.authorUuid };
-
-    if (r.kind === "forget_all") {
-      // Only the literal `confirm=true` confirms; anything else touches nothing (400 before the use case runs).
-      const confirm = url.searchParams.get("confirm") === "true";
-      if (!confirm) {
-        metrics.forgetAll("denied", "user");
-        logger.warn("agent_notes.forget_all_denied", { tenantId: caller.tenantId, author: caller.authorUuid, reason: "confirm_required", via: "http" });
-        throw new HttpFailure({ status: 400, code: "confirm_required", message: "pass ?confirm=true to forget all your notes", field: "confirm", reason: "validation" });
-      }
-      respondResult(res, await deps.forgetAll.execute({ ...scopeIds, confirm, via: "http" }), undefined, (v) =>
-        sendJson(res, 202, {
-          status: v.status,
-          requested: v.requested,
-          pending_dropped: v.pendingDropped,
-          ...(v.remaining && { remaining: true, retry_after_s: v.retryAfterS }),
-          suggested_next: v.remaining ? ["repeat the identical command to finish"] : ["knowhow-axi notes"],
-        }),
-      );
-      return;
-    }
-    if (r.kind === "list") {
-      const q = parseListQuery(url);
-      respondResult(res, await deps.listNotes.execute({ ...scopeIds, ...q }), undefined, (l) =>
-        sendJson(res, 200, {
-          count_total: l.countTotal,
-          count_mine: l.countMine,
-          cap_tenant: l.capTenant,
-          cap_author: l.capAuthor,
-          items: l.items.map((i) => ({ id: i.id, key: i.key, title: i.title, author: i.author, updated_at: i.updatedAt, visibility: i.visibility, ...(i.groupId !== undefined && { group_id: i.groupId }), ...(i.groupName !== undefined && { group_name: i.groupName }) })),
-          has_more: l.hasMore,
-          ...(l.cursor !== undefined && { cursor: l.cursor }),
-          visibility_floor: l.visibilityFloor,
-          ...(l.countTotal === 0 && { suggested_next: ["knowhow-axi remember <key> --title <title> --body <text>"] }),
-        }),
-      );
-      return;
-    }
-
-    const { key } = r;
     if (method === "GET") {
       respondResult(res, await deps.getNote.execute({ ...scopeIds, key }), key, (s) =>
         sendJson(res, 200, {
@@ -402,6 +387,44 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
         next: [`knowhow-axi notes ${v.key}`, "knowhow-axi search <query> --repo <repo>", `knowhow-axi forget ${v.key}`],
       });
     });
+  }
+
+  /** Type guard: when false the response (health, 404 or 405) has already been sent. */
+  function isRoutable(res: ServerResponse, r: ReturnType<typeof route>, method: string): r is Exclude<ReturnType<typeof route>, { kind: "health" | "unknown" }> {
+    if (r.kind === "health") {
+      sendJson(res, 200, { status: "ok" });
+      return false;
+    }
+    if (r.kind === "unknown") {
+      sendJson(res, 404, { error_code: "not_found", message: "unknown route", retryable: false, suggested_next: [] });
+      return false;
+    }
+    const allowed = r.kind === "list" ? ["GET"] : r.kind === "forget_all" ? ["DELETE"] : ["GET", "PUT", "DELETE"];
+    if (!allowed.includes(method)) {
+      metrics.rejected("method_not_allowed");
+      sendJson(res, 405, { error_code: "method_not_allowed", message: `use ${allowed.join(", ")}`, retryable: false, suggested_next: [] }, { allow: allowed.join(", ") });
+      return false;
+    }
+
+    return true;
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? "/", "http://internal");
+    const method = req.method ?? "GET";
+    const r = route(url.pathname, method);
+
+    if (!isRoutable(res, r, method)) return;
+
+    const ip = clientIpFrom(req, trustedProxyCount);
+    const { caller, credentialKey } = await authenticate(req, ip);
+    limitRates(caller, credentialKey);
+    metrics.tenantSeen(caller.tenantId);
+    const scopeIds = { tenantId: caller.tenantId, authorUuid: caller.authorUuid };
+
+    if (r.kind === "forget_all") return handleForgetAll(url, res, caller, scopeIds);
+    if (r.kind === "list") return handleList(url, res, scopeIds);
+    return handleKeyed(req, res, caller, scopeIds, r.key);
   }
 
   const server = createServer((req, res) => {
