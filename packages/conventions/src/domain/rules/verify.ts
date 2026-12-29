@@ -33,106 +33,121 @@ const ev = (kind: RuleEvidenceItem["kind"], label: string, numerator: number, de
   measuredBy,
 });
 
+type View = ReturnType<typeof buildRepoView>;
+interface Env {
+  view: View;
+  packages: readonly WorkspacePackage[];
+  ctx: ReturnType<typeof specifierContext>;
+  sources: readonly RepoFile[];
+  allPaths: readonly string[];
+  tokenFiles: Map<string, Set<string>>;
+}
+
+/** Files (of the population) with a word-bounded occurrence of `token` on a non-comment line; null once the per-container token budget is spent. */
+function filesWith(env: Env, token: string): Set<string> | null {
+  const hit = env.tokenFiles.get(token);
+  if (hit) return hit;
+  if (env.tokenFiles.size >= MAX_SHAPE_TOKENS) return null;
+  const re = new RegExp(`(?<![A-Za-z0-9_$])${esc(token)}(?![A-Za-z0-9_$])`);
+  const set = new Set<string>();
+  for (const f of env.sources) if (env.view.linesOf(f).some((l) => re.test(l))) set.add(f.path);
+  env.tokenFiles.set(token, set);
+  return set;
+}
+
+const dirExists = (env: Env, dir: string): boolean => dir !== "" && env.allPaths.some((p) => p.startsWith(`${dir}/`));
+const asDir = (slot: string): string => (normalize(slot.replace(/^\.\//, "").replace(/\/+$/, "")) ?? "").replace(/^\/+/, "");
+const isUnder = (s: string, name: string): boolean => s === name || s.startsWith(`${name}/`);
+
+function populationOf(env: Env, pa: WorkspacePackage | undefined, aDir: string): RepoFile[] | null {
+  if (pa) return env.sources.filter((f) => env.view.unitOf(f.path) === pa.root);
+  return dirExists(env, aDir) ? env.sources.filter((f) => f.path.startsWith(`${aDir}/`)) : null;
+}
+
+function importsTarget(env: Env, f: RepoFile, s: string, b: string, pb: WorkspacePackage | undefined, bDir: string, bKind: "pkg" | "dir" | null): boolean {
+  if (pb) return isUnder(s, pb.name) || resolveSpecifier(f.path, s, env.ctx)?.toUnit === pb.root;
+  if (bKind === "dir") {
+    const r = s.startsWith(".") ? normalize(`${dirOf(f.path)}/${s}`) : null;
+    return r !== null && isUnder(r, bDir);
+  }
+  return isUnder(s, b);
+}
+
+function forbidImport(env: Env, m: Extract<ShapeMatch, { shape: "forbid-import" }>): Outcome {
+  const pa = env.packages.find((p) => p.name === m.a);
+  const aDir = asDir(m.a);
+  const aFiles = populationOf(env, pa, aDir);
+  if (aFiles === null) return { abstain: "referent_missing" };
+  const pb = env.packages.find((p) => p.name === m.b);
+  const bDir = asDir(m.b);
+  const bKind = pb ? "pkg" : dirExists(env, bDir) ? "dir" : null;
+  // An external module is "present" when a manifest declares it or any source imports it; otherwise the rule does not apply here.
+  const bExternal = bKind === null && (env.packages.some((p) => p.dependencies.includes(m.b)) || env.sources.some((f) => env.view.specifiersOf(f).some((s) => isUnder(s, m.b))));
+  if (bKind === null && !bExternal) return { abstain: "referent_missing" };
+  if (pa && pb && pa.root === pb.root) return null; // a package and itself: not a boundary rule
+  if (aFiles.length < MIN_RULE_POPULATION) return { abstain: "vacuous" };
+  const imports = (f: RepoFile): boolean => env.view.specifiersOf(f).some((s) => importsTarget(env, f, s, m.b, pb, bDir, bKind));
+  const importing = aFiles.filter(imports).map((f) => f.path);
+  return { evidence: [ev("import-edges", `files in ${m.a} importing ${m.b}`, importing.length, aFiles.length, importing, "S1:forbid-import")] };
+}
+
+function scanShape(env: Env, m: Extract<ShapeMatch, { shape: "forbid-token" | "prefer-over" }>): Outcome {
+  if (env.sources.length < MIN_RULE_POPULATION) return { abstain: "vacuous" };
+  const wanted = m.shape === "forbid-token" ? [m.t] : [m.y, m.x];
+  const sets = wanted.map((t) => filesWith(env, t));
+  if (sets.some((s) => s === null)) return null; // token budget spent: documented-only, never a silent partial count
+  const measuredBy = m.shape === "forbid-token" ? "S2:forbid-token" : "S3:prefer-over";
+  const items = wanted.map((tok, i) => ev("token-occurrence", `source files containing ${tok}`, sets[i]!.size, env.sources.length, sets[i]!, measuredBy));
+  if (m.shape === "prefer-over" && items[0].numerator === 0 && items[1].numerator === 0) return { abstain: "referent_missing" };
+  return { evidence: items };
+}
+
+function tsconfig(env: Env, m: Extract<ShapeMatch, { shape: "tsconfig-setting" }>): Outcome {
+  const cfgs = env.view.files.filter((f) => f.content !== undefined && classOf(f.path)?.id === "tsconfig");
+  if (cfgs.length === 0) return { abstain: "referent_missing" };
+  const re = new RegExp(`^\\s*"${esc(m.key)}"\\s*:\\s*true\\s*,?\\s*(?://.*)?$`, "m");
+  const yes = cfgs.filter((f) => re.test(f.content!));
+  return { evidence: [ev("setting-coverage", `tsconfig files setting ${m.key} to true`, yes.length, cfgs.length, cfgs.filter((f) => !yes.includes(f)).map((f) => f.path), "S4:tsconfig-setting")] };
+}
+
+function gate(u: RuleUnit): Outcome {
+  const link = u.enforcement === "enforced" ? u.gateLinks[0] : undefined;
+  if (!link) return null;
+  const how = /^\.github\/workflows\/|^\.gitlab-ci\.yml$/.test(link.path) ? "ci" : "hook";
+  return { evidence: [ev("script-gated", `run by ${how} at ${link.path}:L${link.line}`, 1, 1, [], "S5:gate-link")] };
+}
+
+function framework(env: Env, m: Extract<ShapeMatch, { shape: "test-framework" }>): Outcome {
+  const tests = env.view.tests.filter((f) => f.content !== undefined);
+  const uses = (f: RepoFile): boolean => env.view.specifiersOf(f).some((s) => isUnder(s, m.f));
+  const yes = tests.filter(uses);
+  if (yes.length === 0) return { abstain: "referent_missing" };
+  if (tests.length < MIN_RULE_POPULATION) return { abstain: "vacuous" };
+  return { evidence: [ev("framework-usage", `test files importing ${m.f}`, yes.length, tests.length, tests.filter((f) => !yes.includes(f)).map((f) => f.path), `test:imports-module:${m.f}`)] };
+}
+
+function outcomeFor(env: Env, u: RuleUnit): Outcome {
+  const m = matchShape(u);
+  if (!m) return null;
+  switch (m.shape) {
+    case "forbid-import": return forbidImport(env, m);
+    case "forbid-token":
+    case "prefer-over": return scanShape(env, m);
+    case "tsconfig-setting": return tsconfig(env, m);
+    case "gate-link": return gate(u);
+    case "test-framework": return framework(env, m);
+  }
+}
+
 export function verifyRules(units: readonly RuleUnit[], files: readonly RepoFile[]): VerifyResult {
   const roots = unitRootsFrom(files);
   const packages = workspacePackagesFrom(files);
   const view = buildRepoView(files, roots);
-  const ctx = specifierContext(files, roots, packages);
-  const sources = view.sources.filter((f) => f.content !== undefined);
-  const allPaths = view.files.map((f) => f.path);
-  const tokenFiles = new Map<string, Set<string>>();
+  const env: Env = { view, packages, ctx: specifierContext(files, roots, packages), sources: view.sources.filter((f) => f.content !== undefined), allPaths: view.files.map((f) => f.path), tokenFiles: new Map() };
   const abstained: VerifyResult["abstained"] = {};
   const out: RuleUnit[] = [];
-
-  /** Files (of the population) with a word-bounded occurrence of `token` on a non-comment line; null once the per-container token budget is spent. */
-  const filesWith = (token: string): Set<string> | null => {
-    const hit = tokenFiles.get(token);
-    if (hit) return hit;
-    if (tokenFiles.size >= MAX_SHAPE_TOKENS) return null;
-    const re = new RegExp(`(?<![A-Za-z0-9_$])${esc(token)}(?![A-Za-z0-9_$])`);
-    const set = new Set<string>();
-    for (const f of sources) if (view.linesOf(f).some((l) => re.test(l))) set.add(f.path);
-    tokenFiles.set(token, set);
-    return set;
-  };
-
-  const dirExists = (dir: string): boolean => dir !== "" && allPaths.some((p) => p.startsWith(`${dir}/`));
-  const asDir = (slot: string): string => (normalize(slot.replace(/^\.\//, "").replace(/\/+$/, "")) ?? "").replace(/^\/+/, "");
-  const pkgNamed = (name: string): WorkspacePackage | undefined => packages.find((p) => p.name === name);
-
-  const forbidImport = (m: Extract<ShapeMatch, { shape: "forbid-import" }>): Outcome => {
-    const pa = pkgNamed(m.a);
-    const aDir = asDir(m.a);
-    const aFiles = pa ? sources.filter((f) => view.unitOf(f.path) === pa.root) : dirExists(aDir) ? sources.filter((f) => f.path.startsWith(`${aDir}/`)) : null;
-    if (aFiles === null) return { abstain: "referent_missing" };
-    const pb = pkgNamed(m.b);
-    const bDir = asDir(m.b);
-    const bKind = pb ? "pkg" : dirExists(bDir) ? "dir" : null;
-    // An external module is "present" when a manifest declares it or any source imports it; otherwise the rule does not apply here.
-    const bExternal = bKind === null && (packages.some((p) => p.dependencies.includes(m.b)) || sources.some((f) => view.specifiersOf(f).some((s) => s === m.b || s.startsWith(`${m.b}/`))));
-    if (bKind === null && !bExternal) return { abstain: "referent_missing" };
-    if (pa && pb && pa.root === pb.root) return null; // a package and itself: not a boundary rule
-    if (aFiles.length < MIN_RULE_POPULATION) return { abstain: "vacuous" };
-    const imports = (f: RepoFile): boolean =>
-      view.specifiersOf(f).some((s) => {
-        if (pb) return s === pb.name || s.startsWith(`${pb.name}/`) || resolveSpecifier(f.path, s, ctx)?.toUnit === pb.root;
-        if (bKind === "dir") {
-          const r = s.startsWith(".") ? normalize(`${dirOf(f.path)}/${s}`) : null;
-          return r !== null && (r === bDir || r.startsWith(`${bDir}/`));
-        }
-        return s === m.b || s.startsWith(`${m.b}/`);
-      });
-    const importing = aFiles.filter(imports).map((f) => f.path);
-    return { evidence: [ev("import-edges", `files in ${m.a} importing ${m.b}`, importing.length, aFiles.length, importing, "S1:forbid-import")] };
-  };
-
-  const scanShape = (m: Extract<ShapeMatch, { shape: "forbid-token" | "prefer-over" }>): Outcome => {
-    if (sources.length < MIN_RULE_POPULATION) return { abstain: "vacuous" };
-    const wanted = m.shape === "forbid-token" ? [m.t] : [m.y, m.x];
-    const sets = wanted.map(filesWith);
-    if (sets.some((s) => s === null)) return null; // token budget spent: documented-only, never a silent partial count
-    const items = wanted.map((tok, i) => ev("token-occurrence", `source files containing ${tok}`, sets[i]!.size, sources.length, sets[i]!, m.shape === "forbid-token" ? "S2:forbid-token" : "S3:prefer-over"));
-    if (m.shape === "prefer-over" && items[0].numerator === 0 && items[1].numerator === 0) return { abstain: "referent_missing" };
-    return { evidence: items };
-  };
-
-  const tsconfig = (m: Extract<ShapeMatch, { shape: "tsconfig-setting" }>): Outcome => {
-    const cfgs = view.files.filter((f) => f.content !== undefined && classOf(f.path)?.id === "tsconfig");
-    if (cfgs.length === 0) return { abstain: "referent_missing" };
-    const re = new RegExp(`^\\s*"${esc(m.key)}"\\s*:\\s*true\\s*,?\\s*(?://.*)?$`, "m");
-    const yes = cfgs.filter((f) => re.test(f.content!));
-    return { evidence: [ev("setting-coverage", `tsconfig files setting ${m.key} to true`, yes.length, cfgs.length, cfgs.filter((f) => !yes.includes(f)).map((f) => f.path), "S4:tsconfig-setting")] };
-  };
-
-  const gate = (u: RuleUnit): Outcome => {
-    const link = u.enforcement === "enforced" ? u.gateLinks[0] : undefined;
-    if (!link) return null;
-    const how = /^\.github\/workflows\/|^\.gitlab-ci\.yml$/.test(link.path) ? "ci" : "hook";
-    return { evidence: [ev("script-gated", `run by ${how} at ${link.path}:L${link.line}`, 1, 1, [], "S5:gate-link")] };
-  };
-
-  const framework = (m: Extract<ShapeMatch, { shape: "test-framework" }>): Outcome => {
-    const tests = view.tests.filter((f) => f.content !== undefined);
-    const uses = (f: RepoFile): boolean => view.specifiersOf(f).some((s) => s === m.f || s.startsWith(`${m.f}/`));
-    const yes = tests.filter(uses);
-    if (yes.length === 0) return { abstain: "referent_missing" };
-    if (tests.length < MIN_RULE_POPULATION) return { abstain: "vacuous" };
-    return { evidence: [ev("framework-usage", `test files importing ${m.f}`, yes.length, tests.length, tests.filter((f) => !yes.includes(f)).map((f) => f.path), `test:imports-module:${m.f}`)] };
-  };
-
   for (const u of units) {
-    const m = matchShape(u);
-    let o: Outcome = null;
-    if (m) {
-      switch (m.shape) {
-        case "forbid-import": o = forbidImport(m); break;
-        case "forbid-token":
-        case "prefer-over": o = scanShape(m); break;
-        case "tsconfig-setting": o = tsconfig(m); break;
-        case "gate-link": o = gate(u); break;
-        case "test-framework": o = framework(m); break;
-      }
-    }
+    const o = outcomeFor(env, u);
     if (o && "abstain" in o) {
       const c = (abstained[u.sourceClass] ??= {});
       c[o.abstain] = (c[o.abstain] ?? 0) + 1;
