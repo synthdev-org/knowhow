@@ -57,7 +57,7 @@ export function parseProse(content: string): ProseDoc {
     if (close > 0) i = close + 1; // front matter (X1)
   }
   for (; i < lines.length; i++) {
-    const line = lines[i]!;
+    const line = lines.at(i) ?? "";
     const no = i + 1;
     if (fence !== null) {
       if (line.trim().startsWith(fence)) fence = null;
@@ -75,7 +75,7 @@ export function parseProse(content: string): ProseDoc {
     const fenceOpen = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
     if (fenceOpen) {
       flush();
-      fence = fenceOpen[1]!.slice(0, 3);
+      fence = (fenceOpen[1] ?? "").slice(0, 3);
       continue;
     }
     if (line.trim() === "") {
@@ -86,9 +86,9 @@ export function parseProse(content: string): ProseDoc {
     const heading = ATX.exec(line);
     if (heading) {
       flush();
-      const level = heading[1]!.length;
-      const text = heading[2]!;
-      while (headings.length > 0 && headings[headings.length - 1]!.level >= level) headings.pop();
+      const level = (heading[1] ?? "").length;
+      const text = heading[2] ?? "";
+      while (headings.length > 0 && (headings.at(-1)?.level ?? 0) >= level) headings.pop();
       headings.push({ level, text });
       firstHeading ??= text;
       leadIn = false;
@@ -108,7 +108,7 @@ export function parseProse(content: string): ProseDoc {
       prevBlank = false;
       continue;
     }
-    const indent = /^\s*/.exec(line)![0].replace(/\t/g, "    ").length;
+    const indent = (/^\s*/.exec(line)?.[0] ?? "").replace(/\t/g, "    ").length;
     if (ITEM.test(line)) {
       flush();
       open = { kind: "item", lines: [{ no, text: trimmed }], headings: headings.slice(), context: null };
@@ -146,7 +146,7 @@ function insideQuote(prefix: string): boolean {
   if (((prefix.match(/"/g) ?? []).length + (prefix.match(/[\u201C\u201D]/g) ?? []).length) % 2 === 1) return true;
   const open = [...prefix.matchAll(/(?:^|[\s(:])'(?=\S)/g)].pop();
   if (open === undefined) return false;
-  return !/'(?=[\s.,;:)!?]|$)/.test(prefix.slice(open.index! + open[0].length));
+  return !/'(?=[\s.,;:)!?]|$)/.test(prefix.slice((open.index ?? 0) + open[0].length));
 }
 
 /** [start, end) offsets of each sentence in `s` (leading/trailing space excluded). Splits at `[.!?]` + closers + whitespace + `[A-Z0-9\`]`. */
@@ -154,21 +154,21 @@ export function splitSentences(s: string): [number, number][] {
   const out: [number, number][] = [];
   let start = 0;
   const push = (a: number, b: number): void => {
-    while (a < b && s[a] === " ") a++;
+    while (a < b && s.charAt(a) === " ") a++;
     while (b > a && s[b - 1] === " ") b--;
     if (b > a) out.push([a, b]);
   };
   for (let i = 0; i < s.length; i++) {
-    const c = s[i]!;
+    const c = s.charAt(i);
     if (c !== "." && c !== "!" && c !== "?") continue;
     let j = i + 1;
-    while (j < s.length && CLOSERS.has(s[j]!)) j++;
+    while (j < s.length && CLOSERS.has(s.charAt(j))) j++;
     let k = j;
     if (j < s.length) {
-      if (s[j] !== " ") continue;
-      while (k < s.length && s[k] === " ") k++;
+      if (s.charAt(j) !== " ") continue;
+      while (k < s.length && s.charAt(k) === " ") k++;
       if (k >= s.length) { push(start, j); start = s.length; break; }
-      if (!/[A-Z0-9`]/.test(s[k]!)) continue;
+      if (!/[A-Z0-9`]/.test(s.charAt(k))) continue;
     }
     if (j - start > MAX_QUOTE_SCAN_CHARS ? hasQuoteChar(s, start, j) : insideQuote(s.slice(start, j))) continue; // never split inside an open quotation: the half-quote would be an invented rule
     if (c === ".") {
@@ -210,7 +210,7 @@ function imperative(text: string): boolean {
   const t = text.replace(/^(?:\*\*|__|\*|_)+/, "").replace(/^please\s+/i, "");
   if (/^(?:make sure|be sure to)\b/i.test(t)) return true;
   const w = /^([A-Za-z]+)(?=[\s*_])/.exec(t);
-  return w !== null && VERBS.has(w[1]!.toLowerCase());
+  return w !== null && VERBS.has((w[1] ?? "").toLowerCase());
 }
 
 /** Classifies one raw sentence (G-M/G-I, then X2/X4-X7, then the length rules). `text` in a rule verdict is the N1 text. */
@@ -223,7 +223,7 @@ export function classifySentence(raw: string): SentenceVerdict {
   const isImp = !m && imperative(probe);
   if (!m && !isImp) return { kind: "none" };
   if (words < 5) return { kind: "none" };
-  const modal: "must" | "should" = m ? MODALS.find(([k]) => k === m[1]!.toLowerCase())![1] : "should";
+  const modal: "must" | "should" = m ? (MODALS.find(([k]) => k === (m[1] ?? "").toLowerCase())?.[1] ?? "should") : "should";
   const modalAt = m ? m.index : 0;
   // X4 first: a historical sentence is reported as such even when it is also a template.
   if (HISTORICAL.test(probe)) return { kind: "excluded", reason: "historical" };
@@ -254,13 +254,13 @@ export function scriptInvoked(segment: string): string | null {
   if (!/^(?:npm|pnpm|yarn|bun)$/.test(t[0] ?? "")) return null;
   const rest: string[] = [];
   for (let i = 1; i < t.length; i++) {
-    const w = t[i]!;
+    const w = t.at(i) ?? "";
     if (/^(?:--filter|-F|-C|--dir|--workspace|-w|--prefix)$/.test(w)) i++;
     else if (!w.startsWith("-")) rest.push(w);
   }
   const name = rest[0] === "run" || rest[0] === "run-script" ? rest[1] : rest[0];
   if (name === "ci" && rest[0] !== "run" && rest[0] !== "run-script") return null; // `npm ci` installs; it is not the script `ci`
-  return name !== undefined && SCRIPT_NAME.test(name) && !NOT_GATE_TARGET.test(name) ? name : null;
+  return name && SCRIPT_NAME.test(name) && !NOT_GATE_TARGET.test(name) ? name : null;
 }
 
 /** The command segments of one shell line (split on `&&`, `;`, `||`, `|`), env assignments and runner prefixes dropped. */
@@ -278,7 +278,7 @@ export function isGateCommand(line: string): boolean {
   for (const seg of commandSegments(line)) {
     if (gateToolsOf(seg) !== null || scriptInvoked(seg) !== null) return true;
     const mj = /^(?:make|just)\s+([\w:.-]+)/.exec(seg);
-    if (mj && !NOT_GATE_TARGET.test(mj[1]!)) return true;
+    if (mj && !NOT_GATE_TARGET.test(mj[1] ?? "")) return true;
   }
   return false;
 }
