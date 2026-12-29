@@ -31,18 +31,23 @@ function load(fs: AgentFs, file: string): Json {
   return parsed;
 }
 
+const getKey = (o: Json, k: string): unknown => Reflect.get(o, k);
+const setKey = (o: Json, k: string, v: unknown): void => void Reflect.set(o, k, v);
+
 /** Walks `path`; with create=true builds missing objects (on a copy). Throws if a segment is not an object. */
 function servers(root: Json, path: string[], create: boolean): { root: Json; map: Json | undefined } {
   const copy: Json = { ...root };
   let node = copy;
   for (const key of path) {
-    const next = node[key];
+    const next = getKey(node, key);
+    let child: Json;
     if (next === undefined) {
       if (!create) return { root: copy, map: undefined };
-      node[key] = {};
-    } else if (!isObj(next)) throw new InvalidSettingsError(`"${path.join(".")}" is not an object`);
-    else node[key] = { ...next };
-    node = node[key] as Json;
+      child = {};
+    } else if (isObj(next)) child = { ...next };
+    else throw new InvalidSettingsError(`"${path.join(".")}" is not an object`);
+    setKey(node, key, child);
+    node = child;
   }
   return { root: copy, map: node };
 }
@@ -52,9 +57,10 @@ function servers(root: Json, path: string[], create: boolean): { root: Json; map
 function dropEmpty(root: Json, path: string[]): Json {
   for (let depth = path.length; depth > 0; depth--) {
     let parent = root;
-    for (const key of path.slice(0, depth - 1)) parent = parent[key] as Json;
-    const key = path[depth - 1] as string;
-    if (isObj(parent[key]) && Object.keys(parent[key] as Json).length === 0) delete parent[key];
+    for (const key of path.slice(0, depth - 1)) parent = getKey(parent, key) as Json;
+    const key = path.at(depth - 1) ?? "";
+    const child = getKey(parent, key);
+    if (isObj(child) && Object.keys(child).length === 0) Reflect.deleteProperty(parent, key);
     else break;
   }
   return root;
@@ -62,29 +68,33 @@ function dropEmpty(root: Json, path: string[]): Json {
 
 export function createJsonMcpTarget(spec: JsonMcpSpec): AgentTarget {
   const { fs, file, path } = spec;
-  const save = (root: Json): void => fs.write(file, `${JSON.stringify(root, null, 2)}\n`);
+  const save = (root: Json): void => {
+    fs.write(file, `${JSON.stringify(root, null, 2)}\n`);
+  };
   return {
     id: spec.id,
     detect: spec.detect,
-    async install(url): Promise<TargetResult> {
+    install(url): Promise<TargetResult> {
       const wanted = spec.entry(url);
       const { root, map } = servers(load(fs, file), path, true);
-      if (JSON.stringify(map?.[SERVER_NAME]) === JSON.stringify(wanted)) return { lines: [`mcp: unchanged (${file})`] };
-      const had = map?.[SERVER_NAME] !== undefined;
-      (map as Json)[SERVER_NAME] = wanted;
+      const current = map ? getKey(map, SERVER_NAME) : undefined;
+      if (JSON.stringify(current) === JSON.stringify(wanted)) return Promise.resolve({ lines: [`mcp: unchanged (${file})`] });
+      if (map) setKey(map, SERVER_NAME, wanted);
       save(root);
-      return { lines: [`mcp: ${had ? "updated" : "added"} in ${file} (key is read from $KNOWHOW_API_KEY when ${spec.id} starts)`] };
+      return Promise.resolve({
+        lines: [`mcp: ${current !== undefined ? "updated" : "added"} in ${file} (key is read from $KNOWHOW_API_KEY when ${spec.id} starts)`],
+      });
     },
-    async uninstall(): Promise<TargetResult> {
+    uninstall(): Promise<TargetResult> {
       const { root, map } = servers(load(fs, file), path, false);
-      if (map?.[SERVER_NAME] === undefined) return { lines: ["mcp: not installed"] };
-      delete map[SERVER_NAME];
+      if (!map || getKey(map, SERVER_NAME) === undefined) return Promise.resolve({ lines: ["mcp: not installed"] });
+      Reflect.deleteProperty(map, SERVER_NAME);
       save(dropEmpty(root, path));
-      return { lines: ["mcp: removed"] };
+      return Promise.resolve({ lines: ["mcp: removed"] });
     },
-    async status(): Promise<TargetResult> {
+    status(): Promise<TargetResult> {
       const { map } = servers(load(fs, file), path, false);
-      return { lines: [`mcp: ${map?.[SERVER_NAME] === undefined ? "missing" : "installed"}`] };
+      return Promise.resolve({ lines: [`mcp: ${map && getKey(map, SERVER_NAME) !== undefined ? "installed" : "missing"}`] });
     },
   };
 }
