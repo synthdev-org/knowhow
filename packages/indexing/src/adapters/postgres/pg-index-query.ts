@@ -1468,88 +1468,98 @@ export class PgIndexQuery implements IndexQuery {
   async getDetail(req: GetDetailRequest): Promise<DocumentDetail | ChunkDetail | PropositionDetail | null> {
     return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
       if (req.ref.type === "document") {
-        const { rows } = await client.query<DocumentDetailRow>(SELECT_DOCUMENT_DETAIL_SQL, [
-          req.ref.id,
-          req.tenantId,
-          sensitivityRank(req.accessLevel),
-          req.viewer,
-          viewerGroupsParam(req.viewer, req.viewerGroups),
-        ]);
-        if (rows.length === 0) {
-          return null;
-        }
-        const row = rows[0]!;
-        return {
-          ref: { type: "document", id: row.id },
-          title: row.title,
-          source: row.source,
-          sourceURL: row.source_url,
-          content: row.content,
-          updatedAt: toIso(row.updated_at),
-          // A `document` ref carries no `fact_context` row of its own
-          // (document-level facts aren't a thing in this schema — see this
-          // file's earlier "document ref carries no factContext" JUDGMENT
-          // CALL), so it can never be a `fact_conflicts` pair member either
-          // — unconditionally null, not a join result.
-          conflictFlag: null,
-          llmEnrichment: row.llm_enrichment === true,
-        };
+        return this.getDocumentDetail(client, req, req.ref.id);
       }
-
       if (req.ref.type === "chunk") {
-        const { rows } = await client.query<ChunkDetailRow>(SELECT_CHUNK_DETAIL_SQL, [req.ref.id, req.tenantId, req.viewer, viewerGroupsParam(req.viewer, req.viewerGroups)]);
-        if (rows.length === 0) {
-          return null;
-        }
-        const row = rows[0]!;
-        const factContext = mapFactContextRow(row);
-
-        if (!this.passesHardFilters(factContext, req, row.is_superseded)) {
-          // A row failing a hard filter is indistinguishable from absent —
-          // the NOT_FOUND conflation is enforced here, at the data owner, so
-          // search/ cannot leak existence even by bug.
-          return null;
-        }
-
-        return {
-          ref: { type: "chunk", id: row.id },
-          documentRef: { type: "document", id: row.document_id },
-          content: row.content,
-          factContext,
-          summary: readSummary(row.metadata),
-          conflictFlag: mapConflictFlagRow(row),
-          llmEnrichment: await loadLlmStamp(client, req.tenantId, { type: "chunk", id: row.id }),
-        };
+        return this.getChunkDetail(client, req, req.ref.id);
       }
-
-      // Layer 2, this stage: real query — propositions have no Layer 1
-      // summary field (they carry no prefix of their own).
-      const { rows } = await client.query<PropositionDetailRow>(SELECT_PROPOSITION_DETAIL_SQL, [
-        req.ref.id,
-        req.tenantId,
-        req.viewer,
-        viewerGroupsParam(req.viewer, req.viewerGroups),
-      ]);
-      if (rows.length === 0) {
-        return null;
-      }
-      const row = rows[0]!;
-      const factContext = mapFactContextRow(row);
-
-      if (!this.passesHardFilters(factContext, req, row.is_superseded)) {
-        return null;
-      }
-
-      return {
-        ref: { type: "proposition", id: row.id },
-        chunkRef: { type: "chunk", id: row.chunk_id },
-        documentRef: { type: "document", id: row.document_id },
-        content: row.content,
-        factContext,
-        conflictFlag: mapConflictFlagRow(row),
-        llmEnrichment: await loadLlmStamp(client, req.tenantId, { type: "proposition", id: row.id }),
-      };
+      return this.getPropositionDetail(client, req, req.ref.id);
     });
+  }
+
+  private async getDocumentDetail(client: PgPoolClient, req: GetDetailRequest, id: string): Promise<DocumentDetail | null> {
+    const { rows } = await client.query<DocumentDetailRow>(SELECT_DOCUMENT_DETAIL_SQL, [
+      id,
+      req.tenantId,
+      sensitivityRank(req.accessLevel),
+      req.viewer,
+      viewerGroupsParam(req.viewer, req.viewerGroups),
+    ]);
+    if (rows.length === 0) {
+      return null;
+    }
+    const row = rows[0]!;
+    return {
+      ref: { type: "document", id: row.id },
+      title: row.title,
+      source: row.source,
+      sourceURL: row.source_url,
+      content: row.content,
+      updatedAt: toIso(row.updated_at),
+      // A `document` ref carries no `fact_context` row of its own
+      // (document-level facts aren't a thing in this schema — see this
+      // file's earlier "document ref carries no factContext" JUDGMENT
+      // CALL), so it can never be a `fact_conflicts` pair member either
+      // — unconditionally null, not a join result.
+      conflictFlag: null,
+      llmEnrichment: row.llm_enrichment === true,
+    };
+  }
+
+  private async getChunkDetail(client: PgPoolClient, req: GetDetailRequest, id: string): Promise<ChunkDetail | null> {
+    const { rows } = await client.query<ChunkDetailRow>(SELECT_CHUNK_DETAIL_SQL, [id, req.tenantId, req.viewer, viewerGroupsParam(req.viewer, req.viewerGroups)]);
+    if (rows.length === 0) {
+      return null;
+    }
+    const row = rows[0]!;
+    const factContext = mapFactContextRow(row);
+
+    if (!this.passesHardFilters(factContext, req, row.is_superseded)) {
+      // A row failing a hard filter is indistinguishable from absent —
+      // the NOT_FOUND conflation is enforced here, at the data owner, so
+      // search/ cannot leak existence even by bug.
+      return null;
+    }
+
+    return {
+      ref: { type: "chunk", id: row.id },
+      documentRef: { type: "document", id: row.document_id },
+      content: row.content,
+      factContext,
+      summary: readSummary(row.metadata),
+      conflictFlag: mapConflictFlagRow(row),
+      llmEnrichment: await loadLlmStamp(client, req.tenantId, { type: "chunk", id: row.id }),
+    };
+  }
+
+  // Layer 2, this stage: real query — propositions have no Layer 1
+  // summary field (they carry no prefix of their own).
+  private async getPropositionDetail(client: PgPoolClient, req: GetDetailRequest, id: string): Promise<PropositionDetail | null> {
+    const { rows } = await client.query<PropositionDetailRow>(SELECT_PROPOSITION_DETAIL_SQL, [
+      id,
+      req.tenantId,
+      req.viewer,
+      viewerGroupsParam(req.viewer, req.viewerGroups),
+    ]);
+    if (rows.length === 0) {
+      return null;
+    }
+    const row = rows[0]!;
+    const factContext = mapFactContextRow(row);
+
+    if (!this.passesHardFilters(factContext, req, row.is_superseded)) {
+      return null;
+    }
+
+    return {
+      ref: { type: "proposition", id: row.id },
+      chunkRef: { type: "chunk", id: row.chunk_id },
+      documentRef: { type: "document", id: row.document_id },
+      content: row.content,
+      factContext,
+      conflictFlag: mapConflictFlagRow(row),
+      llmEnrichment: await loadLlmStamp(client, req.tenantId, { type: "proposition", id: row.id }),
+    };
   }
 
   async getAggregateDetail(req: GetAggregateDetailRequest): Promise<SummaryDetail | null> {
