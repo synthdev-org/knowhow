@@ -1613,7 +1613,7 @@ export class PgIndexQuery implements IndexQuery {
   private passesHardFilters(
     factContext: FactContext,
     req: Pick<GetDetailRequest, "accessLevel" | "asOf" | "includeExpired" | "includeSuperseded">,
-    isSuperseded: boolean = false,
+    isSuperseded = false,
   ): boolean {
     return (
       isSensitivityWithinAccess(factContext.sensitivity, req.accessLevel) &&

@@ -221,7 +221,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
 const infraProbe: FrameworkProbe = ({ file, base, content, add }) => {
   const p = file.path;
   const text = safeInfraContent(p, content);
-  if (/\.tf$/.test(base)) add("iac", "terraform", p);
+  if (base.endsWith(".tf")) add("iac", "terraform", p);
   else if (/^Pulumi\.ya?ml$/.test(base)) add("iac", "pulumi", p);
   else if (base === "Chart.yaml") add("orchestrator", "helm", p);
   else if (/^(docker-compose[^/]*|compose)\.ya?ml$/.test(base)) add("orchestrator", "docker-compose", p);
@@ -232,7 +232,7 @@ const infraProbe: FrameworkProbe = ({ file, base, content, add }) => {
   else if (base === "fly.toml") add("orchestrator", "fly", p);
   if (/(^|\/)roles\/[^/]+\/tasks\/main\.ya?ml$/.test(p) || (/^playbook[^/]*\.ya?ml$/.test(base) && text !== undefined && /^\s*-?\s*hosts:/m.test(text))) add("iac", "ansible", p);
   if (text !== undefined && /\.(ya?ml|json|template)$/.test(base) && base !== "Chart.yaml" && !GITHUB_WORKFLOW.test(p)) {
-    if (/AWS::Serverless/.test(text)) add("serverless", "aws-sam", p);
+    if (text.includes("AWS::Serverless")) add("serverless", "aws-sam", p);
     if (/\bAWS::/.test(text)) add("iac", "cloudformation", p);
     if (/^apiVersion:\s*\S+/m.test(text) && /^kind:\s*\w+/m.test(text)) add("orchestrator", "kubernetes", p);
   }

@@ -146,7 +146,7 @@ export type GuardedResult<T> = { ran: true; value: T } | { ran: false; reason: B
  * The check runs after a slot is won, so a call that waited in the queue is re-checked against fresh spend. */
 export class GuardedRunner {
   private free: number;
-  private readonly waiters: Array<() => void> = [];
+  private readonly waiters: (() => void)[] = [];
   private stopped: BudgetStopReason | null = null;
 
   constructor(size: number) {

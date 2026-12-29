@@ -468,7 +468,7 @@ function parseOneProposition(
   assignOptionalStringField(context, "environment", item["environment"], index);
   assignOptionalStringField(context, "region", item["region"], index);
   assignOptionalComponents(context, item["components"], componentsCounts);
-  assignOptionalSensitivity(context, item["sensitivity"], index);
+  assignOptionalSensitivity(context, item.sensitivity, index);
   assignOptionalStringField(context, "supersedesRef", item["supersedesRef"], index);
 
   return { content, context };

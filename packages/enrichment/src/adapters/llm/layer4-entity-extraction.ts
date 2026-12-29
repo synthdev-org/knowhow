@@ -418,7 +418,7 @@ function parseRelationship(
   }
   const item = raw as Record<string, unknown>;
 
-  const fromEntity = parseEntity(item["fromEntity"], `${path}.fromEntity`);
+  const fromEntity = parseEntity(item.fromEntity, `${path}.fromEntity`);
   const toEntity = parseEntity(item["toEntity"], `${path}.toEntity`);
 
   if (!isNonEmptyString(item["rel"])) {

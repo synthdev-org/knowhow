@@ -10,7 +10,10 @@ const TOOLS_OF: Partial<Record<RuleSourceClass, readonly string[]>> = {
   biome: ["biome"],
   tsconfig: ["tsc"],
 };
-type Link = { path: string; line: number };
+interface Link {
+  path: string;
+  line: number;
+}
 
 export function resolveEnforcement(units: RuleUnit[]): void {
   const toolLinks = new Map<string, Link[]>();

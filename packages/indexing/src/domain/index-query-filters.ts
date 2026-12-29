@@ -72,7 +72,7 @@ export function isSensitivityWithinAccess(sensitivity: Sensitivity, accessLevel:
  * filter — it falls out of only ever narrowing when a real value is present.
  */
 export function passesEntitySensitivity(entity: ResolvedEntity, accessLevel: Sensitivity): boolean {
-  const sourceSensitivity = entity.metadata["sourceSensitivity"];
+  const sourceSensitivity = entity.metadata.sourceSensitivity;
   if (typeof sourceSensitivity !== "string") {
     return true;
   }

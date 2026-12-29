@@ -453,7 +453,11 @@ export function buildBlind(
   sentences: readonly (UniverseClaim & { id: string })[],
   patternLines: readonly { itemId: string; text: string; nonDiscoverable: boolean }[],
 ): { blind: BlindEntry[]; map: Record<string, HarnessMapEntry> } {
-  type Row = { key: string; entry: Omit<BlindEntry, "blindId">; map: HarnessMapEntry };
+  interface Row {
+    key: string;
+    entry: Omit<BlindEntry, "blindId">;
+    map: HarnessMapEntry;
+  }
   const rows: Row[] = [
     ...sentences.map((s): Row => ({ key: s.itemId, entry: { type: "sentence", text: s.text, examples: s.examples, exampleKind: s.exampleKind as BlindEntry["exampleKind"] }, map: { itemId: s.itemId, type: "sentence", module: s.module, nonDiscoverable: s.nonDiscoverable, stratum: s.stratum, numerator: s.numerator, denominator: s.denominator } })),
     ...patternLines.map((p): Row => ({ key: p.itemId, entry: { type: "pattern", text: p.text, examples: [], exampleKind: "none" }, map: { itemId: p.itemId, type: "pattern", module: null, nonDiscoverable: p.nonDiscoverable, stratum: null } })),
