@@ -74,6 +74,7 @@ describe("agent-notes counters", () => {
     ["agent_notes_limit_reached_total{scope=author}", (m) => m.limitReached("author"), { name: "agent_notes_limit_reached_total", value: 1, attrs: { scope: "author" } }],
     ["agent_notes_inbox_backlog_total", (m) => m.inboxBacklog(), { name: "agent_notes_inbox_backlog_total", value: 1 }],
     ["agent_notes_secret_rejected_total", (m) => m.secretRejected(), { name: "agent_notes_secret_rejected_total", value: 1 }],
+    ["agent_notes_capture_accepted_total", (m) => m.captureAccepted(), { name: "agent_notes_capture_accepted_total", value: 1 }],
     ["agent_notes_push_error_total{source=request}", (m) => m.pushError(), { name: "agent_notes_push_error_total", value: 1, attrs: { source: "request" } }],
     ["agent_notes_push_error_total{source=sweep}", (m) => m.pushError("sweep"), { name: "agent_notes_push_error_total", value: 1, attrs: { source: "sweep" } }],
     ["agent_notes_tenant_ttl_fallback_total{reason}", (m) => m.ttlFallback("out_of_range"), { name: "agent_notes_tenant_ttl_fallback_total", value: 1, attrs: { reason: "out_of_range" } }],
@@ -256,6 +257,16 @@ describe("phase 1 visibility metrics", () => {
     bump("agent-notes");
     for (const a of r.adds) for (const k of Object.keys(a.attrs ?? {})) expect(["member", "owner", "ref", "key", "source_id", "tenant_id"]).not.toContain(k);
     expect(r.created.filter((n) => /denied|denial/.test(n))).toEqual([]);
+  });
+
+  it("agent_notes_capture_accepted_total is seeded at 0, takes no labels, and every agent-notes counter label stays out of the forbidden set", () => {
+    const r = recordingMeter();
+    const t = createAgentNotesTelemetry(r.meter);
+    expect(r.adds.filter((x) => x.name === "agent_notes_capture_accepted_total")).toEqual([{ name: "agent_notes_capture_accepted_total", value: 0 }]);
+    t.metrics.captureAccepted();
+    expect(r.adds.filter((x) => x.name === "agent_notes_capture_accepted_total" && x.value > 0)).toEqual([{ name: "agent_notes_capture_accepted_total", value: 1 }]);
+    for (const x of r.adds) for (const k of Object.keys(x.attrs ?? {})) expect(["member", "author", "owner", "ref", "key", "source_id", "tenant_id", "title", "body"]).not.toContain(k);
+    expect(r.created.filter((n) => /proposal|propose|reject.*capture/.test(n))).toEqual([]);
   });
 
   it("indexing_enrichment_blocked_total seeds both sources at 0 and counts by source", () => {

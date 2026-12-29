@@ -29,7 +29,7 @@ const tokens: Record<string, NotesAuthResult> = {
 function metricsSpy() {
   const m = {
     accepted: vi.fn(), forgotten: vi.fn(), rejected: vi.fn(), rateLimited: vi.fn(), limitReached: vi.fn(), inboxBacklog: vi.fn(),
-    shared: vi.fn(), secretRejected: vi.fn(), pushError: vi.fn(), disputesWritten: vi.fn(), anchoredWritten: vi.fn(), tenantSeen: vi.fn(),
+    shared: vi.fn(), secretRejected: vi.fn(), captureAccepted: vi.fn(), pushError: vi.fn(), disputesWritten: vi.fn(), anchoredWritten: vi.fn(), tenantSeen: vi.fn(),
     forgetAll: vi.fn(), expirySweepRun: vi.fn(), expirySweepDuration: vi.fn(), expired: vi.fn(),
     forgetAllRequested: vi.fn(), forgetAllPendingDropped: vi.fn(), ttlApplied: vi.fn(), ttlFallback: vi.fn(), expiryTick: vi.fn(), expiryTickError: vi.fn(), expiryLastTick: vi.fn(), expiryDeferred: vi.fn(), expiryError: vi.fn(),
   };

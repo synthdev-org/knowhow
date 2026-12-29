@@ -152,6 +152,7 @@ with the same key, or `forget` it.
 | Key unknown, revoked or expired | `key unknown, revoked or expired; check the Agent keys page` | 11 |
 | Field too long, bad key or field format, empty body | `validation` with the field name | 3 |
 | Looks like a secret | `possible_secret` with the pattern name | 3 |
+| A `capture/` note while an admin has capture turned off | `capture_disabled` (HTTP 403) | 3 |
 | You or the team reached the note cap | `author_limit_reached` or `note_limit_reached` with `forget_candidates` | 3 |
 | Too many requests or a busy queue | `rate_limited` or `inbox_backlog`, `retry_after_s` | 10 |
 | Service down, disabled or unreachable | `unreachable` / `unavailable` | 10 |
@@ -159,6 +160,11 @@ with the same key, or `forget` it.
 
 ## For admins
 
+- **Capture notes switch.** Members who opt in to capture (`knowhow-axi install ... --capture`) review proposals on their own
+  machine and accept them one by one; an accepted proposal is an ordinary private note whose key starts with `capture/`. On the
+  **Memory costing** page, the switch "Allow capture notes" (on by default) turns that off for your whole organisation: the server
+  then refuses `capture/` keys with `capture_disabled`. Notes already saved stay (delete them with the usual admin delete). If the
+  setting cannot be read, the server refuses too. Members can also turn capture off themselves (`KNOWHOW_CAPTURE=0`, or uninstall).
 - Members see and revoke their own keys on the **Agent keys** page; admins see all keys with
   their expiry dates. Removing a member revokes all of their keys.
 - When you remove a member, their private notes are deleted and the notes they shared with the

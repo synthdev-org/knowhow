@@ -1,6 +1,6 @@
 # Plan: automatic capture of agent memory (Hindsight "retain from hooks")
 
-Status: 2026-12-29. Phases 0-2 built (local queue, redaction, `propose`/`proposals`, opt-in capture hook); Phase 3 see its exit. Owner decisions D1-D9 settled as recommended. Closes shared-memory OQ6 and amends its
+Status: 2026-12-29. Phases 0-3 built (local queue, redaction, `propose`/`proposals`, opt-in capture hook, tenant kill switch, acceptance metric); Phase 4 skipped (D2 = local queue). Owner decisions D1-D9 settled as recommended. Closes shared-memory OQ6 and amends its
 non-goal (`docs/specs/spec-shared-memory.md` lines 49-50 and OQ6). Format follows `docs/plans/plan-agent-memory.md`.
 Binding rules: `docs/rules/architecture.md`, `docs/rules/rule-testing.md`.
 
@@ -183,7 +183,11 @@ remember counter, no content), tenant setting for capture on/off (follow `memory
   (`laws/metric-naming-cardinality.test.ts`).
 - Tests: unit (refusal, closed enum), law (metrics cardinality), integration (setting persisted, tenant A
   does not affect B), admin screen component test.
-- Exit: gates green; tenant guide updated.
+- Built as: the setting is the boolean `captureAllowed` on the existing `memory_costing_settings` row (migration indexing `0030`, no new table, no env flag), reached through the existing accounts memory-costing routes and admin screen; gate in `RememberNote` on key prefix `capture/` (error kind `capture_disabled`, HTTP 403, MCP code); counter `agent_notes_capture_accepted_total` (no labels). Fails closed on a read error. Deviation: the plan's `origin_hint=capture` label on the remember counter became its own unlabeled counter (smaller blast radius for dashboards; D6 intent kept).
+- Exit:
+  - [x] unit: `remember-note.test.ts` (refusal, fail closed, ordinary keys untouched, no store wired, accept count, tenant B unaffected), `memory-costing-ttl.test.ts`, `memory-costing.test.ts` (validator, default), `agent-notes-metrics.test.ts` (seed 0, no labels, no forbidden labels), `notes-metrics.test.ts` (noop complete), admin `MemoryCostingScreen.test.tsx` (switch).
+  - [x] integration: `pg-memory-costing-store.integration.test.ts` (migration 0030 idempotent, default allowed, persisted, tenant A vs B, fail-closed read); e2e `m30-agent-notes.e2e.test.ts` (off refuses `capture/` via the CLI, on accepts, ordinary key unaffected). The `laws/metric-naming-cardinality.test.ts` law ran green on the full laws run (see commit message evidence).
+  - [x] tenant guide updated (`agent-notes.md`, `agent-install.md`).
 
 ### Phase 4 (only if D2 = server queue): `proposed` state (L, own plan, not scheduled)
 Needs a visibility value that no read path returns. Not detailed here on purpose; the laws it must pass

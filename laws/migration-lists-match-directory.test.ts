@@ -19,6 +19,7 @@ const DIRS = {
 const SELECTIVE = new Set([
   "packages/indexing/src/adapters/postgres/pg-index-query.integration.test.ts", // read-path suite: inserts rows by SQL, never through the upsert that writes expires_at
   "packages/indexing/src/adapters/postgres/documents-visibility-migration.integration.test.ts", // tests 0027 itself
+  "packages/indexing/src/adapters/postgres/rls-ddl.test.ts", // RLS drift guard: lists only table-creating migrations (0030 is an ALTER COLUMN)
 ]);
 
 const names = (dir: string) => readdirSync(join(ROOT, dir)).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();

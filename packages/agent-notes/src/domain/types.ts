@@ -5,6 +5,7 @@ export type NoteError =
   | { kind: "validation"; field: string; message: string }
   | { kind: "unknown_field"; field: string }
   | { kind: "too_large"; field: string; message: string }
+  | { kind: "capture_disabled" }
   | { kind: "possible_secret"; field: "key" | "title" | "body"; pattern: string }
   | { kind: "disputed_not_found"; field: "disputes"; ref: string }
   | {

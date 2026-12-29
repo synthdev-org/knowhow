@@ -125,7 +125,7 @@ Its message asks the agent to run `knowhow-axi propose` for at most 3 learnings.
   `knowhow-axi install claude-code --capture` (or `codex --capture`) hook creates proposals: at the end of a session of 3 or more prompts it
   asks the agent, once, to queue up to 3 learnings with `knowhow-axi propose`. The hook never reads the transcript or the agent's reply
   text; the agent writes the candidates itself. At session start, when proposals wait, one line gives the count (never their text).
-  Turn it off with `KNOWHOW_CAPTURE=0` or `knowhow-axi uninstall`.
+  Turn it off with `KNOWHOW_CAPTURE=0` or `knowhow-axi uninstall`. An admin can also turn capture off for the whole organisation (Memory costing page, "Allow capture notes"); the server then refuses accepted proposals.
 - Kept on your machine: a counters-only state file in a per-user temp directory (no text).
 - Every hook gives up after 3 seconds and exits 0 with no error output.
 - Private or org-only notes do not exist yet: anything you save with `remember` is visible to the

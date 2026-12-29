@@ -14,6 +14,7 @@ export type RejectedReason =
   | "unsupported_media_type"
   | "invalid_json"
   | "possible_secret"
+  | "capture_disabled"
   | "disputed_not_found"
   | "unauthenticated"
   | "tenant_unusable"
@@ -59,6 +60,8 @@ export interface NotesMetrics {
   limitReached(scope: "tenant" | "author"): void;
   inboxBacklog(): void;
   secretRejected(): void;
+  /** One count per accepted note whose key starts with `capture/` (D6: accepts only; proposals and rejects are never reported). No labels. */
+  captureAccepted(): void;
   /** `source` separates a failing user request from a failing expiry sweep (default `request`). */
   // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   pushError(source?: "request" | "sweep"): void;
@@ -105,6 +108,7 @@ export const noopNotesMetrics: NotesMetrics = {
   limitReached: () => undefined,
   inboxBacklog: () => undefined,
   secretRejected: () => undefined,
+  captureAccepted: () => undefined,
   pushError: () => undefined,
   disputesWritten: () => undefined,
   anchoredWritten: () => undefined,

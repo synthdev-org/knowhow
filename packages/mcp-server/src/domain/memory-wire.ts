@@ -27,6 +27,7 @@ export type MemoryFailure =
   | { kind: "validation" | "too_large"; field: string; message: string }
   | { kind: "unknown_field"; field: string }
   | { kind: "possible_secret"; field: string; pattern: string }
+  | { kind: "capture_disabled" }
   | { kind: "disputed_not_found"; field: string; ref: string }
   | { kind: "limit_reached"; code: string; forgetCandidates: string[] }
   | { kind: "inbox_backlog"; retryAfterS: number }
@@ -106,6 +107,8 @@ export function memoryFailureToToolError(failure: MemoryFailure): McpToolError {
       return notesFailure("INVALID_ARGUMENT", failure.code, "memory limit reached; forget one of forget_candidates, then retry", { forget_candidates: failure.forgetCandidates });
     case "possible_secret":
       return notesFailure("INVALID_ARGUMENT", "possible_secret", `${failure.field} looks like a secret (${failure.pattern}); remove it and retry`, { field: failure.field, pattern: failure.pattern });
+    case "capture_disabled":
+      return notesFailure("INVALID_ARGUMENT", "capture_disabled", "capture notes (key prefix capture/) are turned off for this organisation by an admin", {});
     case "disputed_not_found":
       return notesFailure("INVALID_ARGUMENT", "disputed_not_found", "a disputed ref does not exist", { field: failure.field });
     case "unknown_field":

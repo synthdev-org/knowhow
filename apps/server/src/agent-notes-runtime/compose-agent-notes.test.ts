@@ -153,7 +153,7 @@ describe("flag on: real use cases and adapters over fake ports", () => {
 
   it("composeAgentNotesUseCases passes the tenant settings through to remember (tenant ttl stamps expiresAt)", async () => {
     const { d, ingested } = deps();
-    const useCases = composeAgentNotesUseCases({ ...d, tenantSettings: { defaultTtlDays: async () => 3 } });
+    const useCases = composeAgentNotesUseCases({ ...d, tenantSettings: { defaultTtlDays: async () => 3, captureAllowed: async () => true } });
     const r = await useCases.remember.execute({ tenantId: TENANT, authorUuid: ME, authorDisplayName: "Ada", key: "k", payload: { title: "t", body: "b" } });
     expect(r.ok && r.value.expiresAt).toBeTruthy();
     expect(ingested).toHaveLength(1);

@@ -10,4 +10,12 @@ export class MemoryCostingTtl implements TenantNoteSettings {
   async defaultTtlDays(tenantId: string): Promise<number | undefined> {
     return (await this.resolver.resolve(tenantId)).defaultTtlDays ?? undefined;
   }
+
+  async captureAllowed(tenantId: string): Promise<boolean> {
+    try {
+      return (await this.resolver.resolve(tenantId)).captureAllowed;
+    } catch {
+      return false;
+    }
+  }
 }

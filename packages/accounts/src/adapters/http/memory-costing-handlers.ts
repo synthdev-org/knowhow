@@ -56,6 +56,7 @@ export interface MemoryCostingRouteContext {
 
 const toDto = (v: MemoryCostingView): MemoryCostingDto => ({
   observationsEnabled: v.observationsEnabled,
+  captureAllowed: v.captureAllowed,
   spendLimitMicroUsd: v.spendLimitMicroUsd,
   period: v.period,
   perRunTokenCap: v.perRunTokenCap,
