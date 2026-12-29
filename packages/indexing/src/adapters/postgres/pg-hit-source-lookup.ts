@@ -14,11 +14,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // $1 tenant, $2 chunk ids, $3 proposition ids, $4 viewer (a ref the viewer cannot read is simply absent).
 export const SELECT_HIT_SOURCES_SQL = `
-  SELECT 'chunk'::text AS ref_type, c.id::text AS ref_id, d.source FROM chunks c
+  SELECT 'chunk'::text AS ref_type, c.id::text AS ref_id, d.source, d.visibility FROM chunks c
     JOIN documents d ON d.id = c.document_id AND d.tenant_id = $1
     WHERE c.tenant_id = $1 AND c.id = ANY($2::uuid[]) AND ${viewerFilterSql("d", "$4")}
   UNION ALL
-  SELECT 'proposition', p.id::text, d.source FROM propositions p
+  SELECT 'proposition', p.id::text, d.source, d.visibility FROM propositions p
     JOIN documents d ON d.id = p.document_id AND d.tenant_id = $1
     WHERE p.tenant_id = $1 AND p.id = ANY($3::uuid[]) AND ${viewerFilterSql("d", "$4")}
 `;
@@ -36,7 +36,7 @@ export class PgHitSourceLookup implements HitSourceLookup {
     const propositionIds = refs.filter((ref) => ref.type === "proposition").map((ref) => ref.id);
     if (chunkIds.length + propositionIds.length === 0) return [];
     const rows = await withTenantScopedConnection(this.pools, this.tenantResolver, request.tenantId, async (client) => {
-      const result = await client.query<{ ref_type: "chunk" | "proposition"; ref_id: string; source: string }>(SELECT_HIT_SOURCES_SQL, [
+      const result = await client.query<{ ref_type: "chunk" | "proposition"; ref_id: string; source: string; visibility: "private" | "org" }>(SELECT_HIT_SOURCES_SQL, [
         request.tenantId,
         chunkIds,
         propositionIds,
@@ -44,6 +44,6 @@ export class PgHitSourceLookup implements HitSourceLookup {
       ]);
       return result.rows;
     });
-    return rows.map((row) => ({ ref: { type: row.ref_type, id: row.ref_id }, source: row.source }));
+    return rows.map((row) => ({ ref: { type: row.ref_type, id: row.ref_id }, source: row.source, visibility: row.visibility }));
   }
 }

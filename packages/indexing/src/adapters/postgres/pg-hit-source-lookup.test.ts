@@ -39,3 +39,19 @@ describe("PgHitSourceLookup viewer predicate", () => {
     expect(seen.find((p) => p.length > 1)![3]).toBe("user:a");
   });
 });
+
+describe("PgHitSourceLookup visibility (plan-memory-reflect.md D7)", () => {
+  it("selects the parent document's visibility on both statements and maps it onto each row", async () => {
+    expect(SELECT_HIT_SOURCES_SQL.match(/d\.visibility(?!\s*=)/g)).toHaveLength(2);
+    const pools = {
+      default: {
+        connect: async () => ({
+          query: async () => ({ rows: [{ ref_type: "chunk", ref_id: UUID, source: "agent-notes", visibility: "private" }] }),
+          release: () => {},
+        }),
+      },
+    } as unknown as TenantPoolMap;
+    const rows = await new PgHitSourceLookup(pools, tenantResolver).lookup({ viewer: "user:a", tenantId: TENANT, refs: [{ type: "chunk", id: UUID }] });
+    expect(rows).toEqual([{ ref: { type: "chunk", id: UUID }, source: "agent-notes", visibility: "private" }]);
+  });
+});

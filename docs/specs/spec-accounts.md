@@ -1233,3 +1233,9 @@ secret field `token`); no audit line holds a value. Probe failures return a gene
 ## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
 
 Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. New tables `accounts."group"` and `accounts.group_member` (migration `0012_*`, tenant RLS, `source` `local|directory`), use cases `CreateGroup`, `RenameGroup`, `DeleteGroup`, `AddGroupMember`, `RemoveGroupMember`, `ListGroups`, `ListMemberGroupIds`; CASL subject `Group` (`read` both roles, member list filtered to own groups; `manage` admin only); routes `/api/accounts/groups*` and `/api/accounts/groups/mine`; `RemoveMember` deletes the member's group memberships in the same use case (their group notes stay); at most 50 groups per member (200 hard max), refused at write time; Admin SPA Groups screen. Query-time authorization stays out of this spec's scope except that `accounts/` exposes the read `ListMemberGroupIds` to the composition-root bridge.
+
+## Planned 2026-12-29 (`plan-memory-reflect.md` Phase 2, not built)
+
+`memory_costing_settings` gains `reflectEnabled` (default off, the per-tenant consent for sending notes to the model for `knowhow_reflect`),
+a reflect spend limit and a per-member rate; the memory-costing use cases, routes and admin screen carry them and read reflect spend
+(call site `memory_reflect`) separately from observations. Enabling needs a spend limit or token cap (the P4-D1 rule). CASL `MemoryCosting` unchanged.

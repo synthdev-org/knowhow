@@ -108,6 +108,8 @@ const CALL_SITE_CONSUMERS: Record<Exclude<CallSite, (typeof RESERVED_CALL_SITES)
   search_answer_synthesis: "AnswerSynthesizer.synthesizeAnswer",
   observations_grouping: "BeliefModel.group",
   observations_belief: "BeliefModel.write",
+  // Same port method as search_answer_synthesis, called with purpose "reflect": a distinct ledger bucket, and memory sources are eligible only under the per-call tenant consent (plan-memory-reflect.md D3/D5).
+  memory_reflect: "AnswerSynthesizer.synthesizeAnswer",
 };
 
 const OBSERVATIONS_BRIDGE = "apps/server/src/agent-notes-runtime/compose-observations.ts";

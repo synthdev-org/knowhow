@@ -783,3 +783,13 @@ byte-identical to an absent one. The `memory_write` member credential on `/mcp` 
 ## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
 
 Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. `knowhow_remember` and `knowhow_share` gain a `group` argument (id or exact name, resolved for the caller's own groups; `NOT_FOUND` otherwise, no existence oracle), and `visibility` gains `group`. Every group-shaped wire key on a read (`groups`, `group_id`, `groupIds`, and `group` as a filter) is rejected like a wire `viewer` and counted as `wire_viewer_rejected`. Results carry `visibility: group` (never the group name). Tool-description text is amended in plan phase G4. Not built.
+
+## Planned 2026-12-29 (`spec-shared-memory.md` "Reflect decisions", `plan-memory-reflect.md` Phase 3; not built)
+
+A fifth memory tool, `knowhow_reflect` (read-only): input `query` (1-1000 chars), `scope?: "memory" | "all"` (default `memory`),
+`response_format?`; no `viewer`, `owner`, `tenant`, `limit` or `model` argument (a wire `viewer`/`owner`/`visibility` is rejected as for the other
+memory tools). Registered with the memory tools; it needs a member credential and read capability only, not `memory_write`. Output:
+`{status: "answered"|"abstained"|"no_results", answer?, reason?, citations[], contains_private, suggested_next[]}`, no pagination. Abstain reasons:
+`insufficient_sources`, `restricted_sources`, `synthesis_unavailable`, `reflect_disabled`, plus `budget_exhausted` and `rate_limited` in Phase 2/3.
+The tool description must state that it spends tokens, may be refused for budget, and that an answer derived from private notes must not be shared.
+There is no env kill switch: the tenant's `reflectEnabled` is the gate.
