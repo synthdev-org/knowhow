@@ -168,6 +168,26 @@ export class LmStudioChatModel implements RawChatModel {
    * gate was added. Never called directly; only ever reached holding the
    * gate acquired by `generateRaw` above. */
   private async generateRawExclusive(prompt: string, opts?: { maxTokens?: number }): Promise<RawCompletion> {
+    const response = await this.postCompletion(prompt, opts);
+
+    if (!response.ok) {
+      throw new Error(`lm-studio request failed: ${response.status} ${response.statusText}`);
+    }
+
+    const body: unknown = await response.json();
+    if (!isChatCompletionResponse(body)) {
+      throw new Error(
+        `lm-studio request failed: response body was not a chat-completion shape — ` +
+          `check LLM_BASE_URL includes the /v1 path (got: ${JSON.stringify(body).slice(0, 200)})`,
+      );
+    }
+    const text = body.choices[0]?.message.content ?? "";
+
+    return { text, usage: toTokenUsage(body.usage) };
+  }
+
+  /** POSTs the prompt, translating our own timeout abort into the typed error. */
+  private async postCompletion(prompt: string, opts?: { maxTokens?: number }): Promise<Response> {
     const timeoutMs = this.config.timeoutMs ?? DEFAULT_LM_STUDIO_TIMEOUT_MS;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -197,29 +217,16 @@ export class LmStudioChatModel implements RawChatModel {
     } finally {
       clearTimeout(timer);
     }
-
-    if (!response.ok) {
-      throw new Error(`lm-studio request failed: ${response.status} ${response.statusText}`);
-    }
-
-    const body: unknown = await response.json();
-    if (!isChatCompletionResponse(body)) {
-      throw new Error(
-        `lm-studio request failed: response body was not a chat-completion shape — ` +
-          `check LLM_BASE_URL includes the /v1 path (got: ${JSON.stringify(body).slice(0, 200)})`,
-      );
-    }
-    const text = body.choices[0]?.message.content ?? "";
-
-    return {
-      text,
-      usage: {
-        // Omitted/missing fields default to zero, never null — TokenUsage's
-        // canonical shape (llm-usage/domain) never carries a null count.
-        inputTokens: body.usage?.prompt_tokens ?? 0,
-        outputTokens: body.usage?.completion_tokens ?? 0,
-        cachedInputTokens: body.usage?.prompt_tokens_details?.cached_tokens,
-      },
-    };
+    return response;
   }
+}
+
+function toTokenUsage(usage: OpenAiChatCompletionResponse["usage"]): RawCompletion["usage"] {
+  // Omitted/missing fields default to zero, never null — TokenUsage's
+  // canonical shape (llm-usage/domain) never carries a null count.
+  return {
+    inputTokens: usage?.prompt_tokens ?? 0,
+    outputTokens: usage?.completion_tokens ?? 0,
+    cachedInputTokens: usage?.prompt_tokens_details?.cached_tokens,
+  };
 }
