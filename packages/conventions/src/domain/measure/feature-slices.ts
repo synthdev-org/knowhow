@@ -73,46 +73,64 @@ function resolveRelative(from: string, spec: string, known: ReadonlySet<string>)
   return null;
 }
 
-function measure(ctx: MeasureContext): MeasuredItem[] {
-  const features = featuresOf(ctx);
-  if (features.size < MIN_FEATURES) return [];
-  const all = [...features.values()].sort((a, b) => byString(a.dir, b.dir));
-  const out: MeasuredItem[] = [];
-
+function layerItem(all: Feature[]): MeasuredItem {
   const withLayers = all.filter((f) => {
     const dirs = new Set(f.files.map((p) => p.slice(f.dir.length + 1).split("/")).filter((s) => s.length > 1).map((s) => s[0]).filter((d) => LAYER_DIRS.has(d)));
     const roles = new Set(f.files.flatMap((p) => ROLE_FILE.exec(p.slice(p.lastIndexOf("/") + 1))?.[1] ?? []));
     return dirs.size >= 2 || roles.size >= 2;
   });
-  out.push(item("slice:features-with-own-layers", "feature directories with their own layer subdirectories or role-suffixed files", withLayers.length, all.length, all.filter((f) => !withLayers.includes(f)).map((f) => f.dir)));
+  return item("slice:features-with-own-layers", "feature directories with their own layer subdirectories or role-suffixed files", withLayers.length, all.length, all.filter((f) => !withLayers.includes(f)).map((f) => f.dir));
+}
 
+function testsItem(ctx: MeasureContext, all: Feature[]): MeasuredItem {
   const withTests = all.filter((f) => ctx.view.tests.some((t) => JS_TS.test(t.path) && t.path.startsWith(`${f.dir}/`)));
-  out.push(item("slice:features-with-own-tests", "feature directories with a test file", withTests.length, all.length, all.filter((f) => !withTests.includes(f)).map((f) => f.dir)));
+  return item("slice:features-with-own-tests", "feature directories with a test file", withTests.length, all.length, all.filter((f) => !withTests.includes(f)).map((f) => f.dir));
+}
 
-  // Import edges between sibling features: distinct (file, file) pairs, parsed files only, relative specifiers only.
-  const known = new Set(all.flatMap((f) => f.files));
-  const edges: { fromPath: string; toPath: string; from: Feature; to: Feature }[] = [];
+interface Edge { fromPath: string; toPath: string; from: Feature; to: Feature }
+
+function isSibling(from: Feature, to: Feature | undefined): to is Feature {
+  return to !== undefined && to !== from && parent(from.dir) === parent(to.dir);
+}
+
+/** Import edges between sibling features: distinct (file, file) pairs, parsed files only, relative specifiers only. */
+function siblingEdges(ctx: MeasureContext, features: ReadonlyMap<string, Feature>, known: ReadonlySet<string>): Edge[] {
+  const edges: Edge[] = [];
   for (const f of ctx.view.parsedSources) {
     const from = featureOfPath(f.path, features);
     if (!from || !known.has(f.path)) continue;
     const seen = new Set<string>();
     for (const spec of ctx.view.specifiersOf(f)) {
       const target = resolveRelative(f.path, spec, known);
-      const to = target === null ? undefined : featureOfPath(target, features);
-      if (target === null || !to || to === from || parent(from.dir) !== parent(to.dir) || seen.has(target)) continue;
+      if (target === null || seen.has(target)) continue;
+      const to = featureOfPath(target, features);
+      if (!isSibling(from, to)) continue;
       seen.add(target);
       edges.push({ fromPath: f.path, toPath: target, from, to });
     }
   }
-  if (edges.length > 0) {
-    const viaIndex = edges.filter((e) => parent(e.toPath) === e.to.dir && /^index\.[^.]+$/.test(e.toPath.slice(e.toPath.lastIndexOf("/") + 1)));
-    out.push(item("slice:cross-feature-imports-via-feature-index", "imports between sibling features that target the other feature's index file", viaIndex.length, edges.length, edges.filter((e) => !viaIndex.includes(e)).map((e) => `${e.fromPath} -> ${e.toPath}`)));
-    const layering = computeLayering(edges.map((e) => ({ fromPath: e.fromPath, toPath: e.toPath, from: e.from.dir, to: e.to.dir })));
-    if (layering.pairs.length >= 3) {
-      const oneWay = layering.pairs.filter((p) => p.relation === "one-way");
-      out.push(item("slice:feature-pairs-with-one-way-imports", "sibling feature pairs that import in one direction only", oneWay.length, layering.pairs.length, layering.pairs.filter((p) => p.relation !== "one-way").map((p) => `${p.a} <-> ${p.b}`)));
-    }
+  return edges;
+}
+
+function edgeItems(edges: Edge[]): MeasuredItem[] {
+  const out: MeasuredItem[] = [];
+  const viaIndex = edges.filter((e) => parent(e.toPath) === e.to.dir && /^index\.[^.]+$/.test(e.toPath.slice(e.toPath.lastIndexOf("/") + 1)));
+  out.push(item("slice:cross-feature-imports-via-feature-index", "imports between sibling features that target the other feature's index file", viaIndex.length, edges.length, edges.filter((e) => !viaIndex.includes(e)).map((e) => `${e.fromPath} -> ${e.toPath}`)));
+  const layering = computeLayering(edges.map((e) => ({ fromPath: e.fromPath, toPath: e.toPath, from: e.from.dir, to: e.to.dir })));
+  if (layering.pairs.length >= 3) {
+    const oneWay = layering.pairs.filter((p) => p.relation === "one-way");
+    out.push(item("slice:feature-pairs-with-one-way-imports", "sibling feature pairs that import in one direction only", oneWay.length, layering.pairs.length, layering.pairs.filter((p) => p.relation !== "one-way").map((p) => `${p.a} <-> ${p.b}`)));
   }
+  return out;
+}
+
+function measure(ctx: MeasureContext): MeasuredItem[] {
+  const features = featuresOf(ctx);
+  if (features.size < MIN_FEATURES) return [];
+  const all = [...features.values()].sort((a, b) => byString(a.dir, b.dir));
+  const out = [layerItem(all), testsItem(ctx, all)];
+  const edges = siblingEdges(ctx, features, new Set(all.flatMap((f) => f.files)));
+  if (edges.length > 0) out.push(...edgeItems(edges));
   return out.sort((a, b) => byString(a.id, b.id));
 }
 
