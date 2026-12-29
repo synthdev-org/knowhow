@@ -12,11 +12,7 @@ export type Screened =
   | { kind: "keep"; title: string; body: string; warning?: string };
 
 const isKeyword = (k: string): boolean => k.startsWith("keyword-");
-// The shared `keyword-json` shape misses the quoted-key form `"secret":"value"` (the quote sits between key and colon); covered here.
-const JSON_QUOTED_KEY = /["'](?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|auth)["']\s{0,3}:\s{0,3}["'][^\s"']{4,}["']?/gi;
-const KEYWORD_SHAPES = [...SECRET_SHAPES.filter((s) => isKeyword(s.kind)).map((s) => new RegExp(s.re.source, `${s.re.flags}g`)), JSON_QUOTED_KEY];
-// Mirrors agent-notes/domain/secret-tripwire.ts (a CLI package cannot import a server module): the member's own notes key.
-const AGENT_KEY = /\bknk_[A-Za-z0-9_-]{8,}/;
+const KEYWORD_SHAPES = [...SECRET_SHAPES.filter((s) => isKeyword(s.kind)).map((s) => new RegExp(s.re.source, `${s.re.flags}g`))];
 const B64_RUN = /[A-Za-z0-9+/_-]{24,2000}={0,2}/g;
 
 /** Every view of the text a secret could hide in: as-is, lines re-joined (split keys), and decoded base64 runs. */
@@ -42,7 +38,6 @@ export function screenCandidate(title: string, body: string): Screened {
   const kinds = new Set<string>();
   for (const v of [...views(t), ...views(b), ...views(`${t}\n${b}`)]) {
     for (const k of detectSecretKinds(v)) kinds.add(k);
-    if (AGENT_KEY.test(v)) kinds.add("agent-note-key");
   }
   if ([...kinds].some((k) => !isKeyword(k))) return { kind: "drop", reason: "secret", detail: [...kinds].filter((k) => !isKeyword(k)) };
 
