@@ -137,23 +137,13 @@ export interface ResponseFormatOptions {
 }
 
 /**
- * Records a TOON encoding failure onto whatever span is already active for
- * this request (see the `@opentelemetry/api` import comment above). A
- * deliberate no-op when no span is active — this repo has no logging library
- * anywhere (Phase 3 Step 3's own header comment), so when OTel tracing isn't
- * configured there is genuinely no secondary diagnostic sink to fall back
- * to; this must not itself throw trying to find one.
- *
- * Pattern mirrors `packages/llm-provider/src/chat-model/instrumented.ts`'s
- * `safeEmit` (lines ~218-244) — an `error.type` attribute +
- * `setStatus({ code: SpanStatusCode.ERROR, ... })` on failure — plus this
- * function additionally calls `recordException`, which `safeEmit` does not.
- * The other difference is that `instrumented.ts` STARTS its own span (it
- * owns the whole call), while this records onto the ALREADY-ACTIVE span for
- * the current `/mcp` request (this file does not own request-level span
- * creation).
+ * Records a TOON encoding failure onto the span already active for this
+ * request. A no-op when no span is active (OTel tracing not configured).
+ * Mirrors `instrumented.ts`'s `safeEmit` plus `recordException`.
  */
-function recordEncodingFailureOnSpan(cause: unknown, context: { tenantId?: string; ref?: string }): void {
+type EncodingFailureContext = { tenantId?: string; ref?: string };
+
+function recordEncodingFailureOnSpan(cause: unknown, context: EncodingFailureContext): void {
   const span = trace.getActiveSpan();
   if (span === undefined) {
     return;
@@ -170,23 +160,9 @@ function recordEncodingFailureOnSpan(cause: unknown, context: { tenantId?: strin
 }
 
 /**
- * Resolves `content[0].text` for `successResult` below — JSON (today's
- * unconditional behavior, byte-identical whenever `format` is omitted or
- * `"json"`) or TOON (Phase 3). Split out of `successResult` so the
- * branching/kill-switch/error-conversion logic is independently readable
- * from the license-warning/`structuredContent` wrapping it sits inside.
- *
- * THROWS an `McpToolError` (via `encodingFailed`) on every TOON failure mode
- * — the kill switch off, `encodeToon` throwing `ToonInputTooLargeError`, or
- * `encodeToon` throwing anything else (including a raw `@toon-format/toon`
- * `encode()` error) — rather than returning an error value, so that throw
- * propagates out of `successResult`'s call inside `toToolResult`'s `.then()`
- * and is picked up by `toToolResult`'s EXISTING `.catch()` clause below
- * unmodified (it already special-cases `McpToolError`). This is what the
- * plan means by "any throw from `encodeToon` must be caught here and
- * converted via `encodingFailed` before it can escape" — "here" being this
- * function, reusing the pre-existing catch site rather than adding a second
- * one.
+ * Resolves `content[0].text` for `successResult`: JSON by default, TOON on
+ * request. THROWS an `McpToolError` (via `encodingFailed`) on every TOON
+ * failure mode; `toToolResult`'s existing `.catch()` handles it.
  */
 // docs/plans/plan-axi-mcp-adaptation.md Phase 3 Step 4 — the server-side
 // kill switch: if `TOON_ENCODING_ENABLED` is false, a `response_format:
@@ -679,7 +655,7 @@ function registerMemoryTools(server: McpServer, deps: McpServerDeps, identity: R
   );
 }
 
-export function registerTools(server: McpServer, deps: McpServerDeps, identity: ResolvedIdentityForQuery): void {
+function registerSearchTool(server: McpServer, deps: McpServerDeps, identity: ResolvedIdentityForQuery): void {
   server.registerTool(
     "knowhow_search",
     {
@@ -713,7 +689,9 @@ export function registerTools(server: McpServer, deps: McpServerDeps, identity: 
         resolveResponseFormat(args.response_format, deps, identity, undefined),
       ),
   );
+}
 
+function registerFetchTool(server: McpServer, deps: McpServerDeps, identity: ResolvedIdentityForQuery): void {
   server.registerTool(
     "knowhow_fetch",
     {
@@ -733,7 +711,9 @@ export function registerTools(server: McpServer, deps: McpServerDeps, identity: 
         resolveResponseFormat(args.response_format, deps, identity, args.ref),
       ),
   );
+}
 
+function registerRelatedTool(server: McpServer, deps: McpServerDeps, identity: ResolvedIdentityForQuery): void {
   server.registerTool(
     "knowhow_related",
     {
@@ -765,10 +745,19 @@ export function registerTools(server: McpServer, deps: McpServerDeps, identity: 
         resolveResponseFormat(args.response_format, deps, identity, args.entity_ref),
       ),
   );
+}
+
+export function registerTools(server: McpServer, deps: McpServerDeps, identity: ResolvedIdentityForQuery): void {
+  registerSearchTool(server, deps, identity);
+  registerFetchTool(server, deps, identity);
+  registerRelatedTool(server, deps, identity);
 
   if (deps.memoryWrite !== undefined) registerMemoryTools(server, deps, identity);
   if (deps.reflect !== undefined) registerReflectTool(server, deps, identity);
+  registerResources(server, deps, identity);
+}
 
+function registerResources(server: McpServer, deps: McpServerDeps, identity: ResolvedIdentityForQuery): void {
   server.registerResource(
     "graph",
     new ResourceTemplate("knowhow://graph/{ref}", { list: undefined }),
@@ -783,13 +772,7 @@ export function registerTools(server: McpServer, deps: McpServerDeps, identity: 
         });
         return { contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(output) }] };
       } catch (cause) {
-        // Mirrors `toToolResult`'s catch clause below: a thrown
-        // `McpToolError` is this module's own structured business-error
-        // signal and must not reach the client as an opaque
-        // `ErrorCode.InternalError` — anything else (e.g.
-        // `SearchUnavailable`/`IndexQueryUnavailable`) is genuine backend
-        // unavailability and is deliberately rethrown, left to the SDK's own
-        // default handler-exception behavior.
+        // Mirrors `toToolResult`: McpToolError is a structured business error; anything else is rethrown.
         if (cause instanceof McpToolError) {
           throw new McpError(ErrorCode.InvalidParams, cause.message, { error_code: cause.code, ...cause.details });
         }
