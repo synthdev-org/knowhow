@@ -46,19 +46,21 @@ function applyValueFlag(scan: Scan, flag: string, v: string): string | undefined
   return undefined;
 }
 
-const BOOLEAN_FLAGS = new Map<string, "dryRun" | "includeExperimental" | "all">([
-  ["--dry-run", "dryRun"],
-  ["--include-experimental", "includeExperimental"],
-  ["--all", "all"],
-]);
+/** Applies a boolean flag to the scan; false when `arg` is not one. */
+function applyBooleanFlag(scan: Scan, arg: string): boolean {
+  if (arg === "--dry-run") scan.dryRun = true;
+  else if (arg === "--include-experimental") scan.includeExperimental = true;
+  else if (arg === "--all") scan.all = true;
+  else return false;
+  return true;
+}
 
 function scanArgs(argv: readonly string[]): Scan | { error: string } {
   const scan: Scan = { tenantIds: [], excludePathRegexes: [], all: false, dryRun: false, includeExperimental: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? "";
-    const boolKey = BOOLEAN_FLAGS.get(arg);
-    if (boolKey !== undefined) scan[boolKey] = true;
-    else if (VALUE_FLAGS.has(arg)) {
+    if (applyBooleanFlag(scan, arg)) continue;
+    if (VALUE_FLAGS.has(arg)) {
       const v = argv[++i];
       if (v === undefined || v.startsWith("--")) return { error: `${arg} needs a value` };
       const error = applyValueFlag(scan, arg, v);

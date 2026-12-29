@@ -37,7 +37,7 @@ import { enabledUnlessLiterallyFalse } from "./parse-boolean.js";
 // doesn't govern this either, since neither file is a packages/* module.
 // Only the TYPE crosses; no value/credential/adapter import.
 import type { LlmProviderSelector } from "./llm-provider.config.js";
-import { parseOptionalNumber, parseOptionalPositiveInteger } from "./parse-number.js";
+import { parseEnvNumber, parseOptionalPositiveInteger } from "./parse-number.js";
 
 const ALL_DOCUMENT_FORMATS: DocumentFormat[] = ["markdown", "plaintext", "html", "code", "thread"];
 
@@ -228,7 +228,7 @@ function parseTenantIds(raw: string | undefined): string[] {
     .filter((id) => id.length > 0);
 }
 
-const num = (name: string): number | undefined => parseOptionalNumber(name, process.env[name]);
+const num = parseEnvNumber;
 
 // Every numeric knob goes through `parseOptionalNumber` (fail-fast: unset/blank
 // falls through to the default, a non-numeric value throws a named config error

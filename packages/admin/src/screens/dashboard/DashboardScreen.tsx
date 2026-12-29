@@ -194,12 +194,13 @@ function summarizeAttention(pullCount: number, webhookCount: number): string {
 function deriveSummary(pull: FamilyState<ConnectorHealthSummaryDto[]>, webhook: FamilyState<WebhookContainerHealthSummaryDto[]>) {
   const initialLoading = !pull.settled || !webhook.settled;
   const idle = !initialLoading && !pull.loading && !webhook.loading;
-  const attentionPull = (pull.data ?? []).flatMap((row) => {
+  const pullRows = pull.data ?? [];
+  const attentionPull = pullRows.flatMap((row) => {
     const kind = connectorAttentionKind(row);
     return kind ? [{ row, kind }] : [];
   });
   const attentionWebhook = (webhook.data ?? []).filter(webhookNeedsAttention);
-  const pullCount = (pull.data ?? []).filter(connectorNeedsAttention).length;
+  const pullCount = pullRows.filter(connectorNeedsAttention).length;
   return {
     initialLoading,
     bothFailed: idle && pull.error !== null && webhook.error !== null,

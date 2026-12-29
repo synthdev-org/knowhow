@@ -61,3 +61,8 @@ export function parseOptionalPositiveInteger(name: string, raw: string | undefin
   }
   return value;
 }
+
+/** `parseOptionalNumber` over the named process env var. */
+export function parseEnvNumber(name: string): number | undefined {
+  return parseOptionalNumber(name, new Map(Object.entries(process.env)).get(name));
+}

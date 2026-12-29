@@ -19,11 +19,12 @@ const plain = (parts: unknown): string => (parts as { plain_text: string }[]).ma
 const named = (item: unknown): string => (item as Named).name ?? (item as Named).id ?? "";
 const list = (items: unknown, render: (item: unknown) => string): string => (items as unknown[]).map(render).filter(Boolean).join(", ");
 
-type Formatter = (value: any) => string;
+// `never` parameter: each formatter declares its own value shape; formatValue narrows by property type.
+type Formatter = (value: never) => string;
 
-const formatNamed: Formatter = (value) => named(value);
-const formatList: Formatter = (value) => list(value, named);
-const formatNested: Formatter = (value) => formatValue(value as NotionProperty);
+const formatNamed = (value: unknown): string => named(value);
+const formatList = (value: unknown): string => list(value, named);
+const formatNested = (value: unknown): string => formatValue(value as NotionProperty);
 
 function formatDate(value: { start: string; end?: string | null; time_zone?: string | null }): string {
   return [value.end ? `${value.start} to ${value.end}` : value.start, value.time_zone].filter(Boolean).join(" ");
@@ -43,21 +44,21 @@ const FORMATTERS = new Map<string, Formatter>([
   ["multi_select", formatList],
   ["people", formatList],
   ["files", formatList],
-  ["relation", (value) => list(value, (item) => (item as { id: string }).id)],
+  ["relation", (value: unknown) => list(value, (item) => (item as { id: string }).id)],
   ["date", formatDate],
   ["formula", formatNested],
-  ["rollup", (value) => (value.type === "array" ? list(value.array, formatNested) : formatNested(value))],
+  ["rollup", (value: { type: string; array?: unknown }) => (value.type === "array" ? list(value.array, formatNested) : formatNested(value))],
   ["unique_id", formatUniqueId],
-  ["verification", (value) => (value.state === "unverified" ? "" : String(value.state))],
-  ["place", (value) => value.name ?? value.address ?? `${value.lat}, ${value.lon}`],
+  ["verification", (value: { state: unknown }) => (value.state === "unverified" ? "" : String(value.state))],
+  ["place", (value: { name?: string | null; address?: string | null; lat: number; lon: number }) => value.name ?? value.address ?? `${value.lat}, ${value.lon}`],
   ["button", () => ""],
 ]);
 
 function formatValue(property: NotionProperty): string {
-  const value = property[property.type] as any;
+  const value = property[property.type] as unknown;
   if (value === null || value === undefined) return "";
   const formatter = FORMATTERS.get(property.type);
-  if (formatter) return formatter(value);
+  if (formatter) return formatter(value as never);
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 

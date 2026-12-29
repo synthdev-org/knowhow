@@ -71,7 +71,7 @@ export interface ConventionsRuntime {
 }
 
 interface GenerationContext {
-  log: ConventionsRuntimeDeps["log"] & object;
+  log: StructuredLog;
   now: () => Date;
   store: PgConventionRunStore;
   reader: PgCodeContainerReader;

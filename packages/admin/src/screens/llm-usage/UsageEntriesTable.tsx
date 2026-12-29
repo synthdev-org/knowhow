@@ -54,20 +54,20 @@ export type UsageEntrySortColumn = "createdAt" | "provider" | "model" | "callSit
 export function compareUsageEntries(a: UsageLogEntryDto, b: UsageLogEntryDto, column: UsageEntrySortColumn, direction: SortDirection): number {
   const dir = direction === "ascending" ? 1 : -1;
   if (column === "costUsd") return compareCost(a.costUsd, b.costUsd, dir);
-  if (!Object.hasOwn(USAGE_COMPARATORS, column)) return 0;
-  return dir * USAGE_COMPARATORS[column](a, b);
+  const compare = USAGE_COMPARATORS.get(column);
+  return compare === undefined ? 0 : dir * compare(a, b);
 }
 
-const USAGE_COMPARATORS: Record<Exclude<UsageEntrySortColumn, "costUsd">, (a: UsageLogEntryDto, b: UsageLogEntryDto) => number> = {
-  createdAt: (a, b) => a.createdAt.localeCompare(b.createdAt),
-  provider: (a, b) => a.provider.localeCompare(b.provider),
-  model: (a, b) => a.model.localeCompare(b.model),
-  callSite: (a, b) => a.callSite.localeCompare(b.callSite),
-  inputTokens: (a, b) => a.inputTokens - b.inputTokens,
-  outputTokens: (a, b) => a.outputTokens - b.outputTokens,
-  latencyMs: (a, b) => a.latencyMs - b.latencyMs,
-  status: (a, b) => a.status.localeCompare(b.status),
-};
+const USAGE_COMPARATORS = new Map<UsageEntrySortColumn, (a: UsageLogEntryDto, b: UsageLogEntryDto) => number>([
+  ["createdAt", (a, b) => a.createdAt.localeCompare(b.createdAt)],
+  ["provider", (a, b) => a.provider.localeCompare(b.provider)],
+  ["model", (a, b) => a.model.localeCompare(b.model)],
+  ["callSite", (a, b) => a.callSite.localeCompare(b.callSite)],
+  ["inputTokens", (a, b) => a.inputTokens - b.inputTokens],
+  ["outputTokens", (a, b) => a.outputTokens - b.outputTokens],
+  ["latencyMs", (a, b) => a.latencyMs - b.latencyMs],
+  ["status", (a, b) => a.status.localeCompare(b.status)],
+]);
 
 /** `costUsd: null` means "no priced cost data" (e.g. an unpriced model),
  * not "$0": unpriced rows sort after priced ones regardless of direction. */

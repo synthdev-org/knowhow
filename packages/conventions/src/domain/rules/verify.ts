@@ -109,7 +109,7 @@ function tsconfig(env: Env, m: Extract<ShapeMatch, { shape: "tsconfig-setting" }
   const cfgs = env.view.files.filter((f) => f.content !== undefined && classOf(f.path)?.id === "tsconfig");
   if (cfgs.length === 0) return { abstain: "referent_missing" };
   const re = new RegExp(`^\\s*"${esc(m.key)}"\\s*:\\s*true\\s*,?\\s*(?://.*)?$`, "m");
-  const yes = cfgs.filter((f) => re.test(f.content!));
+  const yes = cfgs.filter((f) => re.test(f.content ?? ""));
   return { evidence: [ev("setting-coverage", `tsconfig files setting ${m.key} to true`, yes.length, cfgs.length, cfgs.filter((f) => !yes.includes(f)).map((f) => f.path), "S4:tsconfig-setting")] };
 }
 

@@ -31,7 +31,7 @@ import {
 } from "@knowhow/search";
 
 import { enabledUnlessLiterallyFalse } from "./parse-boolean.js";
-import { parseOptionalNonNegativeInteger, parseOptionalNumber, parseOptionalPositiveInteger } from "./parse-number.js";
+import { parseEnvNumber, parseOptionalNonNegativeInteger, parseOptionalPositiveInteger } from "./parse-number.js";
 
 export interface SearchRankingOverrides {
   scope?: Partial<RankingWeights["scope"]>;
@@ -198,9 +198,7 @@ export function checkMultiQueryCompatibility(
   return undefined;
 }
 
-function num(name: string): number | undefined {
-  return parseOptionalNumber(name, process.env[name]);
-}
+const num = parseEnvNumber;
 
 function loadRankingOverrides(): SearchRankingOverrides {
   return {
