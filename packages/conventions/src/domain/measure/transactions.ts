@@ -35,6 +35,40 @@ function hasMarker(f: RepoFile, lines: readonly string[]): boolean {
   return lines.some((l) => API_MARKERS.some((re) => re.test(l)) || (go && GO_MARKER.test(l)) || (py && PY_MARKER.test(l)));
 }
 
+function roleItems(ctx: Parameters<MeasureModule["measure"]>[0], boundary: readonly RepoFile[]): MeasuredItem[] {
+  const out: MeasuredItem[] = [];
+  const byRole = new Map<string, string[]>();
+  for (const f of boundary) {
+    const role = ctx.view.roleOf(f.path);
+    if (role !== null) getOrSet(byRole, role, () => []).push(f.path);
+  }
+  for (const role of [...byRole.keys()].sort(byString)) {
+    const n = (byRole.get(role)?.length ?? 0);
+    const it = item(`tx:boundary-files-in-role:${role}`, `transaction boundary files in a '${role}' directory`, n, boundary.length, byRole.get(role));
+    // FLAG-4: a slice of at most half is an enumeration of examples that names already show; only a majority concentration says more.
+    out.push(n * 2 <= boundary.length ? discoverable(it) : it);
+  }
+  return out;
+}
+
+function ownTableItems(ctx: Parameters<MeasureModule["measure"]>[0], boundary: readonly RepoFile[]): MeasuredItem[] {
+  const out: MeasuredItem[] = [];
+  const creators = creatorsOf(ctx.view.files, ctx.units);
+  const naming: { path: string; own: boolean }[] = [];
+  for (const f of boundary) {
+    const pkg = ctx.view.unitOf(f.path);
+    if (pkg === null) continue;
+    const tables = new Set<string>();
+    for (const text of sqlTexts(f)) for (const m of text.matchAll(TABLE_REF)) if (creators.has(m[1].toLowerCase())) tables.add(m[1].toLowerCase());
+    if (tables.size > 0) naming.push({ path: f.path, own: [...tables].every((t) => creators.get(t)?.has(pkg) === true) });
+  }
+  if (naming.length > 0) {
+    const own = naming.filter((n) => n.own).length;
+    out.push(item("tx:boundary-files-touching-only-own-tables", "transaction boundary files naming a repo-created table that reference only tables created by their own package", own, naming.length, naming.filter((n) => !n.own).map((n) => n.path)));
+  }
+  return out;
+}
+
 function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
   const candidates = ctx.view.files.filter((f) => eligible(f) && (f.path.endsWith(".sql") || ctx.view.sources.includes(f)));
   const boundary = candidates.filter((f) => hasMarker(f, ctx.view.linesOf(f)));
@@ -49,17 +83,7 @@ function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
   const withBoundary = new Set(boundary.flatMap((f) => ctx.view.unitOf(f.path) ?? []));
   if (withBoundary.size > 0) out.push(item("tx:packages-with-transaction-boundaries", "packages with non-test source files that contain a database transaction boundary", withBoundary.size, owned.size, withBoundary));
 
-  const byRole = new Map<string, string[]>();
-  for (const f of boundary) {
-    const role = ctx.view.roleOf(f.path);
-    if (role !== null) getOrSet(byRole, role, () => []).push(f.path);
-  }
-  for (const role of [...byRole.keys()].sort(byString)) {
-    const n = (byRole.get(role)?.length ?? 0);
-    const it = item(`tx:boundary-files-in-role:${role}`, `transaction boundary files in a '${role}' directory`, n, boundary.length, byRole.get(role));
-    // FLAG-4: a slice of at most half is an enumeration of examples that names already show; only a majority concentration says more.
-    out.push(n * 2 <= boundary.length ? discoverable(it) : it);
-  }
+  out.push(...roleItems(ctx, boundary));
 
   // C9: the closest honest proxy for "no cross-module call inside a transaction" (necessary condition only, never callee behaviour).
   // Parsed files only: `workspaceImports` knows nothing of a file without an import list (go, py, sql), which must not count as "imports none".
@@ -67,19 +91,7 @@ function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
   const inPackage = boundary.filter((f) => ctx.view.unitOf(f.path) !== null && f.analysis !== undefined);
   if (inPackage.length > 0) out.push(item("tx:boundary-files-importing-no-other-package", "transaction boundary files in a package that import no other workspace package", inPackage.filter((f) => !crossing.has(f.path)).length, inPackage.length, inPackage.filter((f) => crossing.has(f.path)).map((f) => f.path)));
 
-  const creators = creatorsOf(ctx.view.files, ctx.units);
-  const naming: { path: string; own: boolean }[] = [];
-  for (const f of boundary) {
-    const pkg = ctx.view.unitOf(f.path);
-    if (pkg === null) continue;
-    const tables = new Set<string>();
-    for (const text of sqlTexts(f)) for (const m of text.matchAll(TABLE_REF)) if (creators.has(m[1].toLowerCase())) tables.add(m[1].toLowerCase());
-    if (tables.size > 0) naming.push({ path: f.path, own: [...tables].every((t) => creators.get(t)?.has(pkg) === true) });
-  }
-  if (naming.length > 0) {
-    const own = naming.filter((n) => n.own).length;
-    out.push(item("tx:boundary-files-touching-only-own-tables", "transaction boundary files naming a repo-created table that reference only tables created by their own package", own, naming.length, naming.filter((n) => !n.own).map((n) => n.path)));
-  }
+  out.push(...ownTableItems(ctx, boundary));
   return out;
 }
 
