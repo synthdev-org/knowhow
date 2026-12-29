@@ -7,6 +7,15 @@ import { classifyPackageImports, computePackageGraph, packageEdgesFrom, unitOf, 
 import type { MeasureContext } from "./module.js";
 import { buildRepoView } from "./repo-view.js";
 
+function addEdge(e: { fromPath: string; toPath: string }, units: ReturnType<typeof unitRootsFrom>, packageEdges: LayerEdge[], layerEdges: LayerEdge[]): void {
+  if (isTestPath(e.fromPath) || isTestPath(e.toPath)) return;
+  const from = unitOf(e.fromPath, units);
+  const to = unitOf(e.toPath, units);
+  if (from === null || to === null) return;
+  packageEdges.push({ fromPath: e.fromPath, toPath: to, from, to });
+  if (from === to) layerEdges.push({ ...e, from: layerOf(e.fromPath, from), to: layerOf(e.toPath, to) });
+}
+
 /**
  * `layerEdges` are file-to-file edges (`fromPath`/`toPath`) between files of one package, the resolver's output in production; pass
  * them when a module reads `layerLayering`. Package edges come from the files' own `analysis.imports` specifiers.
@@ -17,14 +26,7 @@ export function testContext(files: readonly RepoFile[], options: { layerEdges?: 
   const workspaceImports = classifyPackageImports(files, units, workspacePackages);
   const packageEdges: LayerEdge[] = packageEdgesFrom(workspaceImports);
   const layerEdges: LayerEdge[] = [];
-  for (const e of options.layerEdges ?? []) {
-    if (isTestPath(e.fromPath) || isTestPath(e.toPath)) continue;
-    const from = unitOf(e.fromPath, units);
-    const to = unitOf(e.toPath, units);
-    if (from === null || to === null) continue;
-    packageEdges.push({ fromPath: e.fromPath, toPath: to, from, to });
-    if (from === to) layerEdges.push({ ...e, from: layerOf(e.fromPath, from), to: layerOf(e.toPath, to) });
-  }
+  for (const e of options.layerEdges ?? []) addEdge(e, units, packageEdges, layerEdges);
   return {
     view: buildRepoView(files, units),
     units,
