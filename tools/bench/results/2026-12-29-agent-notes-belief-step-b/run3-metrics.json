@@ -1,0 +1,90 @@
+{
+  "llmErrors": 0,
+  "rejected": 0,
+  "grade": {
+    "beliefs": 5,
+    "falseMerges": [],
+    "dupClustersMerged": 3,
+    "dupClustersTotal": 3,
+    "conflicts": [
+      {
+        "pair": "page-old+page-new",
+        "merged": true,
+        "statesNewerValue": true
+      },
+      {
+        "pair": "lock-old+lock-new",
+        "merged": true,
+        "statesNewerValue": true
+      }
+    ]
+  },
+  "noise": {
+    "k": 5,
+    "off": {
+      "duplicateRate": 0.175,
+      "conflictRate": 0.25,
+      "recallAtK": 1
+    },
+    "on": {
+      "duplicateRate": 0,
+      "conflictRate": 0,
+      "recallAtK": 1
+    },
+    "rankingAlreadyCollapsesDuplicates": false,
+    "justifiesBeliefs": true
+  },
+  "outcome": {
+    "outcome": "completed",
+    "notesProcessed": 18,
+    "written": 5,
+    "skippedUnchanged": 0,
+    "deleted": 0,
+    "rejected": 0,
+    "llmErrors": 0
+  },
+  "written": [
+    {
+      "id": "org/af968b083876c7c338bc214b6bf6947b",
+      "notes": [
+        "retry-a",
+        "retry-c",
+        "retry-b"
+      ],
+      "body": "```\nAll three notes agree on the payments service retry policy for failed charges: a charge failure is retried up to three times, using exponential backoff with a 200ms base interval. No conflicts were found between the notes; they differ only in wording, not in the retry count, backoff strategy, or starting delay.\n```\n"
+    },
+    {
+      "id": "org/1a65a7d0c726cdd66399e4161f19213e",
+      "notes": [
+        "deploy-a",
+        "deploy-b",
+        "deploy-c"
+      ],
+      "body": "```\nAll three notes agree that production deployments go through the release pipeline and that a passing (green) staging smoke test is a prerequisite: the pipeline enforces this and blocks the deploy otherwise. No conflict between the notes; they differ only in emphasis, with two framing the smoke test as a requirement and one describing the pipeline's blocking behaviour, which are consistent with each other.\n```\n"
+    },
+    {
+      "id": "org/77dd59b91d50a01f681bb9037b6a60e8",
+      "notes": [
+        "lock-old",
+        "lock-new"
+      ],
+      "body": "```\nBoth notes agree that the migrate command acquires a migration lock and has a timeout after which it gives up waiting for that lock. They conflict on the length of that timeout: one note states the timeout is 5 seconds, while the other states it was raised and the command now waits 30 seconds. The second note describes the first value as superseded, but the notes do not confirm this, so the current timeout is unresolved between 5 and 30 seconds.\n```\n"
+    },
+    {
+      "id": "org/3d4292493e40f0d08da268bb7e45e7da",
+      "notes": [
+        "page-new",
+        "page-old"
+      ],
+      "body": "```\nBoth notes agree that search results are paginated with a defined default page size. They conflict on what that default is: one note states 50 items per page (describing it as a recent change), while the other states 20 items per page. Until one source is confirmed, the actual default page size is unresolved.\n```\n"
+    },
+    {
+      "id": "org/89aef16b56a5fc1f97d72f7f47e03ab7",
+      "notes": [
+        "cache-a",
+        "cache-b"
+      ],
+      "body": "```\nBoth notes agree that session cache entries held in Redis expire once they have been idle for 30 minutes, i.e. the TTL is measured from the last activity rather than from creation. There is no conflict between the two notes; they state the same 30-minute idle expiry in different wording, and neither mentions any absolute maximum lifetime or a different value.\n```\n"
+    }
+  ]
+}
