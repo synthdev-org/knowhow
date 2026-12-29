@@ -38,9 +38,8 @@ export function failClosedOnOutage(check: Promise<boolean>): Promise<boolean> {
 
 class GuardTimeout extends Error {}
 
-export function guardSso(sso: { login: SsoLoginPort; admin: SsoAdminPort }, options: SsoGuardOptions = {}): { login: SsoLoginPort; admin: SsoAdminPort } {
+function createGuard(options: SsoGuardOptions) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_SSO_PROVIDER_TIMEOUT_MS;
-  const idpTimeoutMs = options.idpTimeoutMs ?? SSO_IDP_CALL_TIMEOUT_MS;
   const warn =
     options.warn ??
     ((message, fields) => {
@@ -75,7 +74,12 @@ export function guardSso(sso: { login: SsoLoginPort; admin: SsoAdminPort }, opti
         options.metrics?.duration?.record(performance.now() - startedAt, { method });
       }
     }) as F;
+  return guarded;
+}
 
+export function guardSso(sso: { login: SsoLoginPort; admin: SsoAdminPort }, options: SsoGuardOptions = {}): { login: SsoLoginPort; admin: SsoAdminPort } {
+  const idpTimeoutMs = options.idpTimeoutMs ?? SSO_IDP_CALL_TIMEOUT_MS;
+  const guarded = createGuard(options);
   const { login: l, admin: a } = sso;
   const unavailable = { ok: false, reason: "unavailable" } as const;
   return {
