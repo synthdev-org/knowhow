@@ -395,7 +395,10 @@ function extractGoCalls(matches: QueryMatch[]): RawCall[] {
 }
 
 function stripQuotes(raw: string): string {
-  return raw.replace(/^["'`]/, "").replace(/["'`]$/, "");
+  const quotes = "\"'`";
+  const start = quotes.includes(raw.charAt(0)) ? 1 : 0;
+  const end = raw.length > start && quotes.includes(raw.charAt(raw.length - 1)) ? raw.length - 1 : raw.length;
+  return raw.slice(start, end);
 }
 
 /** No alias written (the common case) — Go's default package identifier is the last path
@@ -939,72 +942,36 @@ export class TreeSitterCodeParser implements CodeParser {
           tsx: buildGrammarSet(tsxLanguage, TS_DECLARATIONS_QUERY, TS_CALLS_QUERY, TS_IMPORTS_QUERY, extractTypeScriptDeclarations, extractGenericCalls, extractTypeScriptImports),
         };
       }),
-      php: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-php/tree-sitter-php.wasm"));
-        this.phpGrammar = buildGrammarSet(language, PHP_DECLARATIONS_QUERY, PHP_CALLS_QUERY, PHP_IMPORTS_QUERY, extractPhpDeclarations, extractPhpCalls, extractPhpImports);
-      }),
-      go: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-go/tree-sitter-go.wasm"));
-        this.goGrammar = buildGrammarSet(language, GO_DECLARATIONS_QUERY, GO_CALLS_QUERY, GO_IMPORTS_QUERY, extractGoDeclarations, extractGoCalls, extractGoImports);
-      }),
-      python: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-python/tree-sitter-python.wasm"));
-        this.pythonGrammar = buildGrammarSet(language, PYTHON_DECLARATIONS_QUERY, PYTHON_CALLS_QUERY, PYTHON_IMPORTS_QUERY, extractPythonDeclarations, extractPythonCalls, extractPythonImports);
-      }),
+            php: this.lazyGrammar("tree-sitter-php/tree-sitter-php.wasm", (language) => { this.phpGrammar = buildGrammarSet(language, PHP_DECLARATIONS_QUERY, PHP_CALLS_QUERY, PHP_IMPORTS_QUERY, extractPhpDeclarations, extractPhpCalls, extractPhpImports); }),
+            go: this.lazyGrammar("tree-sitter-go/tree-sitter-go.wasm", (language) => { this.goGrammar = buildGrammarSet(language, GO_DECLARATIONS_QUERY, GO_CALLS_QUERY, GO_IMPORTS_QUERY, extractGoDeclarations, extractGoCalls, extractGoImports); }),
+            python: this.lazyGrammar("tree-sitter-python/tree-sitter-python.wasm", (language) => { this.pythonGrammar = buildGrammarSet(language, PYTHON_DECLARATIONS_QUERY, PYTHON_CALLS_QUERY, PYTHON_IMPORTS_QUERY, extractPythonDeclarations, extractPythonCalls, extractPythonImports); }),
       // Tier 2 (Phase 6) — same lazy-load mechanism, no imports query for any of these (see
       // LanguageGrammarSet's own comment and each queries/<lang>.ts file's header).
-      ruby: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-ruby/tree-sitter-ruby.wasm"));
-        this.rubyGrammar = buildGrammarSet(language, RUBY_DECLARATIONS_QUERY, RUBY_CALLS_QUERY, undefined, extractRubyDeclarations, extractGenericCalls, undefined);
-      }),
-      java: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-java/tree-sitter-java.wasm"));
-        this.javaGrammar = buildGrammarSet(language, JAVA_DECLARATIONS_QUERY, JAVA_CALLS_QUERY, JAVA_IMPORTS_QUERY, extractJavaDeclarations, extractJavaCalls, extractJavaImports);
-      }),
-      rust: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-rust/tree-sitter-rust.wasm"));
-        this.rustGrammar = buildGrammarSet(language, RUST_DECLARATIONS_QUERY, RUST_CALLS_QUERY, undefined, extractRustDeclarations, extractGenericCalls, undefined);
-      }),
-      c: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-c/tree-sitter-c.wasm"));
-        this.cGrammar = buildGrammarSet(language, C_DECLARATIONS_QUERY, C_CALLS_QUERY, undefined, extractCDeclarations, extractGenericCalls, undefined);
-      }),
-      cpp: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-cpp/tree-sitter-cpp.wasm"));
-        this.cppGrammar = buildGrammarSet(language, CPP_DECLARATIONS_QUERY, CPP_CALLS_QUERY, undefined, extractCppDeclarations, extractGenericCalls, undefined);
-      }),
-      csharp: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        // Package name (tree-sitter-c-sharp) and .wasm filename (tree-sitter-c_sharp.wasm) differ
-        // by separator — an upstream naming quirk of this specific npm package (csharp.ts's own
-        // header comment), not a typo here.
-        const language = await Language.load(require.resolve("tree-sitter-c-sharp/tree-sitter-c_sharp.wasm"));
-        this.csharpGrammar = buildGrammarSet(language, CSHARP_DECLARATIONS_QUERY, CSHARP_CALLS_QUERY, undefined, extractCsharpDeclarations, extractGenericCalls, undefined);
-      }),
-      kotlin: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        // `@tree-sitter-grammars/tree-sitter-kotlin`, NOT the plain `tree-sitter-kotlin` package
-        // — see kotlin.ts's own header comment for why (the plain package ships no `.wasm`).
-        const language = await Language.load(require.resolve("@tree-sitter-grammars/tree-sitter-kotlin/tree-sitter-kotlin.wasm"));
-        this.kotlinGrammar = buildGrammarSet(language, KOTLIN_DECLARATIONS_QUERY, KOTLIN_CALLS_QUERY, KOTLIN_IMPORTS_QUERY, extractKotlinDeclarations, extractKotlinCalls, extractKotlinImports);
-      }),
-      swift: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        // `tree-sitter-wasms`'s bundled Swift grammar, NOT a single-language `tree-sitter-swift`
-        // package — see swift.ts's own header comment for why (no legitimate single-language
-        // Swift-WASM package exists on npm at the time this was written).
-        const language = await Language.load(require.resolve("tree-sitter-wasms/out/tree-sitter-swift.wasm"));
-        this.swiftGrammar = buildGrammarSet(language, SWIFT_DECLARATIONS_QUERY, SWIFT_CALLS_QUERY, undefined, extractSwiftDeclarations, extractGenericCalls, undefined);
-      }),
+            ruby: this.lazyGrammar("tree-sitter-ruby/tree-sitter-ruby.wasm", (language) => { this.rubyGrammar = buildGrammarSet(language, RUBY_DECLARATIONS_QUERY, RUBY_CALLS_QUERY, undefined, extractRubyDeclarations, extractGenericCalls, undefined); }),
+            java: this.lazyGrammar("tree-sitter-java/tree-sitter-java.wasm", (language) => { this.javaGrammar = buildGrammarSet(language, JAVA_DECLARATIONS_QUERY, JAVA_CALLS_QUERY, JAVA_IMPORTS_QUERY, extractJavaDeclarations, extractJavaCalls, extractJavaImports); }),
+            rust: this.lazyGrammar("tree-sitter-rust/tree-sitter-rust.wasm", (language) => { this.rustGrammar = buildGrammarSet(language, RUST_DECLARATIONS_QUERY, RUST_CALLS_QUERY, undefined, extractRustDeclarations, extractGenericCalls, undefined); }),
+            c: this.lazyGrammar("tree-sitter-c/tree-sitter-c.wasm", (language) => { this.cGrammar = buildGrammarSet(language, C_DECLARATIONS_QUERY, C_CALLS_QUERY, undefined, extractCDeclarations, extractGenericCalls, undefined); }),
+            cpp: this.lazyGrammar("tree-sitter-cpp/tree-sitter-cpp.wasm", (language) => { this.cppGrammar = buildGrammarSet(language, CPP_DECLARATIONS_QUERY, CPP_CALLS_QUERY, undefined, extractCppDeclarations, extractGenericCalls, undefined); }),
+            // Package name (tree-sitter-c-sharp) and .wasm filename (tree-sitter-c_sharp.wasm) differ
+      // by separator — an upstream naming quirk of this specific npm package (csharp.ts's own
+      // header comment), not a typo here.
+      csharp: this.lazyGrammar("tree-sitter-c-sharp/tree-sitter-c_sharp.wasm", (language) => { this.csharpGrammar = buildGrammarSet(language, CSHARP_DECLARATIONS_QUERY, CSHARP_CALLS_QUERY, undefined, extractCsharpDeclarations, extractGenericCalls, undefined); }),
+            // `@tree-sitter-grammars/tree-sitter-kotlin`, NOT the plain `tree-sitter-kotlin` package
+      // — see kotlin.ts's own header comment for why (the plain package ships no `.wasm`).
+      kotlin: this.lazyGrammar("@tree-sitter-grammars/tree-sitter-kotlin/tree-sitter-kotlin.wasm", (language) => { this.kotlinGrammar = buildGrammarSet(language, KOTLIN_DECLARATIONS_QUERY, KOTLIN_CALLS_QUERY, KOTLIN_IMPORTS_QUERY, extractKotlinDeclarations, extractKotlinCalls, extractKotlinImports); }),
+            // `tree-sitter-wasms`'s bundled Swift grammar, NOT a single-language `tree-sitter-swift`
+      // package — see swift.ts's own header comment for why (no legitimate single-language
+      // Swift-WASM package exists on npm at the time this was written).
+      swift: this.lazyGrammar("tree-sitter-wasms/out/tree-sitter-swift.wasm", (language) => { this.swiftGrammar = buildGrammarSet(language, SWIFT_DECLARATIONS_QUERY, SWIFT_CALLS_QUERY, undefined, extractSwiftDeclarations, extractGenericCalls, undefined); }),
     };
+  }
+
+  /** Memoized loader for one single-WASM language: init the runtime, load the grammar, hand it to `assign`. */
+  private lazyGrammar(wasmPath: string, assign: (language: Language) => void): () => Promise<void> {
+    return lazyAsync(async () => {
+      await this.ensureRuntimeInitialized();
+      assign(await Language.load(require.resolve(wasmPath)));
+    });
   }
 
   supports(language: string): boolean {
