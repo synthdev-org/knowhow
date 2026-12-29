@@ -7,7 +7,7 @@ import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { classHierarchy } from "../group-structural-idioms.js";
 import { resolveSpecifier } from "../workspace-packages.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { byString, declarations, declaringPackage, isTestSupportPath, item, key, stripComments, type ClassDecl } from "./shared.js";
+import { byString, declarations, declaringPackage, getOrSet, isTestSupportPath, item, key, stripComments, type ClassDecl } from "./shared.js";
 
 const TS_FILE = /\.(tsx?|mts|cts)$/;
 const MAX_CONSTRUCTOR_CHARS = 2_000;
@@ -59,7 +59,7 @@ function stripParamDecorators(p: string): string {
   let s = p.trim();
   while (s.startsWith("@")) {
     let i = 1;
-    while (i < s.length && /[\w.$]/.test(s[i]!)) i++;
+    while (i < s.length && /[\w.$]/.test(s.charAt(i))) i++;
     if (s[i] === "(") {
       let depth = 0;
       for (; i < s.length; i++) {
@@ -120,28 +120,30 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   const contentOf = new Map<string, string>();
   for (const f of considered) for (const u of f.analysis?.units ?? []) if (u.symbol?.kind === "class" && TS_FILE.test(f.path) && !contentOf.has(`${f.path}\0${u.symbol.name}`)) contentOf.set(`${f.path}\0${u.symbol.name}`, u.content);
 
-  const infos: ClassInfo[] = classes.map((c) => {
+  const infos: ClassInfo[] = classes.flatMap((c) => {
+    const file = byPath.get(c.path);
+    if (file === undefined) return [];
     const content = contentOf.get(`${c.path}\0${c.name}`) ?? "";
     const raw = constructorParams(content);
-    return {
+    return [{
       ...c,
-      file: byPath.get(c.path)!,
+      file,
       extendsName: classHierarchy(c.path, content).find((h) => h.type === "extends")?.value ?? null,
       params: raw === null ? null : splitTopLevel(raw),
-    };
+    }];
   });
 
   const ifaceRoles = new Map<string, Set<string>>();
-  for (const i of interfaces) (ifaceRoles.get(key(i.pkg, i.name)) ?? ifaceRoles.set(key(i.pkg, i.name), new Set()).get(key(i.pkg, i.name))!).add(i.role);
+  for (const i of interfaces) getOrSet(ifaceRoles, key(i.pkg, i.name), () => new Set<string>()).add(i.role);
   const implementersOf = new Map<string, ClassInfo[]>();
-  for (const c of infos) for (const k of new Set(c.implementsKeys)) if (ifaceRoles.has(k)) (implementersOf.get(k) ?? implementersOf.set(k, []).get(k)!).push(c);
+  for (const c of infos) for (const k of new Set(c.implementsKeys)) if (ifaceRoles.has(k)) getOrSet(implementersOf, k, (): ClassInfo[] => []).push(c);
   const implemented = [...implementersOf.keys()].sort(byString);
-  const display = (k: string): string => k.split("\0")[1]!;
+  const display = (k: string): string => k.split("\0")[1] ?? k;
   const where = (c: ClassInfo): string => `${c.path}#${c.name}`;
 
   // Strategy (21)
   if (implemented.length > 0) {
-    const distinct = (k: string): number => new Set(implementersOf.get(k)!.map(where)).size;
+    const distinct = (k: string): number => new Set((implementersOf.get(k) ?? []).map(where)).size;
     const multi = implemented.filter((k) => distinct(k) >= 2);
     const three = implemented.filter((k) => distinct(k) >= 3);
     const ex = (ks: string[]): string[] => ks.map((k) => `${display(k)} (${distinct(k)} classes)`);
@@ -152,7 +154,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   // Repository (20)
   const named = [...ifaceRoles.keys()].filter((k) => REPOSITORY_NAME.test(display(k))).sort(byString);
   if (named.length > 0) {
-    const adapter = named.filter((k) => (implementersOf.get(k) ?? []).some((c) => !ifaceRoles.get(k)!.has(c.role)));
+    const adapter = named.filter((k) => (implementersOf.get(k) ?? []).some((c) => !ifaceRoles.get(k)?.has(c.role)));
     out.push(item("repository:named-interfaces-with-adapter-implementer", "repo-declared interfaces named like a repository with an implementing class in a different directory role", adapter.length, named.length, adapter.map(display)));
     // The one allowed read of test-path classes: names and `implements` headers only, never content.
     const doubled = new Set<string>();
@@ -193,7 +195,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   // Inheritance (8)
   if (infos.length > 0) {
     const classPkgs = new Map<string, Set<string>>();
-    for (const c of infos) (classPkgs.get(c.name) ?? classPkgs.set(c.name, new Set()).get(c.name)!).add(c.pkg);
+    for (const c of infos) getOrSet(classPkgs, c.name, () => new Set<string>()).add(c.pkg);
     const crossBase = (c: ClassInfo): boolean => {
       const base = c.extendsName;
       if (base === null || base.includes(".")) return false;
@@ -213,7 +215,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   // DI (16)
   const withParams = infos.filter((c) => c.params !== null && c.params.length > 0);
   if (withParams.length > 0) {
-    const injected = withParams.filter((c) => c.params!.some((p) => {
+    const injected = withParams.filter((c) => (c.params ?? []).some((p) => {
       const name = paramTypeName(p);
       return name !== null && declaringPackage(c.file, c.pkg, name, ifaceDeclaring, specCtx) !== null;
     }));
@@ -221,13 +223,13 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   }
 
   // Plugin inputs (9)
-  const spi = implemented.filter((k) => new Set(implementersOf.get(k)!.map((c) => c.pkg).filter((p) => p !== k.split("\0")[0])).size >= MIN_PLUGIN_PACKAGES);
+  const spi = implemented.filter((k) => new Set((implementersOf.get(k) ?? []).map((c) => c.pkg).filter((p) => p !== k.split("\0")[0])).size >= MIN_PLUGIN_PACKAGES);
   if (implemented.length > 0) {
     out.push(item("plugin:interfaces-implemented-in-three-or-more-packages", "implemented repo-declared interfaces implemented by classes in three or more other packages", spi.length, implemented.length, spi.map(display)));
   }
   if (spi.length > 0) {
     const implementing2 = new Set<string>();
-    for (const k of spi) for (const c of implementersOf.get(k)!) if (c.pkg !== k.split("\0")[0]) implementing2.add(c.pkg);
+    for (const k of spi) for (const c of implementersOf.get(k) ?? []) if (c.pkg !== k.split("\0")[0]) implementing2.add(c.pkg);
     const parent = (p: string): string => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
     const siblings = new Map<string, number>();
     for (const u of ctx.units) siblings.set(parent(u), (siblings.get(parent(u)) ?? 0) + 1);

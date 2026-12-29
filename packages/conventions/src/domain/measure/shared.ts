@@ -29,11 +29,13 @@ export const item = (id: string, label: string, numerator: number, denominator: 
 // ---- roles (T1, T7; agent-assessed 2026-12-19, owner may overrule) -----------------------------------------------------------------
 
 export const MIN_ROLE_PACKAGES = 3;
-const setFor = <K>(m: Map<K, Set<string>>, k: K): Set<string> => {
+/** The value under `k`, created with `make` and stored when absent. */
+export const getOrSet = <K, V>(m: Map<K, V>, k: K, make: () => V): V => {
   let v = m.get(k);
-  if (v === undefined) m.set(k, (v = new Set()));
+  if (v === undefined) m.set(k, (v = make()));
   return v;
 };
+const setFor = <K>(m: Map<K, Set<string>>, k: K): Set<string> => getOrSet(m, k, () => new Set<string>());
 /** The distinct directory roles of every package (`view.roleOf` over the given files). */
 export function rolesByPackage(files: readonly RepoFile[], view: { unitOf(path: string): string | null; roleOf(path: string): string | null }): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();

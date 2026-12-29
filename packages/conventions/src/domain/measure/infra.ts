@@ -49,9 +49,11 @@ function instructions(lines: readonly string[]): { op: string; arg: string }[] {
     buf = "";
     const m = /^([A-Za-z]+)\s*(.*)$/.exec(full);
     if (!m) continue;
-    out.push({ op: m[1]!.toUpperCase(), arg: m[2]! });
-    const h = /<<-?\s*["']?(\w+)["']?/.exec(m[2]!);
-    if (h && (m[1]!.toUpperCase() === "RUN" || m[1]!.toUpperCase() === "COPY")) heredoc = h[1];
+    const op = (m[1] ?? "").toUpperCase();
+    const arg = m[2] ?? "";
+    out.push({ op, arg });
+    const h = /<<-?\s*["']?(\w+)["']?/.exec(arg);
+    if (h && (op === "RUN" || op === "COPY")) heredoc = h[1];
   }
   return out;
 }
@@ -64,10 +66,12 @@ function parseDockerfile(path: string, lines: readonly string[]): Docker {
       const t = arg.split(/\s+/).filter((x) => x !== "" && !x.startsWith("--"));
       stages.push({ image: t[0] ?? "", alias: t[1]?.toLowerCase() === "as" ? t[2]?.toLowerCase() : undefined, user: undefined, unresolvedUser: false });
     } else if (op === "USER" && stages.length > 0) {
-      const u = arg.trim().split(":")[0]!.toLowerCase();
-      const s = stages[stages.length - 1]!;
-      s.user = u;
-      s.unresolvedUser = u === "" || u.includes("$");
+      const u = (arg.trim().split(":")[0] ?? "").toLowerCase();
+      const s = stages.at(-1);
+      if (s) {
+        s.user = u;
+        s.unresolvedUser = u === "" || u.includes("$");
+      }
     } else if (op === "CMD" || op === "ENTRYPOINT") starts = true;
   }
   return { path, stages, starts };
@@ -75,7 +79,8 @@ function parseDockerfile(path: string, lines: readonly string[]): Docker {
 
 /** The user a stage ends as, following `FROM <earlier-stage>` inheritance; undefined = never set (root). */
 function effectiveUser(stages: readonly Stage[], i: number): { user: string | undefined; unresolved: boolean } {
-  const s = stages[i]!;
+  const s = stages.at(i);
+  if (s === undefined) return { user: undefined, unresolved: false };
   if (s.user !== undefined) return { user: s.user, unresolved: s.unresolvedUser };
   const parent = stages.findIndex((p, j) => j < i && p.alias !== undefined && p.alias === s.image.toLowerCase());
   return parent >= 0 ? effectiveUser(stages, parent) : { user: undefined, unresolved: false };
@@ -110,13 +115,13 @@ function commandsOf(path: string, lines: readonly string[]): string[] {
   const github = GITHUB_WORKFLOW.test(path);
   const key = github ? /^(\s*)(-\s+)?run:\s*(.*)$/ : /^(\s*)(-\s+)?(?:before_|after_)?script:\s*(.*)$/;
   for (let i = 0; i < lines.length; i++) {
-    const m = key.exec(lines[i]!);
+    const m = key.exec(lines.at(i) ?? "");
     if (!m) continue;
-    const keyIndent = m[1]!.length + (m[2]?.length ?? 0);
-    const value = m[3]!.trim();
+    const keyIndent = (m[1] ?? "").length + (m[2]?.length ?? 0);
+    const value = (m[3] ?? "").trim();
     if (value !== "" && !/^[|>][+-]?\d*$/.test(value)) { out.push(value); continue; }
     for (let j = i + 1; j < lines.length; j++) {
-      const l = lines[j]!;
+      const l = lines.at(j) ?? "";
       if (l.trim() === "") continue;
       const ind = indentOf(l);
       if (ind > keyIndent || (!github && ind === keyIndent && l.trimStart().startsWith("- "))) out.push(l.trim());
@@ -181,7 +186,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   const ci = view.files.filter((f) => isCiPath(f.path) && safe(f));
   if (ci.length > 0) {
     const cmds = new Map(ci.map((f) => [f.path, commandsOf(f.path, view.linesOf(f)).join("\n")] as const));
-    const lacking = (re: RegExp): string[] => ci.filter((f) => !re.test(cmds.get(f.path)!)).map((f) => f.path);
+    const lacking = (re: RegExp): string[] => ci.filter((f) => !re.test(cmds.get(f.path) ?? "")).map((f) => f.path);
     const noTests = lacking(TEST_CMD);
     const noLint = lacking(LINT_CMD);
     out.push(item("ci:workflows-running-tests", "CI workflow files", ci.length - noTests.length, ci.length, noTests));

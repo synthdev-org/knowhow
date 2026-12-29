@@ -20,7 +20,7 @@ import { LOGGING, LOGGING_LABEL } from "./catalogues/logging.js";
 import { METRICS, METRICS_LABEL } from "./catalogues/metrics.js";
 import { SCHEMA_VALIDATION } from "./catalogues/schema-validation.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { byString, discoverable, isTestSupportPath, item, stripComments } from "./shared.js";
+import { byString, discoverable, getOrSet, isTestSupportPath, item, stripComments } from "./shared.js";
 
 const MAX_LIBS_PER_CATEGORY = 8;
 const MAX_VALIDATION_ROLES = 8;
@@ -60,11 +60,11 @@ export function manifestDeclares(ctx: MeasureContext, owner: string, probe: Mani
   const base = MANIFEST_BASENAME[probe.family];
   if (base === undefined) return null;
   // A Go standard-library path (no dot in its first segment) is never in go.mod: no text can show it.
-  const names = probe.names.map((n) => n.replace(/[./\\]+$/, "")).filter((n) => n !== "" && (probe.family !== "go" || n.split("/")[0]!.includes(".")));
+  const names = probe.names.map((n) => n.replace(/[./\\]+$/, "")).filter((n) => n !== "" && (probe.family !== "go" || n.split("/")[0]?.includes(".")));
   const dir = owner === "." ? "" : `${owner}/`;
   const texts = ctx.view.files.filter((f) => f.path.startsWith(dir) && !f.path.slice(dir.length).includes("/") && base.test(f.path.slice(dir.length)) && f.content !== undefined && f.content.length <= MAX_STRING_CHARS);
   if (texts.length === 0 || names.length === 0) return null;
-  return names.some((n) => { const re = new RegExp(`(?<![\\w.-])${escapeRe(n)}(?![\\w-])`, "i"); return texts.some((t) => re.test(t.content!)); });
+  return names.some((n) => { const re = new RegExp(`(?<![\\w.-])${escapeRe(n)}(?![\\w-])`, "i"); return texts.some((t) => re.test(t.content ?? "")); });
 }
 
 /**
@@ -104,12 +104,13 @@ const METRIC_CTOR = /\bnew\s+(?:\w+\.)?(?:Counter|Gauge|Histogram|Summary)\s*\(\
 const METRIC_CALL = /\.(?:count|observe|inc|gauge|histogram)\(\s*(["'])([^"'\n]+)\1/g;
 const METRIC_NAME = /^[A-Za-z_][\w.:-]*$/;
 const UNIT_SUFFIX = /^[a-z][a-z0-9]*(_[a-z0-9]+)*_(total|seconds|bytes|count|ratio|info)$/;
+const prefixOf = (n: string): string => n.split("_")[0] ?? n;
 const CONSOLE_CALL = /\bconsole\.(?:log|warn|error|info|debug)\s*\(/;
 
 /** Roles with at least MIN_ROLE_FILES rows, largest first. */
 function bigRoles(rows: readonly Row[]): [string, Row[]][] {
   const by = new Map<string, Row[]>();
-  for (const r of rows) if (r.role !== null && r.role !== "." && r.role.length <= MAX_ROLE_CHARS) (by.get(r.role) ?? by.set(r.role, []).get(r.role)!).push(r);
+  for (const r of rows) if (r.role !== null && r.role !== "." && r.role.length <= MAX_ROLE_CHARS) getOrSet(by, r.role, (): Row[] => []).push(r);
   return [...by].filter(([, rs]) => rs.length >= MIN_ROLE_FILES).sort((a, b) => b[1].length - a[1].length || byString(a[0], b[0]));
 }
 
@@ -125,7 +126,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   const packages = new Set(rows.flatMap((r) => (r.pkg === null ? [] : [r.pkg])));
   const pkgRows = rows.filter((r) => r.pkg !== null);
   const families = new Map<string, Set<string>>(); // package -> language families of its rows
-  for (const r of pkgRows) (families.get(r.pkg!) ?? families.set(r.pkg!, new Set()).get(r.pkg!)!).add(r.fam);
+  for (const r of pkgRows) getOrSet(families, r.pkg ?? "", () => new Set<string>()).add(r.fam);
   /** Discoverable when the manifests alone predict which packages hit (`uses`): see `manifestsPredict`. */
   const predicted = (i: MeasuredItem, uses: ReadonlySet<string>, entries: readonly LibraryEntry[]): MeasuredItem =>
     manifestsPredict(ctx, new Map([...packages].map((p) => [p, { uses: uses.has(p), families: families.get(p)! }] as const)), entries.map(probeOfEntry)) ? discoverable(i) : i;
@@ -133,7 +134,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   // ---- API style (entry 37): packages implementing a style by catalogue import or a definition file in the package.
   const api: MeasuredItem[] = [];
   for (const style of API_STYLES) {
-    const by = new Set(pkgRows.filter((r) => importsAny(API_STYLE_LIBRARIES[style], r)).map((r) => r.pkg!));
+    const by = new Set(pkgRows.filter((r) => importsAny(API_STYLE_LIBRARIES[style], r)).map((r) => r.pkg ?? ""));
     const def = API_DEFINITION_FILES[style];
     if (def !== null) for (const f of view.files) if (def.test(f.path) && !isTestSupportPath(f.path)) { const p = view.unitOf(f.path); if (p !== null) by.add(p); }
     const n = [...by].filter((p) => packages.has(p));
@@ -152,8 +153,8 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     if (r.pkg === null || !importsAny(METRICS, r)) continue;
     const text = stripComments(r.content);
     for (const re of [METRIC_CTOR, METRIC_CALL]) for (const m of text.matchAll(re)) {
-      const name = m[2]!;
-      if (name.length <= MAX_METRIC_NAME_CHARS && METRIC_NAME.test(name)) (names.get(name) ?? names.set(name, new Set()).get(name)!).add(r.pkg);
+      const name = m[2] ?? "";
+      if (name.length <= MAX_METRIC_NAME_CHARS && METRIC_NAME.test(name)) getOrSet(names, name, () => new Set<string>()).add(r.pkg);
     }
   }
   if (names.size >= MIN_METRIC_NAMES) {
@@ -161,8 +162,8 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     const noUnit = all.filter((n) => !UNIT_SUFFIX.test(n));
     obs.push(item("obs:metric-names-with-unit-suffix", "metric names passed to a counter, gauge or histogram call that end in a unit suffix", all.length - noUnit.length, all.length, noUnit));
     const prefixPkgs = new Map<string, Set<string>>();
-    for (const n of all) for (const p of names.get(n)!) (prefixPkgs.get(n.split("_")[0]!) ?? prefixPkgs.set(n.split("_")[0]!, new Set()).get(n.split("_")[0]!)!).add(p);
-    const shared = all.filter((n) => prefixPkgs.get(n.split("_")[0]!)!.size > 1);
+    for (const n of all) for (const p of names.get(n) ?? []) getOrSet(prefixPkgs, prefixOf(n), () => new Set<string>()).add(p);
+    const shared = all.filter((n) => (prefixPkgs.get(prefixOf(n))?.size ?? 0) > 1);
     obs.push(item("obs:metric-names-with-package-prefix", "metric names that start with a prefix only one package uses", all.length - shared.length, all.length, shared));
   }
 
@@ -176,7 +177,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     const i = item(`validation:schema-import-files-in-role:${role}`, `source files in '${role}' directories that import a schema-validation library`, yes.length, rs.length, yes.map((r) => r.file.path));
     // FLAG-3: the manifests predict the bucket when every owning package declares a schema library exactly when its bucket files import one.
     const owners = new Map<string, { uses: boolean; families: Set<string> }>();
-    for (const r of rs) if (r.pkg !== null) { const o = owners.get(r.pkg) ?? owners.set(r.pkg, { uses: false, families: new Set() }).get(r.pkg)!; o.uses ||= importsAny(SCHEMA_VALIDATION, r); o.families.add(r.fam); }
+    for (const r of rs) if (r.pkg !== null) { const o = getOrSet(owners, r.pkg, () => ({ uses: false, families: new Set<string>() })); o.uses ||= importsAny(SCHEMA_VALIDATION, r); o.families.add(r.fam); }
     validation.push(rs.every((r) => r.pkg !== null) && manifestsPredict(ctx, owners, SCHEMA_VALIDATION.map(probeOfEntry), { exact: true }) ? discoverable(i) : i);
   }
 
@@ -185,7 +186,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   const authz = AUTHN_AUTHZ.filter((e) => e.authz === true);
   const checking = rows.filter((r) => importsAny(authz, r) && view.linesOf(r.file).some((l) => PERMISSION_CALL.test(l)));
   const checkRoles = new Map<string, Row[]>();
-  for (const r of checking) if (r.role !== null && r.role !== "." && r.role.length <= MAX_ROLE_CHARS) (checkRoles.get(r.role) ?? checkRoles.set(r.role, []).get(r.role)!).push(r);
+  for (const r of checking) if (r.role !== null && r.role !== "." && r.role.length <= MAX_ROLE_CHARS) getOrSet(checkRoles, r.role, (): Row[] => []).push(r);
   for (const [role, rs] of [...checkRoles].sort((a, b) => b[1].length - a[1].length || byString(a[0], b[0])).slice(0, MAX_AUTH_ROLES)) {
     auth.push(item(`auth:permission-check-files-in-role:${role}`, `files importing an authorization library and calling a permission check that sit in '${role}' directories`, rs.length, checking.length, rs.map((r) => r.file.path)));
   }
@@ -195,7 +196,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   for (const cat of CATEGORIES) {
     const found: { name: string; pkgs: Set<string>; entries: LibraryEntry[] }[] = [];
     for (const e of cat.entries) {
-      const pkgs = new Set(pkgRows.filter((r) => hits(e, r)).map((r) => r.pkg!));
+      const pkgs = new Set(pkgRows.filter((r) => hits(e, r)).map((r) => r.pkg ?? ""));
       const prior = found.find((f) => f.name === e.name);
       if (prior) {
         for (const p of pkgs) prior.pkgs.add(p);
