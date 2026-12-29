@@ -565,36 +565,32 @@ function extractJavaImports(matches: QueryMatch[]): RawImport[] {
 
 // -- Rust (Tier 2) --------------------------------------------------------------------------
 
+function simpleRustDeclaration(match: QueryMatch, kind: "function" | "class" | "interface"): RawDeclaration | undefined {
+  const capture = match.captures.find((c) => c.name === `declaration.${kind}`);
+  const nameCapture = match.captures.find((c) => c.name === `declaration.${kind}.name`);
+  return capture && nameCapture ? { kind, name: nameCapture.node.text, node: capture.node } : undefined;
+}
+
+// impl-block method — REQUIRES explicitEnclosingName (rust.ts's own header comment: an impl
+// block is a sibling item of its struct, never nested inside it, so generic ancestor
+// containment can never resolve it, unlike every other Tier 1/2 language in this file).
+function rustImplMethod(match: QueryMatch): RawDeclaration | undefined {
+  const methodCapture = match.captures.find((c) => c.name === "declaration.method");
+  const methodNameCapture = match.captures.find((c) => c.name === "declaration.name");
+  const receiverCapture = match.captures.find((c) => c.name === "declaration.receiver");
+  if (!methodCapture || !methodNameCapture || !receiverCapture) return undefined;
+  return { kind: "method", name: methodNameCapture.node.text, node: methodCapture.node, explicitEnclosingName: receiverCapture.node.text };
+}
+
 function extractRustDeclarations(matches: QueryMatch[]): RawDeclaration[] {
   const result: RawDeclaration[] = [];
   for (const match of matches) {
-    const functionCapture = match.captures.find((c) => c.name === "declaration.function");
-    const functionNameCapture = match.captures.find((c) => c.name === "declaration.function.name");
-    if (functionCapture && functionNameCapture) {
-      result.push({ kind: "function", name: functionNameCapture.node.text, node: functionCapture.node });
-      continue;
-    }
-    const classCapture = match.captures.find((c) => c.name === "declaration.class");
-    const classNameCapture = match.captures.find((c) => c.name === "declaration.class.name");
-    if (classCapture && classNameCapture) {
-      result.push({ kind: "class", name: classNameCapture.node.text, node: classCapture.node });
-      continue;
-    }
-    const interfaceCapture = match.captures.find((c) => c.name === "declaration.interface");
-    const interfaceNameCapture = match.captures.find((c) => c.name === "declaration.interface.name");
-    if (interfaceCapture && interfaceNameCapture) {
-      result.push({ kind: "interface", name: interfaceNameCapture.node.text, node: interfaceCapture.node });
-      continue;
-    }
-    // impl-block method — REQUIRES explicitEnclosingName (rust.ts's own header comment: an impl
-    // block is a sibling item of its struct, never nested inside it, so generic ancestor
-    // containment can never resolve it, unlike every other Tier 1/2 language in this file).
-    const methodCapture = match.captures.find((c) => c.name === "declaration.method");
-    const methodNameCapture = match.captures.find((c) => c.name === "declaration.name");
-    const receiverCapture = match.captures.find((c) => c.name === "declaration.receiver");
-    if (methodCapture && methodNameCapture && receiverCapture) {
-      result.push({ kind: "method", name: methodNameCapture.node.text, node: methodCapture.node, explicitEnclosingName: receiverCapture.node.text });
-    }
+    const found =
+      simpleRustDeclaration(match, "function") ??
+      simpleRustDeclaration(match, "class") ??
+      simpleRustDeclaration(match, "interface") ??
+      rustImplMethod(match);
+    if (found) result.push(found);
   }
   return result;
 }
@@ -1043,9 +1039,7 @@ export class TreeSitterCodeParser implements CodeParser {
     }
 
     // (a) byte/line pre-check — rejects before any parse attempt.
-    const byteLength = Buffer.byteLength(content, "utf8");
-    const lineCount = content === "" ? 0 : content.split("\n").length;
-    if (byteLength > this.guards.maxFileBytes || lineCount > this.guards.maxFileLines) {
+    if (this.exceedsSizeGuard(content)) {
       this.onParseFailure("guard-size", { path, language });
       return null;
     }
@@ -1107,6 +1101,11 @@ export class TreeSitterCodeParser implements CodeParser {
     } finally {
       parser.delete();
     }
+  }
+
+  private exceedsSizeGuard(content: string): boolean {
+    const lineCount = content === "" ? 0 : content.split("\n").length;
+    return Buffer.byteLength(content, "utf8") > this.guards.maxFileBytes || lineCount > this.guards.maxFileLines;
   }
 
   private resolveGrammarSet(family: SupportedFamily, path: string): LanguageGrammarSet | undefined {
