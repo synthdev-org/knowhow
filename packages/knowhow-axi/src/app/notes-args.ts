@@ -58,42 +58,63 @@ const err = (message: string): NotesParseResult => ({ kind: "error", message: `k
 type CommonValues = { "notes-url"?: string; "timeout-ms"?: string; "mcp-url"?: string; json?: boolean };
 const flagsOf = (v: CommonValues): NotesFlags => ({ notesUrl: v["notes-url"], timeoutMs: v["timeout-ms"], mcpUrl: v["mcp-url"] });
 
-// #lizard forgives
+type RememberValues = ReturnType<typeof parseArgs<{ options: typeof REMEMBER_OPTIONS; allowPositionals: true; strict: true }>>["values"];
+
+function rememberKeyError(key: string | undefined, dash: string | undefined, extra: string[]): string | undefined {
+  if (key === undefined) return '"remember" requires a key';
+  if (extra.length > 0 || (dash !== undefined && dash !== "-")) return '"remember" takes one key; pass the body with --body, --body-file or "-"';
+  return undefined;
+}
+
+function rememberFlagError(v: RememberValues, dash: string | undefined): string | undefined {
+  if (v.title === undefined) return '"remember" requires --title';
+  const sources = [v.body !== undefined, v["body-file"] !== undefined, dash === "-"].filter(Boolean).length;
+  if (sources !== 1) return '"remember" needs exactly one of --body, --body-file or "-" (stdin)';
+  if (v.commit !== undefined && v["no-commit"]) return '"--commit" and "--no-commit" cannot be combined';
+  if (v.repo !== undefined && noteScopeFor(v.repo) === undefined) return `"--repo" must be a lowercase slug such as org/repo, got "${v.repo}"`;
+  return undefined;
+}
+
+function ttlDaysError(v: RememberValues): string | undefined {
+  if (v["ttl-days"] === undefined) return undefined;
+  const ttlDays = Number(v["ttl-days"]);
+  return Number.isInteger(ttlDays) && ttlDays >= 1 ? undefined : `"--ttl-days" must be a whole number of days, at least 1, got "${v["ttl-days"]}"`;
+}
+
+function rememberBody(v: RememberValues): RememberArgs["body"] {
+  if (v.body !== undefined) return { kind: "inline", text: v.body };
+  return v["body-file"] !== undefined ? { kind: "file", path: v["body-file"] } : { kind: "stdin" };
+}
+
 function parseRemember(rest: string[]): NotesParseResult {
   const { values: v, positionals } = parseArgs({ args: rest, options: REMEMBER_OPTIONS, allowPositionals: true, strict: true });
   if (v.help) return { kind: "help", text: helpTextFor("remember") };
   const [key, dash, ...extra] = positionals;
-  if (key === undefined) return err('"remember" requires a key');
-  if (extra.length > 0 || (dash !== undefined && dash !== "-")) return err('"remember" takes one key; pass the body with --body, --body-file or "-"');
-  if (v.title === undefined) return err('"remember" requires --title');
-  const sources = [v.body !== undefined, v["body-file"] !== undefined, dash === "-"].filter(Boolean).length;
-  if (sources !== 1) return err('"remember" needs exactly one of --body, --body-file or "-" (stdin)');
-  if (v.commit !== undefined && v["no-commit"]) return err('"--commit" and "--no-commit" cannot be combined');
-  if (v.repo !== undefined && noteScopeFor(v.repo) === undefined) return err(`"--repo" must be a lowercase slug such as org/repo, got "${v.repo}"`);
-  const ttlDays = v["ttl-days"] === undefined ? undefined : Number(v["ttl-days"]);
-  if (ttlDays !== undefined && !(Number.isInteger(ttlDays) && ttlDays >= 1)) return err(`"--ttl-days" must be a whole number of days, at least 1, got "${v["ttl-days"]}"`);
-  const body: RememberArgs["body"] =
-    v.body !== undefined ? { kind: "inline", text: v.body } : v["body-file"] !== undefined ? { kind: "file", path: v["body-file"] } : { kind: "stdin" };
+  const problem = rememberKeyError(key, dash, extra) ?? rememberFlagError(v, dash) ?? ttlDaysError(v);
+  if (problem !== undefined) return err(problem);
   return {
     kind: "command",
-    value: {
-      subcommand: "remember",
-      flags: flagsOf(v),
-      options: { json: v.json },
-      args: {
-        key,
-        title: v.title,
-        body,
-        repo: v.repo,
-        tags: v.tag ?? [],
-        paths: v.path ?? [],
-        commit: v.commit,
-        noCommit: v["no-commit"] ?? false,
-        disputes: v.disputes ?? [],
-        noSimilar: v["no-similar"] ?? false,
-        ...(ttlDays !== undefined && { ttlDays }),
-      },
-    },
+    value: { subcommand: "remember", flags: flagsOf(v), options: { json: v.json }, args: rememberArgs(v, key as string, v.title as string) },
+  };
+}
+
+function rememberLists(v: RememberValues) {
+  return { tags: v.tag ?? [], paths: v.path ?? [], disputes: v.disputes ?? [], ...rememberFlags(v) };
+}
+
+function rememberFlags(v: RememberValues) {
+  return { noCommit: v["no-commit"] ?? false, noSimilar: v["no-similar"] ?? false };
+}
+
+function rememberArgs(v: RememberValues, key: string, title: string): RememberArgs {
+  return {
+    key,
+    title,
+    body: rememberBody(v),
+    repo: v.repo,
+    commit: v.commit,
+    ...rememberLists(v),
+    ...(v["ttl-days"] !== undefined && { ttlDays: Number(v["ttl-days"]) }),
   };
 }
 
@@ -113,17 +134,20 @@ function parseForget(rest: string[]): NotesParseResult {
   return command({ key: positionals[0] });
 }
 
-// #lizard forgives
+// undefined when absent, NaN when invalid
+function parseLimit(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  const n = /^\d{1,3}$/.test(raw) ? Number(raw) : Number.NaN;
+  return n >= 1 && n <= 100 ? n : Number.NaN;
+}
+
 function parseNotes(rest: string[]): NotesParseResult {
   const { values: v, positionals } = parseArgs({ args: rest, options: NOTES_OPTIONS, allowPositionals: true, strict: true });
   if (v.help) return { kind: "help", text: helpTextFor("notes") };
   if (positionals.length > 1) return err('"notes" takes at most one key');
   if (positionals.length === 1 && (v.team || v.limit !== undefined || v.cursor !== undefined)) return err('"notes <key>" cannot be combined with --team, --limit or --cursor');
-  let limit: number | undefined;
-  if (v.limit !== undefined) {
-    limit = /^\d{1,3}$/.test(v.limit) ? Number(v.limit) : Number.NaN;
-    if (!(limit >= 1 && limit <= 100)) return err('"--limit" must be a whole number from 1 to 100');
-  }
+  const limit = parseLimit(v.limit);
+  if (Number.isNaN(limit)) return err('"--limit" must be a whole number from 1 to 100');
   return {
     kind: "command",
     value: { subcommand: "notes", flags: flagsOf(v), options: { json: v.json }, args: { key: positionals[0], team: v.team ?? false, limit, cursor: v.cursor } },
