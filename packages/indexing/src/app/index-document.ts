@@ -123,9 +123,7 @@ export class IndexDocument {
   constructor(private readonly deps: IndexDocumentDeps) {}
 
   async execute(input: IndexDocumentInput): Promise<IndexDocumentResult> {
-    // (a) Validate assertedAt FIRST — before any other work, including the
-    // tenant-usability check below (plan-phase-2.md step (a): "THROW
-    // immediately if not, before any other work").
+    // Validate assertedAt FIRST, before any other work (plan-phase-2.md step (a)).
     const assertedAt = parseAssertedAt(input.assertedAt);
 
     await assertTenantUsable(this.deps.tenantResolver, input.tenantId, "index document");
@@ -133,24 +131,13 @@ export class IndexDocument {
     assertVisibilityValid(input);
     const document = mapInputToDocument(input, assertedAt);
 
-    // docs/plans/plan-code-ast-analysis.md Phase 3 — "one parse, two
-    // consumers": a Tier-1/2-language `code` document gets ONE
-    // `codeParser.parseFile` call here, right after `mapInputToDocument`,
-    // reused by BOTH AST chunking (`buildDocumentWrite` below) and static
-    // entity/relationship extraction (`buildEntityExtractionWrite` below) —
-    // never two separate parses. Runs synchronously, inline, on the main
-    // thread — a deliberate, bounded tradeoff for this single-file-per-call
-    // path (see this plan's Phase 3 "Ingest-time parse stays on the main
-    // thread"), unlike Phase 4's worker-thread-dispatched batch job.
-    // Shared with ReindexDocument via `computeCodeAnalysis` (ingest-pipeline.ts)
-    // — both call sites take identical inputs, so this is ordinary DRY reuse.
+    // One parse, two consumers (plan-code-ast-analysis.md Phase 3): a single inline parse feeds
+    // both AST chunking and static entity extraction; shared with ReindexDocument.
     const { codeMetadata, codeAnalysis, durationMs, timedOut } = computeCodeAnalysis(document, this.deps.codeParser, this.deps.codeAnalysisConfig);
     logCodeAnalysisBranch(input.tenantId, document.sourceID, document.format, codeMetadata, this.deps.codeParser, codeAnalysis, durationMs);
 
-    // docs/plans/plan-container-indexing-policy.md Phase 2 — resolved exactly
-    // once, after the code-analysis parse (its language feeds the source
-    // default). FAILS CLOSED: a resolver error/timeout turns every LLM layer
-    // off for this document (enrichment is additive; the next ingest repairs).
+    // Policy resolved once (plan-container-indexing-policy.md Phase 2); FAILS CLOSED: a resolver
+    // error/timeout turns every LLM layer off for this document.
     const language = codeMetadata.language ?? null;
     const { policy: layerConfig, unresolved: policyUnresolved } = await resolveIndexingPolicy(this.deps.containerIndexingPolicyResolver, {
       tenantId: input.tenantId,
@@ -160,11 +147,7 @@ export class IndexDocument {
       documentId: document.sourceID,
     });
     logPolicyDecision(input.tenantId, document.source, input.containerKey, layerConfig, policyUnresolved);
-    // emitLlmSkips runs in buildAndWrite, AFTER the dedup decision, so a document the dedup step
-    // does not carry through to enrichment never counts as an LLM skip (review pass 3 #7).
-
-    // (b)-(e): chunk -> generate ids -> enrich/embed (degrade-safe) ->
-    // fact-context -> assemble DocumentWrite, all outside any DB transaction.
+    // emitLlmSkips runs in buildAndWrite, after the dedup decision.
     // Fail-open dedup decision; only `enforce` acts on it.
     const dedup = this.deps.dedup;
     const lookup = dedup === undefined ? undefined : await this.dedupLookup(dedup, input, document, layerConfig);
