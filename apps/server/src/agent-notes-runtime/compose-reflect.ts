@@ -63,6 +63,8 @@ export function createReflectPolicy(deps: ReflectPolicyDeps): ReflectPolicyPort 
     async check(tenantId: string, memberId: string): Promise<ReflectDecision> {
       const s = await deps.settings.resolve(tenantId); // fails open to the defaults (reflect off), so a read error denies
       if (!s.reflectEnabled) return { allow: false, reason: "reflect_disabled" };
+      // Enabling requires a money limit (RF-D5); a row that is on without one (written past the admin use case) must not run unbounded.
+      if (s.reflectSpendLimitMicroUsd === null) return { allow: false, reason: "budget_exhausted" };
       const key = `${tenantId}|${memberId}`;
       if (!deps.limiter.tryConsume(key, s.reflectMemberRatePerMin)) return { allow: false, reason: "rate_limited" };
       let d: BudgetDecision;

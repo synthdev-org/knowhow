@@ -30,6 +30,13 @@ describe("createReflectPolicy", () => {
     expect(t.checkBeforeCall).toHaveBeenCalledWith(expect.objectContaining({ tenantId: T, limitMicroUsd: 5_000_000, period: "monthly", perRunTokenCap: null }));
   });
 
+  it("denies budget_exhausted without reading the ledger when reflect is on but has no money limit", async () => {
+    const t = setup({ ...ON, reflectSpendLimitMicroUsd: null });
+    expect(await t.policy.check(T, "m")).toEqual({ allow: false, reason: "budget_exhausted" });
+    expect(t.checkBeforeCall).not.toHaveBeenCalled();
+    expect(t.limiter.keyCount).toBe(0);
+  });
+
   it("denies budget_exhausted on any budget stop (period limit, unpriced with a limit, unreadable ledger)", async () => {
     for (const reason of ["period_limit", "unpriced_limit", "spend_unreadable"] as const) {
       expect(await setup(ON, { kind: "stop", reason }).policy.check(T, "m")).toEqual({ allow: false, reason: "budget_exhausted" });
