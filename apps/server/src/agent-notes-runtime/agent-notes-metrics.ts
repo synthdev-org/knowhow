@@ -47,6 +47,7 @@ function createNotesInstruments(meter: Meter) {
   const inboxBacklog = counter("agent_notes_inbox_backlog_total", "Writes refused because the tenant's push inbox backlog was full.");
   const secretRejected = counter("agent_notes_secret_rejected_total", "Writes refused by the secret tripwire.");
   const captureAccepted = counter("agent_notes_capture_accepted_total", "Accepted notes under the capture/ key prefix (capture proposals the member accepted). No labels; proposals and rejects are never counted (plan-memory-auto-capture D6).");
+  const captureSettingFailures = counter("agent_notes_capture_setting_failures_total", "Capture-prefix writes refused because the tenant capture setting could not be read (fail closed). No labels; a rise means a settings-store fault, not an admin turning capture off.");
   const pushError = counter("agent_notes_push_error_total", "Writes, forgets or expiry deletes that failed against the runtime or catalog, by source (request, sweep).");
   const memoryShare = counter("memory_share_total", "Memory share/unshare attempts by direction and outcome (applied, noop, refused, not_found, pending, unavailable). refused is the secret tripwire or a forbidden source; unavailable is infrastructure down.");
   const disputes = counter("agent_notes_disputes_total", "Notes written with a dispute reference.");
@@ -75,7 +76,7 @@ function createNotesInstruments(meter: Meter) {
     advice: { explicitBucketBoundaries: [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120] },
   });
   const capped = counter("agent_notes_drain_tick_capped_total", "Drain ticks where the agent-notes container hit its per-tick row cap (debug).");
-  return { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, captureAccepted, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped };
+  return { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, captureAccepted, captureSettingFailures, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped };
 }
 
 type NotesInstruments = ReturnType<typeof createNotesInstruments>;
@@ -99,6 +100,7 @@ function seedNotesInstruments(c: NotesInstruments): void {
   ];
   for (const [counter, label, values] of seeds) for (const value of values) counter.add(0, { [label]: value });
   captureAccepted.add(0);
+  c.captureSettingFailures.add(0);
   for (const outcome of FORGET_ALL_OUTCOMES) for (const source of FORGET_ALL_SOURCES) forgetAll.add(0, { outcome, source });
   for (const direction of SHARE_DIRECTIONS) for (const outcome of SHARE_OUTCOMES) memoryShare.add(0, { direction, outcome });
 }
@@ -121,7 +123,7 @@ function createRecentTenants() {
 export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
   const c = createNotesInstruments(meter);
   seedNotesInstruments(c);
-  const { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, captureAccepted, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped } = c;
+  const { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, captureAccepted, captureSettingFailures, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped } = c;
   const expiryLastTick = createLastSeenGauge(meter, "agent_notes_expiry_last_tick_timestamp_seconds", "Unix time the expiry scheduler last finished a tick (absent until the first); a stale value means a wedged scheduler.");
   const recent = createRecentTenants();
   return {
@@ -156,6 +158,7 @@ export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
       // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
       // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
       captureAccepted: () => captureAccepted.add(1),
+      captureSettingFailed: () => captureSettingFailures.add(1),
       pushError: (source = "request") => pushError.add(1, { source }),
       disputesWritten: () => disputes.add(1),
       // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
@@ -226,10 +229,17 @@ export function createGroupReconcileInstruments(meter: Meter): GroupReconcileMet
   const runs = meter.createCounter("agent_notes_group_reconcile_total", { description: "Orphaned-group-note hygiene runs (one per tenant), by outcome (ok, partial, error)." });
   const ticks = meter.createCounter("agent_notes_group_reconcile_ticks_total", { description: "Group-reconcile scheduler ticks, by outcome (ok, list_failed, skipped_overlap)." });
   const reverted = meter.createCounter("memory_group_notes_reverted_total", { description: "Group notes rewritten to private because their group was deleted (a count of notes, never per group)." });
+  const lastTick = createLastSeenGauge(meter, "agent_notes_group_reconcile_last_tick_timestamp_seconds", "Unix time the group-reconcile scheduler last finished a tick (absent until the first in this process); a stale value means a wedged scheduler.");
+  const pendingByTenant = new Map<string, number>(); // keyed in memory only; the gauge exports the sum, never the tenant
+  meter.createObservableGauge("agent_notes_group_orphans_pending", { description: "Orphaned group notes seen by each tenant's latest reconcile run and not yet reverted to private, summed over tenants (a lower bound while a pass is partial)." }).addCallback((r) => {
+    let total = 0;
+    for (const n of pendingByTenant.values()) total += n;
+    r.observe(total);
+  });
   for (const outcome of GROUP_RECONCILE_OUTCOMES) runs.add(0, { outcome });
   for (const outcome of EXPIRY_TICK_OUTCOMES) ticks.add(0, { outcome });
   reverted.add(0);
-  return { run: (outcome) => { runs.add(1, { outcome }); }, reverted: (count) => { reverted.add(count); }, tick: (outcome) => { ticks.add(1, { outcome }); } };
+  return { run: (outcome) => { runs.add(1, { outcome }); }, reverted: (count) => { reverted.add(count); }, tick: (outcome) => { ticks.add(1, { outcome }); }, lastTick, orphansPending: (tenantId, count) => { pendingByTenant.set(tenantId, count); } };
 }
 
 export const GROUP_OPS = ["create", "rename", "delete", "member_add", "member_remove"] as const;
@@ -343,11 +353,20 @@ export const MEMORY_SURFACES = ["search", "fetch", "related", "list", "count", "
 // `member` is the `list`/`count` surfaces' member read; search/fetch/related report `member_with_groups` / `member_no_groups` (plan-memory-groups.md G2).
 export const MEMORY_VIEWER_KINDS = ["member", "none", "member_with_groups", "member_no_groups"] as const;
 export const VIEWER_MISSING_REASONS = ["member_credential_without_member_id", "wire_viewer_rejected", "groups_without_member"] as const;
-export const GROUP_LOOKUP_OUTCOMES = ["ok", "empty", "error", "timeout"] as const;
+export const GROUP_LOOKUP_OUTCOMES = ["ok", "empty", "error", "invalid", "timeout"] as const;
+
+/** `memory_group_lookup_duration_seconds`: one per group lookup, no label. */
+export function createGroupLookupDuration(meter: Meter): Histogram {
+  return meter.createHistogram("memory_group_lookup_duration_seconds", {
+    description: "Seconds per member group lookup at the agent-key resolver (the timeout is 0.25 s).",
+    unit: "s",
+    advice: { explicitBucketBoundaries: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5] },
+  });
+}
 
 /** `memory_group_lookup_total{outcome}`: one per authenticated agent-key request that resolved a group set. No tenant, member or group label. */
 export function createGroupLookupCounter(meter: Meter): OtelCounter {
-  const c = meter.createCounter("memory_group_lookup_total", { description: "Per-request member group lookups at the agent-key resolver, by outcome (ok, empty, error, timeout)." });
+  const c = meter.createCounter("memory_group_lookup_total", { description: "Per-request member group lookups at the agent-key resolver, by outcome (ok, empty, error=threw, invalid=malformed or over-cap, timeout)." });
   for (const outcome of GROUP_LOOKUP_OUTCOMES) c.add(0, { outcome });
   return c;
 }
@@ -435,6 +454,12 @@ export function schedulerInfoState(config: { enabled: boolean; expiryEnabled: bo
 
 export function registerAgentNotesSchedulerInfo(meter: Meter, state: SchedulerInfoState): void {
   meter.createObservableGauge("agent_notes_expiry_scheduler_info", { description: "Constant 1; the state label says whether the expiry scheduler is running or idle because the listener or expiry flag is off." }).addCallback((r) => r.observe(1, { state }));
+}
+
+/** `agent_notes_group_reconcile_scheduler_info{state}` = 1: `running`, or `idle_listener_off` (the reconcile job starts with the listener flag), so a dashboard can tell an idle job from a dead one. */
+export function registerGroupReconcileSchedulerInfo(meter: Meter, config: { enabled: boolean }): void {
+  const state = config.enabled ? "running" : "idle_listener_off";
+  meter.createObservableGauge("agent_notes_group_reconcile_scheduler_info", { description: "Constant 1; the state label says whether the group-reconcile scheduler is running or idle because the listener flag is off." }).addCallback((r) => r.observe(1, { state }));
 }
 
 export interface AgentNotesGaugeSources {

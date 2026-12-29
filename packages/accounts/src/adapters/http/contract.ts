@@ -86,8 +86,6 @@ export interface SessionResponse {
   agentNotesEnabled?: boolean;
   /** `false` unless the memory-costing routes are wired (shared-memory observations on), so the admin nav can hide Memory costing. Absent from older servers. */
   observationsEnabled?: boolean;
-  /** `false` when the server was built without the group routes (an embedding that omits them), so the admin nav can hide Groups; the composition root always wires them. Absent from older servers. */
-  groupsEnabled?: boolean;
 }
 
 // --- GET /api/accounts/csrf --------------------------------------------------

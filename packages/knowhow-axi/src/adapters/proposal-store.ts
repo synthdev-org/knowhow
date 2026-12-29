@@ -1,7 +1,8 @@
 // The local capture-proposal queue: ONE file (0600) in a per-user state dir (0700), atomic write, exclusive lock file,
 // size cap. Refuses to read a file that is group/world-accessible, a symlink, or oversized (a planted or tampered
 // queue must never be trusted). Holds only already-screened candidate text (domain/redact-candidate.ts runs first).
-import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { chmodSync, closeSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -61,15 +62,47 @@ function readQueue(file: string): QueueFile {
   return parseQueue(readFileSync(file, "utf8"));
 }
 
+/**
+ * Takes the lock path away from whoever holds it and removes it only if what we took is really stale.
+ * Never `rm` by path after a stat: another process may have replaced a stale lock with a fresh one in between.
+ * Instead the exact entry is renamed to a private name (atomic), inspected, and put back (`link`, which never overwrites)
+ * if it turns out fresh. Residual window: between the rename and the put-back a third process can create a new lock, and then
+ * two holders overlap for up to one critical section; the queue file itself stays safe because every write is tmp + atomic rename.
+ */
+function reapIfStale(lock: string): void {
+  const grabbed = `${lock}.reap.${process.pid}.${randomBytes(4).toString("hex")}`;
+  try {
+    renameSync(lock, grabbed);
+  } catch {
+    return; // released or taken meanwhile
+  }
+  try {
+    if (Date.now() - statSync(grabbed).mtimeMs <= LOCK_STALE_MS) {
+      try {
+        linkSync(grabbed, lock); // we took a fresh lock: give it back
+      } catch {
+        /* someone created a new lock meanwhile: see the residual window above */
+      }
+    }
+  } catch {
+    /* vanished */
+  } finally {
+    rmSync(grabbed, { force: true });
+  }
+}
+
 async function withLock<T>(lock: string, run: () => T): Promise<T> {
+  const token = randomBytes(8).toString("hex");
   for (let n = 0; ; n++) {
     try {
-      closeSync(openSync(lock, "wx", 0o600));
+      const fd = openSync(lock, "wx", 0o600);
+      writeSync(fd, token);
+      closeSync(fd);
       break;
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;
       try {
-        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { force: true });
+        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) reapIfStale(lock);
       } catch {
         /* released meanwhile */
       }
@@ -80,7 +113,11 @@ async function withLock<T>(lock: string, run: () => T): Promise<T> {
   try {
     return run();
   } finally {
-    rmSync(lock, { force: true });
+    try {
+      if (readFileSync(lock, "utf8") === token) rmSync(lock, { force: true }); // never delete a lock another process now owns
+    } catch {
+      /* already gone */
+    }
   }
 }
 

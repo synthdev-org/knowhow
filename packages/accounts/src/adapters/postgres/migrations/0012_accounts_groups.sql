@@ -7,6 +7,8 @@
 -- Deleting a group cascades to its membership rows; the group row's own notes revert to private in indexing (G3), not here.
 --
 -- Additive only: the previous image ignores the tables and the unique constraint.
+-- The unique constraint needs a lock on accounts.user (and builds an index): bounded wait, as in indexing 0020/0027.
+SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE accounts.user ADD CONSTRAINT user_tenant_id_id_key UNIQUE (tenant_id, id);
 

@@ -590,7 +590,7 @@ export const SHARE_TOOL_DESCRIPTION =
 /**
  * What a group memory is readable on, stated exactly (plan-memory-groups.md G3, review finding f). A member key on /mcp is a public-level credential, below
  * the `internal` sensitivity every memory carries, so knowhow_search, knowhow_fetch and knowhow_related do not return memories for it; the notes API and
- * `knowhow-axi notes` (list, get) and knowhow_my_memories (the author's own) are the surfaces. Appended only when the server has groups on.
+ * `knowhow-axi notes` (list, get) and knowhow_my_memories (the author's own) are the surfaces. Always appended (groups are always on).
  */
 export const GROUP_SURFACE_STATEMENT =
   " A group memory is readable by every CURRENT member of that group, and by you as its author, through the notes API and `knowhow-axi notes`; " +

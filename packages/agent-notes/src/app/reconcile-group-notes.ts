@@ -20,6 +20,8 @@ export interface ReconcileOutcome {
   scanned: number;
   reverted: number;
   failed: number;
+  /** Orphans seen in this run (reverted or not). */
+  orphans?: number;
   /** Where the next run continues; absent when this run reached the end (the next run starts over). */
   cursor?: string;
 }
@@ -67,14 +69,15 @@ export class ReconcileGroupNotes {
         ownerSubject: ownerSubjectOf(authorOf(sourceId)),
         ...(stored.expiresAt !== undefined && { expiresAt: stored.expiresAt }),
       });
-    } catch {
+    } catch (error) {
+      this.logger.warn("agent_notes.group_reconcile_revert_failed", { tenantId, error_kind: error instanceof Error ? error.name : "unknown" });
       return "failed";
     }
     return "reverted";
   }
 
   async execute(input: ReconcileInput): Promise<ReconcileOutcome> {
-    const result: ReconcileOutcome = { outcome: "ok", scanned: 0, reverted: 0, failed: 0 };
+    const result: ReconcileOutcome = { outcome: "ok", scanned: 0, reverted: 0, failed: 0, orphans: 0 };
     try {
       const room = this.limits.inboxMax - (await this.deps.inbox.pendingCount(input.tenantId));
       const budget = Math.min(input.batch, room);
@@ -85,6 +88,7 @@ export class ReconcileGroupNotes {
         const live = await this.deps.groups.existing(input.tenantId, [...new Set(page.items.map((i) => i.groupId))]);
         const orphans = page.items.filter((i) => !live.has(i.groupId));
         result.scanned += page.items.length;
+        result.orphans = (result.orphans ?? 0) + orphans.length;
         for (const o of orphans) {
           if (result.reverted + result.failed >= budget) {
             // Out of room or batch: stop here and resume at the start of this page (reverted rows may still show until the inbox drains; pending ones are skipped).
@@ -110,6 +114,9 @@ export class ReconcileGroupNotes {
 
   private finish(input: ReconcileInput, result: ReconcileOutcome, cursor: string | undefined): ReconcileOutcome {
     this.metrics.run(result.outcome);
+    // An errored run saw an unknown number of orphans: leave the last good reading in place.
+    if (result.outcome !== "error") this.metrics.orphansPending(input.tenantId, Math.max(0, (result.orphans ?? 0) - result.reverted));
+    if (result.failed > 0) this.logger.warn("agent_notes.group_reconcile_failed_notes", { tenantId: input.tenantId, failed: result.failed, scanned: result.scanned });
     if (result.reverted > 0) {
       this.metrics.reverted(result.reverted);
       this.logger.info("agent_notes.group_reconcile", { tenantId: input.tenantId, reverted: result.reverted, failed: result.failed, scanned: result.scanned });

@@ -407,8 +407,18 @@ describe("RememberNote tenant default ttl", () => {
       expect(fake.pushed ?? []).toHaveLength(0);
     });
 
-    it("fails closed when the setting cannot be read", async () => {
-      expect(errKind(await withMetrics(settings("throws")).run({}))).toBe("capture_disabled");
+    it("fails closed when the setting cannot be read, and says so apart from an admin switch-off", async () => {
+      const logs: string[] = [];
+      let failures = 0;
+      const fake = new FakeNotes();
+      const uc = new RememberNote({ pusher: fake, catalog: fake, inbox: fake, limits: { ...DEFAULT_NOTES_LIMITS }, tenantSettings: settings("throws"), now: () => 0, logger: { warn: (e, f) => logs.push(`${e}:${JSON.stringify(f)}`), info: () => undefined }, metrics: { ...noopNotesMetrics, captureSettingFailed: () => void failures++ } });
+      expect(errKind(await uc.execute({ tenantId: TENANT, authorUuid: ME, authorDisplayName: "Ada", key: "capture/retry-policy-3fa85f64", payload }))).toBe("capture_disabled");
+      expect(failures).toBe(1);
+      expect(logs).toContain(`agent_notes.capture_setting_unreadable:${JSON.stringify({ tenantId: TENANT, errorClass: "capture_setting_failed" })}`);
+      let off = 0;
+      const offUc = new RememberNote({ pusher: fake, catalog: fake, inbox: fake, limits: { ...DEFAULT_NOTES_LIMITS }, tenantSettings: settings(false), now: () => 0, metrics: { ...noopNotesMetrics, captureSettingFailed: () => void off++ } });
+      await offUc.execute({ tenantId: TENANT, authorUuid: ME, authorDisplayName: "Ada", key: "capture/retry-policy-3fa85f64", payload });
+      expect(off).toBe(0);
     });
 
     it("never touches ordinary keys, even with capture off or the store failing", async () => {

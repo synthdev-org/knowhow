@@ -116,7 +116,7 @@ export function composeAgentNotesUseCases(deps: Omit<AgentNotesComposeDeps, "use
   const logger = deps.logger ?? consoleNotesLogger;
   const now = deps.now ?? (() => Date.now());
   const pusher = new RuntimeNotePusher(deps.ingest, () => new Date(now()));
-  const catalog = new IndexingNoteCatalog(deps.documentCatalog, deps.groupMembership);
+  const catalog = new IndexingNoteCatalog(deps.documentCatalog, deps.groupMembership, undefined, logger);
   const inbox = new RuntimeNoteInboxStatus(deps.inboxStatus);
   return {
     remember: new RememberNote({ pusher, catalog, inbox, limits, logger, now, metrics, groups: deps.groupMembership, ...(deps.tenantSettings && { tenantSettings: deps.tenantSettings }) }),
@@ -194,7 +194,7 @@ export function composeAgentNotesExpiryScheduler(deps: AgentNotesExpiryDeps) {
   const now = deps.now ?? (() => Date.now());
   const expire = new ExpireStaleNotes({
     pusher: new RuntimeNotePusher(deps.ingest, () => new Date(now())),
-    catalog: new IndexingNoteCatalog(deps.documentCatalog, deps.groupMembership),
+    catalog: new IndexingNoteCatalog(deps.documentCatalog, deps.groupMembership, undefined, logger),
     inbox: new RuntimeNoteInboxStatus(deps.inboxStatus),
     limits: notesLimitsFrom(config),
     metrics,
@@ -234,7 +234,7 @@ export function composeGroupReconcileScheduler(deps: AgentNotesGroupReconcileDep
   const now = deps.now ?? (() => Date.now());
   const reconcile = new ReconcileGroupNotes({
     pusher: new RuntimeNotePusher(deps.ingest, () => new Date(now())),
-    catalog: new IndexingNoteCatalog(deps.documentCatalog, deps.groupMembership),
+    catalog: new IndexingNoteCatalog(deps.documentCatalog, deps.groupMembership, undefined, logger),
     inbox: new RuntimeNoteInboxStatus(deps.inboxStatus),
     groups: deps.groupDirectory,
     limits: notesLimitsFrom(config),

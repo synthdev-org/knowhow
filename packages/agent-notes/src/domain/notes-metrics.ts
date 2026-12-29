@@ -62,6 +62,8 @@ export interface NotesMetrics {
   secretRejected(): void;
   /** One count per accepted note whose key starts with `capture/` (D6: accepts only; proposals and rejects are never reported). No labels. */
   captureAccepted(): void;
+  /** The capture kill-switch setting could not be read (the write is refused, fail closed): distinguishes a store fault from an admin switching capture off. No labels. */
+  captureSettingFailed(): void;
   /** `source` separates a failing user request from a failing expiry sweep (default `request`). */
   // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   pushError(source?: "request" | "sweep"): void;
@@ -109,6 +111,7 @@ export const noopNotesMetrics: NotesMetrics = {
   inboxBacklog: () => undefined,
   secretRejected: () => undefined,
   captureAccepted: () => undefined,
+  captureSettingFailed: () => undefined,
   pushError: () => undefined,
   disputesWritten: () => undefined,
   anchoredWritten: () => undefined,
@@ -138,7 +141,7 @@ export type ObservationRejectReason = "schema" | "secret" | "injection" | "size"
 export type ObservationStage = "settings" | "corpus" | "beliefs_list" | "grouping" | "upsert" | "delete" | "recorder";
 export type ObservationCallSite = "observations_grouping" | "observations_belief";
 
-/** `memory_group_reconcile_total{outcome}` (plan-memory-groups.md G3): one count per tenant run of the orphaned-group-note hygiene job. */
+/** `agent_notes_group_reconcile_total{outcome}` (plan-memory-groups.md G3): one count per tenant run of the orphaned-group-note hygiene job. */
 export type GroupReconcileOutcome = "ok" | "partial" | "error";
 export interface GroupReconcileMetrics {
   run(outcome: GroupReconcileOutcome): void;
@@ -146,8 +149,12 @@ export interface GroupReconcileMetrics {
   reverted(count: number): void;
   /** A tick (all tenants) outcome, like the expiry scheduler. */
   tick(outcome: ExpiryTickOutcome): void;
+  /** Unix seconds a tick finished (ok or list_failed): a stale value means a wedged scheduler. */
+  lastTick(unixSeconds: number): void;
+  /** Orphaned group notes this tenant's latest run saw and did not revert (a lower bound while a pass is partial). The gauge sums tenants; no tenant label. */
+  orphansPending(tenantId: string, count: number): void;
 }
-export const noopGroupReconcileMetrics: GroupReconcileMetrics = { run: () => undefined, reverted: () => undefined, tick: () => undefined };
+export const noopGroupReconcileMetrics: GroupReconcileMetrics = { run: () => undefined, reverted: () => undefined, tick: () => undefined, lastTick: () => undefined, orphansPending: () => undefined };
 
 export interface ObservationMetrics {
   run(outcome: ObservationRunOutcome): void;

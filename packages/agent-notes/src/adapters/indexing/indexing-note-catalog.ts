@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { MalformedDocumentCatalogCursorError, type DocumentCatalog } from "@knowhow/indexing";
 import { withTimeout } from "@knowhow/timeouts";
 
+import { noopLogger, type NotesLogger } from "../../app/config.js";
 import { InvalidNoteCursorError, type GroupMembership, type NoteCatalog, type NoteCatalogItem } from "../../domain/ports.js";
 import type { NoteVisibility } from "../../domain/types.js";
 import { AGENT_NOTES_CONTAINER_REF, AGENT_NOTES_SOURCE } from "../../domain/scope.js";
@@ -30,14 +31,24 @@ export class IndexingNoteCatalog implements NoteCatalog {
     // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly groups: GroupMembership,
     private readonly timeoutMs: number = CATALOG_TIMEOUT_MS,
+    private readonly logger: NotesLogger = noopLogger,
+    private readonly now: () => number = Date.now,
   ) {}
+
+  private lastWarnAt: number | undefined;
 
   /** The viewer's live group ids, resolved on every call (never cached: a TTL would be a revocation delay). No viewer or any failure is `[]`: narrows, never widens. */
   private async groupsOf(tenantId: string, viewer: string | null): Promise<readonly string[]> {
     if (viewer === null) return [];
     try {
       return await withTimeout(this.groups.groupIdsFor(tenantId, viewer), this.timeoutMs, "agent-notes group lookup");
-    } catch {
+    } catch (err) {
+      // Once per minute per process; tenant and error class only, never the viewer or group ids.
+      const at = this.now();
+      if (this.lastWarnAt === undefined || at - this.lastWarnAt >= 60_000) {
+        this.lastWarnAt = at;
+        this.logger.warn("identity.group_lookup_failed", { tenantId, outcome: "error", error_class: err instanceof Error ? err.name : "unknown" });
+      }
       return [];
     }
   }

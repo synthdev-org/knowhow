@@ -9,5 +9,5 @@ export interface MemberGroupLookup {
   groupIdsFor(tenantId: string, userId: string): Promise<readonly string[]>;
 }
 
-/** What one lookup did, for `memory_group_lookup_total{outcome}` (closed enum, seeded at the composition root). */
-export type MemberGroupLookupOutcome = "ok" | "empty" | "error" | "timeout";
+/** What one lookup did, for `memory_group_lookup_total{outcome}` (closed enum, seeded at the composition root): `error` = the lookup threw, `invalid` = malformed id or over-cap answer. */
+export type MemberGroupLookupOutcome = "ok" | "empty" | "error" | "invalid" | "timeout";

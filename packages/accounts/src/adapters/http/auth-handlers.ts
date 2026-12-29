@@ -65,7 +65,6 @@ export interface AuthHandlerDeps {
   conventionRulesEnabled?: boolean;
   agentNotesEnabled?: boolean;
   observationsEnabled?: boolean;
-  groupsEnabled?: boolean;
   /** §3.4 — used to compute the session cookie's `Max-Age`. */
   sessionTtlMs: number;
   /** D4 — `client-ip.ts`'s trust-boundary depth. */
@@ -480,7 +479,6 @@ export async function handleSession(req: IncomingMessage, res: ServerResponse, c
     conventionRulesEnabled: ctx.deps.conventionRulesEnabled === true,
     agentNotesEnabled: ctx.deps.agentNotesEnabled === true,
     observationsEnabled: ctx.deps.observationsEnabled === true,
-    groupsEnabled: ctx.deps.groupsEnabled === true,
   };
   sendJson(res, 200, responseBody);
 }

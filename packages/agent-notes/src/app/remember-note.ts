@@ -247,6 +247,8 @@ export class RememberNote {
     try {
       return await this.deps.tenantSettings.captureAllowed(tenantId);
     } catch {
+      (this.deps.metrics ?? noopNotesMetrics).captureSettingFailed();
+      this.logger.warn("agent_notes.capture_setting_unreadable", { tenantId, errorClass: "capture_setting_failed" });
       return false;
     }
   }

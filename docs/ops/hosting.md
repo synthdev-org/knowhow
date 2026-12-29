@@ -411,8 +411,8 @@ queued notes still index after a rollback.
   `AGENT_NOTES_GROUP_RECONCILE_BATCH` (default 200 notes per tenant per tick; also bounded by the inbox room). The reconcile job starts with
   `AGENT_NOTES_ENABLED`; it rewrites the notes of a deleted group to private (never org), and a failed run leaves
   them unreadable by everyone but their author, never wider. Metrics (closed enums, seeded at 0, no tenant, group, member or note label):
-  `memory_group_lookup_total{outcome=ok|empty|error|timeout}` (a sustained `error` or `timeout` means members lose group notes until accounts recovers: reads fail closed),
-  `agent_notes_group_reconcile_total{outcome=ok|partial|error}`, `agent_notes_group_reconcile_ticks_total{outcome=ok|list_failed|skipped_overlap}`,
+  `memory_group_lookup_total{outcome=ok|empty|error|invalid|timeout}` plus `memory_group_lookup_duration_seconds` and the rate-limited WARN `identity.group_lookup_failed` (a sustained `error`, `invalid` or `timeout` means members lose group notes until accounts recovers: reads fail closed),
+  `agent_notes_group_reconcile_total{outcome=ok|partial|error}`, `agent_notes_group_reconcile_last_tick_timestamp_seconds` (stale = wedged), `agent_notes_group_reconcile_scheduler_info{state=running|idle_listener_off}`, `agent_notes_group_orphans_pending` (orphaned group notes seen by each tenant's latest run and not reverted; sustained non-zero means reverts are failing), WARN `agent_notes.group_reconcile_failed_notes` `{tenantId, failed, scanned}` whenever a run failed to revert a note (class-only `agent_notes.group_reconcile_revert_failed`), `agent_notes_group_reconcile_ticks_total{outcome=ok|list_failed|skipped_overlap}`,
   `memory_group_notes_reverted_total`, `memory_share_total{direction}` with `share_group|unshare_group|retarget_group`, `memory_observations_evidence_dropped_total{reason=group_gone}`.
   Nothing here is verified against a live agent client or a production-size tenant.
 - **Directory group mapping (plan-memory-groups.md G5; no flag).** Inert unless an SSO plugin exposes a `directory` port (`docs/tenant-guides/sso-directory-plugin.md`). Knob:

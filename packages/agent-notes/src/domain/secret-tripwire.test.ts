@@ -9,6 +9,9 @@ const SECRETS: Record<string, string> = {
   "slack-api-token": "xoxb-1234567890-abcdefg",
   "google-api-key": `AIza${"a".repeat(35)}`,
   "agent-note-key": "use knk_abcdefgh12345678 please",
+  "keyword-json": '{"secret":"hunter2hunter2"}',
+  "bearer-header-with-jwt": `Authorization: Bearer eyJ${"a".repeat(20)}.${"b".repeat(20)}.sig`,
+  "url-userinfo": "clone https://bob:hunter22@example.com/repo",
 };
 
 describe("secret tripwire", () => {
@@ -22,6 +25,11 @@ describe("secret tripwire", () => {
     });
   }
   it("also catches sk-ant- keys", () => expect(firstSecretPattern(`sk-ant-${"a".repeat(30)}`)).toBeTruthy());
+  it("passes prose that merely mentions bearer tokens, Authorization or csrf_token", () => {
+    for (const body of ["Bearer tokens expire after an hour.", "Authorization: required on every route", "The csrf_token=x pair is described in words"]) {
+      expect(checkNoSecrets({ title: "Auth notes", body })).toEqual({ ok: true, value: null });
+    }
+  });
   it("passes clean prose, short ids and mentions of passwords", () => {
     expect(checkNoSecrets({ title: "Retry policy", body: "We use sk8 and the password = rotation docs; AKIA is a prefix." })).toEqual({ ok: true, value: null });
   });

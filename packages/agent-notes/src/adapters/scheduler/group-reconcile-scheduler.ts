@@ -15,9 +15,10 @@ export interface GroupReconcileScheduleOptions {
   readonly batch: number;
   readonly listActiveTenantIds: () => Promise<readonly string[]>;
   readonly reconcile: { execute(input: ReconcileInput): Promise<ReconcileOutcome> }; // eslint-disable-line no-unused-vars
-  readonly metrics?: Pick<GroupReconcileMetrics, "tick">;
+  readonly metrics?: Pick<GroupReconcileMetrics, "tick" | "lastTick">;
   readonly logger?: NotesLogger;
   readonly clock?: () => number;
+  readonly now?: () => Date;
   readonly scheduleTick?: ScheduleReconcileTick;
   readonly onTenantError?: (tenantId: string, error: unknown) => void; // eslint-disable-line no-unused-vars
   readonly onListError?: (error: unknown) => void; // eslint-disable-line no-unused-vars
@@ -30,6 +31,7 @@ export class GroupReconcileScheduler {
 
   constructor(options: GroupReconcileScheduleOptions) {
     const metrics = options.metrics ?? noopGroupReconcileMetrics;
+    const nowSeconds = (): number => Math.floor((options.now?.() ?? new Date()).getTime() / 1000);
     this.driver = new TenantTickDriver<ReconcileOutcome>({
       intervalMs: options.intervalMs,
       scheduleTick: options.scheduleTick,
@@ -46,10 +48,12 @@ export class GroupReconcileScheduler {
       onListFailed: (error) => {
         options.onListError?.(error);
         metrics.tick("list_failed");
+        metrics.lastTick(nowSeconds());
       },
       onTenantFailed: (tenantId, error) => options.onTenantError?.(tenantId, error),
       onDone: (results, tenants, durationMs) => {
         metrics.tick("ok");
+        metrics.lastTick(nowSeconds());
         const reverted = results.reduce((n, r) => n + r.reverted, 0);
         if (reverted > 0) options.logger?.info("agent_notes.group_reconcile_tick", { tenants, reverted_total: reverted, duration_ms: durationMs });
       },

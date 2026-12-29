@@ -61,7 +61,7 @@ const NARROW_VIEWPORT_QUERY = "(max-width: 768px)";
  * authorization boundary — this is a convenience, not the enforcement point. */
 const NAV_GROUPS: ReadonlyArray<{
   heading?: string;
-  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto; feature?: "projects" | "conventionRules" | "agentNotes" | "observations" | "groups" }>;
+  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto; feature?: "projects" | "conventionRules" | "agentNotes" | "observations" }>;
 }> = [
   { items: [{ label: "Home", href: "/admin" }] },
   {
@@ -90,7 +90,7 @@ const NAV_GROUPS: ReadonlyArray<{
       { label: "Members", href: "/admin/members" },
       { label: "API keys", href: "/admin/api-keys", role: "admin" },
       { label: "Agent keys", href: "/admin/agent-keys", feature: "agentNotes" },
-      { label: "Groups", href: "/admin/groups", feature: "groups" },
+      { label: "Groups", href: "/admin/groups" },
       { label: "OAuth clients", href: "/admin/oauth-clients", role: "admin" },
     ],
   },
@@ -216,8 +216,6 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
   const [agentNotesEnabled, setAgentNotesEnabled] = useState(false);
   // Same shown-only-when-on rule: the memory-costing routes exist only when observations are wired.
   const [observationsEnabled, setObservationsEnabled] = useState(false);
-  // Same shown-only-when-wired rule: the server reports whether the group routes exist.
-  const [groupsEnabled, setGroupsEnabled] = useState(false);
 
   const loadSessionRole = useCallback(async () => {
     try {
@@ -227,7 +225,6 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
       setConventionRulesEnabled(session.conventionRulesEnabled === true);
       setAgentNotesEnabled(session.agentNotesEnabled === true);
       setObservationsEnabled(session.observationsEnabled === true);
-      setGroupsEnabled(session.groupsEnabled === true);
     } catch {
       setViewerRole(null);
     }
@@ -316,7 +313,6 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
         .filter((item) => item.feature !== "conventionRules" || conventionRulesEnabled)
         .filter((item) => item.feature !== "agentNotes" || agentNotesEnabled)
         .filter((item) => item.feature !== "observations" || observationsEnabled)
-        .filter((item) => item.feature !== "groups" || groupsEnabled)
         .map((item) => {
           const active = pathname === item.href;
           return (

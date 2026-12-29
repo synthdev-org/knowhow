@@ -70,7 +70,7 @@ import { createMemoryWritePort } from "./agent-notes-runtime/memory-write-port.j
 import { composeMemoryCosting } from "./agent-notes-runtime/compose-memory-costing.js";
 import { composeObservationsScheduler } from "./agent-notes-runtime/compose-observations.js";
 import { createMemberGroups } from "./agent-notes-runtime/member-groups.js";
-import { createAccountsMemberCounters, createGroupInstruments, createGroupDirectoryInstruments, createGroupReconcileInstruments, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createReflectInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, MEMORY_VIEWER_KINDS, createGroupLookupCounter, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
+import { createAccountsMemberCounters, createGroupInstruments, createGroupDirectoryInstruments, createGroupReconcileInstruments, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createReflectInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, MEMORY_VIEWER_KINDS, createGroupLookupCounter, createGroupLookupDuration, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, registerGroupReconcileSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
 import { composeAgentNotesExpiryScheduler, composeGroupReconcileScheduler, composeAgentNotesLimiters, composeAgentNotesUseCases, consoleNotesLogger, startAgentNotesListener } from "./agent-notes-runtime/compose-agent-notes.js";
 import { withAgentNotesContextDefaults } from "./agent-notes-runtime/context-defaults.js";
 import { loadProjectsGithubConfig } from "./config/projects-github.config.js";
@@ -1548,7 +1548,7 @@ async function main(): Promise<void> {
     createAgentKeyRejectedCounter(metrics.getMeter("@knowhow/identity")),
     Date.now,
     createAgentKeyResolvedCounter(metrics.getMeter("@knowhow/identity")),
-    { lookup: memberGroups, counter: createGroupLookupCounter(metrics.getMeter("@knowhow/identity")) },
+    { lookup: memberGroups, counter: createGroupLookupCounter(metrics.getMeter("@knowhow/identity")), duration: createGroupLookupDuration(metrics.getMeter("@knowhow/identity")) },
   );
   const mcpIdentityResolver: IdentityResolver = new DispatchingIdentityResolver({
     api_key: apiKeyResolver,
@@ -2646,6 +2646,7 @@ async function main(): Promise<void> {
   });
   groupReconcileScheduler?.start();
   registerAgentNotesSchedulerInfo(metrics.getMeter("@knowhow/agent-notes"), schedulerInfoState(agentNotesConfig));
+  registerGroupReconcileSchedulerInfo(metrics.getMeter("@knowhow/agent-notes"), agentNotesConfig);
   // Observations (beliefs) job, plan-agent-memory.md Phase 5: constructed and started only with all three flags (notes, admin settings, job).
   const observationsMeter = metrics.getMeter("@knowhow/agent-notes");
   const noteCorpusReader = new PgNoteCorpusReader(pools, tenantResolver);

@@ -15,7 +15,8 @@ import {
   createObservationInstruments,
   observationsSchedulerState,
   createMemoryToolInstruments,
-  createGroupLookupCounter, createMemoryVisibilityInstruments, createGroupReconcileInstruments,
+  createGroupLookupCounter,
+  createGroupLookupDuration, registerGroupReconcileSchedulerInfo, createMemoryVisibilityInstruments, createGroupReconcileInstruments,
   createReflectInstruments,
   REFLECT_OUTCOMES,
   MAX_SAMPLED_TENANTS,
@@ -81,6 +82,7 @@ describe("agent-notes counters", () => {
     ["agent_notes_capture_accepted_total", (m) => m.captureAccepted(), { name: "agent_notes_capture_accepted_total", value: 1 }],
     ["agent_notes_push_error_total{source=request}", (m) => m.pushError(), { name: "agent_notes_push_error_total", value: 1, attrs: { source: "request" } }],
     ["agent_notes_push_error_total{source=sweep}", (m) => m.pushError("sweep"), { name: "agent_notes_push_error_total", value: 1, attrs: { source: "sweep" } }],
+    ["agent_notes_capture_setting_failures_total", (m) => m.captureSettingFailed(), { name: "agent_notes_capture_setting_failures_total", value: 1 }],
     ["agent_notes_tenant_ttl_fallback_total{reason}", (m) => m.ttlFallback("out_of_range"), { name: "agent_notes_tenant_ttl_fallback_total", value: 1, attrs: { reason: "out_of_range" } }],
     ["agent_notes_ttl_applied_total{source}", (m) => m.ttlApplied("default"), { name: "agent_notes_ttl_applied_total", value: 1, attrs: { source: "default" } }],
     ["agent_notes_expiry_ticks_total{outcome}", (m) => m.expiryTick("skipped_overlap"), { name: "agent_notes_expiry_ticks_total", value: 1, attrs: { outcome: "skipped_overlap" } }],
@@ -255,14 +257,21 @@ describe("phase 1 visibility metrics", () => {
     expect(new Set(reads.map((a) => a.attrs!.surface))).toEqual(new Set(["search", "fetch", "related", "list", "count", "wiki", "export", "admin"]));
   });
 
-  it("memory_group_lookup_total seeds its four outcomes at 0 and carries no tenant, member or group label", () => {
+  it("memory_group_lookup_total seeds its five outcomes at 0 and carries no tenant, member or group label", () => {
     const r = recordingMeter();
     const c = createGroupLookupCounter(r.meter);
     const seeded = r.adds.filter((a) => a.name === "memory_group_lookup_total");
-    expect(seeded.map((a) => a.attrs)).toEqual([{ outcome: "ok" }, { outcome: "empty" }, { outcome: "error" }, { outcome: "timeout" }]);
+    expect(seeded.map((a) => a.attrs)).toEqual([{ outcome: "ok" }, { outcome: "empty" }, { outcome: "error" }, { outcome: "invalid" }, { outcome: "timeout" }]);
     expect(seeded.every((a) => a.value === 0)).toBe(true);
     c.add(1, { outcome: "ok" });
     expect(r.adds.at(-1)).toMatchObject({ name: "memory_group_lookup_total", value: 1, attrs: { outcome: "ok" } });
+  });
+
+  it("memory_group_lookup_duration_seconds is a seconds histogram with a 0.25 s and a 0.5 s bucket and no labels", () => {
+    const r = recordingMeter();
+    createGroupLookupDuration(r.meter).record(0.01);
+    expect(r.histograms[0]).toMatchObject({ name: "memory_group_lookup_duration_seconds", opts: { unit: "s", advice: { explicitBucketBoundaries: expect.arrayContaining([0.25, 0.5]) } } });
+    expect(r.records[0]).toMatchObject({ name: "memory_group_lookup_duration_seconds", value: 0.01, attrs: undefined });
   });
 
   it("no new metric carries a per-member, owner, ref, key or source_id label, and no fetch/related denial counter exists", () => {
@@ -278,6 +287,7 @@ describe("phase 1 visibility metrics", () => {
     const r = recordingMeter();
     const t = createAgentNotesTelemetry(r.meter);
     expect(r.adds.filter((x) => x.name === "agent_notes_capture_accepted_total")).toEqual([{ name: "agent_notes_capture_accepted_total", value: 0 }]);
+    expect(r.adds.filter((x) => x.name === "agent_notes_capture_setting_failures_total")).toEqual([{ name: "agent_notes_capture_setting_failures_total", value: 0 }]);
     t.metrics.captureAccepted();
     expect(r.adds.filter((x) => x.name === "agent_notes_capture_accepted_total" && x.value > 0)).toEqual([{ name: "agent_notes_capture_accepted_total", value: 1 }]);
     for (const x of r.adds) for (const k of Object.keys(x.attrs ?? {})) expect(["member", "author", "owner", "ref", "key", "source_id", "tenant_id", "title", "body"]).not.toContain(k);
@@ -564,6 +574,11 @@ describe("createObservationInstruments", () => {
     expect(labels("memory_observations_stage_errors_total", "stage")).toEqual(["beliefs_list", "corpus", "delete", "grouping", "recorder", "settings", "upsert"]);
     for (const a of r.adds) expect(Object.keys(a.attrs ?? {}).filter((k) => /tenant|owner|ref|note|member/.test(k))).toEqual([]);
   });
+  it("evidenceDropped adds its count to the reason label, owner_gone included", () => {
+    const r = recordingMeter();
+    createObservationInstruments(r.meter).evidenceDropped("owner_gone", 2);
+    expect(r.adds.filter((a) => a.value > 0)).toEqual([{ name: "memory_observations_evidence_dropped_total", value: 2, attrs: { reason: "owner_gone" } }]);
+  });
   it("hooks add with closed labels and map the run outcome names", () => {
     const r = recordingMeter();
     const m = createObservationInstruments(r.meter);
@@ -648,6 +663,28 @@ describe("createGroupReconcileInstruments", () => {
       { name: "agent_notes_group_reconcile_ticks_total", value: 1, attrs: { outcome: "ok" } },
     ]);
     for (const a of r.adds) for (const k of Object.keys(a.attrs ?? {})) expect(["outcome"]).toContain(k);
+  });
+
+  it("exports the last-tick gauge and a tenant-free orphan gauge that sums the tenants' latest readings", async () => {
+    const r = recordingMeter();
+    const m = createGroupReconcileInstruments(r.meter);
+    expect(r.gauges.has("agent_notes_group_reconcile_last_tick_timestamp_seconds")).toBe(true);
+    m.orphansPending("t1", 2);
+    m.orphansPending("t2", 3);
+    m.orphansPending("t1", 1);
+    const obs: unknown[] = [];
+    await r.gauges.get("agent_notes_group_orphans_pending")!.callbacks[0]!({ observe: (v: number, a?: unknown) => obs.push([v, a]) });
+    expect(obs).toEqual([[4, undefined]]);
+  });
+});
+
+describe("agent_notes_group_reconcile_scheduler_info", () => {
+  it.each([[true, "running"], [false, "idle_listener_off"]] as const)("enabled=%s observes 1 with only state=%s", async (enabled, state) => {
+    const r = recordingMeter();
+    registerGroupReconcileSchedulerInfo(r.meter, { enabled });
+    const obs: unknown[] = [];
+    await r.gauges.get("agent_notes_group_reconcile_scheduler_info")!.callbacks[0]!({ observe: (v: number, a: unknown) => obs.push([v, a]) });
+    expect(obs).toEqual([[1, { state }]]);
   });
 });
 

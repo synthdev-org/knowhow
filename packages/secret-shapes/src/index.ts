@@ -78,3 +78,11 @@ export function detectSecretKinds(text: string): string[] {
   for (const { kind, re } of DETECT_LIST) if (re.test(text)) kinds.add(kind);
   return [...kinds];
 }
+
+// Kinds whose match is a credential-shaped VALUE, not just a word: safe for hard-rejecting free prose (agent notes).
+// Excludes `authorization-header`, `bearer`, `token-param` (they fire on "bearer tokens expire", "csrf_token=x") and the bare `keyword-assignment`/`keyword-cli-flag`.
+export const PROSE_SAFE_KINDS: ReadonlySet<string> = new Set([
+  ...SECRET_SHAPES.map((s) => s.kind).filter((k) => !k.startsWith("keyword-")),
+  "keyword-json", // quoted value only (`"secret":"x"`): structured data, not prose
+  "slack-webhook", "url-userinfo", "github-pat", "github-fine-grained-pat", "slack-token",
+]);
