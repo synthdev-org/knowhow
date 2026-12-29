@@ -236,6 +236,19 @@ const FIND_NEWEST_FOR_DOCUMENT_SQL = `
   LIMIT 1
 `;
 
+function enqueueParams(input: PushInboxEnqueueInput): unknown[] {
+  const optional = [
+    input.scopes,
+    input.visibility,
+    input.ownerSubject,
+    input.sharedBy,
+    input.sharedAt,
+    input.expiresAt,
+    input.groupId,
+  ].map((value) => value ?? null);
+  return [input.tenantId, input.source, input.containerRef, JSON.stringify(input.event), ...optional];
+}
+
 export class PgPushInboxStore implements PushInboxStore {
   constructor(
     private readonly pools: TenantPoolMap,
@@ -244,19 +257,7 @@ export class PgPushInboxStore implements PushInboxStore {
 
   async enqueue(input: PushInboxEnqueueInput): Promise<void> {
     await withTenantScopedConnection(this.pools, this.tenantResolver, input.tenantId, async (client) => {
-      await client.query(INSERT_PUSH_INBOX_SQL, [
-        input.tenantId,
-        input.source,
-        input.containerRef,
-        JSON.stringify(input.event),
-        input.scopes ?? null,
-        input.visibility ?? null,
-        input.ownerSubject ?? null,
-        input.sharedBy ?? null,
-        input.sharedAt ?? null,
-        input.expiresAt ?? null,
-        input.groupId ?? null,
-      ]);
+      await client.query(INSERT_PUSH_INBOX_SQL, enqueueParams(input));
     });
   }
 

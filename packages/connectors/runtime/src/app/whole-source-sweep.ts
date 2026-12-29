@@ -78,6 +78,52 @@ export async function runWholeSourceSweep(
   }
 }
 
+interface ContainerSweepResult {
+  outcome: ContainerFetchOutcome;
+  liveSourceIds: readonly string[];
+  error?: string;
+}
+
+/** Runs one container's full sync and classifies it for the sweep's incomplete-live-set guard. */
+async function sweepContainer(
+  syncContainer: SyncContainer,
+  tenantID: string,
+  ref: { connectorInstance: string; containerKey: string },
+  priorState: SyncState | null,
+  deps: WholeSourceSweepDeps,
+): Promise<ContainerSweepResult> {
+  // Quarantine/backoff gate (retry-policy.ts's isExcludedFromScheduling, the
+  // same predicate RunDueSyncs uses): a quarantined or backed-off container
+  // must not get an out-of-band fetchAll here. Its live set is unknown this
+  // cycle, so it counts toward the incomplete-live-set skip guard, but the
+  // reason stays distinguishable: 'quarantined'/'deferred' (never attempted)
+  // vs 'errored' (attempted and failed).
+  if (isExcludedFromScheduling(priorState, deps.clock.now())) {
+    return { outcome: priorState?.quarantined ? "quarantined" : "deferred", liveSourceIds: [] };
+  }
+  try {
+    const result = await syncContainer.execute(tenantID, ref.connectorInstance, ref.containerKey, "full", {
+      cadence: "sweep",
+    });
+    if (result.status !== "ok") {
+      // A ConnectorError-driven outcome means fetchAll did not complete cleanly:
+      // the live set is incomplete, same as a thrown error.
+      return { outcome: "errored", liveSourceIds: [], error: result.lastError };
+    }
+    // A per-document delivery failure leaves fetchAll un-thrown but the live
+    // set incomplete: the failed document would read as "no longer live" and
+    // be deleted by the guard below.
+    const failed = result.lastDocumentError !== null;
+    return {
+      outcome: failed ? "errored" : "ok",
+      liveSourceIds: result.qualifiedSourceIdsUpserted,
+      ...(failed ? { error: result.lastDocumentError } : {}),
+    };
+  } catch (error) {
+    return { outcome: "errored", liveSourceIds: [], error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 async function sweepSource(
   tenantID: string,
   source: string,
@@ -106,54 +152,11 @@ async function sweepSource(
   for (const ref of refs) {
     const key = refKey(ref.connectorInstance, ref.containerKey);
     const priorState = gateStates.get(key) ?? null;
-
-    // Quarantine/backoff gate (retry-policy.ts's isExcludedFromScheduling —
-    // the same predicate RunDueSyncs's per-container fetch gate uses): a
-    // quarantined container, or one with a pending nextAttemptAt still in
-    // the future, must block this container's fetchAll here too, not just on
-    // the per-container fetch-cadence path — a container that keeps failing
-    // shouldn't have a whole-source sweep force an out-of-band retry attempt
-    // on every sweep tick. Either way its live set is unknown this cycle, so
-    // it counts toward the incomplete-live-set skip guard — but the exact
-    // reason is still distinguished for outcomes/logs: 'quarantined' vs
-    // 'deferred' (deliberately skipped, never attempted, as opposed to
-    // 'errored' — attempted and failed).
-    if (isExcludedFromScheduling(priorState, deps.clock.now())) {
-      const outcome: ContainerFetchOutcome = priorState?.quarantined ? "quarantined" : "deferred";
-      outcomes.push(outcome);
-      containerOutcomes.set(key, outcome);
-      continue;
-    }
-
-    try {
-      const result = await syncContainer.execute(tenantID, ref.connectorInstance, ref.containerKey, "full", {
-        cadence: "sweep",
-      });
-      if (result.status === "ok") {
-        // A per-document delivery failure (recorded but isolated by
-        // `SyncContainer`, per its own doc comment) still leaves the
-        // connector's `fetchAll` itself un-thrown — but the resulting live
-        // set is incomplete, exactly like a `ConnectorError`: the failed
-        // document is still indexed from a prior cycle and would otherwise
-        // read as "no longer live" and get deleted by the guard below.
-        liveSourceIds.push(...result.qualifiedSourceIdsUpserted);
-        const outcome: ContainerFetchOutcome = result.lastDocumentError === null ? "ok" : "errored";
-        outcomes.push(outcome);
-        containerOutcomes.set(key, outcome);
-        if (result.lastDocumentError !== null) errors[key] = result.lastDocumentError;
-      } else {
-        errors[key] = result.lastError;
-        // A ConnectorError-driven outcome (quarantined/rescheduled/retrying)
-        // means this container's fetchAll did not complete cleanly this
-        // cycle — its live set is incomplete/unknown, same as a thrown error.
-        outcomes.push("errored");
-        containerOutcomes.set(key, "errored");
-      }
-    } catch (error) {
-      errors[key] = error instanceof Error ? error.message : String(error);
-      outcomes.push("errored");
-      containerOutcomes.set(key, "errored");
-    }
+    const result = await sweepContainer(syncContainer, tenantID, ref, priorState, deps);
+    liveSourceIds.push(...result.liveSourceIds);
+    outcomes.push(result.outcome);
+    containerOutcomes.set(key, result.outcome);
+    if (result.error !== undefined) errors[key] = result.error;
   }
 
   const indexedRefs = await deps.documentIngest.listDocumentRefs(tenantID, source);
