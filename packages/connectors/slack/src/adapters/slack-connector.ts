@@ -90,7 +90,7 @@ export class SlackConnector implements Connector {
     return this.fetch(req, { fullSweep: true });
   }
 
-  private async fetch(req: FetchRequest, opts: { readonly fullSweep: boolean }): Promise<FetchResponse> {
+  private async resolveInstance(req: FetchRequest) {
     let resolved;
     try {
       resolved = await this.resolver.resolve(req.tenantId, req.containerKey);
@@ -104,6 +104,11 @@ export class SlackConnector implements Connector {
         `SlackConnector: no configured instance for tenant "${req.tenantId}" channel "${req.containerKey}"`,
       );
     }
+    return resolved;
+  }
+
+  private async fetch(req: FetchRequest, opts: { readonly fullSweep: boolean }): Promise<FetchResponse> {
+    const resolved = await this.resolveInstance(req);
     const client = new SlackApiClient(resolved.botToken, this.fetchImpl);
     const displayNameCache = this.displayNameCacheFor(indexKey(req.tenantId, req.containerKey));
 
@@ -115,31 +120,7 @@ export class SlackConnector implements Connector {
     const oldest = opts.fullSweep ? null : cursor.sinceTs;
     const page = await client.history(req.containerKey, { oldest, cursor: cursor.historyCursor, limit: req.limit });
 
-    const threadRoots: SlackMessageApiPayload[] = [];
-    const unthreaded: SlackMessageApiPayload[] = [];
-    // Slack's `conversations.history` returns messages NEWEST-first, paging
-    // toward older ones — the opposite of confluence's `order by
-    // lastModified asc` CQL results. So a multi-page run's terminal page
-    // typically holds the OLDEST messages seen, not the overall max: the
-    // running max must be carried forward across every page of the SAME run
-    // (via `cursor.runMaxTs`), not recomputed from just the terminal page's
-    // messages, or `sinceTs` silently loses ground on every earlier page's
-    // newer messages (bug found in production use — see cursor.ts's
-    // `runMaxTs` doc comment). The first page of a run (`historyCursor ===
-    // null` on the way in) has no running max to resume — full sweeps always
-    // start fresh (they ignore `sinceTs`'s bound entirely) and a fresh
-    // incremental run starts from the persisted hi-water mark.
-    let maxSeenTs: string | null = cursor.historyCursor === null ? (opts.fullSweep ? null : cursor.sinceTs) : cursor.runMaxTs;
-
-    for (const message of page.messages) {
-      if (message.subtype !== undefined) continue; // system messages carry no document content
-      if (isThreadRoot(message)) {
-        threadRoots.push(message);
-      } else if (!isBareReply(message)) {
-        unthreaded.push(message);
-      }
-      maxSeenTs = maxTs(maxSeenTs, message.ts);
-    }
+    const { threadRoots, unthreaded, maxSeenTs } = classifyPage(page.messages, startingMaxTs(cursor, opts.fullSweep));
 
     const events: SyncEvent[] = [];
 
@@ -157,6 +138,25 @@ export class SlackConnector implements Connector {
     }
 
     const granularity = resolved.digestGranularity ?? DEFAULT_DIGEST_GRANULARITY;
+    await this.emitDigests(client, req, displayNameCache, unthreaded, granularity, events);
+
+    const openThreads = await this.carryOpenThreads(client, req, displayNameCache, cursor, opts.fullSweep, newlyTrackedThreads, events);
+
+    const nextCursor: SlackCursor = page.hasMore
+      ? { sinceTs: cursor.sinceTs, historyCursor: page.nextCursor, openThreads, runMaxTs: maxSeenTs }
+      : { sinceTs: maxSeenTs, historyCursor: null, openThreads, runMaxTs: null };
+
+    return { events, cursor: encodeCursor(nextCursor), hasMore: page.hasMore };
+  }
+
+  private async emitDigests(
+    client: SlackApiClient,
+    req: FetchRequest,
+    displayNameCache: Map<string, string>,
+    unthreaded: readonly SlackMessageApiPayload[],
+    granularity: SlackDigestGranularity,
+    events: SyncEvent[],
+  ): Promise<void> {
     const touchedBuckets = groupByDigestBucket(unthreaded, granularity);
     for (const bucketLabel of touchedBuckets.keys()) {
       // Re-fetch the bucket's FULL message range, not just this page's slice
@@ -169,40 +169,31 @@ export class SlackConnector implements Connector {
         document: mapDigestToSourceDocument(req.containerKey, granularity, bucketLabel, bucketMessages, displayNames),
       });
     }
+  }
 
-    // `openThreads` carry-forward (see cursor.ts's doc comment):
-    //   - A full sweep already re-drains every live thread root
-    //     unconditionally, so it needs no tracked state of its own — reset.
-    //   - The FIRST page of a fresh incremental sync (`historyCursor: null`
-    //     on the way in) is the one place a full sync's worth of previously
-    //     tracked threads is known to be complete, so it's the only point
-    //     re-checking them exactly once is safe — re-checking them again on
-    //     a later page of the SAME sync would compare against readings taken
-    //     moments earlier instead of the start of the cycle, and could
-    //     mistake real growth for no growth.
-    //   - A later page of the same incremental sync just keeps accumulating
-    //     this page's newly discovered roots onto what the first page
-    //     already produced.
-    let openThreads: readonly SlackOpenThread[];
-    if (opts.fullSweep) {
-      openThreads = [];
-    } else if (cursor.historyCursor === null) {
-      const survivors: SlackOpenThread[] = [];
-      for (const openThread of cursor.openThreads) {
-        const recheck = await this.recheckOpenThread(client, req.containerKey, displayNameCache, req.limit, openThread);
-        if (recheck.event) events.push(recheck.event);
-        if (recheck.survivor) survivors.push(recheck.survivor);
-      }
-      openThreads = [...survivors, ...newlyTrackedThreads];
-    } else {
-      openThreads = [...cursor.openThreads, ...newlyTrackedThreads];
+  /** `openThreads` carry-forward (see cursor.ts's doc comment):
+   *  - A full sweep already re-drains every live thread root unconditionally — reset.
+   *  - The FIRST page of a fresh incremental sync (`historyCursor: null`) is the one
+   *    point re-checking tracked threads exactly once is safe.
+   *  - A later page of the same sync just accumulates this page's new roots. */
+  private async carryOpenThreads(
+    client: SlackApiClient,
+    req: FetchRequest,
+    displayNameCache: Map<string, string>,
+    cursor: SlackCursor,
+    fullSweep: boolean,
+    newlyTrackedThreads: readonly SlackOpenThread[],
+    events: SyncEvent[],
+  ): Promise<readonly SlackOpenThread[]> {
+    if (fullSweep) return [];
+    if (cursor.historyCursor !== null) return [...cursor.openThreads, ...newlyTrackedThreads];
+    const survivors: SlackOpenThread[] = [];
+    for (const openThread of cursor.openThreads) {
+      const recheck = await this.recheckOpenThread(client, req.containerKey, displayNameCache, req.limit, openThread);
+      if (recheck.event) events.push(recheck.event);
+      if (recheck.survivor) survivors.push(recheck.survivor);
     }
-
-    const nextCursor: SlackCursor = page.hasMore
-      ? { sinceTs: cursor.sinceTs, historyCursor: page.nextCursor, openThreads, runMaxTs: maxSeenTs }
-      : { sinceTs: maxSeenTs, historyCursor: null, openThreads, runMaxTs: null };
-
-    return { events, cursor: encodeCursor(nextCursor), hasMore: page.hasMore };
+    return [...survivors, ...newlyTrackedThreads];
   }
 
   private displayNameCacheFor(key: string): Map<string, string> {
@@ -363,4 +354,32 @@ export function staticSlackInstanceResolver(instances: readonly SlackInstanceCon
       return { botToken: found.config.botToken, digestGranularity: found.channel.digestGranularity ?? found.config.digestGranularity };
     },
   };
+}
+
+/** Slack's `conversations.history` returns messages NEWEST-first, so a multi-page run's terminal page
+ *  typically holds the OLDEST messages: the running max is carried across pages via `cursor.runMaxTs`
+ *  (see cursor.ts). The first page (`historyCursor === null`) starts fresh for a full sweep, or from
+ *  the persisted hi-water mark for an incremental run. */
+function startingMaxTs(cursor: SlackCursor, fullSweep: boolean): string | null {
+  if (cursor.historyCursor !== null) return cursor.runMaxTs;
+  return fullSweep ? null : cursor.sinceTs;
+}
+
+function classifyPage(
+  messages: readonly SlackMessageApiPayload[],
+  startMax: string | null,
+): { threadRoots: SlackMessageApiPayload[]; unthreaded: SlackMessageApiPayload[]; maxSeenTs: string | null } {
+  const threadRoots: SlackMessageApiPayload[] = [];
+  const unthreaded: SlackMessageApiPayload[] = [];
+  let maxSeenTs = startMax;
+  for (const message of messages) {
+    if (message.subtype !== undefined) continue; // system messages carry no document content
+    if (isThreadRoot(message)) {
+      threadRoots.push(message);
+    } else if (!isBareReply(message)) {
+      unthreaded.push(message);
+    }
+    maxSeenTs = maxTs(maxSeenTs, message.ts);
+  }
+  return { threadRoots, unthreaded, maxSeenTs };
 }
