@@ -919,7 +919,7 @@ export class TreeSitterCodeParser implements CodeParser {
 
   constructor(options: TreeSitterCodeParserOptions = {}) {
     this.guards = { ...CODE_PARSER_GUARD_DEFAULTS, ...options.guards };
-    this.onParseFailure = options.onParseFailure ?? (() => {});
+    this.onParseFailure = options.onParseFailure ?? (() => undefined);
 
     // `lazyAsync` (`@knowhow/lazy-load`) owns the "cache the load, but never cache a rejection"
     // fix — Phase 2's own reused primitive (docs/plans/plan-code-ast-analysis.md Phase 2: "the

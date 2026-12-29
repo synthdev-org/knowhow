@@ -127,7 +127,7 @@ export function evaluatePatterns(signatures: readonly PatternSignature[], ctx: P
     const cited = new Set(o.pattern.signals.map((s) => s.id));
     for (const sub of o.pattern.subsumes ?? []) {
       const target = left.get(sub);
-      if (target && target.pattern.signals.every((s) => cited.has(s.id))) hidden.add(sub);
+      if (target?.pattern.signals.every((s) => cited.has(s.id))) hidden.add(sub);
     }
   }
   withdraw(hidden, "subsumed");

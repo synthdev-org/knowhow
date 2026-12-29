@@ -361,7 +361,7 @@ export class ResolutionScheduler {
     onTimeout: () => void,
     onError: (error: unknown) => void,
   ): Promise<{ settled: true; value: T } | { settled: false }> {
-    const suppressLateRejection = promise.catch(() => {});
+    const suppressLateRejection = promise.catch(() => undefined);
 
     try {
       const value = await withTimeout(promise, timeoutMs, label);

@@ -112,7 +112,7 @@ export class GoCrossFileResolver implements CrossFileResolver {
     this.codeParser = options.codeParser ?? new TreeSitterCodeParser();
     this.timeoutMicros = options.timeoutMicros ?? DEFAULT_TIMEOUT_MICROS;
     this.maxManifestBytes = options.maxManifestBytes ?? DEFAULT_MAX_MANIFEST_BYTES;
-    this.onCrossContainerEvent = options.onCrossContainerEvent ?? (() => {});
+    this.onCrossContainerEvent = options.onCrossContainerEvent ?? (() => undefined);
   }
 
   supports(language: string): boolean {

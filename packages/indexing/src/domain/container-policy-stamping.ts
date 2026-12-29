@@ -53,7 +53,7 @@ export function stampDocumentsInBatches(
   store: DocumentStampStore,
   req: { tenantId: string; source: string; containerKey: string; llmEnrichment: boolean },
   batchSize: number = DEFAULT_STAMP_BATCH_SIZE,
-  onError: (error: unknown) => void = () => {},
+  onError: (error: unknown) => void = () => undefined,
   budget?: StampBudget,
 ): Promise<{ stampsPending: boolean }> {
   return runStampBatches((limit) => store.stampBatch({ ...req, limit }), batchSize, onError, budget);

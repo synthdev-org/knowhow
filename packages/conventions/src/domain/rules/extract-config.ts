@@ -92,7 +92,7 @@ function sentenceUnits(lines: readonly string[], from: number, to: number, key: 
       const next = k <= to ? plainQuoted(ln(lines, k)) : null;
       if (next !== null) { v = next; at = k; }
     }
-    if (v === null || (skip && skip(i))) continue;
+    if (v === null || skip?.(i)) continue;
     const text = normaliseRuleSpan(v);
     if (!wordsOk(text)) continue;
     if (text.length > MAX_RULE_CHARS) { tooLong++; continue; }

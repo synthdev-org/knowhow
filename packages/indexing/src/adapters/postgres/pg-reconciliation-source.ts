@@ -442,7 +442,7 @@ export class PgReconciliationSource implements ReconciliationSource {
     return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
       const { rows } = await client.query<FactWithContentRow>(GET_FACT_WITH_CONTENT_SQL, [req.factId, req.tenantId]);
       const row = rows[0];
-      if (!row || row.content === null) {
+      if (row?.content == null) {
         // Absent row, or a subject type (e.g. `link`) with no free-text
         // content to return — both indistinguishable "not found" for this
         // port's contract (never throws).
