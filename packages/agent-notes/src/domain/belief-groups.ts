@@ -1,6 +1,8 @@
-// P5-D8 / plan Phase 5 visibility rule. Pure: which notes may be grouped together into one belief.
+// P5-D8 / plan Phase 5 visibility rule, extended by plan-memory-groups.md D6 (the most restrictive audience of the evidence). Pure: which notes
+// may be grouped together into one belief.
 // Org notes form one tenant-wide candidate. Each owner's private notes (plus the org notes) form that owner's private candidate.
-// A candidate never holds two owners' private notes, and the org candidate never holds a private note.
+// Each group's notes (plus the org notes) form that group's candidate; two groups never share one (no common audience is expressible), and a
+// private candidate never holds a group note. A candidate never holds two owners' private notes, and the org candidate holds neither a private nor a group note.
 import type { NoteVisibility } from "./types.js";
 
 export interface BeliefNote {
@@ -8,11 +10,17 @@ export interface BeliefNote {
   sourceId: string;
   visibility: NoteVisibility;
   updatedAt: string;
+  /** Set iff `visibility` is `group`; a group note without one is ungroupable and dropped (fail closed). */
+  groupId?: string;
 }
 
 export type BeliefGroupCandidate =
   | { visibility: "org"; ownerUuid?: undefined; notes: BeliefNote[] }
-  | { visibility: "private"; ownerUuid: string; notes: BeliefNote[] };
+  | { visibility: "private"; ownerUuid: string; notes: BeliefNote[] }
+  | { visibility: "group"; groupId: string; ownerUuid?: undefined; notes: BeliefNote[] };
+
+/** The audience a belief or candidate is for: `org`, an owner uuid, or `group:<groupId>`; one key per audience wherever evidence is looked up, and the owner part of a belief source id. */
+export const audienceOf = (a: { ownerUuid?: string | undefined; groupId?: string | undefined }): string => (a.groupId !== undefined ? `group:${a.groupId}` : (a.ownerUuid ?? "org"));
 
 const UUID_PREFIX = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/./;
 export const ownerOfSourceId = (sourceId: string): string | null => UUID_PREFIX.exec(sourceId)?.[1] ?? null;
@@ -26,7 +34,11 @@ export function partitionGroups(notes: readonly BeliefNote[]): BeliefGroupCandid
     const owner = n.visibility === "private" ? ownerOfSourceId(n.sourceId) : null;
     if (owner !== null) priv.set(owner, [...(priv.get(owner) ?? []), n]);
   }
+  const grp = new Map<string, BeliefNote[]>();
+  for (const n of notes) if (n.visibility === "group" && n.groupId !== undefined && ownerOfSourceId(n.sourceId) !== null) grp.set(n.groupId, [...(grp.get(n.groupId) ?? []), n]);
+  const byKey = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : a > b ? 1 : 0);
   const out: BeliefGroupCandidate[] = org.length > 0 ? [{ visibility: "org", notes: org }] : [];
-  for (const [owner, own] of [...priv.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) out.push({ visibility: "private", ownerUuid: owner, notes: [...own, ...org].sort(bySourceId) });
+  for (const [owner, own] of [...priv.entries()].sort(byKey)) out.push({ visibility: "private", ownerUuid: owner, notes: [...own, ...org].sort(bySourceId) });
+  for (const [groupId, own] of [...grp.entries()].sort(byKey)) out.push({ visibility: "group", groupId, notes: [...own, ...org].sort(bySourceId) });
   return out;
 }

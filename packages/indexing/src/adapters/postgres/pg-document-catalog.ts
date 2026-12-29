@@ -12,6 +12,7 @@ import type {
   DocumentCatalogExpiredRequest,
   DocumentCatalogListRequest,
   ExpiredDocument,
+  GroupNoteRef,
 } from "../../domain/ports.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
@@ -19,6 +20,7 @@ import { viewerFilterSql, viewerGroupsParam } from "./viewer-filter.js";
 
 const CURSOR_KEY = "updatedAt";
 const EXPIRED_CURSOR_KEY = "expiresAt";
+const GROUP_NOTES_CURSOR_KEY = "updatedAt";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Raised for a cursor this adapter did not mint (a client input error, not a server fault). */
@@ -59,6 +61,17 @@ export const LIST_EXPIRED_DOCUMENTS_SQL = `
     AND ($4::timestamptz IS NULL OR (d.expires_at, d.id) > ($4::timestamptz, $5::uuid))
   ORDER BY d.expires_at ASC, d.id ASC
   LIMIT $6
+`;
+
+// Writer side (class W), the G3 group-note hygiene job: every `group` row of one source, keyset-paged by (updated_at, id) like every other catalog list (the shared cursor codec needs a timestamp sort key). No viewer predicate:
+// the caller (agent-notes' ReconcileGroupNotes) has no principal and reverts orphans to `private`, never to `org`. Rides the (tenant_id, group_id) partial index.
+export const LIST_GROUP_NOTES_SQL = `
+  SELECT d.id, d.source_id, d.group_id, d.updated_at::text AS updated_at
+  FROM documents d
+  WHERE d.tenant_id = $1 AND d.source = $2 AND d.visibility = 'group' AND d.group_id IS NOT NULL
+    AND ($3::timestamptz IS NULL OR (d.updated_at, d.id) > ($3::timestamptz, $4::uuid))
+  ORDER BY d.updated_at ASC, d.id ASC
+  LIMIT $5
 `;
 
 export const DOCUMENT_EXISTS_SQL = `
@@ -185,6 +198,18 @@ export class PgDocumentCatalog implements DocumentCatalog {
       const items = page.map((r) => ({ sourceId: r.source_id, visibility: r.visibility, expiresAt: new Date(r.expires_at).toISOString() }));
       const last = page[page.length - 1];
       return hasMore && last ? { items, nextCursor: encodeCompositeCursor(EXPIRED_CURSOR_KEY, last.expires_at, last.id) } : { items };
+    });
+  }
+
+  async listGroupNotes(tenantId: string, source: string, req: { limit: number; cursor?: string }): Promise<{ items: GroupNoteRef[]; nextCursor?: string }> {
+    const cursor = decodeKeysetCursor(GROUP_NOTES_CURSOR_KEY, req.cursor);
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
+      const { rows } = await client.query<{ id: string; source_id: string; group_id: string; updated_at: string }>(LIST_GROUP_NOTES_SQL, [tenantId, source, cursor?.sortKey ?? null, cursor?.id ?? null, req.limit + 1]);
+      const hasMore = rows.length > req.limit;
+      const page = hasMore ? rows.slice(0, req.limit) : rows;
+      const items = page.map((r) => ({ sourceId: r.source_id, groupId: r.group_id }));
+      const last = page[page.length - 1];
+      return hasMore && last ? { items, nextCursor: encodeCompositeCursor(GROUP_NOTES_CURSOR_KEY, last.updated_at, last.id) } : { items };
     });
   }
 

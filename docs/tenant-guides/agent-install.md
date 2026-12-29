@@ -145,3 +145,8 @@ the `.knowhow-backup` copy is kept.
 - The hooks have not been seen injecting context, or the Stop nudge continuing a turn, in a real Claude Code session. Only the documented contract and stdin fields were used.
 - The built binary (single executable) with these commands has not been run; the tests ran from
   source.
+
+## Memory groups (when the operator has them on)
+
+The installed memory tools gain a `group` argument on `knowhow_remember` and `knowhow_share` (`visibility: "group"` plus a group id or name). Reinstalling is not needed: the argument appears in the tool list when the server has groups on.
+`knowhow-axi notes` shows a group note's `group_id` and, while you are in the group, its `group_name`.

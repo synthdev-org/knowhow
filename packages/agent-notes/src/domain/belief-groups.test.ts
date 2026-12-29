@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ownerOfSourceId, partitionGroups, type BeliefNote } from "./belief-groups.js";
+import { audienceOf, ownerOfSourceId, partitionGroups, type BeliefNote } from "./belief-groups.js";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
@@ -40,5 +40,30 @@ describe("partitionGroups", () => {
         else expect(g.notes.filter((x) => x.visibility === "private").every((x) => ownerOfSourceId(x.sourceId) === g.ownerUuid)).toBe(true);
       }
     }
+  });
+});
+
+describe("partitionGroups with group notes (D6)", () => {
+  const G1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const G2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const g = (owner: string, key: string, groupId: string | undefined): BeliefNote => ({ sourceId: `${owner}/${key}`, visibility: "group", updatedAt: "x", ...(groupId !== undefined && { groupId }) });
+  const notes = [n(A, "o", "org"), n(A, "p", "private"), n(B, "q", "private"), g(A, "g1", G1), g(B, "g2", G1), g(A, "h1", G2), g(B, "bad", undefined)];
+  const out = partitionGroups(notes);
+
+  it("builds one candidate per group: that group's notes plus org notes, nothing else", () => {
+    const g1 = out.find((c) => c.visibility === "group" && c.groupId === G1)!;
+    expect(g1.notes.map((x) => x.sourceId)).toEqual([`${A}/g1`, `${A}/o`, `${B}/g2`]);
+    const g2 = out.find((c) => c.visibility === "group" && c.groupId === G2)!;
+    expect(g2.notes.map((x) => x.sourceId)).toEqual([`${A}/h1`, `${A}/o`]);
+  });
+  it("never puts a group note in the org or a private candidate, and drops a group note with no group id", () => {
+    for (const c of out.filter((x) => x.visibility !== "group")) expect(c.notes.some((x) => x.visibility === "group")).toBe(false);
+    expect(out.flatMap((c) => c.notes).some((x) => x.sourceId === `${B}/bad`)).toBe(false);
+  });
+  it("never merges two groups, and audienceOf keys groups apart from owners and org", () => {
+    for (const c of out.filter((x) => x.visibility === "group")) expect(new Set(c.notes.filter((x) => x.visibility === "group").map((x) => x.groupId)).size).toBe(1);
+    expect(audienceOf({ groupId: G1 })).toBe(`group:${G1}`);
+    expect(audienceOf({ ownerUuid: A })).toBe(A);
+    expect(audienceOf({})).toBe("org");
   });
 });

@@ -33,4 +33,29 @@ describe("createMemberGroups", () => {
     await expect(m.groupIdsFor("t", "u")).rejects.toThrow("db");
     await expect(m.isMember("t", "u", G)).rejects.toThrow("db");
   });
+
+  it("groupsOf and existing: empty when groups are off or the reader is absent, and the readers are never called", async () => {
+    const memberGroups = { execute: vi.fn(async () => [{ id: G, name: "g" }]) };
+    const existingGroupIds = { execute: vi.fn(async () => [G]) };
+    const off = createMemberGroups({ execute: async () => [G] }, false, { memberGroups, existingGroupIds });
+    expect(await off.groupsOf("t", "u")).toEqual([]);
+    expect([...(await off.existing("t", [G]))]).toEqual([]);
+    const bare = createMemberGroups({ execute: async () => [G] }, true);
+    expect(await bare.groupsOf("t", "u")).toEqual([]);
+    expect([...(await bare.existing("t", [G]))]).toEqual([]);
+    expect(memberGroups.execute).not.toHaveBeenCalled();
+    expect(existingGroupIds.execute).not.toHaveBeenCalled();
+  });
+
+  it("groups on: groupsOf and existing delegate live, existing skips the read for an empty id list, failures reject", async () => {
+    const memberGroups = { execute: vi.fn(async () => [{ id: G, name: "g" }]) };
+    const existingGroupIds = { execute: vi.fn(async () => [G]) };
+    const m = createMemberGroups({ execute: async () => [G] }, true, { memberGroups, existingGroupIds });
+    expect(await m.groupsOf("t", "u")).toEqual([{ id: G, name: "g" }]);
+    expect([...(await m.existing("t", [G]))]).toEqual([G]);
+    expect([...(await m.existing("t", []))]).toEqual([]);
+    expect(existingGroupIds.execute).toHaveBeenCalledTimes(1);
+    const down = createMemberGroups({ execute: async () => [] }, true, { existingGroupIds: { execute: async () => { throw new Error("db"); } } });
+    await expect(down.existing("t", [G])).rejects.toThrow("db");
+  });
 });

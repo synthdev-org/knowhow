@@ -42,6 +42,8 @@ export interface NoteCatalogItem {
   title: string;
   updatedAt: string;
   visibility: NoteVisibility;
+  /** Present only for a `group` note. */
+  groupId?: string;
 }
 
 /** Adapter over indexing's `DocumentCatalog` (count, point lookup, keyset page). */
@@ -53,11 +55,13 @@ export interface NoteCatalog {
   /** A note the viewer cannot see answers exactly like an absent one (no existence oracle). */
   exists(tenantId: string, sourceId: string, viewer: string | null): Promise<boolean>;
   /** Point read for `GetNote` (R24): one indexed note the viewer can see, or null. */
-  find(tenantId: string, sourceId: string, viewer: string | null): Promise<{ title: string; updatedAt: string; visibility: NoteVisibility; expiresAt?: string } | null>;
+  find(tenantId: string, sourceId: string, viewer: string | null): Promise<{ title: string; updatedAt: string; visibility: NoteVisibility; groupId?: string; expiresAt?: string } | null>;
   /** Stored title/body of a note the viewer can see (share re-push), or null. */
-  readBody(tenantId: string, sourceId: string, viewer: string | null): Promise<{ title: string; content: string; visibility: NoteVisibility; expiresAt?: string } | null>;
+  readBody(tenantId: string, sourceId: string, viewer: string | null): Promise<{ title: string; content: string; visibility: NoteVisibility; groupId?: string; expiresAt?: string } | null>;
   /** Writer-side (every author, private included): one keyset page of notes whose `expiresAt` is at or before `now`. Sweep only, never member-facing. */
   listExpired(tenantId: string, q: { now: string; limit: number; cursor?: string }): Promise<{ items: { sourceId: string; visibility: NoteVisibility; expiresAt: string }[]; hasMore: boolean; cursor?: string }>;
+  /** Writer-side (class W): one keyset page of every `group` note's `(sourceId, groupId)`, no body. The group-note hygiene job only, never member-facing. */
+  listGroupNotes(tenantId: string, q: { limit: number; cursor?: string }): Promise<{ items: { sourceId: string; groupId: string }[]; hasMore: boolean; cursor?: string }>;
   list(
     tenantId: string,
     q: { viewer: string | null; authorUuid?: string; order: "newest" | "oldest"; limit: number; cursor?: string },
@@ -103,6 +107,8 @@ export interface CorpusNote {
   content: string;
   /** Stored `owner_subject`. A private note whose value is not `user:<owner prefix of its sourceId>` is ungroupable (fail closed); undefined = the adapter does not supply it. */
   ownerSubject?: string | null;
+  /** Set iff `visibility` is `group` (plan-memory-groups.md D6). */
+  groupId?: string;
 }
 export interface NoteCorpus {
   /** Keyset page of every note of the tenant; `cursor` is opaque. A forgotten note is simply absent. */
@@ -115,6 +121,8 @@ export interface StoredBelief {
   visibility: NoteVisibility;
   /** Set iff private: the owner whose notes it was built from. */
   ownerUuid?: string;
+  /** Set iff group: the one group whose audience this belief has (plan-memory-groups.md D6). */
+  groupId?: string;
   evidenceRefs: string[];
   evidenceHash: string;
 }
@@ -125,6 +133,7 @@ export interface BeliefWrite {
   content: string;
   visibility: NoteVisibility;
   ownerUuid?: string;
+  groupId?: string;
 }
 /** Over indexing's `DocumentIngest` + `BeliefDocumentLookup`, source `agent-beliefs`. Idempotent per `sourceId`. */
 export interface BeliefStore {
@@ -185,6 +194,17 @@ export interface RunRecorder {
 export interface GroupMembership {
   /** The member's group ids right now; `[]` on any failure. Feeds the viewer predicate's group set for member-facing reads. */
   groupIdsFor(tenantId: string, memberUuid: string): Promise<readonly string[]>;
+  /** The member's own groups (id and name) right now, for resolving a share target and naming a note's group to its reader. Never another member's. */
+  groupsOf(tenantId: string, memberUuid: string): Promise<readonly { id: string; name: string }[]>;
   /** True only if the group exists in the tenant and the member is currently in it. */
   isMember(tenantId: string, memberUuid: string, groupId: string): Promise<boolean>;
+}
+
+/**
+ * Which of these group ids still exist in the tenant (plan-memory-groups.md G3). Writer-side, no viewer: the group-note hygiene job and the
+ * belief job use it to treat a note of a deleted group as unreadable. Bridged to accounts at the composition root. Fails by throwing; callers
+ * treat a failure as "do nothing this run" (never as "gone").
+ */
+export interface GroupDirectory {
+  existing(tenantId: string, groupIds: readonly string[]): Promise<ReadonlySet<string>>;
 }

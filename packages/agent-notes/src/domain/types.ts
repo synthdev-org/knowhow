@@ -41,3 +41,6 @@ export interface NoteFields {
   commit?: string;
   disputes: string[];
 }
+
+/** What a share or remember aims a note at: `group` is the id or the exact (case-insensitive) name of one of the CALLER's own groups. */
+export type ShareTarget = "private" | "org" | { group: string };

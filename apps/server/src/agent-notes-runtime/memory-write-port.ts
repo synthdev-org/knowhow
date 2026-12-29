@@ -45,31 +45,31 @@ export function createMemoryWritePort({ useCases, metrics, logger, limiters, rat
     return { ok: false as const, error: { kind: "rate_limited" as const, retryAfterS: rateLimitRetryAfterS } };
   };
   const ids = (caller: MemoryCaller, key: string) => ({ tenantId: caller.tenantId, author: caller.memberId, key });
-  const shareVia = async (direction: "share" | "unshare", caller: MemoryCaller, key: string) => {
+  const shareVia = async (direction: "share" | "unshare", caller: MemoryCaller, key: string, group?: string) => {
     const refused = limited(direction, caller);
     if (refused) return refused;
-    const result = await useCases.share.execute({ tenantId: caller.tenantId, authorUuid: caller.memberId, key, target: direction === "share" ? "org" : "private" });
+    const result = await useCases.share.execute({ tenantId: caller.tenantId, authorUuid: caller.memberId, key, target: direction === "unshare" ? "private" : group !== undefined ? { group } : "org" });
     if (result.ok) logger.info(`memory.${direction}`, { ...ids(caller, key), result: result.value.status });
     // A refusal by the tripwire or render invariants is the only denial a key-addressed share can produce.
     else if (result.error.kind === "possible_secret" || result.error.kind === "validation") logger.warn("memory.denied", { ...ids(caller, key), operation: direction, reason: result.error.kind });
-    return finish(direction, caller, key, result, (v) => ({ status: v.status, key: v.key, visibility: v.visibility }));
+    return finish(direction, caller, key, result, (v) => ({ status: v.status, key: v.key, visibility: v.visibility, ...(v.groupId !== undefined && { groupId: v.groupId }) }));
   };
 
   return {
-    remember: async (caller, { key, fields, visibility, ttlDays }) => {
+    remember: async (caller, { key, fields, visibility, group, ttlDays }) => {
       const refused = limited("remember", caller);
       if (refused) return refused;
       const payload = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-      const result = await useCases.remember.execute({ tenantId: caller.tenantId, authorUuid: caller.memberId, authorDisplayName: caller.displayName, key, payload, ...(visibility !== undefined && { visibility }), ...(ttlDays !== undefined && { ttlDays }) });
+      const result = await useCases.remember.execute({ tenantId: caller.tenantId, authorUuid: caller.memberId, authorDisplayName: caller.displayName, key, payload, ...(visibility !== undefined && { visibility }), ...(group !== undefined && { group }), ...(ttlDays !== undefined && { ttlDays }) });
       return finish("remember", caller, key, result, (v) => {
         metrics.accepted(v.visibility);
         logger.info("memory.remember", { ...ids(caller, key), visibility: v.visibility, replaced: v.replaced, via: "mcp", ...(v.expiresAt !== undefined && { expires_at: v.expiresAt }) });
         if (fields.disputes?.length) metrics.disputesWritten();
         if (fields.paths?.length) metrics.anchoredWritten();
-        return { status: v.status, key: v.key, visibility: v.visibility, replaced: v.replaced };
+        return { status: v.status, key: v.key, visibility: v.visibility, ...(v.groupId !== undefined && { groupId: v.groupId }), replaced: v.replaced };
       });
     },
-    share: (caller, { key }) => shareVia("share", caller, key),
+    share: (caller, { key, group }) => shareVia("share", caller, key, group),
     unshare: (caller, { key }) => shareVia("unshare", caller, key),
     forget: async (caller, { key }) => {
       const refused = limited("forget", caller);
@@ -110,7 +110,7 @@ export function createMemoryWritePort({ useCases, metrics, logger, limiters, rat
       });
       return finish("list", caller, undefined, result, (l) => ({
         // The catalog lists indexed documents only; pending writes appear once indexed.
-        items: l.items.map((i) => ({ key: i.key, title: i.title, visibility: i.visibility, state: "indexed" as const, updatedAt: i.updatedAt })),
+        items: l.items.map((i) => ({ key: i.key, title: i.title, visibility: i.visibility, ...(i.groupId !== undefined && { group: { id: i.groupId, ...(i.groupName !== undefined && { name: i.groupName }) } }), state: "indexed" as const, updatedAt: i.updatedAt })),
         hasMore: l.hasMore,
         ...(l.cursor !== undefined && { cursor: l.cursor }),
         countMine: l.countMine,

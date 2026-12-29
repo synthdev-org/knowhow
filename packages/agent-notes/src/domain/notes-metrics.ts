@@ -28,7 +28,7 @@ export type RejectedReason =
   | "internal";
 
 /** Closed enums for the share-transition metric; `refused` is a tripwire/render-invariant refusal. */
-export type ShareDirection = "share" | "unshare";
+export type ShareDirection = "share" | "unshare" | "share_group" | "unshare_group" | "retarget_group";
 export type ShareResult = "applied" | "noop" | "refused" | "not_found" | "pending" | "unavailable";
 
 /** Closed enums for the expiry-sweep metrics. */
@@ -131,12 +131,23 @@ export const noopNotesMetrics: NotesMetrics = {
 // Observations job metrics (spec-shared-memory.md P5-D9 "Metrics"). Closed enums, no tenant or note label.
 export type ObservationRunOutcome = "completed" | "budget_stopped" | "error" | "skipped_disabled" | "skipped_interval";
 export type ObservationGroupResult = "written" | "skipped_unchanged" | "deleted" | "rejected" | "refused_visibility" | "discarded" | "truncated";
-export type ObservationDropReason = EvidenceDropReasonLabel | "owner_gone" | "visibility_changed";
+export type ObservationDropReason = EvidenceDropReasonLabel | "owner_gone" | "visibility_changed" | "group_gone";
 type EvidenceDropReasonLabel = "forgotten" | "disputed" | "expired";
 export type ObservationRejectReason = "schema" | "secret" | "injection" | "size" | "evidence";
 /** Where a run failed, for `memory_observations_stage_errors_total` and the `run_failed` log. */
 export type ObservationStage = "settings" | "corpus" | "beliefs_list" | "grouping" | "upsert" | "delete" | "recorder";
 export type ObservationCallSite = "observations_grouping" | "observations_belief";
+
+/** `memory_group_reconcile_total{outcome}` (plan-memory-groups.md G3): one count per tenant run of the orphaned-group-note hygiene job. */
+export type GroupReconcileOutcome = "ok" | "partial" | "error";
+export interface GroupReconcileMetrics {
+  run(outcome: GroupReconcileOutcome): void;
+  /** Notes rewritten from `group` to `private` (a count, never per group). */
+  reverted(count: number): void;
+  /** A tick (all tenants) outcome, like the expiry scheduler. */
+  tick(outcome: ExpiryTickOutcome): void;
+}
+export const noopGroupReconcileMetrics: GroupReconcileMetrics = { run: () => undefined, reverted: () => undefined, tick: () => undefined };
 
 export interface ObservationMetrics {
   run(outcome: ObservationRunOutcome): void;

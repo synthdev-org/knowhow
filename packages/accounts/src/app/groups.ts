@@ -119,3 +119,25 @@ export class ListMemberGroupIds {
     return await this.deps.groups.listGroupIdsForUser(input.tenantId, input.userId, { directoryMaxStalenessMs: this.deps.directoryMaxStalenessMs });
   }
 }
+
+/**
+ * The member's own groups (id and name), for resolving a share target and naming a note's group to a reader who is in it (plan-memory-groups.md G3).
+ * Internal port for the agent-notes bridge, no role check. Live memberships of existing groups only, the same set the viewer predicate uses.
+ */
+export class ListMemberGroups {
+  constructor(private readonly deps: { groups: Pick<GroupRepository, "listForUser" | "listGroupIdsForUser">; directoryMaxStalenessMs?: number }) {}
+  async execute(input: { tenantId: string; userId: string }): Promise<{ id: string; name: string }[]> {
+    // The id set is the one the viewer predicate gets (stale directory rows excluded); the name list only labels it.
+    const live = new Set(await this.deps.groups.listGroupIdsForUser(input.tenantId, input.userId, { directoryMaxStalenessMs: this.deps.directoryMaxStalenessMs }));
+    return (await this.deps.groups.listForUser(input.tenantId, input.userId)).filter((g) => live.has(g.id)).map((g) => ({ id: g.id, name: g.name }));
+  }
+}
+
+/** Which of these group ids still exist in the tenant (the hygiene job and the belief job; never a membership read). Internal port, no role check. */
+export class ExistingGroupIds {
+  constructor(private readonly deps: { groups: Pick<GroupRepository, "listAll"> }) {}
+  async execute(input: { tenantId: string; groupIds: readonly string[] }): Promise<string[]> {
+    const wanted = new Set(input.groupIds);
+    return (await this.deps.groups.listAll(input.tenantId)).map((g) => g.id).filter((id) => wanted.has(id));
+  }
+}

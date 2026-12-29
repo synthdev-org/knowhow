@@ -168,12 +168,12 @@ describe("agent-notes over real use cases and real adapters (fake embedder only)
     const inboxStatus = new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock });
     const metrics = new Proxy({}, { get: () => () => undefined }) as never;
     // One set of use cases shared by the listener and the memory port, as at the composition root (R19).
-    const useCases = composeAgentNotesUseCases({ config: notesConfig, ingest, inboxStatus, documentCatalog, groupMembership: { groupIdsFor: async () => [], isMember: async () => false }, metrics });
+    const useCases = composeAgentNotesUseCases({ config: notesConfig, ingest, inboxStatus, documentCatalog, groupMembership: { groupIdsFor: async () => [], isMember: async () => false, groupsOf: async () => [] }, metrics });
     rememberTtl = useCases.remember;
     // The same use cases plus the per-tenant default-TTL seam over the real settings store (plan-agent-memory.md Phase 4); env default stays unset.
     costingStore = new PgMemoryCostingStore(pools, tenantResolver);
-    rememberTenantTtl = composeAgentNotesUseCases({ config: notesConfig, ingest, inboxStatus, documentCatalog, groupMembership: { groupIdsFor: async () => [], isMember: async () => false }, metrics, tenantSettings: new MemoryCostingTtl(costingStore) }).remember;
-    expire = new ExpireStaleNotes({ pusher: new RuntimeNotePusher(ingest, () => new Date()), catalog: new IndexingNoteCatalog(documentCatalog, { groupIdsFor: async () => [], isMember: async () => false }), inbox: new RuntimeNoteInboxStatus(inboxStatus) });
+    rememberTenantTtl = composeAgentNotesUseCases({ config: notesConfig, ingest, inboxStatus, documentCatalog, groupMembership: { groupIdsFor: async () => [], isMember: async () => false, groupsOf: async () => [] }, metrics, tenantSettings: new MemoryCostingTtl(costingStore) }).remember;
+    expire = new ExpireStaleNotes({ pusher: new RuntimeNotePusher(ingest, () => new Date()), catalog: new IndexingNoteCatalog(documentCatalog, { groupIdsFor: async () => [], isMember: async () => false, groupsOf: async () => [] }), inbox: new RuntimeNoteInboxStatus(inboxStatus) });
     indexQuery = new PgIndexQuery(pools, tenantResolver, { upsertEntities: async () => undefined, detectCommunities: async () => undefined, traverse: async () => [] } as never);
     memory = createMemoryWritePort({ useCases, metrics, logger: { info: () => undefined, warn: () => undefined } });
     const composed = composeAgentNotesServer({
@@ -181,7 +181,7 @@ describe("agent-notes over real use cases and real adapters (fake embedder only)
       ingest,
       inboxStatus,
       documentCatalog,
-      groupMembership: { groupIdsFor: async () => [], isMember: async () => false },
+      groupMembership: { groupIdsFor: async () => [], isMember: async () => false, groupsOf: async () => [] },
       useCases,
       agentKeyResolver: new AgentKeyResolver(new PgAgentKeyStore(pool as never), tenantResolver, { add: () => undefined }),
       metrics,

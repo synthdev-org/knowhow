@@ -142,7 +142,7 @@ describe("observations job over real use cases and real adapters (fake embedder,
     const ingest = new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] });
     const inboxStatus = new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock });
     const metrics = new Proxy({}, { get: () => () => undefined }) as never;
-    const useCases = composeAgentNotesUseCases({ config: notesConfig, ingest, inboxStatus, documentCatalog, groupMembership: { groupIdsFor: async () => [], isMember: async () => false }, metrics });
+    const useCases = composeAgentNotesUseCases({ config: notesConfig, ingest, inboxStatus, documentCatalog, groupMembership: { groupIdsFor: async () => [], isMember: async () => false, groupsOf: async () => [] }, metrics });
     remember = useCases.remember;
     memory = createMemoryWritePort({ useCases, metrics, logger: { info: () => undefined, warn: () => undefined } });
     costing = new PgMemoryCostingStore(pools, resolver);

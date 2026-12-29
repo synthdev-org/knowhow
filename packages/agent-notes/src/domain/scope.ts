@@ -36,6 +36,9 @@ export const agentNotesVisibilityAllowed = (visibility: string, ownerSubject: st
 /** The scope tag the module computes from a validated repo (R12). */
 export const noteScopesFor = (repo: string | undefined): string[] => [`note:${repo ?? "_"}`];
 
+/** The scope tag of an already-stored note document, from its `Repo:` header line (re-pushes keep a note's scope without parsing it back into fields). */
+export const noteScopesOfStored = (content: string): string[] => noteScopesFor(/^Repo: (.*)$/m.exec(content.split("\n\n---\n\n")[0] ?? "")?.[1]);
+
 /** Context defaults for the reserved container (D2, R12): never `global`/`project:`, never payload-derived. A fresh object per call. */
 export const agentNotesContextDefaults = (): { scopes: string[]; trustTier: 3; sensitivity: "internal" } => ({
   scopes: ["note:_"],

@@ -102,7 +102,7 @@ function observationRunLabel(outcome: ObservationRunOutcome): ObservationRunLabe
 }
 export const OBSERVATION_CALL_SITE_LABELS = ["observations_grouping", "observations_belief"] as const satisfies readonly ObservationCallSite[];
 export const OBSERVATION_GROUP_RESULTS = ["skipped_unchanged", "written", "deleted", "rejected", "refused_visibility", "discarded", "truncated"] as const satisfies readonly ObservationGroupResult[];
-export const OBSERVATION_DROP_REASONS = ["forgotten", "disputed", "expired", "owner_gone", "visibility_changed"] as const satisfies readonly ObservationDropReason[];
+export const OBSERVATION_DROP_REASONS = ["forgotten", "disputed", "expired", "owner_gone", "visibility_changed", "group_gone"] as const satisfies readonly ObservationDropReason[];
 export const OBSERVATION_REJECT_REASONS = ["schema", "secret", "injection", "size", "evidence"] as const satisfies readonly ObservationRejectReason[];
 export const OBSERVATION_STAGES = ["settings", "corpus", "beliefs_list", "grouping", "upsert", "delete", "recorder"] as const satisfies readonly ObservationStage[];
 export const OBSERVATION_DURATION_OUTCOMES = ["ok", "stopped_budget", "error"] as const;
@@ -156,7 +156,7 @@ export function createObservationInstruments(meter: Meter): ObservationInstrumen
   const tickTenants = meter.createHistogram("memory_observations_tenants_per_tick", { description: "Tenants walked per observations scheduler tick.", advice: { explicitBucketBoundaries: [1, 5, 20, 100, 500] } });
   const calls = meter.createCounter("memory_observations_llm_calls_total", { description: "Observations model calls, by call site, outcome (ok, error) and model tier." });
   const groups = meter.createCounter("memory_observations_groups_total", { description: "Observations belief groups, by result (skipped_unchanged, written, deleted, rejected; refused_visibility is a model breaking the visibility partition and should stay 0; discarded is a cluster under two refs; truncated is a cluster cut by clusterSizeCap)." });
-  const dropped = meter.createCounter("memory_observations_evidence_dropped_total", { description: "Evidence notes dropped from a belief, by reason (forgotten, disputed, expired, owner_gone, visibility_changed). Unit: one (belief, note) pair, counted once when the belief is removed." });
+  const dropped = meter.createCounter("memory_observations_evidence_dropped_total", { description: "Evidence notes dropped from a belief, by reason (forgotten, disputed, expired, owner_gone, visibility_changed, group_gone). Unit: one (belief, note) pair, counted once when the belief is removed." });
   const rejected = meter.createCounter("memory_observations_rejected_total", { description: "Model replies rejected by the belief output validator, by reason." });
   const tokens = meter.createHistogram("memory_observations_run_tokens", { description: "Estimated tokens spent per observations run that made model calls.", advice: { explicitBucketBoundaries: [1000, 5000, 20000, 100000, 500000, 2000000] } });
   const ticks = meter.createCounter("memory_observations_ticks_total", { description: "Observations scheduler ticks, by outcome (ok, skipped_overlap, list_failed)." });

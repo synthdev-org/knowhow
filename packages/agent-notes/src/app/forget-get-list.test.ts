@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ForgetNote } from "./forget-note.js";
 import { GetNote } from "./get-note.js";
 import { ListNotes } from "./list-notes.js";
-import { FakeNotes, ME, OTHER, TENANT } from "./test-support.js";
+import { FakeGroups, FakeNotes, ME, OTHER, TENANT } from "./test-support.js";
 
 describe("ForgetNote", () => {
   it("deletes only the caller's own namespace, whatever key the caller names", async () => {
@@ -149,5 +149,37 @@ describe("visibility in the read use cases (shared-memory Phase 1)", () => {
     fake.failCatalog = true;
     expect(await uc.execute({ tenantId: TENANT, authorUuid: A, key: "priv" })).toMatchObject({ ok: true, value: { visibility: "unknown" } });
     expect(fake.pushed.map((p) => p.event.type)).toEqual(["delete", "delete", "delete"]);
+  });
+});
+
+describe("ListNotes group names", () => {
+  const G1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const G2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  it("shows a group's id on each group note and its name only while the CALLER is in that group (an author who left sees the id alone)", async () => {
+    const fake = new FakeNotes();
+    const groups = new FakeGroups();
+    groups.add(TENANT, G1, "Platform", [ME]);
+    groups.add(TENANT, G2, "Billing"); // ME is not in G2 any more
+    fake.seed(TENANT, `${ME}/a`, "A", "2026-01-01T00:00:01Z", "group", "x", undefined, G1);
+    fake.seed(TENANT, `${ME}/b`, "B", "2026-01-01T00:00:02Z", "group", "x", undefined, G2);
+    fake.seed(TENANT, `${ME}/c`, "C", "2026-01-01T00:00:03Z", "private", "x");
+    const r = await new ListNotes({ catalog: fake, groups }).execute({ tenantId: TENANT, authorUuid: ME });
+    if (!r.ok) throw new Error("list failed");
+    const by = Object.fromEntries(r.value.items.map((i) => [i.key, i]));
+    expect(by.a).toMatchObject({ visibility: "group", groupId: G1, groupName: "Platform" });
+    expect(by.b).toMatchObject({ visibility: "group", groupId: G2 });
+    expect(by.b).not.toHaveProperty("groupName");
+    expect(by.c).not.toHaveProperty("groupId");
+  });
+
+  it("a failing membership lookup still lists, with ids only (names are decoration, never a reason to fail or widen)", async () => {
+    const fake = new FakeNotes();
+    const groups = new FakeGroups();
+    groups.add(TENANT, G1, "Platform", [ME]);
+    fake.seed(TENANT, `${ME}/a`, "A", "2026-01-01T00:00:01Z", "group", "x", undefined, G1);
+    groups.failLookup = true;
+    const r = await new ListNotes({ catalog: fake, groups }).execute({ tenantId: TENANT, authorUuid: ME });
+    expect(r.ok && r.value.items[0]).toMatchObject({ groupId: G1 });
+    expect(r.ok && r.value.items[0]).not.toHaveProperty("groupName");
   });
 });

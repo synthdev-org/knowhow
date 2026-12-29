@@ -148,7 +148,7 @@ describe("ShareNote", () => {
   it("the audit entry names the operation and key but never the title or body", async () => {
     const { run, logs } = setup();
     await run("org");
-    expect(logs).toEqual([{ tenantId: TENANT, author: ME, key: "payments/retry", operation: "share", visibility: "org" }]);
+    expect(logs).toEqual([{ tenantId: TENANT, author: ME, key: "payments/retry", operation: "share", visibility: "org", from_visibility: "private", to_visibility: "org" }]);
     expect(JSON.stringify(logs)).not.toMatch(/Retry policy|backoff/);
   });
 

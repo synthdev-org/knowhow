@@ -10,7 +10,7 @@
 //  - liveness: the probes are keyed by the read-surface registries (indexing INDEX_QUERY/DOCUMENT_CATALOG/HIT_SOURCE
 //    surfaces) plus a source scan of the MCP tool registry, the notes-server route table and the wiki inventory lists;
 //    a registry entry with no probe fails the law;
-//  - flip (LL5): a share/unshare flip on documents alone is obeyed by every arm on the next read; foreignWrite (HL4): a note of
+//  - flip (LL5): a share/unshare flip on documents alone is obeyed by every arm on the next read; foreignWrite (HL4) and foreignGroup (G3 review finding a, another tenant's group note carrying this tenant's group id): a note of
 //    another tenant under a colliding member id is never visible;
 //  - negative control: a deliberately unfiltered chunk read is flagged by the same checker.
 // LIMITS: the test DB user normally bypasses RLS (superuser) and the RLS backstop (P1-04) is not shipped (P1-01), so this
@@ -62,6 +62,12 @@ class MemoryViewerIsolationLaw extends Law {
       action("foreignWrite", { owner: Gen.choice(["A", "B"] as const), visibility: Gen.choice(["private", "org"] as const), who: Gen.choice(WHOS) }, async ({ owner, visibility, who }) => {
         await this.world.ingestForeign(owner, visibility);
         await this.world.probeAll(who);
+      }),
+      // G3 review finding (a): a group note of ANOTHER tenant that carries one of THIS tenant's group ids is invisible to every member of that group.
+      action("foreignGroup", { owner: Gen.choice(["A", "B"] as const), group: Gen.choice(["X", "Y"] as const), who: Gen.choice(WHOS) }, async ({ owner, group, who }) => {
+        await this.world.ingestForeign(owner, "group", group);
+        await this.world.probeAll(who);
+        await this.world.probeAll("D"); // D is in both groups
       }),
       // LL5: a share/unshare flip touches documents only; the next read by every viewer must obey it at once.
       action("flip", { at: Gen.int(0, 50), who: Gen.choice(WHOS) }, async ({ at, who }) => {
@@ -157,6 +163,8 @@ class MemoryViewerGroupTruthTableLaw extends Law {
     await this.world.ingest("B", "org", 1, false);
     await this.world.ingest("A", "private", 1, false);
     await this.world.ingestBelief("A", "group", 1, false, "X"); // a stored group belief: audience X only
+    await this.world.ingestForeign("A", "group", "X"); // another tenant's group note under THIS tenant's group id: never readable here
+    await this.world.ingestForeign("B", "group", "Y");
   }
   override async beforeRun() {
     await this.build();
