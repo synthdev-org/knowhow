@@ -779,3 +779,7 @@ byte-identical to an absent one. The `memory_write` member credential on `/mcp` 
 ## Amended 2026-12-27 (`plan-agent-memory.md` Phase 5, P5-1; `spec-shared-memory.md` "Phase 5 decisions")
 
 - Results and fetches from source `agent-beliefs` carry `unverified: true` and the new `origin: "agent_belief"` (derived) next to the existing `agent_note` value (P5-D2). Tool descriptions state that a belief is a model-written summary of notes, not a verified fact. No new tool.
+
+## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
+
+Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. `knowhow_remember` and `knowhow_share` gain a `group` argument (id or exact name, resolved for the caller's own groups; `NOT_FOUND` otherwise, no existence oracle), and `visibility` gains `group`. Every group-shaped wire key on a read (`groups`, `group_id`, `groupIds`, and `group` as a filter) is rejected like a wire `viewer` and counted as `wire_viewer_rejected`. Results carry `visibility: group` (never the group name). Tool-description text is amended in plan phase G4. Not built.

@@ -28,6 +28,10 @@
 // OQ5 visibility variant (docs/specs/spec-shared-memory.md finding 9): add `--visibility [--read-role <role>]
 // --sizes 50000,200000 --ef-search 40,100`; see runVisibility below. The tool never creates databases or roles.
 //
+// G0 (docs/plans/plan-memory-groups.md D2.7): `--visibility --groups 0,1,10,50 [--group-pct 20]` also seeds `group` docs
+// (200-group pool) and measures the viewer predicate extended by `OR (visibility = 'group' AND group_id = ANY($4::uuid[]))`
+// with a viewer in N groups, against the same data's current org/own predicate (arms sql-join/sql-denorm).
+//
 // Usage (scratch DB only — assertSafeTestPostgres needs "test" or "ci" in the name;
 // migrations must already be applied, `pnpm run migrate:apply`):
 //   POSTGRES_DB=knowhow_test_p6_scale pnpm run scale:dense-arm -- \
@@ -58,6 +62,7 @@ import assertSafeTestPostgres from "./assert-safe-test-postgres.js";
 const DIMENSIONS = 384;
 const CHUNKS_PER_DOC = 50; // mirrors W3's scale check (10,000 docs x 50)
 const LIMITS = [50, 150, 500] as const;
+const GROUP_POOL = 200; // G0 seed: distinct group ids spread over the group-visibility docs (the plan's hard per-member max)
 const DEFAULT_SIZES = [50_000, 200_000, 500_000];
 
 // --- Pure helpers (unit-tested) ----------------------------------------------
@@ -78,6 +83,9 @@ export interface ScaleArgs {
   owners: number;
   /** Pre-existing non-superuser role (the tool never creates roles); absent ⇒ RLS arms are skipped. */
   readRole?: string;
+  /** G0 (docs/plans/plan-memory-groups.md D2.7): viewer group-set sizes to measure `group_id = ANY($uuid[])` with; empty ⇒ no group arm. */
+  groups: number[];
+  groupPct: number;
 }
 
 function positiveInt(flag: string, raw: string | undefined): number {
@@ -110,7 +118,7 @@ function ascendingSizes(value: string | undefined): number[] {
 }
 
 export function parseScaleArgs(argv: readonly string[]): ScaleArgs {
-  const args: ScaleArgs = { sizes: DEFAULT_SIZES, reps: 20, queries: 20, efSearch: [], iterativeScan: [], armConcurrency: ARM_CONCURRENCY, visibility: false, privatePct: 20, owners: 20 };
+  const args: ScaleArgs = { sizes: DEFAULT_SIZES, reps: 20, queries: 20, efSearch: [], iterativeScan: [], armConcurrency: ARM_CONCURRENCY, visibility: false, privatePct: 20, owners: 20, groups: [], groupPct: 20 };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     const value = argv[i + 1];
@@ -139,6 +147,16 @@ export function parseScaleArgs(argv: readonly string[]): ScaleArgs {
       }
     } else if (flag === "--owners") {
       args.owners = positiveInt(flag, value);
+    } else if (flag === "--groups") {
+      args.groups = (value ?? "").split(",").map((s) => {
+        const n = Number(s);
+        if (!Number.isInteger(n) || n < 0 || n > GROUP_POOL) {
+          throw new Error(`--groups entries must be integers 0..${GROUP_POOL}, got ${JSON.stringify(s)}`);
+        }
+        return n;
+      });
+    } else if (flag === "--group-pct") {
+      args.groupPct = positiveInt(flag, value);
     } else if (flag === "--read-role") {
       if (value === undefined || !/^[a-z_][a-z0-9_]*$/.test(value)) {
         throw new Error("--read-role requires a plain lowercase role name");
@@ -187,6 +205,24 @@ export function assignVisibility(
     : { visibility: "org", ownerSubject: null };
 }
 
+/** G0 seed: like assignVisibility, but `groupPct` of every 100 docs (after the private ones) are `group` docs spread
+ * round-robin over `GROUP_POOL` groups; the rest stay org. Group docs keep an owner (the author), as in the plan's D1. */
+export function assignVisibilityWithGroups(
+  seq: number,
+  privatePct: number,
+  owners: number,
+  groupPct: number,
+): { visibility: "private" | "org" | "group"; ownerSubject: string | null; groupIndex: number | null } {
+  const slot = seq % 100;
+  if (slot < privatePct) {
+    return { visibility: "private", ownerSubject: `owner-${seq % owners}`, groupIndex: null };
+  }
+  if (slot < privatePct + groupPct) {
+    return { visibility: "group", ownerSubject: `owner-${seq % owners}`, groupIndex: seq % GROUP_POOL };
+  }
+  return { visibility: "org", ownerSubject: null, groupIndex: null };
+}
+
 /** Random unit vector — synthetic, so recall is a property of the index
  * structure on unstructured data (a hard case for HNSW), not of any corpus. */
 export function randomUnitVector(dims: number, rand: () => number = Math.random): number[] {
@@ -216,7 +252,7 @@ const OQ5_TENANTS = 5;
 const OQ5_VIEWER = "owner-0";
 const OQ5_LIMIT = 50;
 
-async function seedOq5(pool: Pool, chunks: number, from: number, args: ScaleArgs, tenantIds: string[]): Promise<number> {
+async function seedOq5(pool: Pool, chunks: number, from: number, args: ScaleArgs, tenantIds: string[], groupPool: string[]): Promise<number> {
   const BATCH_DOCS = 20; // 1000 chunks per INSERT
   let seeded = from;
   while (seeded < chunks) {
@@ -224,6 +260,8 @@ async function seedOq5(pool: Pool, chunks: number, from: number, args: ScaleArgs
     const docTenants: string[] = [];
     const docVis: string[] = [];
     const docOwners: Array<string | null> = [];
+    const docGroups: Array<string | null> = [];
+    const eGroup: Array<string | null> = [];
     const eDoc: string[] = [];
     const eTenant: string[] = [];
     const eVis: string[] = [];
@@ -233,7 +271,10 @@ async function seedOq5(pool: Pool, chunks: number, from: number, args: ScaleArgs
       const seq = seeded / CHUNKS_PER_DOC;
       const id = randomUUID();
       const tenant = tenantIds[seq % OQ5_TENANTS]!;
-      const { visibility, ownerSubject } = assignVisibility(seq, args.privatePct, args.owners);
+      const grouped = args.groups.length > 0 ? assignVisibilityWithGroups(seq, args.privatePct, args.owners, args.groupPct) : null;
+      const { visibility, ownerSubject } = grouped ?? assignVisibility(seq, args.privatePct, args.owners);
+      const groupId = grouped?.groupIndex == null ? null : groupPool[grouped.groupIndex]!;
+      docGroups.push(groupId);
       docIds.push(id);
       docTenants.push(tenant);
       docVis.push(visibility);
@@ -243,29 +284,30 @@ async function seedOq5(pool: Pool, chunks: number, from: number, args: ScaleArgs
         eTenant.push(tenant);
         eVis.push(visibility);
         eOwner.push(ownerSubject);
+        eGroup.push(groupId);
         eVec.push(`[${randomUnitVector(DIMENSIONS).join(",")}]`);
       }
       seeded += CHUNKS_PER_DOC;
     }
     await pool.query(
-      "INSERT INTO oq5_scale.docs (id, tenant_id, visibility, owner_subject) SELECT * FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[])",
-      [docIds, docTenants, docVis, docOwners],
+      "INSERT INTO oq5_scale.docs (id, tenant_id, visibility, owner_subject, group_id) SELECT * FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::uuid[])",
+      [docIds, docTenants, docVis, docOwners, docGroups],
     );
     await pool.query(
-      "INSERT INTO oq5_scale.emb (doc_id, tenant_id, visibility, owner_subject, embedding) SELECT a, b, c, d, e::vector FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::text[]) AS t(a, b, c, d, e)",
-      [eDoc, eTenant, eVis, eOwner, eVec],
+      "INSERT INTO oq5_scale.emb (doc_id, tenant_id, visibility, owner_subject, group_id, embedding) SELECT a, b, c, d, g, e::vector FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::uuid[], $6::text[]) AS t(a, b, c, d, g, e)",
+      [eDoc, eTenant, eVis, eOwner, eGroup, eVec],
     );
   }
   return seeded;
 }
 
-type Oq5Arm = "sql-join" | "sql-denorm" | "rls-join" | "rls-denorm";
+type Oq5Arm = "sql-join" | "sql-denorm" | "rls-join" | "rls-denorm" | "grp-join" | "grp-denorm";
 const OQ5_POLICY: Record<"rls-join" | "rls-denorm", string> = {
   "rls-join": `CREATE POLICY vis ON oq5_scale.emb AS RESTRICTIVE USING (EXISTS (SELECT 1 FROM oq5_scale.docs d WHERE d.id = emb.doc_id AND (d.visibility = 'org' OR d.owner_subject = current_setting('app.viewer', true))))`,
   "rls-denorm": `CREATE POLICY vis ON oq5_scale.emb AS RESTRICTIVE USING (visibility = 'org' OR owner_subject = current_setting('app.viewer', true))`,
 };
 
-async function oq5Query(pool: Pool, arm: Oq5Arm, role: string | undefined, tenant: string, vec: string, ef: number): Promise<number> {
+async function oq5Query(pool: Pool, arm: Oq5Arm, role: string | undefined, tenant: string, vec: string, ef: number, viewerGroups: string[] = []): Promise<number> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -274,8 +316,18 @@ async function oq5Query(pool: Pool, arm: Oq5Arm, role: string | undefined, tenan
     }
     await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.viewer', $2, true)", [tenant, OQ5_VIEWER]);
     await client.query(`SET LOCAL hnsw.ef_search = ${ef}`);
+    // grp-* arms are the plan's D2 predicate (one extra OR arm, `$4::uuid[]`); a bound array, never a join to a member table.
+    const groupArm = `(d.visibility = 'group' AND d.group_id = ANY($4::uuid[]))`;
     const sql =
-      arm === "sql-join"
+      arm === "grp-join"
+        ? `SELECT e.id FROM oq5_scale.emb e JOIN oq5_scale.docs d ON d.id = e.doc_id
+            WHERE e.tenant_id = $1 AND (d.visibility = 'org' OR d.owner_subject = $3 OR ${groupArm})
+            ORDER BY e.embedding <=> $2::vector LIMIT ${OQ5_LIMIT}`
+        : arm === "grp-denorm"
+          ? `SELECT id FROM oq5_scale.emb d
+              WHERE d.tenant_id = $1 AND (d.visibility = 'org' OR d.owner_subject = $3 OR ${groupArm})
+              ORDER BY d.embedding <=> $2::vector LIMIT ${OQ5_LIMIT}`
+          : arm === "sql-join"
         ? `SELECT e.id FROM oq5_scale.emb e JOIN oq5_scale.docs d ON d.id = e.doc_id
             WHERE e.tenant_id = $1 AND (d.visibility = 'org' OR d.owner_subject = $3)
             ORDER BY e.embedding <=> $2::vector LIMIT ${OQ5_LIMIT}`
@@ -285,7 +337,7 @@ async function oq5Query(pool: Pool, arm: Oq5Arm, role: string | undefined, tenan
               ORDER BY embedding <=> $2::vector LIMIT ${OQ5_LIMIT}`
           : `SELECT id FROM oq5_scale.emb WHERE tenant_id = $1 AND $3::text IS NOT NULL
               ORDER BY embedding <=> $2::vector LIMIT ${OQ5_LIMIT}`;
-    const res = await client.query(sql, [tenant, vec, OQ5_VIEWER]);
+    const res = await client.query(sql, arm.startsWith("grp") ? [tenant, vec, OQ5_VIEWER, viewerGroups] : [tenant, vec, OQ5_VIEWER]);
     await client.query("COMMIT");
     return res.rowCount ?? 0;
   } catch (error) {
@@ -296,10 +348,59 @@ async function oq5Query(pool: Pool, arm: Oq5Arm, role: string | undefined, tenan
   }
 }
 
+// G0: latency of the per-request `MemberGroupLookup` query (plan D2 rule 2/3) on scratch tables shaped like the proposed
+// accounts."group" / accounts.group_member (D1): 200 groups x 25k members' worth of rows is far past realistic.
+async function measureMemberGroupLookup(pool: Pool, sizes: number[], reps: number): Promise<Record<string, unknown>> {
+  const tenant = randomUUID();
+  await pool.query(`CREATE TABLE oq5_scale.grp (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, name text NOT NULL, source text NOT NULL);
+    CREATE TABLE oq5_scale.grp_member (group_id uuid NOT NULL REFERENCES oq5_scale.grp(id) ON DELETE CASCADE, tenant_id uuid NOT NULL,
+      user_id uuid NOT NULL, source text NOT NULL, synced_at timestamptz, PRIMARY KEY (group_id, user_id));
+    CREATE INDEX grp_member_user ON oq5_scale.grp_member (tenant_id, user_id);`);
+  // 2,000 groups in the tenant; 5,000 users each in 0..max(sizes) of them, user u has exactly (u % (max+1)) memberships.
+  const max = Math.max(...sizes);
+  await pool.query("INSERT INTO oq5_scale.grp SELECT gen_random_uuid(), $1, 'g' || g, CASE WHEN g % 2 = 0 THEN 'local' ELSE 'directory' END FROM generate_series(1, 2000) g", [tenant]);
+  await pool.query(
+    `INSERT INTO oq5_scale.grp_member
+       SELECT g.id, $1, u.id, g.source, CASE WHEN g.source = 'directory' THEN now() END
+       FROM (SELECT gen_random_uuid() AS id, n FROM generate_series(1, 5000) n) u
+       JOIN LATERAL (SELECT id, source FROM oq5_scale.grp ORDER BY random() LIMIT (u.n % ($2::int + 1))) g ON true`,
+    [tenant, max],
+  );
+  await pool.query("ANALYZE oq5_scale.grp; ANALYZE oq5_scale.grp_member");
+  const out: Record<string, unknown> = {};
+  for (const n of sizes) {
+    const users = (await pool.query("SELECT user_id FROM oq5_scale.grp_member WHERE tenant_id = $1 GROUP BY user_id HAVING count(*) = $2 LIMIT 50", [tenant, n])).rows.map((r) => r.user_id as string);
+    if (users.length === 0 && n > 0) {
+      out[`memberships${n}`] = "no user with exactly that many memberships";
+      continue;
+    }
+    const probe = n === 0 ? [randomUUID()] : users;
+    const ms: number[] = [];
+    for (let r = 0; r < reps; r += 1) {
+      const t = await timed(() =>
+        pool.query(
+          `SELECT m.group_id FROM oq5_scale.grp_member m JOIN oq5_scale.grp g ON g.id = m.group_id
+            WHERE m.tenant_id = $1 AND m.user_id = $2 AND (m.source = 'local' OR m.synced_at > now() - interval '24 hours')
+            ORDER BY m.group_id`,
+          [tenant, probe[r % probe.length]!],
+        ),
+      );
+      ms.push(t.ms);
+    }
+    out[`memberships${n}`] = { p50Ms: percentile(ms, 50), p95Ms: percentile(ms, 95), reps };
+  }
+  return out;
+}
+
 async function runVisibility(pool: Pool, args: ScaleArgs): Promise<number> {
   const efs = args.efSearch.length > 0 ? args.efSearch : [40, 100];
   const tenantIds = Array.from({ length: OQ5_TENANTS }, () => randomUUID());
+  const groupPool = Array.from({ length: GROUP_POOL }, () => randomUUID());
   const arms: Oq5Arm[] = ["sql-join", "sql-denorm"];
+  const groupArms: Array<{ arm: "grp-join" | "grp-denorm"; n: number }> = args.groups.flatMap((n) => [
+    { arm: "grp-join" as const, n },
+    { arm: "grp-denorm" as const, n },
+  ]);
   let rlsNote = "RLS not measured: no --read-role given";
   if (args.readRole) {
     arms.push("rls-join", "rls-denorm");
@@ -309,17 +410,18 @@ async function runVisibility(pool: Pool, args: ScaleArgs): Promise<number> {
   await pool.query("DROP SCHEMA IF EXISTS oq5_scale CASCADE");
   try {
     await pool.query(`CREATE SCHEMA oq5_scale;
-      CREATE TABLE oq5_scale.docs (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, visibility text NOT NULL, owner_subject text);
+      CREATE TABLE oq5_scale.docs (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, visibility text NOT NULL, owner_subject text, group_id uuid);
       CREATE TABLE oq5_scale.emb (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), doc_id uuid NOT NULL, tenant_id uuid NOT NULL,
-        visibility text NOT NULL, owner_subject text, embedding vector(${DIMENSIONS}) NOT NULL);`);
+        visibility text NOT NULL, owner_subject text, group_id uuid, embedding vector(${DIMENSIONS}) NOT NULL);`);
     const report: Record<string, unknown> = { rlsNote, privatePct: args.privatePct, owners: args.owners, sizes: [] as unknown[] };
     let seeded = 0;
     for (const size of args.sizes) {
-      seeded = await seedOq5(pool, size, seeded, args, tenantIds);
+      seeded = await seedOq5(pool, size, seeded, args, tenantIds, groupPool);
       await pool.query("DROP INDEX IF EXISTS oq5_scale.emb_hnsw");
       await pool.query("CREATE INDEX emb_hnsw ON oq5_scale.emb USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)");
       await pool.query("CREATE INDEX IF NOT EXISTS emb_tenant ON oq5_scale.emb (tenant_id)");
       await pool.query("CREATE INDEX IF NOT EXISTS docs_id_tenant ON oq5_scale.docs (tenant_id)");
+      await pool.query("CREATE INDEX IF NOT EXISTS docs_group ON oq5_scale.docs (tenant_id, group_id) WHERE group_id IS NOT NULL");
       await pool.query("ANALYZE oq5_scale.emb; ANALYZE oq5_scale.docs");
       if (args.readRole) {
         await pool.query(`GRANT USAGE ON SCHEMA oq5_scale TO ${args.readRole}; GRANT SELECT ON oq5_scale.emb, oq5_scale.docs TO ${args.readRole}`);
@@ -357,8 +459,32 @@ async function runVisibility(pool: Pool, args: ScaleArgs): Promise<number> {
           await pool.query("DROP POLICY IF EXISTS vis ON oq5_scale.emb");
         }
       }
+      for (const { arm, n } of groupArms) {
+        for (const ef of efs) {
+          const tenant = tenantIds[0]!;
+          const viewerGroups = groupPool.slice(0, n);
+          await oq5Query(pool, arm, undefined, tenant, queries[0]!, ef, viewerGroups); // warm
+          const ms: number[] = [];
+          const rows: number[] = [];
+          for (let r = 0; r < args.reps; r += 1) {
+            const t = await timed(() => oq5Query(pool, arm, undefined, tenant, queries[r % queries.length]!, ef, viewerGroups));
+            ms.push(t.ms);
+            rows.push(t.value);
+          }
+          (perArm[`${arm}-g${n}`] ??= {})[`ef${ef}`] = {
+            p50Ms: percentile(ms, 50),
+            p95Ms: percentile(ms, 95),
+            meanRows: rows.reduce((a, b) => a + b, 0) / rows.length,
+            minRows: Math.min(...rows),
+          };
+        }
+      }
       (report.sizes as unknown[]).push({ chunks: seeded, limit: OQ5_LIMIT, perArm });
       console.info(JSON.stringify({ chunks: seeded, perArm }, null, 2));
+    }
+    if (args.groups.length > 0) {
+      report.memberGroupLookup = await measureMemberGroupLookup(pool, args.groups, args.reps * 5);
+      console.info(JSON.stringify({ memberGroupLookup: report.memberGroupLookup }, null, 2));
     }
     if (args.jsonPath) {
       mkdirSync(path.dirname(args.jsonPath), { recursive: true });
@@ -377,7 +503,7 @@ async function main(): Promise<number> {
   } catch (error) {
     console.error(
       `dense-arm-scale-check: ${error instanceof Error ? error.message : String(error)}\n` +
-        "usage: pnpm run scale:dense-arm -- [--sizes a,b,c] [--reps n] [--queries n] [--ef-search a,b] [--iterative-scan relaxed_order,strict_order] [--visibility [--private-pct n] [--owners n] [--read-role <role>]] [--json <path>]",
+        "usage: pnpm run scale:dense-arm -- [--sizes a,b,c] [--reps n] [--queries n] [--ef-search a,b] [--iterative-scan relaxed_order,strict_order] [--visibility [--private-pct n] [--owners n] [--groups 0,1,10,50 [--group-pct n]] [--read-role <role>]] [--json <path>]",
     );
     return 1;
   }

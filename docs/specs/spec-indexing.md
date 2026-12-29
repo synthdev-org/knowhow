@@ -2313,3 +2313,7 @@ to their own tunable defaults (recalibrate against evidence, don't guess ahead o
   `BeliefDocumentLookup` (tenant, source `agent-beliefs`: `sourceId` and stored content, for the evidence-hash skip, P5-D4), consumed by
   `agent-notes/` through its own `BeliefStore` port, split per architecture rule 14. No new table, no migration. Last-run columns of
   `memory_costing_settings` are now written by the job (P4-D5).
+
+## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
+
+Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. `documents.group_id uuid NULL` (migration `0030_*`), `documents_visibility_check` widened to `('org','private','group')`, checks `group` iff `group_id`, partial index `(tenant_id, group_id) WHERE group_id IS NOT NULL`; no backfill. The viewer predicate gains `OR (d.visibility = 'group' AND d.group_id = ANY($14::uuid[]))` in the one function `viewer-filter.ts` (no `IS NULL`, `COALESCE`, `IS NOT DISTINCT FROM`); `viewerGroups: readonly string[]` is required on every V and D read-port request next to `viewer`. Measured within 1.30x p95 of the current predicate (spec-shared-memory.md "G0 verification record"). RAPTOR, entities and communities exclude `group` documents as they exclude `private`. Belief documents take the intersection audience (a `group` belief has `sourceId` `group:<groupId>/<hash>`); the dedup fingerprint includes `group_id`. The `connector_push_inbox` gains `group_id` (runtime migration `0015_*`) with a `group_invalid` park reason.

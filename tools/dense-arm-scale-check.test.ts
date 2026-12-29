@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { ARM_CONCURRENCY } from "@knowhow/search";
 
-import { assignVisibility, parseScaleArgs, percentile, randomUnitVector, recallAtExactSize } from "./dense-arm-scale-check.js";
+import { assignVisibility, assignVisibilityWithGroups, parseScaleArgs, percentile, randomUnitVector, recallAtExactSize } from "./dense-arm-scale-check.js";
 
 describe("parseScaleArgs", () => {
   it("defaults to 50k/200k/500k", () => {
@@ -28,6 +28,8 @@ describe("parseScaleArgs", () => {
       visibility: false,
       privatePct: 20,
       owners: 20,
+      groups: [],
+      groupPct: 20,
       jsonPath: "o.json",
     });
   });
@@ -101,5 +103,21 @@ describe("assignVisibility", () => {
     expect(priv).toHaveLength(200);
     expect(new Set(priv.map((d) => d.ownerSubject)).size).toBe(20);
     expect(docs.filter((d) => d.visibility === "org").every((d) => d.ownerSubject === null)).toBe(true);
+  });
+});
+
+describe("--groups / assignVisibilityWithGroups (G0)", () => {
+  it("parses a group-size list and rejects out-of-range entries", () => {
+    expect(parseScaleArgs(["--groups", "0,1,10,50"]).groups).toEqual([0, 1, 10, 50]);
+    expect(() => parseScaleArgs(["--groups", "201"])).toThrow(/0\.\.200/);
+  });
+
+  it("splits 100 docs 20 private / 20 group / 60 org, group docs carrying owner and a pooled group index", () => {
+    const docs = Array.from({ length: 100 }, (_, i) => assignVisibilityWithGroups(i, 20, 20, 20));
+    expect(docs.filter((d) => d.visibility === "private")).toHaveLength(20);
+    const grouped = docs.filter((d) => d.visibility === "group");
+    expect(grouped).toHaveLength(20);
+    expect(grouped.every((d) => d.ownerSubject !== null && d.groupIndex !== null)).toBe(true);
+    expect(docs.filter((d) => d.visibility === "org").every((d) => d.groupIndex === null)).toBe(true);
   });
 });

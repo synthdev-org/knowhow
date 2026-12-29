@@ -96,3 +96,7 @@ SSO screen: administrators configure SSO with the management API (`docs/tenant-g
    SSO answers 403 `{ "error": "sso_required" }`; the login screen re-runs discovery and follows the IdP, or says to contact the administrator.
    The post-commit join re-check treats an outage as `joined_sign_in_required`. The recovery is to unset `KNOWHOW_SSO_PLUGIN` and restart. An owner who prefers fail-open must change `guardSso`.
 4. A generic, schema-driven `/admin/sso` panel, only if a customer asks.
+
+## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
+
+Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. The plugin handshake gains an optional `directory?: GroupDirectoryPort` and `SsoCompleteResult.groups?: string[]`; `SSO_PLUGIN_API_VERSION` stays 1 (additive). The host hands the plugin a `DirectoryGroupSink` limited to `source = 'directory'` rows; the plugin never writes `accounts` tables. Directory groups are read-only to admins; stale directory memberships (default 24 h) are ignored by the lookup. No licence check in open code; the plugin itself lives in `knowhow-enterprise`. Port frozen in plan phase G5. Not built.

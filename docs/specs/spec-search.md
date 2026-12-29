@@ -1328,3 +1328,7 @@ cross-encoder a drop-in rather than a redesign.
 ## Amended 2026-12-27 (`plan-agent-memory.md` Phase 5, P5-1; `spec-shared-memory.md` "Phase 5 decisions")
 
 - `search/` marks source `agent-beliefs` results `unverified: true`, `origin: "agent_belief"` (P5-D2); `loadUnverifiedSources` always includes it, independent of `SEARCH_UNVERIFIED_SOURCES`. Viewer filtering is unchanged (org beliefs visible to all, private ones to their owner).
+
+## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
+
+Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. `QueryContext` gains an optional `viewerGroups` (server-injected, never from the wire; absent means none). The group set is appended to the cursor filter hash after the viewer, as the sorted set and only when non-empty, so every groupless cursor hashes byte-identically; a cursor minted before a membership change fails `filter_hash`. The single mapping to the indexing read ports defaults only to `[]`. `MemoizingReranker` and the ranking-policy `WeakMap` are unaffected (candidates are filtered first).

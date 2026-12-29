@@ -1229,3 +1229,7 @@ secret field `token`); no audit line holds a value. Probe failures return a gene
   from the session, never the body. Routes `GET`/`PUT /api/accounts/memory-costing`, always mounted by `apps/server` (the `OBSERVATIONS_ADMIN_ENABLED` flag was removed 2026-12-28; the `memoryCosting` group stays optional at the package level, and absent it the routes 404); the session payload gains `observationsEnabled`.
 - Validation at the wrapper: closed model-tier enum, integer micro-USD, `daily|monthly`, `alertPercent` 1-99, and
   a TTL is rejected while the expiry sweep is off (P4-D6). A change logs `memory_costing.settings_changed` (P4-D9).
+
+## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
+
+Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. New tables `accounts."group"` and `accounts.group_member` (migration `0012_*`, tenant RLS, `source` `local|directory`), use cases `CreateGroup`, `RenameGroup`, `DeleteGroup`, `AddGroupMember`, `RemoveGroupMember`, `ListGroups`, `ListMemberGroupIds`; CASL subject `Group` (`read` both roles, member list filtered to own groups; `manage` admin only); routes `/api/accounts/groups*` and `/api/accounts/groups/mine`; `RemoveMember` deletes the member's group memberships in the same use case (their group notes stay); at most 50 groups per member (200 hard max), refused at write time; Admin SPA Groups screen. Query-time authorization stays out of this spec's scope except that `accounts/` exposes the read `ListMemberGroupIds` to the composition-root bridge.
