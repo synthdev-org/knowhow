@@ -206,24 +206,7 @@ export function fakePushInboxStore(initial: PushInboxRow[] = []) {
       enqueueCalls.push(input);
       nextGeneratedId += 1;
       const id = `generated-${nextGeneratedId}`;
-      rows.set(id, {
-        tenantId: input.tenantId,
-        id,
-        source: input.source,
-        containerRef: input.containerRef,
-        event: input.event,
-        attempts: 0,
-        nextAttemptAt: new Date(0).toISOString(),
-        lastError: null,
-        receivedAt: new Date(nextGeneratedId).toISOString(),
-        scopes: input.scopes ?? null,
-        visibility: input.visibility ?? null,
-        ownerSubject: input.ownerSubject ?? null,
-        groupId: input.groupId ?? null,
-        sharedBy: input.sharedBy ?? null,
-        sharedAt: input.sharedAt ?? null,
-        expiresAt: input.expiresAt ?? null,
-      });
+      rows.set(id, pushInboxRowFromInput(input, id, nextGeneratedId));
     }),
     claimDue: vi.fn(async (tenantId: string, containerRef: string, asOf: Date, options?: ClaimDueOptions) => {
       const due = [...rows.values()]
@@ -597,35 +580,7 @@ export function fakeDocumentStatusStore(options?: { throwOnRecordAttemptCall?: n
     // tests verify wiring/real-dependency behavior, not business logic
     // already covered here).
     listByTenant: vi.fn(async (tenantId: string, source: string, opts: ListDocumentStatusOpts) => {
-      let matched = [...rows.values()].filter((row) => row.tenantId === tenantId && row.source === source);
-
-      const needle = opts.filter?.search?.toLowerCase();
-      if (needle) {
-        matched = matched.filter(
-          (row) => (row.title ?? "").toLowerCase().includes(needle) || (row.spaceKey ?? "").toLowerCase().includes(needle),
-        );
-      }
-      if (opts.filter?.needsAttentionOnly) {
-        matched = matched.filter((row) => row.lastSuccessAt === null || row.lastSuccessAt < row.lastAttemptedAt);
-      }
-
-      // Newest-attempt-first, same `(lastAttemptedAt, sourceId) DESC` order
-      // the real adapter's `ORDER BY` clause uses.
-      matched.sort((a, b) => {
-        if (a.lastAttemptedAt !== b.lastAttemptedAt) {
-          return a.lastAttemptedAt < b.lastAttemptedAt ? 1 : -1;
-        }
-        return a.sourceId < b.sourceId ? 1 : -1;
-      });
-
-      const cursor = opts.cursor ? decodeCompositeCursor("lastAttemptedAt", opts.cursor) : null;
-      const windowed = cursor
-        ? matched.filter(
-            (row) =>
-              row.lastAttemptedAt < cursor.sortKey ||
-              (row.lastAttemptedAt === cursor.sortKey && row.sourceId < cursor.id),
-          )
-        : matched;
+      const windowed = listDocumentStatusWindow([...rows.values()], tenantId, source, opts);
 
       const hasMore = windowed.length > opts.limit;
       const pageRows = hasMore ? windowed.slice(0, opts.limit) : windowed;
@@ -640,6 +595,60 @@ export function fakeDocumentStatusStore(options?: { throwOnRecordAttemptCall?: n
   };
 
   return { store, rows, recordAttemptCalls };
+}
+
+const orNull = <T>(value: T | null | undefined): T | null => value ?? null;
+
+function pushInboxRowFromInput(input: PushInboxEnqueueInput, id: string, seq: number): PushInboxRow {
+  return {
+    tenantId: input.tenantId,
+    id,
+    source: input.source,
+    containerRef: input.containerRef,
+    event: input.event,
+    attempts: 0,
+    nextAttemptAt: new Date(0).toISOString(),
+    lastError: null,
+    receivedAt: new Date(seq).toISOString(),
+    scopes: orNull(input.scopes),
+    visibility: orNull(input.visibility),
+    ownerSubject: orNull(input.ownerSubject),
+    groupId: orNull(input.groupId),
+    sharedBy: orNull(input.sharedBy),
+    sharedAt: orNull(input.sharedAt),
+    expiresAt: orNull(input.expiresAt),
+  };
+}
+
+function listDocumentStatusWindow(all: DocumentStatusRow[], tenantId: string, source: string, opts: ListDocumentStatusOpts): DocumentStatusRow[] {
+  let matched = all.filter((row) => row.tenantId === tenantId && row.source === source);
+
+  const needle = opts.filter?.search?.toLowerCase();
+  if (needle) {
+    matched = matched.filter(
+      (row) => (row.title ?? "").toLowerCase().includes(needle) || (row.spaceKey ?? "").toLowerCase().includes(needle),
+    );
+  }
+  if (opts.filter?.needsAttentionOnly) {
+    matched = matched.filter((row) => row.lastSuccessAt === null || row.lastSuccessAt < row.lastAttemptedAt);
+  }
+
+  // Newest-attempt-first, same `(lastAttemptedAt, sourceId) DESC` order
+  // the real adapter's `ORDER BY` clause uses.
+  matched.sort((a, b) => {
+    if (a.lastAttemptedAt !== b.lastAttemptedAt) {
+      return a.lastAttemptedAt < b.lastAttemptedAt ? 1 : -1;
+    }
+    return a.sourceId < b.sourceId ? 1 : -1;
+  });
+
+  const cursor = opts.cursor ? decodeCompositeCursor("lastAttemptedAt", opts.cursor) : null;
+  return cursor
+    ? matched.filter(
+        (row) =>
+          row.lastAttemptedAt < cursor.sortKey || (row.lastAttemptedAt === cursor.sortKey && row.sourceId < cursor.id),
+      )
+    : matched;
 }
 
 function documentStatusRowKey(tenantId: string, source: string, sourceId: string): string {

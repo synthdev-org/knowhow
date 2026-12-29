@@ -27,6 +27,50 @@ export interface FakeGitHub {
 const git = (cwd: string, ...args: string[]) =>
   run("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
 
+function cgiEnv(req: IncomingMessage, root: string): Record<string, string> {
+  const [pathInfo, query = ""] = (req.url ?? "").split("?");
+  const header = (name: string) => String(req.headers[name] ?? "");
+  return {
+    PATH: process.env.PATH ?? "",
+    GIT_PROJECT_ROOT: root,
+    GIT_HTTP_EXPORT_ALL: "1",
+    REQUEST_METHOD: req.method ?? "GET",
+    PATH_INFO: pathInfo ?? "/",
+    QUERY_STRING: query,
+    CONTENT_TYPE: header("content-type"),
+    CONTENT_LENGTH: header("content-length"),
+    HTTP_CONTENT_ENCODING: header("content-encoding"),
+    REMOTE_USER: "x-access-token",
+    REMOTE_ADDR: "127.0.0.1",
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+}
+
+function parseCgiHead(raw: string): { status: number; headers: Record<string, string> } {
+  const headers: Record<string, string> = {};
+  let status = 200;
+  for (const line of raw.split("\r\n")) {
+    const [k, ...v] = line.split(": ");
+    if (k!.toLowerCase() === "status") status = Number(v.join(": ").split(" ")[0]);
+    else headers[k!] = v.join(": ");
+  }
+  return { status, headers };
+}
+
+/** Pipes one request through `git http-backend` (CGI) and relays the CGI status/headers/body. */
+function proxyToBackend(req: IncomingMessage, res: ServerResponse, root: string): void {
+  const cgi = spawn("git", ["http-backend"], { env: cgiEnv(req, root) });
+  req.pipe(cgi.stdin);
+  const chunks: Buffer[] = [];
+  cgi.stdout.on("data", (c: Buffer) => chunks.push(c));
+  cgi.on("close", () => {
+    const out = Buffer.concat(chunks);
+    const split = out.indexOf("\r\n\r\n");
+    const { status, headers } = parseCgiHead(out.subarray(0, split).toString());
+    res.writeHead(status, headers).end(out.subarray(split + 4));
+  });
+}
+
 export async function startFakeGitHub(token = "test-token-123"): Promise<FakeGitHub> {
   const root = await mkdtemp(path.join(tmpdir(), "fake-github-"));
   const state = { requests: [] as FakeGitHub["requests"], failWith: undefined as number | undefined, token };
@@ -44,39 +88,7 @@ export async function startFakeGitHub(token = "test-token-123"): Promise<FakeGit
       res.writeHead(401, { "www-authenticate": 'Basic realm="x"' }).end();
       return;
     }
-    const [pathInfo, query = ""] = (req.url ?? "").split("?");
-    const cgi = spawn("git", ["http-backend"], {
-      env: {
-        PATH: process.env.PATH ?? "",
-        GIT_PROJECT_ROOT: root,
-        GIT_HTTP_EXPORT_ALL: "1",
-        REQUEST_METHOD: req.method ?? "GET",
-        PATH_INFO: pathInfo ?? "/",
-        QUERY_STRING: query,
-        CONTENT_TYPE: req.headers["content-type"] ?? "",
-        CONTENT_LENGTH: req.headers["content-length"] ?? "",
-        HTTP_CONTENT_ENCODING: req.headers["content-encoding"] ?? "",
-        REMOTE_USER: "x-access-token",
-        REMOTE_ADDR: "127.0.0.1",
-        GIT_CONFIG_NOSYSTEM: "1",
-      },
-    });
-    req.pipe(cgi.stdin);
-    const chunks: Buffer[] = [];
-    cgi.stdout.on("data", (c: Buffer) => chunks.push(c));
-    cgi.on("close", () => {
-      const out = Buffer.concat(chunks);
-      const split = out.indexOf("\r\n\r\n");
-      const head = out.subarray(0, split).toString().split("\r\n");
-      const headers: Record<string, string> = {};
-      let status = 200;
-      for (const line of head) {
-        const [k, ...v] = line.split(": ");
-        if (k!.toLowerCase() === "status") status = Number(v.join(": ").split(" ")[0]);
-        else headers[k!] = v.join(": ");
-      }
-      res.writeHead(status, headers).end(out.subarray(split + 4));
-    });
+    proxyToBackend(req, res, root);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
