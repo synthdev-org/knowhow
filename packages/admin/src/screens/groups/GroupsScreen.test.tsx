@@ -7,7 +7,7 @@ import { GroupsScreen } from "./GroupsScreen";
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
-const session = (role: "admin" | "member") => jsonResponse(200, { userId: "u1", tenantId: "t1", role, groupsEnabled: true });
+const session = (role: "admin" | "member") => jsonResponse(200, { userId: "u1", tenantId: "t1", role });
 const group = (o: Record<string, unknown> = {}) => ({ id: "g1", name: "Platform", source: "local", memberCount: 1, createdAt: "2026-12-29T00:00:00.000Z", updatedAt: "2026-12-29T00:00:00.000Z", ...o });
 const member = (o: Record<string, unknown> = {}) => ({ id: "m1", email: "ann@x.test", role: "member", status: "active", createdAt: "x", updatedAt: "x", ...o });
 

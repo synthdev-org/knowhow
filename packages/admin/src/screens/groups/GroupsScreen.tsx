@@ -1,6 +1,6 @@
 // The Groups screen (docs/plans/plan-memory-groups.md G1, D8): list, create, rename, delete and a members editor, admin-only
-// to change (a member sees only the groups they belong to). Shown only when the server reports `groupsEnabled`
-// (it is false only for a server built without the group routes); the server stays the enforcer for every route. No note content is ever shown here, and
+// to change (a member sees only the groups they belong to). Always shown (groups are always wired);
+// the server stays the enforcer for every route. No note content is ever shown here, and
 // group names live only in this UI, never in a metric or a log.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 

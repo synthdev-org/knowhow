@@ -397,7 +397,7 @@ export interface AccountsServerDeps {
    * shared-memory observations are enabled; absent => those routes 404 and `GET /session` reports `observationsEnabled: false`. */
   memoryCosting?: Omit<MemoryCostingHandlerDeps, "resolveSession">;
   /** docs/plans/plan-memory-groups.md G1 - `/api/accounts/groups*`. One optional group: the composition root always wires it (owner decision 2026-12-29);
-   * absent (an embedding that omits it) => those routes 404 and `GET /session` reports `groupsEnabled: false`. */
+   * absent (an embedding that omits it) => those routes 404. */
   groups?: Omit<GroupHandlerDeps, "resolveSession">;
   /** Reported on `GET /session` so the admin nav shows Agent keys only when the notes endpoint is on (AGENT_NOTES_ENABLED). Routes stay wired so keys remain revocable. */
   agentNotesEnabled?: boolean;
@@ -612,7 +612,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
     },
   };
 
-  const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined, agentNotesEnabled: deps.agentNotesEnabled === true, observationsEnabled: deps.memoryCosting !== undefined, groupsEnabled: deps.groups !== undefined }, rateLimiters: authRateLimiters, metrics: authMetrics };
+  const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined, agentNotesEnabled: deps.agentNotesEnabled === true, observationsEnabled: deps.memoryCosting !== undefined }, rateLimiters: authRateLimiters, metrics: authMetrics };
   // The SAME rate-limit-rejections counter as authRouteContext's own
   // metrics (D13 — one counter, every 429 site increments it) and the SAME
   // authIp/authEmail bucket instances — only inviteTenant is member-

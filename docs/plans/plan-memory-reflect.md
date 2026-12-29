@@ -68,9 +68,8 @@ Feasible and mostly reuse. The synthesized-answer path already exists end to end
   default 6/min burst, 60/hour; per-tenant spend through `BudgetGuard` on call site `memory_reflect`
   (reuse, see Reuse inventory); query cap 1000 chars; output cap via the existing answer token limit; the existing
   8 s `ANSWER_SYNTHESIS_TIMEOUT_MS` with the disclosed no-cancel caveat.
-- **D10 Kill switch.** Two layers: `AGENT_MEMORY_REFLECT_ENABLED` (literal `"true"`, default off, read by the
-  agent-notes config namespace; unset removes the tool from `tools/list` and refuses calls) and the per-tenant
-  `reflectEnabled`. See owner decision O1 about the env flag vs the 2026-12-28 "flags removed" direction.
+- **D10 Kill switch.** The per-tenant `reflectEnabled` setting is the only gate (default off per tenant; no env flag, per owner
+  decision O1 and the 2026-12-28 "flags removed" direction).
 
 ## Requirement IDs
 
@@ -183,8 +182,7 @@ Exit: amendments written; findings recorded in `spec-shared-memory.md` as "Refle
   the private-answer warning. TOON via existing `toon-encoder.ts`.
 - Identity: reuse `ResolvedIdentityForQuery` (`memberId`); a credential without a member id gets `denied(no_member)`
   like the memory tools (`callerOf` in `memory-tools.ts`). Reflect needs read capability only, not `memoryWrite`.
-- `apps/server/src/config/agent-notes.config.ts`: `AGENT_MEMORY_REFLECT_ENABLED` (literal `true`) and rate defaults,
-  in the agent-notes namespace (rule 13).
+- `apps/server/src/config/agent-notes.config.ts`: rate defaults only, in the agent-notes namespace (rule 13); no env flag.
 - Metrics (zero-init, closed enums): `memory_reflect_calls_total{outcome}` (answered, abstained, no_results,
   denied, rate_limited, budget_exhausted, disabled, error), `memory_reflect_duration_seconds`,
   `memory_reflect_sources_used` histogram. Existing `search_answer_synthesis_total` is not reused for reflect.
@@ -304,8 +302,8 @@ the beliefs job's grouping logic (batch, not interactive).
 
 - **O1 Kill switch form.** The owner removed `AGENT_NOTES_PRIVATE_ENABLED`, `OBSERVATIONS_*` flags on 2026-12-28
   ("flags later via LaunchDarkly"). Reflect is a new cost and egress surface that is unmeasured. Recommend: ship
-  with the env kill switch `AGENT_MEMORY_REFLECT_ENABLED` default off, remove it after the Phase 4 measurement,
-  as the other flags were. The per-tenant setting is the permanent gate regardless.
+  with an env kill switch default off and remove it after the Phase 4 measurement, as the other flags were.
+  **Decided: no env flag was ever built; the per-tenant setting is the only gate.**
 - **O2 Egress consent.** Recommend a separate per-tenant `reflectEnabled` (default off), not reusing
   `observationsEnabled`, because reflect is interactive and per member.
 - **O3 Default scope.** Recommend `memory` only by default, `all` opt-in per call, so a memory question never

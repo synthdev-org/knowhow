@@ -77,13 +77,6 @@ describe("group routes", () => {
     expect((await dispatch(deps, { url, method, cookie: false, body: {} })).status).toBe(401);
   });
 
-  it("reports groupsEnabled on GET /session only when wired", async () => {
-    const on = await dispatch(buildDeps({ resolveSession: session("admin"), groups: groups() }), { url: "/api/accounts/session" });
-    const off = await dispatch(buildDeps({ resolveSession: session("admin") }), { url: "/api/accounts/session" });
-    expect(JSON.parse(on.body).groupsEnabled).toBe(true);
-    expect(JSON.parse(off.body).groupsEnabled).toBe(false);
-  });
-
   it("passes the session's tenant, user and role to the use case, never a body-supplied tenant", async () => {
     const g = groups();
     const res = await dispatch(buildDeps({ resolveSession: session("admin"), groups: g }), { url: "/api/accounts/groups", method: "POST", body: { name: "Platform" } });
