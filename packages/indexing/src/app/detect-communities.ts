@@ -117,15 +117,7 @@ export class DetectCommunities {
   constructor(private readonly deps: DetectCommunitiesDeps) {}
 
   async execute(tenantID: string): Promise<CommunityDetectionResult> {
-    // Clear this tenant's PRIOR run's communities (and their embeddings
-    // rows) before persisting this run's Leiden output — mirrors
-    // BuildRaptorTree.execute's identical pre-run clear (see
-    // CommunityStore.clearCommunities's own doc comment; spec-indexing.md
-    // Goals' "safe to re-run repeatedly" means a repeated run converges to
-    // one consistent set of communities per level, not every prior run's
-    // rows accumulated on top). Unconditional — even a run that resolves to
-    // zero of this tenant's assignments must still clear stale communities
-    // from a graph that has since shrunk to nothing.
+    // Unconditional pre-run clear (mirrors BuildRaptorTree): stale communities must go even when this run yields none.
     await this.deps.communityStore.clearCommunities(tenantID);
 
     const allAssignments = await this.deps.graphStore.detectCommunities();
@@ -148,11 +140,7 @@ export class DetectCommunities {
       const assignmentsAtLevel = tenantAssignments.filter((assignment) => assignment.level === level);
       const currentLevelRecords: PersistedCommunityRecord[] = [];
 
-      // Level 0's member descriptions need the underlying entities' own
-      // {type, name} — loaded ONCE per level (not per community) over the
-      // union of every level-0 community's entityIds this tick, then sliced
-      // per community below. Level 1+ never needs this (memberSummaries
-      // comes from priorLevelRecords instead — see community-assembly.ts).
+      // Level 0 loads entity descriptors once per level; level 1+ uses priorLevelRecords.
       const entitiesById =
         level === 0
           ? await this.loadEntitiesById(tenantID, assignmentsAtLevel)
