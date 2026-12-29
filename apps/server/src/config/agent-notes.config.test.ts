@@ -7,7 +7,6 @@ describe("loadAgentNotesConfig", () => {
     expect(loadAgentNotesConfig({})).toEqual({
       enabled: false,
       mcpWriteEnabled: false,
-      groupsEnabled: false,
       maxGroupsPerMember: 50,
       groupReconcileIntervalMs: 300_000,
       groupReconcileBatch: 200,
@@ -109,14 +108,6 @@ describe("loadAgentNotesConfig", () => {
 
   it("AGENT_NOTES_MCP_WRITE_ENABLED=true is independent of the listener flag", () => {
     expect(loadAgentNotesConfig({ AGENT_NOTES_MCP_WRITE_ENABLED: "true" })).toMatchObject({ mcpWriteEnabled: true, enabled: false });
-  });
-
-  it.each(["TRUE", "1", "yes", "false", "", " true"])("AGENT_NOTES_GROUPS_ENABLED=%j stays off (literal true only)", (v) => {
-    expect(loadAgentNotesConfig({ AGENT_NOTES_GROUPS_ENABLED: v }).groupsEnabled).toBe(false);
-  });
-
-  it("AGENT_NOTES_GROUPS_ENABLED=true turns the groups flag on and nothing else", () => {
-    expect(loadAgentNotesConfig({ AGENT_NOTES_GROUPS_ENABLED: "true" })).toMatchObject({ groupsEnabled: true, enabled: false, mcpWriteEnabled: false });
   });
 
   it("caps MEMORY_MAX_GROUPS_PER_MEMBER at the hard maximum of 200 and refuses anything above", () => {

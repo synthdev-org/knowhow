@@ -406,11 +406,10 @@ queued notes still index after a rollback.
   `GET /v1/notes/{key}` (`state: parked`). `push_inbox_parked_purged_total{source="agent-notes"}` counts rows aged out at
   7 days. `agent_notes_note_count{visibility}` is summed over every tenant (each scrape reads at most 200; a truncation is logged as `agent_notes.gauge_tenants_truncated`, past that the sums are a lower bound). A sustained
   `agent_notes_rate_limited_total{scope="ip"}` is a brute-force signal; `scope` is `credential` (notes listener, per key), `member` (MCP memory tools, per member), `tenant` or `ip`.
-- **Memory groups (plan-memory-groups.md G1-G3; flag default off).** `AGENT_NOTES_GROUPS_ENABLED` (literal `true`; independent of the other flags) makes the
-  composition-root bridge return a member's live groups; off means no principal carries groups, no group tool argument is registered, and no group scheduler
-  exists. Knobs: `MEMORY_MAX_GROUPS_PER_MEMBER` (default 50, hard max 200), `AGENT_NOTES_GROUP_RECONCILE_INTERVAL_MS` (default 300000) and
-  `AGENT_NOTES_GROUP_RECONCILE_BATCH` (default 200 notes per tenant per tick; also bounded by the inbox room). The reconcile job starts only with
-  `AGENT_NOTES_ENABLED` and `AGENT_NOTES_GROUPS_ENABLED` both on; it rewrites the notes of a deleted group to private (never org), and a failed run leaves
+- **Memory groups (plan-memory-groups.md G1-G3; always on, no flag since 2026-12-29).** The composition-root bridge always returns a member's live groups, the group
+  routes, admin screen and tool arguments are always present, and a lookup failure or timeout still yields an empty group set (fail closed). Knobs: `MEMORY_MAX_GROUPS_PER_MEMBER` (default 50, hard max 200), `AGENT_NOTES_GROUP_RECONCILE_INTERVAL_MS` (default 300000) and
+  `AGENT_NOTES_GROUP_RECONCILE_BATCH` (default 200 notes per tenant per tick; also bounded by the inbox room). The reconcile job starts with
+  `AGENT_NOTES_ENABLED`; it rewrites the notes of a deleted group to private (never org), and a failed run leaves
   them unreadable by everyone but their author, never wider. Metrics (closed enums, seeded at 0, no tenant, group, member or note label):
   `memory_group_lookup_total{outcome=ok|empty|error|timeout}` (a sustained `error` or `timeout` means members lose group notes until accounts recovers: reads fail closed),
   `agent_notes_group_reconcile_total{outcome=ok|partial|error}`, `agent_notes_group_reconcile_ticks_total{outcome=ok|list_failed|skipped_overlap}`,

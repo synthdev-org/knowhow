@@ -396,8 +396,8 @@ export interface AccountsServerDeps {
   /** docs/plans/plan-agent-memory.md Phase 4 - `/api/accounts/memory-costing*`. One optional group: the composition root wires it only when
    * shared-memory observations are enabled; absent => those routes 404 and `GET /session` reports `observationsEnabled: false`. */
   memoryCosting?: Omit<MemoryCostingHandlerDeps, "resolveSession">;
-  /** docs/plans/plan-memory-groups.md G1 - `/api/accounts/groups*`. One optional group: the composition root wires it only when AGENT_NOTES_GROUPS_ENABLED
-   * is on; absent => those routes 404 and `GET /session` reports `groupsEnabled: false`. */
+  /** docs/plans/plan-memory-groups.md G1 - `/api/accounts/groups*`. One optional group: the composition root always wires it (owner decision 2026-12-29);
+   * absent (an embedding that omits it) => those routes 404 and `GET /session` reports `groupsEnabled: false`. */
   groups?: Omit<GroupHandlerDeps, "resolveSession">;
   /** Reported on `GET /session` so the admin nav shows Agent keys only when the notes endpoint is on (AGENT_NOTES_ENABLED). Routes stay wired so keys remain revocable. */
   agentNotesEnabled?: boolean;

@@ -216,7 +216,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
   const [agentNotesEnabled, setAgentNotesEnabled] = useState(false);
   // Same shown-only-when-on rule: the memory-costing routes exist only when observations are wired.
   const [observationsEnabled, setObservationsEnabled] = useState(false);
-  // Same shown-only-when-on rule: AGENT_NOTES_GROUPS_ENABLED defaults off.
+  // Same shown-only-when-wired rule: the server reports whether the group routes exist.
   const [groupsEnabled, setGroupsEnabled] = useState(false);
 
   const loadSessionRole = useCallback(async () => {

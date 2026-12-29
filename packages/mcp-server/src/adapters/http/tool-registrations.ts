@@ -535,9 +535,8 @@ const MEMORY_KEY = z
   .regex(/^[a-z0-9][a-z0-9._/-]{0,199}$/, "key: lowercase letters, digits and . _ / -; no wildcards")
   // Mirrors agent-notes' isValidKey (mcp-server cannot import it): no path traversal, empty segment or trailing slash.
   .refine((k) => !k.includes("..") && !k.includes("//") && !k.endsWith("/"), "key: no '..', '//' or trailing '/'");
-const MEMORY_VISIBILITY = z.enum(["private", "org"]);
-// plan-memory-groups.md G3: with groups on, `visibility` also takes "group" and `group` names one of the caller's own groups (an id or its name; resolved
-// server-side against the caller's own groups, never trusted as an id). With groups off the schema is exactly what it was: `group` is an unknown argument.
+// plan-memory-groups.md G3: `visibility` also takes "group" and `group` names one of the caller's own groups (an id or its name; resolved
+// server-side against the caller's own groups, never trusted as an id).
 const MEMORY_VISIBILITY_WITH_GROUP = z.enum(["private", "org", "group"]);
 const MEMORY_GROUP_REF = z.string().min(1).max(200);
 
@@ -553,11 +552,8 @@ const rememberShape = {
   ttl_days: z.number().int().min(1).optional(),
   response_format: responseFormatShape,
 };
-const REMEMBER_GROUPS_SCHEMA = z.object({ ...rememberShape, visibility: MEMORY_VISIBILITY_WITH_GROUP.optional(), group: MEMORY_GROUP_REF.optional() }).strict();
-// Typed as the groups shape so the handler's input type is one; at runtime the groups-off schema has no `group` key and no "group" visibility.
-const REMEMBER_INPUT_SCHEMA = z.object({ ...rememberShape, visibility: MEMORY_VISIBILITY.optional() }).strict() as unknown as typeof REMEMBER_GROUPS_SCHEMA;
-const SHARE_GROUPS_SCHEMA = z.object({ key: MEMORY_KEY, visibility: MEMORY_VISIBILITY_WITH_GROUP.optional(), group: MEMORY_GROUP_REF.optional(), response_format: responseFormatShape }).strict();
-const SHARE_INPUT_SCHEMA = z.object({ key: MEMORY_KEY, visibility: MEMORY_VISIBILITY.optional(), response_format: responseFormatShape }).strict() as unknown as typeof SHARE_GROUPS_SCHEMA;
+const REMEMBER_INPUT_SCHEMA = z.object({ ...rememberShape, visibility: MEMORY_VISIBILITY_WITH_GROUP.optional(), group: MEMORY_GROUP_REF.optional() }).strict();
+const SHARE_INPUT_SCHEMA = z.object({ key: MEMORY_KEY, visibility: MEMORY_VISIBILITY_WITH_GROUP.optional(), group: MEMORY_GROUP_REF.optional(), response_format: responseFormatShape }).strict();
 // Exactly one of `key`, or `all: true` + `confirm: true`; a pattern, prefix or array never parses.
 const FORGET_INPUT_SCHEMA = z
   .object({ key: MEMORY_KEY.optional(), all: z.literal(true).optional(), confirm: z.literal(true).optional(), response_format: responseFormatShape })
@@ -628,16 +624,15 @@ export const MY_MEMORIES_TOOL_DESCRIPTION =
 function registerMemoryTools(server: McpServer, deps: McpServerDeps, identity: ResolvedIdentityForQuery): void {
   const fmt = (f: ResponseFormat | undefined, key?: string) => resolveResponseFormat(f, deps, identity, key);
   const annotate = (title: string, a: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean }) => ({ title, ...a, openWorldHint: false });
-  const groups = deps.memoryGroupsEnabled === true;
 
   server.registerTool(
     "knowhow_remember",
-    { title: "Remember a note (private until shared)", description: groups ? REMEMBER_TOOL_DESCRIPTION + REMEMBER_GROUP_DESCRIPTION : REMEMBER_TOOL_DESCRIPTION, inputSchema: groups ? REMEMBER_GROUPS_SCHEMA : REMEMBER_INPUT_SCHEMA, annotations: annotate("Remember a note (private until shared)", { readOnlyHint: false, destructiveHint: false, idempotentHint: true }) },
+    { title: "Remember a note (private until shared)", description: REMEMBER_TOOL_DESCRIPTION + REMEMBER_GROUP_DESCRIPTION, inputSchema: REMEMBER_INPUT_SCHEMA, annotations: annotate("Remember a note (private until shared)", { readOnlyHint: false, destructiveHint: false, idempotentHint: true }) },
     async ({ response_format, ...input }) => toToolResult(() => handleRememberTool(input, identity, deps), fmt(response_format, input.key)),
   );
   server.registerTool(
     "knowhow_share",
-    { title: "Share or unshare a memory", description: groups ? SHARE_TOOL_DESCRIPTION + SHARE_GROUP_DESCRIPTION : SHARE_TOOL_DESCRIPTION, inputSchema: groups ? SHARE_GROUPS_SCHEMA : SHARE_INPUT_SCHEMA, annotations: annotate("Share or unshare a memory", { readOnlyHint: false, destructiveHint: false, idempotentHint: true }) },
+    { title: "Share or unshare a memory", description: SHARE_TOOL_DESCRIPTION + SHARE_GROUP_DESCRIPTION, inputSchema: SHARE_INPUT_SCHEMA, annotations: annotate("Share or unshare a memory", { readOnlyHint: false, destructiveHint: false, idempotentHint: true }) },
     async ({ response_format, ...input }) => toToolResult(() => handleShareTool(input, identity, deps), fmt(response_format, input.key)),
   );
   server.registerTool(
@@ -647,7 +642,7 @@ function registerMemoryTools(server: McpServer, deps: McpServerDeps, identity: R
   );
   server.registerTool(
     "knowhow_my_memories",
-    { title: "List your memories", description: groups ? MY_MEMORIES_TOOL_DESCRIPTION + MY_MEMORIES_GROUP_DESCRIPTION : MY_MEMORIES_TOOL_DESCRIPTION, inputSchema: MY_MEMORIES_INPUT_SCHEMA, annotations: annotate("List your memories", { readOnlyHint: true }) },
+    { title: "List your memories", description: MY_MEMORIES_TOOL_DESCRIPTION + MY_MEMORIES_GROUP_DESCRIPTION, inputSchema: MY_MEMORIES_INPUT_SCHEMA, annotations: annotate("List your memories", { readOnlyHint: true }) },
     async ({ response_format, ...input }) => toToolResult(() => handleMyMemoriesTool(input, identity, deps), fmt(response_format)),
   );
 }

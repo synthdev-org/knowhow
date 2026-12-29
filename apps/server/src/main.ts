@@ -744,8 +744,8 @@ interface AccountsHttpWiringDeps {
   agentKeyLister: PgAgentKeyLister;
   agentKeyRevoker: PgAgentKeyRevoker;
   agentNotesEnabled: boolean;
-  /** plan-memory-groups.md G1: AGENT_NOTES_GROUPS_ENABLED wires the group routes; the per-member cap is MEMORY_MAX_GROUPS_PER_MEMBER. Member removal always drops memberships. */
-  groups: { enabled: boolean; maxGroupsPerMember: number };
+  /** plan-memory-groups.md G1: the group routes are always wired; the per-member cap is MEMORY_MAX_GROUPS_PER_MEMBER. Member removal always drops memberships. */
+  groups: { maxGroupsPerMember: number };
   /** plan-agent-memory.md Phase 4: per-tenant costing settings routes and admin screen; always composed. */
   memoryCosting?: NonNullable<ReturnType<typeof composeMemoryCosting>>["http"];
   /** spec-shared-memory.md R15/D6: undefined unless AGENT_NOTES_ENABLED. Plain ports adapted from agent-notes at the composition root. */
@@ -1170,7 +1170,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       agentKeys: { issueAgentKey, listAgentKeys, revokeAgentKey, ...(deps.agentNotesAdmin && { deleteAgentNote: new DeleteAgentNoteByRef({ deleter: deps.agentNotesAdmin.deleter, adminDeletes: accountsMemberCounters.adminDeletes }) }) },
       agentNotesEnabled: deps.agentNotesEnabled,
       ...(deps.memoryCosting && { memoryCosting: deps.memoryCosting }),
-      ...(deps.groups.enabled && { groups: composeGroupHandlers(accountsGroupRepository, deps.groups.maxGroupsPerMember, metrics.getMeter("@knowhow/accounts")) }),
+      groups: composeGroupHandlers(accountsGroupRepository, deps.groups.maxGroupsPerMember, metrics.getMeter("@knowhow/accounts")),
       projects: deps.projectsManagement,
       ...(deps.conventionRuleAdmin && {
         conventionRules: {
@@ -1516,11 +1516,10 @@ async function main(): Promise<void> {
   const oauthResolver: IdentityResolver = new OAuthResolver(oauthClientStore, oauthTokenVerifier, tenantResolver, oauthResolutionFailures);
   // One agent-key resolver instance (and rejected counter) for the notes listener and /mcp. It is registered on /mcp
   // only under AGENT_NOTES_MCP_WRITE_ENABLED: flag off, a knk_ token there stays an unknown credential (401).
-  // plan-memory-groups.md D1/D2: ONE live membership bridge (accounts' ListMemberGroupIds) behind both ports. Flag off: always `[]`/false, so a
-  // groupless deployment never reads the group tables. Never memoised (a TTL would be a revocation delay); every failure is fail-closed by its caller.
+  // plan-memory-groups.md D1/D2: ONE live membership bridge (accounts' ListMemberGroupIds) behind both ports. Always on (owner decision 2026-12-29). Never memoised (a TTL would be a revocation delay); every failure is fail-closed by its caller.
   const groupRepository = new PgGroupRepository(pools.default);
   const listMemberGroupIds = new ListMemberGroupIds({ groups: groupRepository, directoryMaxStalenessMs: 24 * 60 * 60 * 1000 });
-  const memberGroups = createMemberGroups(listMemberGroupIds, agentNotesConfig.groupsEnabled, {
+  const memberGroups = createMemberGroups(listMemberGroupIds, {
     memberGroups: new ListMemberGroups({ groups: groupRepository, directoryMaxStalenessMs: 24 * 60 * 60 * 1000 }),
     existingGroupIds: new ExistingGroupIds({ groups: groupRepository }),
   });
@@ -2616,7 +2615,7 @@ async function main(): Promise<void> {
     listActiveTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
   });
   agentNotesExpiryScheduler?.start();
-  // Orphaned-group-note hygiene (plan-memory-groups.md G3): constructed and started only with the listener flag AND AGENT_NOTES_GROUPS_ENABLED.
+  // Orphaned-group-note hygiene (plan-memory-groups.md G3): constructed and started only with the listener flag.
   const groupReconcileScheduler = composeGroupReconcileScheduler({
     config: agentNotesConfig,
     ingest: ingestSourcedPushEvent,
@@ -3370,7 +3369,6 @@ async function main(): Promise<void> {
           onMemoryToolDuration: memoryToolInstruments.onDuration,
           // eslint-disable-next-line no-console
           memoryLog: (level: "warn" | "error", event: string, fields: Record<string, unknown>) => console[level](event, fields),
-          memoryGroupsEnabled: agentNotesConfig.groupsEnabled,
         }
       : {}),
     // eslint-disable-next-line no-console
@@ -3756,7 +3754,7 @@ async function main(): Promise<void> {
     agentKeyLister,
     agentKeyRevoker,
     agentNotesEnabled: agentNotesConfig.enabled,
-    groups: { enabled: agentNotesConfig.groupsEnabled, maxGroupsPerMember: agentNotesConfig.maxGroupsPerMember },
+    groups: { maxGroupsPerMember: agentNotesConfig.maxGroupsPerMember },
     memoryCosting: memoryCosting.http,
     ...(agentNotesConfig.enabled && {
       agentNotesAdmin: {

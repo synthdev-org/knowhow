@@ -95,8 +95,8 @@ describe("memory tool registration", () => {
   it("pins the exact argument names per tool, so a bulk or wildcard parameter cannot be added unnoticed (T6)", async () => {
     const { client, close } = await connect(deps({ memoryWrite: fakePort() as unknown as MemoryWritePort }));
     const props = Object.fromEntries((await client.listTools()).tools.map((t) => [t.name, Object.keys(t.inputSchema.properties ?? {}).sort()]));
-    expect(props.knowhow_remember).toEqual(["body", "commit", "disputes", "key", "paths", "repo", "response_format", "tags", "title", "ttl_days", "visibility"]);
-    expect(props.knowhow_share).toEqual(["key", "response_format", "visibility"]);
+    expect(props.knowhow_remember).toEqual(["body", "commit", "disputes", "group", "key", "paths", "repo", "response_format", "tags", "title", "ttl_days", "visibility"]);
+    expect(props.knowhow_share).toEqual(["group", "key", "response_format", "visibility"]);
     expect(props.knowhow_forget).toEqual(["all", "confirm", "key", "response_format"]);
     expect(props.knowhow_my_memories).toEqual(["cursor", "limit", "response_format"]);
     await close();
@@ -330,28 +330,12 @@ describe("memory tool calls", () => {
   });
 });
 
-// plan-memory-groups.md G3: the group write surface exists only with groups on; descriptions state exactly where a group memory is readable (review finding f).
+// plan-memory-groups.md G3: descriptions state exactly where a group memory is readable (review finding f).
 describe("memory tools with groups", () => {
   const G = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-  const on = (port: ReturnType<typeof fakePort>) => deps({ memoryWrite: port as unknown as MemoryWritePort, memoryGroupsEnabled: true });
+  const on = (port: ReturnType<typeof fakePort>) => deps({ memoryWrite: port as unknown as MemoryWritePort });
 
-  it("groups off: no group argument, no group visibility, and the descriptions do not mention groups (byte-identical wire)", async () => {
-    const port = fakePort();
-    const { client, close } = await connect(deps({ memoryWrite: port as unknown as MemoryWritePort }));
-    for (const args of [{ key: "k", title: "t", body: "b", visibility: "group", group: "x" }, { key: "k", title: "t", body: "b", group: "x" }]) {
-      const r = await client.callTool({ name: "knowhow_remember", arguments: args }).catch((e: unknown) => e);
-      expect(r instanceof Error || (r as { isError?: boolean }).isError === true).toBe(true);
-    }
-    const sh = (await client.callTool({ name: "knowhow_share", arguments: { key: "k", visibility: "group", group: "x" } }).catch((e: unknown) => e)) as { isError?: boolean };
-    expect(sh instanceof Error || sh.isError === true).toBe(true);
-    expect(port.remember).not.toHaveBeenCalled();
-    expect(port.share).not.toHaveBeenCalled();
-    const by = Object.fromEntries((await client.listTools()).tools.map((t) => [t.name, t.description ?? ""]));
-    for (const n of ["knowhow_remember", "knowhow_share", "knowhow_my_memories"]) expect(by[n]).not.toMatch(/group/i);
-    await close();
-  });
-
-  it("groups on: descriptions say who can read a group memory, on which surface, and what a member key does not return", async () => {
+  it("descriptions say who can read a group memory, on which surface, and what a member key does not return", async () => {
     const { client, close } = await connect(on(fakePort()));
     const by = Object.fromEntries((await client.listTools()).tools.map((t) => [t.name, t.description ?? ""]));
     for (const n of ["knowhow_remember", "knowhow_share"]) {
