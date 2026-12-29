@@ -73,13 +73,18 @@ export function checkClaimScope(claim: ScopedClaim, item: MeasuredItem | undefin
   };
 }
 
+function pairMatches(pair: LayeringPair, claim: { from: string; to: string }): boolean {
+  const forward = pair.a === claim.from && pair.b === claim.to;
+  return forward || (pair.a === claim.to && pair.b === claim.from);
+}
+
 /**
  * Direction check for a layering pair. A claim "`from` depends on `to`" is supported only when the measured edges
  * go that way and are not outweighed (`one-way`, or `dominant` toward `to`); an inverted claim, a `mutual` pair
  * and a pair with no edges are rejected.
  */
 export function checkDirectionClaim(claim: { from: string; to: string }, pair: LayeringPair | undefined): { supported: true } | { supported: false; reason: "inverted" | "mutual" | "no_edges" | "unknown_pair"; message: string } {
-  if (!pair || !((pair.a === claim.from && pair.b === claim.to) || (pair.a === claim.to && pair.b === claim.from))) {
+  if (!pair || !pairMatches(pair, claim)) {
     return { supported: false, reason: "unknown_pair", message: `no measured layering pair for '${claim.from}' and '${claim.to}'` };
   }
   const forward = pair.a === claim.from ? pair.aToB : pair.bToA;
