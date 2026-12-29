@@ -50,26 +50,34 @@ function packageScoped(s: ClaimSubject, templates: readonly ClaimTemplate[]): bo
   }
 }
 
+type MeasuredSubject = Extract<ClaimSubject, { kind: "measured" }>;
+type DirectionSubject = Extract<ClaimSubject, { kind: "direction" }>;
+
+function measuredReason(s: MeasuredSubject, templates: readonly ClaimTemplate[]): VacuityReason | undefined {
+  const { numerator: n, denominator: m } = s.item;
+  if (m < MIN_UNITS) return "min_population";
+  const floor = findTemplate(templates, s.item.id)?.template.presenceFloor;
+  if (floor !== undefined && n < floor) return "below_presence_floor";
+  if ((n === 0 || n === m) && m < MIN_UNANIMOUS_UNITS) return "small_unanimous";
+  return undefined;
+}
+
+function directionReason(s: DirectionSubject): VacuityReason | undefined {
+  const edges = s.pair.aToB + s.pair.bToA;
+  if (edges < MIN_UNITS) return "min_population";
+  return edges < MIN_UNANIMOUS_UNITS ? "small_direction" : undefined;
+}
+
 function reasonFor(s: ClaimSubject, packages: number, templates: readonly ClaimTemplate[]): VacuityReason | undefined {
   if (packageScoped(s, templates) && packages < MIN_PACKAGES) return "few_packages";
-  switch (s.kind) {
-    case "measured": {
-      const { numerator: n, denominator: m } = s.item;
-      if (m < MIN_UNITS) return "min_population";
-      const floor = findTemplate(templates, s.item.id)?.template.presenceFloor;
-      if (floor !== undefined && n < floor) return "below_presence_floor";
-      if ((n === 0 || n === m) && m < MIN_UNANIMOUS_UNITS) return "small_unanimous";
-      return undefined;
-    }
-    case "package-graph":
-      return s.graph.edges === 0 ? "no_edges" : undefined;
-    case "layering":
-      return s.result.crossUnitEdges < MIN_UNITS ? "min_population" : undefined;
-    case "direction": {
-      const edges = s.pair.aToB + s.pair.bToA;
-      return edges < MIN_UNITS ? "min_population" : edges < MIN_UNANIMOUS_UNITS ? "small_direction" : undefined;
-    }
-  }
+  return kindReason(s, templates);
+}
+
+function kindReason(s: ClaimSubject, templates: readonly ClaimTemplate[]): VacuityReason | undefined {
+  if (s.kind === "measured") return measuredReason(s, templates);
+  if (s.kind === "direction") return directionReason(s);
+  if (s.kind === "package-graph") return s.graph.edges === 0 ? "no_edges" : undefined;
+  return s.result.crossUnitEdges < MIN_UNITS ? "min_population" : undefined;
 }
 
 const REGISTRY_TEMPLATES: readonly ClaimTemplate[] = registryTemplates();
