@@ -86,12 +86,7 @@ export interface AdminServerOptions {
  * no other route that could collide with a leading `admin` segment. */
 export async function resolveAdminStaticFile(staticDir: string, urlPath: string): Promise<string | undefined> {
   const root = resolve(staticDir);
-  let decodedPath = decodeURIComponent(urlPath.split("?")[0] ?? "/");
-  if (decodedPath === "/admin") {
-    decodedPath = "/";
-  } else if (decodedPath.startsWith("/admin/")) {
-    decodedPath = decodedPath.slice("/admin".length);
-  }
+  const decodedPath = stripAdminPrefix(decodeURIComponent(urlPath.split("?")[0] ?? "/"));
   const relativePath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
 
   // Reject dot-segment paths outright instead of resolving them — the
@@ -108,16 +103,22 @@ export async function resolveAdminStaticFile(staticDir: string, urlPath: string)
     return undefined;
   }
 
+  return (await isFile(candidate)) ? candidate : undefined;
+}
+
+function stripAdminPrefix(path: string): string {
+  if (path === "/admin") return "/";
+  return path.startsWith("/admin/") ? path.slice("/admin".length) : path;
+}
+
+async function isFile(candidate: string): Promise<boolean> {
   try {
-    const stats = await stat(candidate);
-    if (stats.isFile()) {
-      return candidate;
-    }
+    return (await stat(candidate)).isFile();
   } catch {
     // ENOENT (or any other stat failure) — no exact file at this path; the
     // caller decides whether that's a genuine 404 or an SPA-route fallback.
+    return false;
   }
-  return undefined;
 }
 
 /** True when a file resolved by resolveAdminStaticFile lives under
@@ -127,6 +128,33 @@ export async function resolveAdminStaticFile(staticDir: string, urlPath: string)
  * `isImmutableAsset`. */
 export function isImmutableAsset(staticDir: string, file: string): boolean {
   return file.startsWith(join(resolve(staticDir), "assets") + sep);
+}
+
+function sendText(res: ServerResponse, status: number, body: string): void {
+  res.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
+  res.end(body);
+}
+
+function sendError(res: ServerResponse, error: unknown): void {
+  if (error instanceof URIError) sendText(res, 400, "Bad request");
+  else sendText(res, 500, "Internal server error");
+}
+
+function spaFallback(requestPath: string, indexFile: string): string | undefined {
+  return extname(requestPath.split("?")[0] ?? "/") === "" ? indexFile : undefined;
+}
+
+function onStreamError(res: ServerResponse, error: unknown): void {
+  if (!res.headersSent) {
+    sendText(res, 500, "Internal server error");
+  } else {
+    // Headers (and possibly part of the body) are already on the wire —
+    // a clean 500 is impossible; destroy the socket so the client sees a
+    // truncated response rather than a complete-looking one.
+    res.destroy();
+  }
+  // eslint-disable-next-line no-console
+  console.error("admin-server: static file stream error", error);
 }
 
 async function handleRequest(
@@ -141,38 +169,22 @@ async function handleRequest(
   try {
     file = await resolveAdminStaticFile(staticDir, requestPath);
   } catch (error) {
-    if (error instanceof URIError) {
-      // Malformed percent-encoding (e.g. `GET /%`) — a client error, not a
-      // missing file and not a reason to crash this shared process (which
-      // also runs mcp-server, wiki, and accounts).
-      res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
-      res.end("Bad request");
-      return;
-    }
-    // Any other unexpected failure (e.g. a permissions error from stat):
-    // still must not crash the shared process or leave the request hanging.
-    res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-    res.end("Internal server error");
+    // Malformed percent-encoding (e.g. `GET /%`) is a client error; anything
+    // else (e.g. stat EACCES) is a 500. Neither may crash this shared process.
+    sendError(res, error);
     return;
   }
 
   // SPA fallback — deliberate: client-side routes have no files
   // (see this file's header comment): an unmatched EXTENSIONLESS path is a
-  // client-side route (e.g. "/admin/members"), not a miss — served as
-  // index.html with 200 so the SPA's own router can take over. An unmatched
+  // client-side route (e.g. "/admin/members"), not a miss. An unmatched
   // path WITH an extension (a broken/renamed asset reference) stays a
   // genuine 404 — falling back to index.html there would silently mask
   // build/deploy drift as a working page.
-  if (file === undefined) {
-    const pathname = requestPath.split("?")[0] ?? "/";
-    if (extname(pathname) === "") {
-      file = indexFile;
-    }
-  }
+  file ??= spaFallback(requestPath, indexFile);
 
   if (file === undefined) {
-    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-    res.end("Not found");
+    sendText(res, 404, "Not found");
     return;
   }
 
@@ -188,19 +200,7 @@ async function handleRequest(
   // listener the stream's 'error' event is an uncaught exception that kills
   // this shared process (mcp-server, wiki, and accounts
   // included). This handler must itself never throw.
-  stream.on("error", (error) => {
-    if (!res.headersSent) {
-      res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-      res.end("Internal server error");
-    } else {
-      // Headers (and possibly part of the body) are already on the wire —
-      // a clean 500 is impossible; destroy the socket so the client sees a
-      // truncated response rather than a complete-looking one.
-      res.destroy();
-    }
-    // eslint-disable-next-line no-console
-    console.error("admin-server: static file stream error", error);
-  });
+  stream.on("error", (error) => onStreamError(res, error));
   stream.pipe(res);
 }
 
