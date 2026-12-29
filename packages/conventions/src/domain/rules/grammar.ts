@@ -24,6 +24,18 @@ const ITEM = /^(\s*)(?:[-*+]|\d{1,3}[.)])\s+\S/;
 const ATX = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
 const HR = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
 
+interface LeadInState { leadIn: boolean; leadInItems: boolean }
+
+/** Tracks "for example:" lead-ins: the list that follows is marked as example context. */
+function advanceLeadIn(block: ProseBlock, text: string, st: LeadInState): void {
+  if (st.leadIn && block.kind === "para" && st.leadInItems) st.leadIn = false; // a paragraph after the example list is prose again
+  else if (st.leadIn) {
+    block.context = "example";
+    if (block.kind === "para") st.leadIn = false;
+    else st.leadInItems = true;
+  } else if (block.kind === "para" && /:\s*$/.test(text) && LEAD_IN.test(text)) { st.leadIn = true; st.leadInItems = false; }
+}
+
 export function parseProse(content: string): ProseDoc {
   const lines = content.split("\n").map((l) => l.replace(/\r$/, ""));
   const blocks: ProseBlock[] = [];
@@ -33,8 +45,7 @@ export function parseProse(content: string): ProseDoc {
   let fence: string | null = null;
   let inComment = false;
   let prevBlank = true;
-  let leadIn = false;
-  let leadInItems = false;
+  const lead: LeadInState = { leadIn: false, leadInItems: false };
   const flush = (): void => {
     if (open === null) return;
     const text = open.lines.map((l) => l.text).join(" ");
@@ -42,12 +53,7 @@ export function parseProse(content: string): ProseDoc {
       open = null;
       return;
     }
-    if (leadIn && open.kind === "para" && leadInItems) leadIn = false; // a paragraph after the example list is prose again
-    else if (leadIn) {
-      open.context = "example";
-      if (open.kind === "para") leadIn = false;
-      else leadInItems = true;
-    } else if (open.kind === "para" && /:\s*$/.test(text) && LEAD_IN.test(text)) { leadIn = true; leadInItems = false; }
+    advanceLeadIn(open, text, lead);
     blocks.push(open);
     open = null;
   };
@@ -91,7 +97,7 @@ export function parseProse(content: string): ProseDoc {
       while (headings.length > 0 && (headings.at(-1)?.level ?? 0) >= level) headings.pop();
       headings.push({ level, text });
       firstHeading ??= text;
-      leadIn = false;
+      lead.leadIn = false;
       prevBlank = false;
       continue;
     }
