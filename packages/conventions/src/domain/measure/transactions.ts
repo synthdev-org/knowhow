@@ -14,7 +14,7 @@ import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { isTestPath } from "../layering.js";
 import { isSensitivePath } from "../sensitive-names.js";
 import type { ClaimTemplate, MeasureModule } from "./module.js";
-import { byString, creatorsOf, discoverable, item, sqlTexts } from "./shared.js";
+import { getOrSet, byString, creatorsOf, discoverable, item, sqlTexts } from "./shared.js";
 
 const STATEMENT = "(?:BEGIN(?:\\s+(?:TRANSACTION|WORK))?|START\\s+TRANSACTION|COMMIT|ROLLBACK|SAVEPOINT\\s+\\w+)";
 const SQL_FILE_MARKER = new RegExp(`^[ \\t]*${STATEMENT}[ \\t]*;`, "im");
@@ -52,7 +52,7 @@ function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
   const byRole = new Map<string, string[]>();
   for (const f of boundary) {
     const role = ctx.view.roleOf(f.path);
-    if (role !== null) (byRole.get(role) ?? byRole.set(role, []).get(role)!).push(f.path);
+    if (role !== null) getOrSet(byRole, role, () => []).push(f.path);
   }
   for (const role of [...byRole.keys()].sort(byString)) {
     const n = byRole.get(role)!.length;

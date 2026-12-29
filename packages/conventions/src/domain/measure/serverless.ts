@@ -12,7 +12,7 @@
 import type { MeasuredItem } from "../dtos.js";
 import { isSensitivePath } from "../sensitive-names.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { item } from "./shared.js";
+import { getOrSet, item } from "./shared.js";
 
 const MIN_FUNCTIONS_ROOT = 3;
 const MAX_CONFIG_ENTRIES = 500;
@@ -78,7 +78,7 @@ function configEntries(ctx: MeasureContext, paths: ReadonlySet<string>): { confi
 function measure(ctx: MeasureContext): MeasuredItem[] {
   const out: MeasuredItem[] = [];
   const byDir = new Map<string, { path: string; count: number }[]>();
-  for (const h of handlerFiles(ctx)) (byDir.get(dirOf(h.path)) ?? byDir.set(dirOf(h.path), []).get(dirOf(h.path))!).push(h);
+  for (const h of handlerFiles(ctx)) getOrSet(byDir, dirOf(h.path), () => []).push(h);
   const inRoots = [...byDir.values()].filter((g) => g.length >= MIN_FUNCTIONS_ROOT).flat();
   if (inRoots.length > 0) {
     const single = inRoots.filter((h) => h.count === 1);

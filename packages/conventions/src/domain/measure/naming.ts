@@ -3,7 +3,7 @@
 import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { isSensitivePath } from "../sensitive-names.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { byString, discoverable, isTestSupportPath, item, restatesDirectoryName } from "./shared.js";
+import { getOrSet, byString, discoverable, isTestSupportPath, item, restatesDirectoryName } from "./shared.js";
 
 const MAX_ROLES = 8;
 const MIN_ROLE_FILES = 5;
@@ -66,7 +66,7 @@ function group<T>(xs: readonly T[], roleOf: (x: T) => string | null): Map<string
   const out = new Map<string, T[]>();
   for (const x of xs) {
     const r = roleOf(x);
-    if (r !== null) (out.get(r) ?? out.set(r, []).get(r)!).push(x);
+    if (r !== null) getOrSet(out, r, () => []).push(x);
   }
   return out;
 }

@@ -13,7 +13,7 @@ import { isTestPath } from "../layering.js";
 import { matchesFramework, TEST_FRAMEWORKS, type TestFamily, type TestFramework } from "./catalogues/test-frameworks.js";
 import { manifestsPredict } from "./library-use.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { byString, discoverable, isTestSupportPath, item, SOURCE_EXT } from "./shared.js";
+import { getOrSet, byString, discoverable, isTestSupportPath, item, SOURCE_EXT } from "./shared.js";
 
 const TEST_NAME = /\.(test|spec)\.[mc]?[jt]sx?$|_test\.go$|(^|\/)test_[^/]*\.py$|_test\.py$|Tests?\.(java|kt|php)$|(^|\/)__tests__\//;
 const NOT_A_TEST_DIR = /(^|\/)(__fixtures__|__mocks__|__snapshots__|test-fixtures?|fixtures|testing)\//;
@@ -102,7 +102,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
 
   // Kind by name or directory: names alone, so every test file counts.
   const kinds = new Map<string, string[]>();
-  for (const f of tests) (kinds.get(kindOf(f.path)) ?? kinds.set(kindOf(f.path), []).get(kindOf(f.path))!).push(f.path);
+  for (const f of tests) getOrSet(kinds, kindOf(f.path), () => []).push(f.path);
   for (const [k, paths] of [...kinds].sort((a, b) => byString(a[0], b[0]))) out.push(item(`test:kind-by-name:${k}`, `test files carrying the '${k}' kind`, paths.length, tests.length, paths));
 
   // Colocation: parsed non-test sources (not index or declaration files) with a same-directory same-stem test file.

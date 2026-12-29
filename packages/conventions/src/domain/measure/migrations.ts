@@ -14,7 +14,7 @@ import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { isTestPath } from "../layering.js";
 import { isSensitivePath } from "../sensitive-names.js";
 import type { ClaimTemplate, MeasureModule } from "./module.js";
-import { byString, CREATE_TABLE, creatorsOf, item, MAX_TABLES, stripComments } from "./shared.js";
+import { getOrSet, byString, CREATE_TABLE, creatorsOf, item, MAX_TABLES, stripComments } from "./shared.js";
 
 const MIGRATION_DIR_NAMES = new Set(["migrations", "migrate", "schema"]);
 const ORDERED_PREFIX = /^(?:\d|[vV]\d)/;
@@ -49,7 +49,7 @@ function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
       if (!usableSql(f)) continue;
       const pkg = ctx.view.unitOf(f.path);
       if (pkg === null || !ctx.view.linesOf(f).some((l) => CREATE_TABLE_ONCE.test(l))) continue;
-      const cur = creating.get(pkg) ?? creating.set(pkg, { all: true }).get(pkg)!;
+      const cur = getOrSet(creating, pkg, () => ({ all: true }));
       if (!inMigrationDir(f.path)) cur.all = false;
     }
     const keeping = [...creating].filter(([, v]) => v.all).map(([p]) => p);

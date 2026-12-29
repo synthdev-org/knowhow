@@ -9,7 +9,7 @@ import type { MeasuredItem } from "../dtos.js";
 import { computeLayering } from "../layering.js";
 import { normalize } from "../workspace-packages.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { byString, isTestSupportPath, item } from "./shared.js";
+import { getOrSet, byString, isTestSupportPath, item } from "./shared.js";
 
 const ROOT_NAMES = new Set(["features", "modules", "slices", "domains", "contexts", "bounded-contexts"]);
 const MAX_ROOT_DEPTH = 3;
@@ -40,8 +40,8 @@ function featuresOf(ctx: MeasureContext): Map<string, Feature> {
       if (!ROOT_NAMES.has(segs[i])) continue;
       const root = segs.slice(0, i + 1).join("/");
       const child = `${root}/${segs[i + 1]}`;
-      const byChild = children.get(root) ?? children.set(root, new Map()).get(root)!;
-      (byChild.get(child) ?? byChild.set(child, []).get(child)!).push(f.path);
+      const byChild = getOrSet(children, root, () => new Map<string, string[]>());
+      getOrSet(byChild, child, () => []).push(f.path);
     }
   }
   const roots = [...children].filter(([, c]) => c.size >= MIN_FEATURES).map(([r]) => r).sort(byString);

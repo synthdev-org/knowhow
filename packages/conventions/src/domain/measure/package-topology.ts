@@ -3,7 +3,7 @@
 import { MAX_STRING_CHARS } from "../caps.js";
 import type { MeasuredItem, RepoFile } from "../dtos.js";
 import type { FrameworkProbe } from "../extract-frameworks.js";
-import { byString, item } from "./shared.js";
+import { getOrSet, byString, item } from "./shared.js";
 import type { MeasureContext, MeasureModule } from "./module.js";
 
 const TS_JS = /\.(tsx?|jsx?|mjs|cjs)$/;
@@ -105,8 +105,8 @@ function leafKernels(ctx: MeasureContext): MeasuredItem[] {
   const fanOut = new Map<string, Set<string>>();
   for (const e of ctx.packageEdges) {
     if (e.from === e.to) continue;
-    (fanOut.get(e.from) ?? fanOut.set(e.from, new Set()).get(e.from)!).add(e.to);
-    (fanIn.get(e.to) ?? fanIn.set(e.to, new Set()).get(e.to)!).add(e.from);
+    getOrSet(fanOut, e.from, () => new Set()).add(e.to);
+    getOrSet(fanIn, e.to, () => new Set()).add(e.from);
   }
   const hits = [...ctx.units].sort(byString).filter((u) => (fanIn.get(u)?.size ?? 0) >= KERNEL_MIN_FAN_IN && (fanOut.get(u)?.size ?? 0) <= KERNEL_MAX_FAN_OUT);
   return ctx.units.size === 0 ? [] : [item("kernel:leaf-packages-with-high-fan-in", "Leaf packages imported by many packages", hits.length, ctx.units.size, hits.map((u) => `${u} (fan-in ${fanIn.get(u)!.size}, fan-out ${fanOut.get(u)?.size ?? 0})`))];
