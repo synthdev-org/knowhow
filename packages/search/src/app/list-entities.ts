@@ -15,7 +15,7 @@ export interface ListEntitiesDeps {
 export class ListEntities {
   constructor(private readonly deps: ListEntitiesDeps) {}
 
-  async execute(queryContext: QueryContext, listOpts: ListOpts): Promise<Page<EntitySummary>> {
+  execute(queryContext: QueryContext, listOpts: ListOpts): Promise<Page<EntitySummary>> {
     return this.deps.indexQuery.listEntities({
       tenantId: queryContext.tenantId,
       accessLevel: queryContext.accessLevel,

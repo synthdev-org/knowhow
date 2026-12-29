@@ -28,7 +28,7 @@ export class ListLlmUsageEntries {
 
   async execute(input: ListLlmUsageEntriesInput): Promise<UsageEntryPage> {
     assertCan(defineAbilityFor(input.actingRole), "read", "LlmUsage");
-    return this.deps.listUsageEntries.execute(input.tenantId, {
+    return await this.deps.listUsageEntries.execute(input.tenantId, {
       from: input.from,
       to: input.to,
       filters: input.filters,

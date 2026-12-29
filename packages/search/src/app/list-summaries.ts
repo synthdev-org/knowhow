@@ -15,7 +15,7 @@ export interface ListSummariesDeps {
 export class ListSummaries {
   constructor(private readonly deps: ListSummariesDeps) {}
 
-  async execute(queryContext: QueryContext, listOpts: ListOpts): Promise<Page<SummaryArtifactSummary>> {
+  execute(queryContext: QueryContext, listOpts: ListOpts): Promise<Page<SummaryArtifactSummary>> {
     return this.deps.indexQuery.listSummaries({
       tenantId: queryContext.tenantId,
       accessLevel: queryContext.accessLevel,

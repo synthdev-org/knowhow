@@ -28,7 +28,7 @@ export class DisableAccountWebhookContainer {
 
   async execute(input: DisableAccountWebhookContainerInput): Promise<void> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "WebhookContainer");
-    return this.deps.webhookContainerAdmin.disable({
+    return await this.deps.webhookContainerAdmin.disable({
       tenantId: input.tenantId,
       id: input.id,
     });

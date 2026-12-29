@@ -24,6 +24,6 @@ export class DisableWikiConfluenceExportConfig {
 
   async execute(input: DisableWikiConfluenceExportConfigInput): Promise<void> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "WikiConfluenceExportConfig");
-    return this.deps.confluenceExportConfigAdmin.disable({ tenantId: input.tenantId });
+    return await this.deps.confluenceExportConfigAdmin.disable({ tenantId: input.tenantId });
   }
 }

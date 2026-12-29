@@ -15,7 +15,7 @@ export interface ListLinksDeps {
 export class ListLinks {
   constructor(private readonly deps: ListLinksDeps) {}
 
-  async execute(queryContext: QueryContext, listOpts: ListOpts): Promise<Page<LinkSummary>> {
+  execute(queryContext: QueryContext, listOpts: ListOpts): Promise<Page<LinkSummary>> {
     return this.deps.indexQuery.listLinks({
       tenantId: queryContext.tenantId,
       accessLevel: queryContext.accessLevel,

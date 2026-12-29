@@ -42,8 +42,8 @@ export class AesGcmSecretProtector implements SecretProtector {
     return this.current.id;
   }
 
-  async seal(plaintext: string, context: SecretContext): Promise<SealedSecret> {
-    return { keyId: this.current.id, ciphertext: encryptAes256Gcm(this.current.key, plaintext, contextAad(context)).toString("base64") };
+  seal(plaintext: string, context: SecretContext): Promise<SealedSecret> {
+    return Promise.resolve({ keyId: this.current.id, ciphertext: encryptAes256Gcm(this.current.key, plaintext, contextAad(context)).toString("base64") });
   }
 
   async open(sealed: SealedSecret, context: SecretContext): Promise<string> {
