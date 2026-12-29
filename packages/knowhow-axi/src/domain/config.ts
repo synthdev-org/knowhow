@@ -102,9 +102,12 @@ export function resolveConfig(flags: ConfigFlags, env: ConfigEnv): ResolvedConfi
     throw new InsecureTransportError(mcpUrl);
   }
 
-  const rawTimeoutMs = flags.timeoutMs ?? env.KNOWHOW_AXI_TIMEOUT_MS;
-  const parsedTimeoutMs = rawTimeoutMs === undefined ? Number.NaN : Number(rawTimeoutMs);
-  const timeoutMs = Number.isFinite(parsedTimeoutMs) && parsedTimeoutMs > 0 ? parsedTimeoutMs : DEFAULT_REQUEST_TIMEOUT_MS;
+  const timeoutMs = resolveTimeoutMs(flags.timeoutMs ?? env.KNOWHOW_AXI_TIMEOUT_MS);
 
   return { mcpUrl, timeoutMs, apiKey };
+}
+
+function resolveTimeoutMs(raw: string | number | undefined): number {
+  const parsed = raw === undefined ? Number.NaN : Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_REQUEST_TIMEOUT_MS;
 }

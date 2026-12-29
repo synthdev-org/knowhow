@@ -204,13 +204,17 @@ function headerValue(content: string, label: string): string | undefined {
   return m?.[1];
 }
 
+function isNoteItem(item: unknown): item is Record<string, unknown> & { ref: string; content: string } {
+  if (!isRecord(item) || typeof item.ref !== "string" || typeof item.content !== "string") return false;
+  return item.origin === "agent_note" || item.content.startsWith(NOTE_HEADER_PREFIX);
+}
+
 function similarHitFrom(item: unknown): SimilarHit | undefined {
-  if (!isRecord(item) || typeof item.ref !== "string" || typeof item.content !== "string") return undefined;
-  if (item.origin !== "agent_note" && !item.content.startsWith(NOTE_HEADER_PREFIX)) return undefined;
+  if (!isNoteItem(item)) return undefined;
   const noteKey = headerValue(item.content, "Key");
   const author = headerValue(item.content, "Author") ?? "unknown";
-  const uuid = AUTHOR_UUID.exec(author)?.[1];
-  return { ref: item.ref, title: (typeof item.title === "string" ? item.title : noteKey) ?? item.ref, author, noteKey, authorUuid: uuid };
+  const title = typeof item.title === "string" ? item.title : (noteKey ?? item.ref);
+  return { ref: item.ref, title, author, noteKey, authorUuid: AUTHOR_UUID.exec(author)?.[1] };
 }
 
 async function ownAuthorUuid(call: Call): Promise<string | undefined> {

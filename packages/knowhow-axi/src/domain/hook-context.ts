@@ -33,15 +33,18 @@ export function promptQuery(prompt: string | undefined, isSecret: (text: string)
   return isSecret(q) ? undefined : q;
 }
 
+function nonEmptyString(v: unknown): string | undefined {
+  return typeof v === "string" && v.length > 0 ? v : undefined;
+}
+
 /** Hook stdin is JSON with `cwd` (Claude Code, Codex) or Cursor's `workspace_roots[0]`; anything else yields no cwd. */
 export function parseHookInput(stdin: string): { cwd?: string; sessionId?: string } {
   try {
     const v: unknown = JSON.parse(stdin);
     const o = typeof v === "object" && v !== null ? (v as { cwd?: unknown; workspace_roots?: unknown; session_id?: unknown }) : {};
     const root = Array.isArray(o.workspace_roots) ? o.workspace_roots[0] : undefined;
-    const cwd = typeof o.cwd === "string" && o.cwd.length > 0 ? o.cwd : root;
-    const sessionId = typeof o.session_id === "string" && o.session_id.length > 0 ? o.session_id : undefined;
-    return typeof cwd === "string" && cwd.length > 0 ? { cwd, sessionId } : {};
+    const cwd = nonEmptyString(o.cwd) ?? nonEmptyString(root);
+    return cwd === undefined ? {} : { cwd, sessionId: nonEmptyString(o.session_id) };
   } catch {
     return {};
   }
