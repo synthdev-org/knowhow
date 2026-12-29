@@ -476,7 +476,7 @@ export function LlmUsageScreen({ apiDeps = {} }: LlmUsageScreenProps) {
   // page (`cursor` omitted) — the same "new query, first page" convention
   // `ConflictsScreen`'s own filter/date handling already establishes.
   useEffect(() => {
-    entriesSection.run(undefined);
+    void entriesSection.run(undefined);
   }, [entriesSection.run]);
 
   const sortedEntries = useMemo(() => [...entries].sort((a, b) => compareUsageEntries(a, b, entrySortColumn, entrySortDirection)), [entries, entrySortColumn, entrySortDirection]);

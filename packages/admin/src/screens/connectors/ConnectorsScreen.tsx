@@ -207,8 +207,8 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
   }, []);
 
   useEffect(() => {
-    load();
-    loadWebhook();
+    void load();
+    void loadWebhook();
   }, [load, loadWebhook]);
 
   const filtered = useMemo(

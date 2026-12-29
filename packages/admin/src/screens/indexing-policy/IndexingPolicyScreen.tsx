@@ -68,7 +68,7 @@ export function IndexingPolicyScreen({ apiDeps = {} }: IndexingPolicyScreenProps
   }, []);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   /**

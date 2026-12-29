@@ -109,7 +109,7 @@ export function ApiKeysScreen({ apiDeps = {} }: ApiKeysScreenProps) {
   }, []);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   async function handleIssued(): Promise<void> {

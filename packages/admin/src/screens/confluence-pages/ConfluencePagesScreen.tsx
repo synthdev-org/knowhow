@@ -204,7 +204,7 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
   // deps above), so this effect — keyed on `load` itself — is this reset's
   // single source of truth; it also covers the very first mount.
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const sortedPages = useMemo(() => [...pages].sort((a, b) => compareConfluencePages(a, b, sortColumn, sortDirection)), [pages, sortColumn, sortDirection]);

@@ -242,7 +242,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
     if (pathname === LOGIN_ROUTE || pathname === JOIN_ROUTE) {
       return;
     }
-    loadSessionRole();
+    void loadSessionRole();
   }, [loadSessionRole, pathname]);
 
   const [signOutFailed, setSignOutFailed] = useState(false);
