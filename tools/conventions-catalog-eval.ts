@@ -98,15 +98,15 @@ export function stratifiedSample<T extends Stratified>(items: readonly T[], n: n
   }
   if (left > 0) {
     const names = [...strata.keys()].sort(byString);
-    const cap = (s: string): number => strata.get(s)!.length - (alloc.get(s) ?? 0);
+    const cap = (s: string): number => (strata.get(s)?.length ?? 0) - (alloc.get(s) ?? 0);
     const totalCap = names.reduce((t, s) => t + cap(s), 0);
     const shares = names.map((s) => ({ s, floor: Math.floor((left * cap(s)) / totalCap), frac: (left * cap(s)) % totalCap }));
     for (const { s, floor } of shares) alloc.set(s, (alloc.get(s) ?? 0) + floor);
     // The leftover goes one each to the largest remainders (integer arithmetic, ties by name); a zero remainder means the stratum is exactly full.
     const extra = left - shares.reduce((t, x) => t + x.floor, 0);
-    for (const { s } of [...shares].filter((x) => x.frac > 0).sort((a, b) => b.frac - a.frac || byString(a.s, b.s)).slice(0, extra)) alloc.set(s, alloc.get(s)! + 1);
+    for (const { s } of [...shares].filter((x) => x.frac > 0).sort((a, b) => b.frac - a.frac || byString(a.s, b.s)).slice(0, extra)) alloc.set(s, (alloc.get(s) ?? 0) + 1);
   }
-  return [...alloc].flatMap(([s, k]) => ordered.get(s)!.slice(0, k)).sort((a, b) => byString(a.stratum, b.stratum) || byString(a.id, b.id));
+  return [...alloc].flatMap(([s, k]) => (ordered.get(s) ?? []).slice(0, k)).sort((a, b) => byString(a.stratum, b.stratum) || byString(a.id, b.id));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -873,7 +873,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       const names = flags.get("name") ?? [];
       const repos = [];
       for (const [i, repoPath] of repoPaths.entries()) {
-        const name = names[i] ?? repoPath.split("/").pop()!;
+        const name = names[i] ?? (repoPath.split("/").pop() ?? repoPath);
         const loaded = await loadRepoFiles(repoPath, excludesFor(name));
         repos.push({ name, repoPath, files: loaded.files, head: loaded.head });
       }

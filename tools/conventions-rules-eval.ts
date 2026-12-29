@@ -600,7 +600,7 @@ export function drawControls(pool: readonly ControlCandidate[]): Control[] {
 }
 const isControl = (c: unknown): c is Control => {
   const x = c as Partial<Control>;
-  return x !== null && typeof x === "object" && CLASS_IDS.includes(x.class as RuleSourceClass) && (x.kind === "negative" || x.kind === "positive") && typeof x.repo === "string" && typeof x.path === "string" && Number.isInteger(x.startLine) && Number.isInteger(x.endLine) && x.endLine! >= x.startLine!;
+  return x !== null && typeof x === "object" && CLASS_IDS.includes(x.class as RuleSourceClass) && (x.kind === "negative" || x.kind === "positive") && typeof x.repo === "string" && typeof x.path === "string" && Number.isInteger(x.startLine) && Number.isInteger(x.endLine) && (x.endLine ?? 0) >= (x.startLine ?? 0);
 };
 
 const jsonText = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
@@ -691,7 +691,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     case "canary": {
       const report = runCanaryCheck();
       for (const c of report.checks) console.log(`${c.pass ? "PASS" : "FAIL"}  ${c.name}  [${c.detail}]`);
-      if (one("out")) writeJson(one("out")!, report);
+      const outPath = one("out");
+      if (outPath) writeJson(outPath, report);
       console.log(JSON.stringify({ pass: report.pass, failed: report.checks.filter((c) => !c.pass).length }));
       return report.pass ? 0 : 1;
     }
@@ -705,7 +706,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       const specs = JSON.parse(readFileSync(reposFile, "utf8")) as RepoSpec[];
       const pool: ControlCandidate[] = [];
       for (const spec of specs) pool.push(...controlCandidates(spec.name, (await loadRepoFiles(spec.path, spec.excludes)).files, rubricSha, one("seed") ?? CONTROLS_SEED));
-      const authored: unknown = one("authored") ? JSON.parse(readFileSync(one("authored")!, "utf8")) : [];
+      const authoredPath = one("authored");
+      const authored: unknown = authoredPath ? JSON.parse(readFileSync(authoredPath, "utf8")) : [];
       if (!Array.isArray(authored) || !authored.every(isControl)) return (console.error("--authored must be a list of {class, kind, repo, path, startLine, endLine}"), 1);
       const controls = [...drawControls(pool), ...authored].sort((a, b) => cmp(`${a.class}${a.kind}${a.repo}${a.path}${a.startLine}`, `${b.class}${b.kind}${b.repo}${b.path}${b.startLine}`));
       const text = jsonText(controls);
@@ -732,7 +734,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       if (existsSync(out) && readdirSync(out).length > 0) return (console.error(`refusing to write into ${out}: it is not empty (a second run would mix judge inputs)`), 1);
       const rubricSha = sha256File(rubric);
       const specs = JSON.parse(readFileSync(reposFile, "utf8")) as RepoSpec[];
-      const controlsRaw = readFileSync(one("controls")!, "utf8");
+      const controlsRaw = readFileSync(one("controls") ?? "", "utf8");
       const controls = JSON.parse(controlsRaw) as unknown;
       if (!Array.isArray(controls) || !controls.every(isControl)) return (console.error("--controls is not a list of {class, kind, repo, path, startLine, endLine}"), 1);
       const allowDirty = one("allow-dirty") === "yes";
