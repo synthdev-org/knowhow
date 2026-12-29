@@ -90,6 +90,18 @@ export interface GoCrossFileResolverOptions {
   onCrossContainerEvent?: (event: GoCrossContainerEvent) => void;
 }
 
+function toResult(symbol: DeclaredSymbol): { toPath: string; toQualifiedName: string | null } {
+  return {
+    // `lastIndexOf`, not `indexOf`: `qualifiedName` is `${repo}:${branch}:${path}#${symbolPath}`
+    // (tree-sitter-code-parser.ts), and `path` is a real repo file path — a valid POSIX
+    // filename character, including "#", can legitimately appear in it. `symbolPath` itself is
+    // built entirely from Go identifier names (computeSymbolPath), which can never contain "#",
+    // so the LAST "#" in the string is always the true separator regardless of what's in `path`.
+    toPath: symbol.qualifiedName.slice(0, symbol.qualifiedName.lastIndexOf("#")),
+    toQualifiedName: symbol.qualifiedName,
+  };
+}
+
 export class GoCrossFileResolver implements CrossFileResolver {
   private readonly codeParser: CodeParser;
   private readonly timeoutMicros: number;
@@ -272,16 +284,6 @@ export class GoCrossFileResolver implements CrossFileResolver {
     branch: string,
     cache: Map<string, CodeFileAnalysis | null>,
   ): { toPath: string; toQualifiedName: string | null } {
-    const toResult = (symbol: DeclaredSymbol): { toPath: string; toQualifiedName: string | null } => ({
-      // `lastIndexOf`, not `indexOf`: `qualifiedName` is `${repo}:${branch}:${path}#${symbolPath}`
-      // (tree-sitter-code-parser.ts), and `path` is a real repo file path — a valid POSIX
-      // filename character, including "#", can legitimately appear in it. `symbolPath` itself is
-      // built entirely from Go identifier names (computeSymbolPath), which can never contain "#",
-      // so the LAST "#" in the string is always the true separator regardless of what's in `path`.
-      toPath: symbol.qualifiedName.slice(0, symbol.qualifiedName.lastIndexOf("#")),
-      toQualifiedName: symbol.qualifiedName,
-    });
-
     const allSymbols: DeclaredSymbol[] = [];
     let everyFileParsed = true;
     for (const file of packageFiles) {
