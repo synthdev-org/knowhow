@@ -64,16 +64,34 @@ export interface ProjectsGithubWiring {
   readonly rewrap: (tenantIds: readonly string[], from: SecretProtector) => Promise<ReturnType<RewrapSecrets["execute"]> extends Promise<infer R> ? R : never>;
 }
 
+function isAuthRefusal(error: unknown): boolean {
+  return (
+    error instanceof InstallationRevokedError ||
+    error instanceof SecretOpenError ||
+    (error instanceof GithubApiError && (error.kind === "unauthorized" || error.kind === "not_found"))
+  );
+}
+
+function requireKeyAndRoot(config: ProjectsGithubConfig): { credentialKey: NonNullable<ProjectsGithubConfig["credentialKey"]>; mirrorRoot: string } {
+  const { credentialKey, mirrorRoot } = config;
+  if (!credentialKey || !mirrorRoot) throw new Error("projects github: credential key and mirror root are required (config validation should have stopped boot)");
+  return { credentialKey, mirrorRoot };
+}
+
+function buildApi(deps: ProjectsGithubDeps, seams: NonNullable<ProjectsGithubDeps["testSeams"]>): GithubApi {
+  return seams.api ?? new FetchGithubApi({ apiBase: seams.apiBase ?? GITHUB_API_BASE, webBase: seams.webBase ?? GITHUB_WEB_BASE, fetch: seams.fetch, metrics: deps.githubMetrics });
+}
+
 /** Mirror, secrets and GitHub clients for the enabled paths, or undefined when both flags are off. */
 export function composeProjectsGithub(deps: ProjectsGithubDeps): ProjectsGithubWiring | undefined {
   const { config } = deps;
   if (!config.enabled && !config.patEnabled) return undefined;
-  if (!config.credentialKey || !config.mirrorRoot) throw new Error("projects github: credential key and mirror root are required (config validation should have stopped boot)");
+  const { credentialKey, mirrorRoot } = requireKeyAndRoot(config);
 
-  const protector = deps.protector ?? new AesGcmSecretProtector({ currentKey: config.credentialKey, previousKeys: config.previousKeys, metrics: deps.secretMetrics });
+  const protector = deps.protector ?? new AesGcmSecretProtector({ currentKey: credentialKey, previousKeys: config.previousKeys, metrics: deps.secretMetrics });
   const store = new PgGithubConnectionStore({ pools: deps.pools, tenantResolver: deps.tenantResolver });
   const seams = deps.testSeams ?? {};
-  const api: GithubApi = seams.api ?? new FetchGithubApi({ apiBase: seams.apiBase ?? GITHUB_API_BASE, webBase: seams.webBase ?? GITHUB_WEB_BASE, fetch: seams.fetch, metrics: deps.githubMetrics });
+  const api = buildApi(deps, seams);
   const signer = new RsaAppJwtSigner({ protector, loadSealedKey: (ref) => store.getSealedPrivateKey(ref.tenantId, ref.connectionId) });
   const tokens = new GithubTokenService({ store, signer, api, metrics: deps.githubMetrics });
 
@@ -92,15 +110,11 @@ export function composeProjectsGithub(deps: ProjectsGithubDeps): ProjectsGithubW
     // A refused credential (revoked installation, unreadable secret, GitHub 401/404) is "auth"; anything else stays transient.
     tokenFor: (req) =>
       tokenSource.tokenFor({ tenantId: req.tenantId, sourceId: req.mirrorId, config: req.credentialRef }).catch((error: unknown) => {
-        const refused =
-          error instanceof InstallationRevokedError ||
-          error instanceof SecretOpenError ||
-          (error instanceof GithubApiError && (error.kind === "unauthorized" || error.kind === "not_found"));
-        throw refused ? new MirrorAuthRefusedError() : error;
+        throw isAuthRefusal(error) ? new MirrorAuthRefusedError() : error;
       }),
   };
   const mirror = new GitRepoMirror({
-    root: config.mirrorRoot,
+    root: mirrorRoot,
     credentials,
     origin: seams.mirrorOrigin,
     allowHttp: seams.allowHttp,
