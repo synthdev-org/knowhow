@@ -109,15 +109,8 @@ export class XenovaReranker implements Reranker {
         throw new Error("Reranker.scorePairs aborted: caller no longer needs the result");
       }
       const chunk = candidates.slice(start, start + TOKENIZE_CHUNK_SIZE);
-      // One batched call over every candidate IN THIS CHUNK (architecture
-      // rule 12 — never N per-candidate calls; chunking a large window into
-      // a handful of sub-batches is not the "N per-candidate" case that rule
-      // guards against): `text` repeats `query` once per candidate and
-      // `text_pair` supplies the candidates, so the tokenizer encodes each
-      // (query, candidate) sequence pair IN THAT ORDER — the pinned
-      // ms-marco-MiniLM-L-6-v2 checkpoint (and MS MARCO cross-encoders
-      // generally) are fine-tuned on (query, passage) segment order; swapping
-      // it feeds the model an out-of-distribution (passage, query) input.
+      // One batched call per chunk (architecture rule 12). Order is (query, candidate):
+      // the MS MARCO cross-encoder is fine-tuned on that segment order.
       const modelInputs = classifier.tokenizer(chunk.map(() => query), {
         text_pair: chunk,
         padding: true,
@@ -125,18 +118,7 @@ export class XenovaReranker implements Reranker {
       });
       const outputs = (await classifier.model(modelInputs)) as { logits: Tensor };
       const chunkScores = Array.from(outputs.logits.data as unknown as ArrayLike<number>) as number[];
-      // `scorePairs` assumes the configured model's classification head
-      // emits exactly ONE logit per (query, candidate) pair — true for a
-      // single-output regression/cross-encoder checkpoint like the pinned
-      // default, but not for a multi-class/multi-label classifier some other
-      // `RERANKING_MODEL` value could point at. Without this check, a
-      // mismatched head silently flattens more (or fewer) logits into
-      // `chunkScores` than `chunk.length`, misaligning every later chunk's
-      // scores against the wrong candidates once concatenated — usually, but
-      // not always, later caught by `applyRerankScores`'s own
-      // `rawScores.length !== windowSize` guard as an undiagnosed "Reranker
-      // contract violation" (plan-audit finding, fixed 2026-08-13: this
-      // catches it immediately, at the source, with the actual cause named).
+      // Assumes one logit per pair; a multi-output head would misalign later chunks, so fail at the source.
       if (chunkScores.length !== chunk.length) {
         throw new Error(
           `XenovaReranker: model "${this.model}" emitted ${chunkScores.length} logits for ${chunk.length} candidates — expected exactly 1 logit per candidate (RERANKING_MODEL must be a single-output regression/cross-encoder checkpoint, not a multi-class/multi-label classifier)`,
