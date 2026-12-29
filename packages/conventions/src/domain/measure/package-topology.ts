@@ -57,18 +57,14 @@ export function withoutComments(text: string): string {
   let out = "";
   for (let i = 0; i < text.length; ) {
     const c = text[i];
-    if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i++;
-      out += " ";
-    } else if (c === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      i = end < 0 ? text.length : end + 2;
+    const next = text[i + 1];
+    if (c === "/" && (next === "/" || next === "*")) {
+      i = next === "/" ? lineEnd(text, i) : blockEnd(text, i);
       out += " ";
     } else if (c === '"' || c === "'" || c === "`") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== c) j += text[j] === "\\" ? 2 : 1;
-      out += text.slice(i, j + 1);
-      i = j + 1;
+      const end = stringEnd(text, i);
+      out += text.slice(i, end);
+      i = end;
     } else {
       out += c;
       i++;
@@ -76,6 +72,21 @@ export function withoutComments(text: string): string {
   }
   return out;
 }
+
+const lineEnd = (text: string, from: number): number => {
+  const nl = text.indexOf("\n", from);
+  return nl < 0 ? text.length : nl;
+};
+const blockEnd = (text: string, from: number): number => {
+  const end = text.indexOf("*/", from + 2);
+  return end < 0 ? text.length : end + 2;
+};
+/** Index just past the closing quote (or past the text when unterminated). */
+const stringEnd = (text: string, from: number): number => {
+  let j = from + 1;
+  while (j < text.length && text[j] !== text[from]) j += text[j] === "\\" ? 2 : 1;
+  return j + 1;
+};
 
 const REEXPORT = /\s*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*(?:from\s*(?:"[^"\n]*"|'[^'\n]*'))?\s*;?/y;
 /** True when the file's only statements are `export ... from`, `export *`, `export type {..}` (and comments); an empty file is not one. */
