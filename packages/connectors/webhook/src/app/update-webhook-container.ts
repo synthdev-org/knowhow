@@ -117,27 +117,14 @@ export class UpdateWebhookContainer {
   constructor(private readonly deps: UpdateWebhookContainerDeps) {}
 
   async execute(input: UpdateWebhookContainerInput): Promise<WebhookContainer> {
-    // Read happens before validation out of necessity (plan-webhook-
-    // completion.md Phase 4, "Known limitation": the fullSyncEnabled/
-    // signing-secret invariant can only be checked against the RESULTING
-    // row) — but the WebhookContainerNotFoundError this read can produce is
-    // deliberately NOT thrown until after field validation runs, below. A
-    // request with both an invalid field (e.g. an empty name) and a
-    // nonexistent container id must still surface the same 400
-    // validation_failed a create/no-lookup call would give — 404 only wins
-    // once the input itself is otherwise well-formed.
+    // Read precedes validation (the signing-secret invariant needs the resulting row), but NotFound is thrown only after
+    // field validation so invalid input still yields 400 before 404.
     const current = await this.deps.webhookContainerStore.findById(input.tenantId, input.id);
 
     const intent = resolveSigningSecretIntent(input);
     const hasResultingSigningSecret = resolveHasResultingSigningSecret(intent, current);
 
-    // Clearing wins over everything else (see resolveSigningSecretIntent's
-    // doc comment on the three mutually-exclusive intents) — a caller that
-    // contradictorily also supplies `signingSecret`/`signingHeaderName`
-    // alongside `clearSigningSecret: true` has both fields fully discarded
-    // below regardless of validity, so they must not be pairing-validated
-    // against `hasResultingSigningSecret` (which is already `false` once
-    // clearing) as if they were going to survive onto the resulting row.
+    // Clearing wins: supplied signingSecret/HeaderName are discarded, so they must not be pairing-validated.
     validateWebhookContainerFields(
       intent === "clear" ? { ...input, signingSecret: undefined, signingHeaderName: undefined } : input,
       hasResultingSigningSecret,
@@ -166,15 +153,11 @@ export class UpdateWebhookContainer {
       signingSecretCiphertext,
       signingHeaderName,
       signingToleranceSeconds,
-      // fullSyncEnabled remains full-replacement — an omission is `false`,
-      // the safe direction (see UpdateWebhookContainerInput.fullSyncEnabled's
-      // own doc comment for why this differs from the signing-secret
-      // "leave unchanged" treatment above).
+      // Full-replacement: omission is `false` (the safe direction).
       fullSyncEnabled: input.fullSyncEnabled ?? false,
     });
     if (updated === null) {
-      // A genuine race: the row existed at the findById above but is gone by
-      // the time update() ran — treated the same as any other miss.
+      // Race: row vanished between findById and update().
       throw new WebhookContainerNotFoundError(input.id);
     }
     return updated;
