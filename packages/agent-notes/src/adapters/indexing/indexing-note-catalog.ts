@@ -60,22 +60,31 @@ export class IndexingNoteCatalog implements NoteCatalog {
     return withTimeout(this.catalog.exists(tenantId, AGENT_NOTES_SOURCE, qualify(sourceId), viewerSubject(viewer), groups), this.timeoutMs, "agent-notes catalog exists");
   }
 
-  async find(tenantId: string, sourceId: string, viewer: string | null): Promise<{ title: string; updatedAt: string; visibility: NoteVisibility; expiresAt?: string } | null> {
+  async find(tenantId: string, sourceId: string, viewer: string | null): Promise<{ title: string; updatedAt: string; visibility: NoteVisibility; groupId?: string; expiresAt?: string } | null> {
     const groups = await this.groupsOf(tenantId, viewer);
     const found = await withTimeout(this.catalog.find(tenantId, AGENT_NOTES_SOURCE, qualify(sourceId), viewerSubject(viewer), groups), this.timeoutMs, "agent-notes catalog find");
-    return found ? { title: found.title ?? "", updatedAt: found.updatedAt, visibility: found.visibility, ...(found.expiresAt !== undefined && { expiresAt: found.expiresAt }) } : null;
+    return found ? { title: found.title ?? "", updatedAt: found.updatedAt, visibility: found.visibility, ...(found.groupId !== undefined && { groupId: found.groupId }), ...(found.expiresAt !== undefined && { expiresAt: found.expiresAt }) } : null;
   }
 
-  async readBody(tenantId: string, sourceId: string, viewer: string | null): Promise<{ title: string; content: string; visibility: NoteVisibility; expiresAt?: string } | null> {
+  async readBody(tenantId: string, sourceId: string, viewer: string | null): Promise<{ title: string; content: string; visibility: NoteVisibility; groupId?: string; expiresAt?: string } | null> {
     const groups = await this.groupsOf(tenantId, viewer);
     const found = await withTimeout(this.catalog.findContent(tenantId, AGENT_NOTES_SOURCE, qualify(sourceId), viewerSubject(viewer), groups), this.timeoutMs, "agent-notes catalog readBody");
-    return found ? { title: found.title ?? "", content: found.content, visibility: found.visibility, ...(found.expiresAt !== undefined && { expiresAt: found.expiresAt }) } : null;
+    return found ? { title: found.title ?? "", content: found.content, visibility: found.visibility, ...(found.groupId !== undefined && { groupId: found.groupId }), ...(found.expiresAt !== undefined && { expiresAt: found.expiresAt }) } : null;
   }
 
   async listExpired(tenantId: string, q: { now: string; limit: number; cursor?: string }): Promise<{ items: { sourceId: string; visibility: NoteVisibility; expiresAt: string }[]; hasMore: boolean; cursor?: string }> {
     const page = await withTimeout(this.catalog.listExpired(tenantId, AGENT_NOTES_SOURCE, q), this.timeoutMs, "agent-notes catalog listExpired");
     return {
       items: page.items.map((i) => ({ sourceId: unqualify(i.sourceId), visibility: i.visibility, expiresAt: i.expiresAt })),
+      hasMore: page.nextCursor !== undefined,
+      ...(page.nextCursor !== undefined && { cursor: page.nextCursor }),
+    };
+  }
+
+  async listGroupNotes(tenantId: string, q: { limit: number; cursor?: string }): Promise<{ items: { sourceId: string; groupId: string }[]; hasMore: boolean; cursor?: string }> {
+    const page = await withTimeout(this.catalog.listGroupNotes(tenantId, AGENT_NOTES_SOURCE, q), this.timeoutMs, "agent-notes catalog listGroupNotes");
+    return {
+      items: page.items.map((i) => ({ sourceId: unqualify(i.sourceId), groupId: i.groupId })),
       hasMore: page.nextCursor !== undefined,
       ...(page.nextCursor !== undefined && { cursor: page.nextCursor }),
     };
@@ -107,7 +116,7 @@ export class IndexingNoteCatalog implements NoteCatalog {
         "agent-notes catalog list",
       );
       return {
-        items: page.items.map((i) => ({ sourceId: unqualify(i.sourceId), title: i.title ?? "", updatedAt: i.updatedAt, visibility: i.visibility })),
+        items: page.items.map((i) => ({ sourceId: unqualify(i.sourceId), title: i.title ?? "", updatedAt: i.updatedAt, visibility: i.visibility, ...(i.groupId !== undefined && { groupId: i.groupId }) })),
         hasMore: page.nextCursor !== undefined,
         ...(page.nextCursor !== undefined && { cursor: `${binding}.${page.nextCursor}` }),
       };

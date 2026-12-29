@@ -98,8 +98,8 @@ export type ProjectsResourceOutcome = "ok" | "denied" | "unavailable";
  * from the resolved principal only; no method takes an owner, viewer or tenant argument.
  */
 export interface MemoryWritePort {
-  remember(caller: MemoryCaller, input: { key: string; fields: MemoryNoteFields; visibility?: MemoryVisibility; ttlDays?: number }): Promise<MemoryResult<MemoryWriteAck>>;
-  share(caller: MemoryCaller, input: { key: string }): Promise<MemoryResult<MemoryShareAck>>;
+  remember(caller: MemoryCaller, input: { key: string; fields: MemoryNoteFields; visibility?: MemoryVisibility; group?: string; ttlDays?: number }): Promise<MemoryResult<MemoryWriteAck>>;
+  share(caller: MemoryCaller, input: { key: string; group?: string }): Promise<MemoryResult<MemoryShareAck>>;
   unshare(caller: MemoryCaller, input: { key: string }): Promise<MemoryResult<MemoryShareAck>>;
   forget(caller: MemoryCaller, input: { key: string }): Promise<MemoryResult<MemoryForgetAck>>;
   /** Every note the caller owns, never anyone else's; the caller is the only input. */
@@ -216,6 +216,8 @@ export interface McpServerDeps {
   auditLog?: (event: "projects_resource_read", fields: { subject: string; outcome: ProjectsResourceOutcome; count: number }) => void;
   /** Phase 2: absent = the four memory tools are not registered. */
   memoryWrite?: MemoryWritePort;
+  /** plan-memory-groups.md G3: true (AGENT_NOTES_GROUPS_ENABLED) lets knowhow_remember and knowhow_share target a group and says so in their descriptions; absent = byte-identical to before groups. */
+  memoryGroupsEnabled?: boolean;
   /** Feeds `mcp_memory_tool_calls_total{tool,outcome,denied_reason}`; one call per memory tool call. */
   onMemoryToolCall?: (tool: MemoryTool, outcome: MemoryToolOutcome, deniedReason?: MemoryDeniedReason) => void;
   /** Feeds `mcp_memory_tool_duration_seconds{tool,outcome}`. */

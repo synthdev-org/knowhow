@@ -3,9 +3,10 @@
 // results without importing it: the edge is realised by an adapter at the composition root (decision 11, rule 10).
 import { capabilityRequired, notesFailure, notFound, type McpToolError } from "./errors.js";
 
-export type MemoryVisibility = "private" | "org";
-/** What a read or ack may report: `group` appears only once notes can be shared into a group (plan-memory-groups.md G3 adds the write surface). */
-export type MemoryReadVisibility = MemoryVisibility | "group";
+/** `group` is one of the caller's own groups (plan-memory-groups.md G3); it is writable only when the server has groups on. */
+export type MemoryVisibility = "private" | "org" | "group";
+/** What a read or ack may report; the same set. */
+export type MemoryReadVisibility = MemoryVisibility;
 
 /** Taken from the resolved principal only, never from tool arguments. */
 export interface MemoryCaller {
@@ -43,6 +44,8 @@ export interface MemoryWriteAck {
   status: "accepted";
   key: string;
   visibility: MemoryReadVisibility;
+  /** Set iff `visibility` is `group`. */
+  groupId?: string;
   /** True when the key already had a note and this write replaced it. */
   replaced: boolean;
 }
@@ -50,6 +53,7 @@ export interface MemoryShareAck {
   status: "accepted" | "noop";
   key: string;
   visibility: MemoryReadVisibility;
+  groupId?: string;
 }
 export interface MemoryForgetAck {
   status: "accepted";
@@ -69,6 +73,8 @@ export interface MemoryListItem {
   key: string;
   title: string;
   visibility: MemoryReadVisibility;
+  /** Set iff `group`: the group id, and its name only when the caller is currently in that group. Never anyone else's. */
+  group?: { id: string; name?: string };
   state: "indexed" | "pending" | "parked";
   updatedAt: string;
 }

@@ -12,6 +12,7 @@ import {
   FIND_DOCUMENT_SQL,
   LIST_DOCUMENTS_NEWEST_SQL,
   LIST_EXPIRED_DOCUMENTS_SQL,
+  LIST_GROUP_NOTES_SQL,
   LIST_DOCUMENTS_OLDEST_SQL,
   likePrefix,
   MalformedDocumentCatalogCursorError,
@@ -166,6 +167,35 @@ describe("PgDocumentCatalog viewer predicate (SQL text pins)", () => {
         items: [{ sourceId: "a/k1", visibility: "private", expiresAt: "2026-12-23T10:00:01.123Z" }],
       });
       await expect(catalog.listExpired(TENANT, "agent-notes", { now: "x", limit: 2, cursor: "garbage" })).rejects.toBeInstanceOf(MalformedDocumentCatalogCursorError);
+    });
+  });
+
+  describe("listGroupNotes (writer side, G3 hygiene)", () => {
+    const G = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const gr = (n: number) => ({ id: `00000000-0000-0000-0000-00000000000${n}`, source_id: `a/k${n}`, group_id: G, updated_at: `2026-12-23 10:00:0${n}.123456+00` });
+
+    it("names no viewer predicate, selects no body, and only reads group rows of one source and tenant", () => {
+      expect(LIST_GROUP_NOTES_SQL).not.toMatch(/owner_subject|COALESCE|ANY\(|\$1[0-9]/);
+      expect(LIST_GROUP_NOTES_SQL).not.toMatch(/\bd\.(content|title)\b/);
+      expect(LIST_GROUP_NOTES_SQL).toMatch(/d\.tenant_id = \$1 AND d\.source = \$2 AND d\.visibility = 'group' AND d\.group_id IS NOT NULL/);
+    });
+
+    it("pages by overfetch with an (updated_at, id) cursor that resumes after the last row, and the last page has no cursor", async () => {
+      const { catalog, calls } = make(() => [gr(1), gr(2), gr(3)]);
+      const first = await catalog.listGroupNotes(TENANT, "agent-notes", { limit: 2 });
+      expect(first.items).toEqual([{ sourceId: "a/k1", groupId: G }, { sourceId: "a/k2", groupId: G }]);
+      expect(first.nextCursor).toBeDefined();
+      const q = calls.filter((c) => c.params?.length === 5);
+      expect(q[0]!.params).toEqual([TENANT, "agent-notes", null, null, 3]);
+      await catalog.listGroupNotes(TENANT, "agent-notes", { limit: 2, cursor: first.nextCursor! });
+      expect(calls.filter((c) => c.params?.length === 5)[1]!.params).toEqual([TENANT, "agent-notes", "2026-12-23 10:00:02.123456+00", "00000000-0000-0000-0000-000000000002", 3]);
+      const { catalog: last } = make(() => [gr(1)]);
+      await expect(last.listGroupNotes(TENANT, "agent-notes", { limit: 2 })).resolves.toEqual({ items: [{ sourceId: "a/k1", groupId: G }] });
+    });
+
+    it("a foreign or malformed cursor is a client error", async () => {
+      const { catalog } = make(() => []);
+      await expect(catalog.listGroupNotes(TENANT, "agent-notes", { limit: 2, cursor: "garbage" })).rejects.toBeInstanceOf(MalformedDocumentCatalogCursorError);
     });
   });
 });

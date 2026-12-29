@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ForbiddenError, GroupConflictError, GroupNotFoundError, ValidationError } from "../domain/errors.js";
 import type { Group, GroupMemberEntry, GroupSummary } from "../domain/group.js";
 import type { GroupRepository } from "../domain/group-repository.js";
-import { AddGroupMember, CreateGroup, DeleteGroup, ListGroupMembers, ListGroups, ListMemberGroupIds, RemoveGroupMember, RenameGroup, type GroupDeps } from "./groups.js";
+import { AddGroupMember, CreateGroup, DeleteGroup, ListGroupMembers, ListGroups, ListMemberGroupIds, ListMemberGroups, ExistingGroupIds, RemoveGroupMember, RenameGroup, type GroupDeps } from "./groups.js";
 
 const T = "11111111-1111-1111-1111-111111111111";
 const ADMIN = "aaaaaaaa-0000-0000-0000-000000000001";
@@ -216,5 +216,32 @@ describe("ListMemberGroupIds", () => {
     const { repo } = fakeRepo();
     repo.listGroupIdsForUser = () => Promise.reject(new Error("db down"));
     await expect(new ListMemberGroupIds({ groups: repo }).execute({ tenantId: T, userId: U1 })).rejects.toThrow("db down");
+  });
+});
+
+describe("agent-notes bridge reads (G3)", () => {
+  it("ListMemberGroups names only the member's own live groups, and a removal or delete shows on the very next call", async () => {
+    const { deps } = setup();
+    const a = await new CreateGroup(deps).execute({ ...acting, name: "Alpha" });
+    const b = await new CreateGroup(deps).execute({ ...acting, name: "Beta" });
+    await new AddGroupMember(deps).execute({ ...acting, groupId: a.id, userId: U1 });
+    await new AddGroupMember(deps).execute({ ...acting, groupId: b.id, userId: U2 });
+    const lookup = new ListMemberGroups({ groups: deps.groups });
+    expect(await lookup.execute({ tenantId: T, userId: U1 })).toEqual([{ id: a.id, name: "Alpha" }]);
+    expect(await lookup.execute({ tenantId: T, userId: U2 })).toEqual([{ id: b.id, name: "Beta" }]);
+    await new RemoveGroupMember(deps).execute({ ...acting, groupId: a.id, userId: U1 });
+    expect(await lookup.execute({ tenantId: T, userId: U1 })).toEqual([]);
+    expect(await lookup.execute({ tenantId: "22222222-2222-2222-2222-222222222222", userId: U2 })).toEqual([]);
+  });
+
+  it("ExistingGroupIds answers only ids of live groups of that tenant, never another tenant's, and nothing for an empty ask", async () => {
+    const { deps } = setup();
+    const a = await new CreateGroup(deps).execute({ ...acting, name: "Alpha" });
+    const gone = await new CreateGroup(deps).execute({ ...acting, name: "Gone" });
+    await new DeleteGroup(deps).execute({ ...acting, groupId: gone.id });
+    const existing = new ExistingGroupIds({ groups: deps.groups });
+    expect(await existing.execute({ tenantId: T, groupIds: [a.id, gone.id, "zzz"] })).toEqual([a.id]);
+    expect(await existing.execute({ tenantId: "22222222-2222-2222-2222-222222222222", groupIds: [a.id] })).toEqual([]);
+    expect(await existing.execute({ tenantId: T, groupIds: [] })).toEqual([]);
   });
 });

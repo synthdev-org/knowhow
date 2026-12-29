@@ -5,7 +5,7 @@
 // the gauges, the warn logs and the operator check in docs/ops/hosting.md are the observability.
 import type { Counter as OtelCounter, Histogram, Meter } from "@opentelemetry/api";
 
-import { noopNotesMetrics, type ExpiryDeferReason, type ExpiryErrorStage, type ExpirySweepOutcome, type ExpiryTickErrorWhere, type ExpiryTickOutcome, type ForgetAllOutcome, type ForgetAllSource, type NotesMetrics, type TtlFallbackReason, type TtlSource } from "@knowhow/agent-notes";
+import { noopNotesMetrics, type ExpiryDeferReason, type ExpiryErrorStage, type ExpirySweepOutcome, type ExpiryTickErrorWhere, type ExpiryTickOutcome, type ForgetAllOutcome, type ForgetAllSource, type GroupReconcileMetrics, type NotesMetrics, type ShareDirection, type TtlFallbackReason, type TtlSource } from "@knowhow/agent-notes";
 import { createLastSeenGauge } from "./observation-metrics.js";
 import type { MemoryDeniedReason, MemoryTool, MemoryToolOutcome } from "@knowhow/mcp-server";
 
@@ -100,7 +100,7 @@ function seedNotesInstruments(c: NotesInstruments): void {
   for (const [counter, label, values] of seeds) for (const value of values) counter.add(0, { [label]: value });
   captureAccepted.add(0);
   for (const outcome of FORGET_ALL_OUTCOMES) for (const source of FORGET_ALL_SOURCES) forgetAll.add(0, { outcome, source });
-  for (const direction of ["share", "unshare"] as const) for (const outcome of SHARE_OUTCOMES) memoryShare.add(0, { direction, outcome });
+  for (const direction of SHARE_DIRECTIONS) for (const outcome of SHARE_OUTCOMES) memoryShare.add(0, { direction, outcome });
 }
 
 function createRecentTenants() {
@@ -215,6 +215,23 @@ export function createAccountsMemberCounters(meter: Meter): { memberRemoved: Ote
   return { memberRemoved, notePurgeFailures, keyRevokeAllFailures, adminDeletes };
 }
 
+export const GROUP_RECONCILE_OUTCOMES = ["ok", "partial", "error"] as const;
+
+/**
+ * The orphaned-group-note hygiene job's instruments (plan-memory-groups.md G3): `agent_notes_group_reconcile_total{outcome}` (one per tenant run),
+ * `agent_notes_group_reconcile_ticks_total{outcome}` (one per scheduler tick) and `memory_group_notes_reverted_total` (notes rewritten to private).
+ * Closed enums, seeded at 0; never a tenant, member, group id or name label.
+ */
+export function createGroupReconcileInstruments(meter: Meter): GroupReconcileMetrics {
+  const runs = meter.createCounter("agent_notes_group_reconcile_total", { description: "Orphaned-group-note hygiene runs (one per tenant), by outcome (ok, partial, error)." });
+  const ticks = meter.createCounter("agent_notes_group_reconcile_ticks_total", { description: "Group-reconcile scheduler ticks, by outcome (ok, list_failed, skipped_overlap)." });
+  const reverted = meter.createCounter("memory_group_notes_reverted_total", { description: "Group notes rewritten to private because their group was deleted (a count of notes, never per group)." });
+  for (const outcome of GROUP_RECONCILE_OUTCOMES) runs.add(0, { outcome });
+  for (const outcome of EXPIRY_TICK_OUTCOMES) ticks.add(0, { outcome });
+  reverted.add(0);
+  return { run: (outcome) => { runs.add(1, { outcome }); }, reverted: (count) => { reverted.add(count); }, tick: (outcome) => { ticks.add(1, { outcome }); } };
+}
+
 export const GROUP_OPS = ["create", "rename", "delete", "member_add", "member_remove"] as const;
 export const GROUP_SOURCES = ["local", "directory"] as const;
 export const GROUP_HTTP_ROUTES = ["list", "mine", "create", "rename", "delete", "members", "member_add", "member_remove"] as const;
@@ -242,6 +259,7 @@ const EXPIRY_TICK_ERROR_WHERES = ["tenant", "list"] as const satisfies readonly 
 const EXPIRY_DEFER_REASONS = ["inbox_full", "batch_cap"] as const satisfies readonly ExpiryDeferReason[];
 const EXPIRY_ERROR_STAGES = ["catalog", "backlog", "push"] as const satisfies readonly ExpiryErrorStage[];
 const FORGET_ALL_OUTCOMES = ["ok", "partial", "denied", "error"] as const satisfies readonly ForgetAllOutcome[];
+const SHARE_DIRECTIONS = ["share", "unshare", "share_group", "unshare_group", "retarget_group"] as const satisfies readonly ShareDirection[];
 const SHARE_OUTCOMES = ["applied", "noop", "refused", "not_found", "pending", "unavailable"] as const satisfies readonly Parameters<NotesMetrics["shared"]>[1][];
 export const MEMORY_TOOLS: readonly MemoryTool[] = ["knowhow_remember", "knowhow_share", "knowhow_forget", "knowhow_my_memories"];
 export const MEMORY_TOOL_OUTCOMES: readonly MemoryToolOutcome[] = ["ok", "denied", "not_found", "invalid", "unavailable", "error"];

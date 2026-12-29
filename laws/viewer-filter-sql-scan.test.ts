@@ -39,6 +39,7 @@ const ALLOWED: Record<string, string> = {
   "'summary'::text AS ref_type": "RAPTOR summaries are built from org documents only (enrichment-guard-pins)",
   "FROM documents\n  WHERE tenant_id": "COUNT_ALL, writer side only (tenant cap, gauge); registry class W",
   "d.expires_at::text AS expires_at\n  FROM documents d": "LIST_EXPIRED_DOCUMENTS, writer side only (expiry sweep, class W): tenant+source scoped, returns id/visibility/expiry and never a body; probed in laws/support/memory-viewer-world.ts",
+  "d.group_id, d.updated_at::text AS updated_at\n  FROM documents d": "LIST_GROUP_NOTES, writer side only (group-note hygiene job, class W, plan-memory-groups.md G3): tenant+source scoped, `visibility = 'group'` rows only, returns source id, group id and updated_at and never a body; its only consumer reverts orphans to private; probed through the real job in laws/support/memory-viewer-world.ts `revertGroup`",
   "d.owner_subject, d.expires_at::text AS expires_at, d.updated_at::text": "LIST_NOTE_CORPUS, writer side only (observations job, class W): tenant+source scoped, expired rows excluded, returns private rows with body and stored owner by design; probed in laws/support/memory-viewer-world.ts",
   "MAX(CASE fc.sensitivity": "sensitivity sub-select fragment, composed only inside already filtered statements",
 };

@@ -1115,6 +1115,16 @@ export interface DocumentCatalog {
    * included (no viewer), keyset-paged. Returns identity and visibility, never a body. Never member-facing.
    */
   listExpired(tenantId: string, source: string, req: DocumentCatalogExpiredRequest): Promise<{ items: ExpiredDocument[]; nextCursor?: string }>;
+  /**
+   * Writer-side (class W): the group-note hygiene job only (plan-memory-groups.md G3). Every `group` row of the source, ordered by
+   * `(group_id, id)`, keyset-paged, no viewer, no body. Never member-facing.
+   */
+  listGroupNotes(tenantId: string, source: string, req: { limit: number; cursor?: string }): Promise<{ items: GroupNoteRef[]; nextCursor?: string }>;
+}
+
+export interface GroupNoteRef {
+  sourceId: string;
+  groupId: string;
 }
 
 export interface DocumentCatalogExpiredRequest {

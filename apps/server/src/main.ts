@@ -69,8 +69,8 @@ import { createMemoryWritePort } from "./agent-notes-runtime/memory-write-port.j
 import { composeMemoryCosting } from "./agent-notes-runtime/compose-memory-costing.js";
 import { composeObservationsScheduler } from "./agent-notes-runtime/compose-observations.js";
 import { createMemberGroups } from "./agent-notes-runtime/member-groups.js";
-import { createAccountsMemberCounters, createGroupInstruments, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, MEMORY_VIEWER_KINDS, createGroupLookupCounter, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
-import { composeAgentNotesExpiryScheduler, composeAgentNotesLimiters, composeAgentNotesUseCases, consoleNotesLogger, startAgentNotesListener } from "./agent-notes-runtime/compose-agent-notes.js";
+import { createAccountsMemberCounters, createGroupInstruments, createGroupReconcileInstruments, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, MEMORY_VIEWER_KINDS, createGroupLookupCounter, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
+import { composeAgentNotesExpiryScheduler, composeGroupReconcileScheduler, composeAgentNotesLimiters, composeAgentNotesUseCases, consoleNotesLogger, startAgentNotesListener } from "./agent-notes-runtime/compose-agent-notes.js";
 import { withAgentNotesContextDefaults } from "./agent-notes-runtime/context-defaults.js";
 import { loadProjectsGithubConfig } from "./config/projects-github.config.js";
 import { loadProjectsCredentialedConfig } from "./config/projects-credentialed.config.js";
@@ -511,6 +511,8 @@ import {
   PgInvitationRepository,
   PgGroupRepository,
   ListMemberGroupIds,
+  ListMemberGroups,
+  ExistingGroupIds,
   PgInviteLinkRepository,
   AddGroupMember,
   CreateGroup,
@@ -1516,8 +1518,12 @@ async function main(): Promise<void> {
   // only under AGENT_NOTES_MCP_WRITE_ENABLED: flag off, a knk_ token there stays an unknown credential (401).
   // plan-memory-groups.md D1/D2: ONE live membership bridge (accounts' ListMemberGroupIds) behind both ports. Flag off: always `[]`/false, so a
   // groupless deployment never reads the group tables. Never memoised (a TTL would be a revocation delay); every failure is fail-closed by its caller.
-  const listMemberGroupIds = new ListMemberGroupIds({ groups: new PgGroupRepository(pools.default), directoryMaxStalenessMs: 24 * 60 * 60 * 1000 });
-  const memberGroups = createMemberGroups(listMemberGroupIds, agentNotesConfig.groupsEnabled);
+  const groupRepository = new PgGroupRepository(pools.default);
+  const listMemberGroupIds = new ListMemberGroupIds({ groups: groupRepository, directoryMaxStalenessMs: 24 * 60 * 60 * 1000 });
+  const memberGroups = createMemberGroups(listMemberGroupIds, agentNotesConfig.groupsEnabled, {
+    memberGroups: new ListMemberGroups({ groups: groupRepository, directoryMaxStalenessMs: 24 * 60 * 60 * 1000 }),
+    existingGroupIds: new ExistingGroupIds({ groups: groupRepository }),
+  });
   const agentNotesPushSource = agentNotesSourcedPushSourceWith(memberGroups);
   const agentKeyResolver = new AgentKeyResolver(
     new PgAgentKeyStore(pools.default),
@@ -2610,6 +2616,18 @@ async function main(): Promise<void> {
     listActiveTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
   });
   agentNotesExpiryScheduler?.start();
+  // Orphaned-group-note hygiene (plan-memory-groups.md G3): constructed and started only with the listener flag AND AGENT_NOTES_GROUPS_ENABLED.
+  const groupReconcileScheduler = composeGroupReconcileScheduler({
+    config: agentNotesConfig,
+    ingest: ingestSourcedPushEvent,
+    inboxStatus: agentNotesInboxStatus,
+    documentCatalog: agentNotesDocumentCatalog,
+    groupMembership: memberGroups,
+    groupDirectory: memberGroups,
+    metrics: createGroupReconcileInstruments(metrics.getMeter("@knowhow/agent-notes")),
+    listActiveTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
+  });
+  groupReconcileScheduler?.start();
   registerAgentNotesSchedulerInfo(metrics.getMeter("@knowhow/agent-notes"), schedulerInfoState(agentNotesConfig));
   // Observations (beliefs) job, plan-agent-memory.md Phase 5: constructed and started only with all three flags (notes, admin settings, job).
   const observationsMeter = metrics.getMeter("@knowhow/agent-notes");
@@ -2622,6 +2640,7 @@ async function main(): Promise<void> {
     ingest: documentIngest,
     models: { general: chatModel, indexing: indexingChatModel },
     instruments: createObservationInstruments(observationsMeter),
+    groupDirectory: memberGroups,
     listActiveTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
     logger: consoleNotesLogger,
   });
@@ -3351,6 +3370,7 @@ async function main(): Promise<void> {
           onMemoryToolDuration: memoryToolInstruments.onDuration,
           // eslint-disable-next-line no-console
           memoryLog: (level: "warn" | "error", event: string, fields: Record<string, unknown>) => console[level](event, fields),
+          memoryGroupsEnabled: agentNotesConfig.groupsEnabled,
         }
       : {}),
     // eslint-disable-next-line no-console

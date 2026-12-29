@@ -168,6 +168,7 @@ class NoteState:
     updated_at: str | None = None
     reason: str | None = None
     visibility: str | None = None
+    group_id: str | None = None  # set iff visibility == "group"
 
 
 @dataclass(frozen=True)

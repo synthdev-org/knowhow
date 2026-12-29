@@ -30,6 +30,10 @@ export interface AgentNotesConfig {
   readonly groupsEnabled: boolean;
   /** MEMORY_MAX_GROUPS_PER_MEMBER: memberships per member, refused at write time. Default 50, hard maximum 200. */
   readonly maxGroupsPerMember: number;
+  /** AGENT_NOTES_GROUP_RECONCILE_INTERVAL_MS: time between orphaned-group-note hygiene ticks (runs only when `enabled` and `groupsEnabled`). Default 5 minutes. */
+  readonly groupReconcileIntervalMs: number;
+  /** AGENT_NOTES_GROUP_RECONCILE_BATCH: max notes reverted to private per tenant per tick. Default 200. */
+  readonly groupReconcileBatch: number;
   /** OBSERVATIONS_JOB_INTERVAL_MS: time between job ticks; each tenant's own `minIntervalMinutes` still applies per run. */
   readonly observationsJobIntervalMs: number;
   readonly port: number;
@@ -94,6 +98,8 @@ export function loadAgentNotesConfig(env: NodeJS.ProcessEnv = process.env): Agen
     mcpWriteEnabled: env.AGENT_NOTES_MCP_WRITE_ENABLED === "true",
     groupsEnabled: env.AGENT_NOTES_GROUPS_ENABLED === "true",
     maxGroupsPerMember: maxGroups(env),
+    groupReconcileIntervalMs: num(env, "AGENT_NOTES_GROUP_RECONCILE_INTERVAL_MS", 300_000),
+    groupReconcileBatch: num(env, "AGENT_NOTES_GROUP_RECONCILE_BATCH", 200),
     observationsJobIntervalMs: num(env, "OBSERVATIONS_JOB_INTERVAL_MS", 3_600_000),
     port: parseOptionalPort("AGENT_NOTES_HTTP_PORT", env.AGENT_NOTES_HTTP_PORT) ?? DEFAULT_AGENT_NOTES_HTTP_PORT,
     trustedProxyCount: parseOptionalNonNegativeInteger("AGENT_NOTES_TRUSTED_PROXY_COUNT", env.AGENT_NOTES_TRUSTED_PROXY_COUNT) ?? 0,

@@ -30,6 +30,7 @@ export const DOCUMENT_CATALOG_SURFACE = {
   findContent: "V",
   list: "V",
   listExpired: "W",
+  listGroupNotes: "W",
 } as const satisfies Record<keyof DocumentCatalog, ReadSurfaceClass>;
 
 export const HIT_SOURCE_LOOKUP_SURFACE = {

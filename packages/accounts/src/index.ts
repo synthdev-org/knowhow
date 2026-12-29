@@ -486,7 +486,7 @@ export { CompleteSsoLogin, type CompleteSsoLoginDeps, type CompleteSsoLoginInput
 export { ConfigureSso, DisableSso, GetSsoConfig, UpdateSsoConfig } from "./app/sso-config.js";
 
 // plan-memory-groups.md G1: member groups (accounts owns the tables; nothing reads them for visibility until G2).
-export { AddGroupMember, CreateGroup, DeleteGroup, ListGroupMembers, ListGroups, ListMemberGroupIds, RemoveGroupMember, RenameGroup, type GroupDeps, type GroupOp } from "./app/groups.js";
+export { AddGroupMember, CreateGroup, DeleteGroup, ExistingGroupIds, ListGroupMembers, ListGroups, ListMemberGroupIds, ListMemberGroups, RemoveGroupMember, RenameGroup, type GroupDeps, type GroupOp } from "./app/groups.js";
 export { DEFAULT_MAX_GROUPS_PER_MEMBER, HARD_MAX_GROUPS_PER_MEMBER, MAX_GROUP_NAME_LENGTH, normalizeGroupName, resolveMaxGroupsPerMember, type Group, type GroupMemberEntry, type GroupSource, type GroupSummary } from "./domain/group.js";
 export type { AddGroupMemberOutcome, GroupRepository } from "./domain/group-repository.js";
 export { PgGroupRepository } from "./adapters/postgres/pg-group-repository.js";

@@ -350,7 +350,7 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
           count_mine: l.countMine,
           cap_tenant: l.capTenant,
           cap_author: l.capAuthor,
-          items: l.items.map((i) => ({ id: i.id, key: i.key, title: i.title, author: i.author, updated_at: i.updatedAt, visibility: i.visibility })),
+          items: l.items.map((i) => ({ id: i.id, key: i.key, title: i.title, author: i.author, updated_at: i.updatedAt, visibility: i.visibility, ...(i.groupId !== undefined && { group_id: i.groupId }), ...(i.groupName !== undefined && { group_name: i.groupName }) })),
           has_more: l.hasMore,
           ...(l.cursor !== undefined && { cursor: l.cursor }),
           visibility_floor: l.visibilityFloor,
@@ -366,7 +366,7 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
         sendJson(res, 200, {
           key,
           state: s.state,
-          ...(s.state === "indexed" && { title: s.title, updated_at: s.updatedAt, visibility: s.visibility }),
+          ...(s.state === "indexed" && { title: s.title, updated_at: s.updatedAt, visibility: s.visibility, ...(s.groupId !== undefined && { group_id: s.groupId }) }),
           ...(s.state === "parked" && s.reason !== undefined && { reason: s.reason }),
         }),
       );
@@ -384,6 +384,7 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
     requireJsonContentType(req);
     const raw = parseStrictJson(await readBody(req, maxBodyBytes));
     // Per-note lifetime (review F4): `ttl_days` is metadata, not a note field, so it is split off before the strict field grammar.
+    // visibility and group are deliberately NOT accepted here: promotion (org or group) is MCP-only, behind the memory_write capability (R20); a body `visibility` stays unknown_field.
     const { payload, ttlDays } = splitTtl(raw);
     respondResult(res, await deps.remember.execute({ ...scopeIds, authorDisplayName: caller.displayName, key, payload, ...(ttlDays !== undefined && { ttlDays: ttlDays as number }) }), key, (v) => {
       metrics.accepted(v.visibility);
@@ -394,6 +395,7 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
         status: v.status,
         key: v.key,
         visibility: v.visibility,
+        ...(v.groupId !== undefined && { group_id: v.groupId }),
         expected_searchable_within_s: EXPECTED_SEARCHABLE_WITHIN_S,
         visibility_floor: "internal",
         // nosemgrep: javascript.express.security.injection.raw-html-format.raw-html-format

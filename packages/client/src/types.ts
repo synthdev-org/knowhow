@@ -199,7 +199,9 @@ export interface RememberResult {
   /** Indexing is async: the note is not searchable immediately. */
   expected_searchable_within_s: number;
   /** Present when the server tracks note visibility. */
-  visibility?: "private" | "org";
+  visibility?: "private" | "org" | "group";
+  /** Set iff `visibility` is `group`. */
+  group_id?: string;
   visibility_floor: string;
   next: string[];
 }
@@ -223,7 +225,9 @@ export interface ForgetAllResult {
 export interface NoteState {
   key: string;
   state: "indexed" | "pending" | "parked" | "absent";
-  visibility?: "private" | "org";
+  visibility?: "private" | "org" | "group";
+  /** Set iff `visibility` is `group`. */
+  group_id?: string;
   title?: string;
   updated_at?: string;
   reason?: string;
@@ -235,7 +239,11 @@ export interface NoteListItem {
   title: string;
   author: string;
   updated_at: string;
-  visibility?: "private" | "org";
+  visibility?: "private" | "org" | "group";
+  /** Set iff `visibility` is `group`. */
+  group_id?: string;
+  /** The group's name, only when you are currently in that group. */
+  group_name?: string;
 }
 
 export interface ListNotesInput {

@@ -40,6 +40,7 @@ import { ForgetAllNotes } from "../../packages/agent-notes/src/app/forget-all-no
 import { handleMyMemoriesTool } from "../../packages/mcp-server/src/app/memory-tools.ts";
 import { PgNoteCorpusReader } from "../../packages/indexing/src/adapters/postgres/pg-note-corpus-reader.ts";
 import type { GroupMembership } from "../../packages/agent-notes/src/domain/ports.ts";
+import { ReconcileGroupNotes } from "../../packages/agent-notes/src/app/reconcile-group-notes.ts";
 import { IndexingNoteCatalog } from "../../packages/agent-notes/src/adapters/indexing/indexing-note-catalog.ts";
 import { ensureIndexingVisibilitySchema } from "../db/db-support.ts";
 
@@ -343,16 +344,40 @@ export class MemoryViewerWorld {
     this.deletedGroups.add(group);
   }
 
-  /** What G3's ReconcileGroupNotes will do: a group of a deleted group becomes `private` (never org). Derived group beliefs are deleted. */
+  /**
+   * G3: the REAL ReconcileGroupNotes (real PgDocumentCatalog.listGroupNotes + readBody, a pusher that applies the private upsert the way the drain
+   * would) reverts every note of a deleted group to `private`, never to org, and touches nothing else. The model is updated independently and the
+   * database is compared with it, so the job and the oracle cannot share one mistake. Derived group beliefs are deleted (the beliefs job's work).
+   */
   async revertGroup(group: GroupKey): Promise<void> {
     if (!this.deletedGroups.has(group)) return;
-    for (const d of [...this.docs]) {
-      if (d.visibility === "group" && d.groupKey === group) {
-        d.visibility = "private";
-        delete d.groupKey;
-        await this.pool.query("UPDATE documents SET visibility = 'private', group_id = NULL WHERE id = $1", [d.docId]);
-      }
+    const self = this;
+    const applied: string[] = [];
+    const reconcile = new ReconcileGroupNotes({
+      pusher: {
+        push: async (t: string, e: any) => {
+          if (t !== self.tenant || e.type !== "upsert" || e.visibility !== "private") throw new Error(`reconcile pushed ${JSON.stringify({ t, type: e.type, visibility: e.visibility })}`);
+          applied.push(e.sourceId);
+          await self.pool.query("UPDATE documents SET visibility = 'private', group_id = NULL, owner_subject = $4 WHERE tenant_id = $1 AND source = $2 AND source_id = $3", [t, SOURCE, `${SOURCE}:${e.sourceId}`, e.ownerSubject]);
+        },
+      },
+      catalog: this.notes,
+      inbox: { pendingCount: async () => 0, statusOf: async () => ({ state: "none" as const }) },
+      groups: { existing: async (_t: string, ids: readonly string[]) => new Set(ids.filter((id) => (Object.keys(self.gid) as GroupKey[]).some((k) => self.gid[k] === id && !self.deletedGroups.has(k)))) },
+    } as never);
+    const want = this.docs.filter((d) => d.visibility === "group" && d.groupKey !== undefined && this.deletedGroups.has(d.groupKey));
+    const r = await reconcile.execute({ tenantId: this.tenant, batch: 10_000 });
+    this.hit("reconcileRun");
+    if (r.outcome !== "ok" || r.reverted !== want.length || r.failed !== 0) this.problems.push(`reconcile reported ${JSON.stringify(r)} for ${want.length} orphaned notes`);
+    if ([...applied].sort().join() !== want.map((d) => d.sourceId.slice(SOURCE.length + 1)).sort().join()) this.problems.push("reconcile reverted a different set of notes than the deleted groups own");
+    for (const d of want) {
+      d.visibility = "private";
+      delete d.groupKey;
     }
+    const left = await this.pool.query("SELECT count(*)::int AS n FROM documents WHERE tenant_id = $1 AND source = $2 AND visibility = 'group' AND group_id = $3", [this.tenant, SOURCE, this.gid[group]]);
+    if (left.rows[0].n !== 0) this.problems.push(`${left.rows[0].n} notes of deleted group ${group} are still group after reconcile`);
+    const widened = await this.pool.query("SELECT count(*)::int AS n FROM documents WHERE tenant_id = $1 AND source = $2 AND visibility = 'org' AND source_id = ANY($3)", [this.tenant, SOURCE, applied.map((i) => `${SOURCE}:${i}`)]);
+    if (widened.rows[0].n !== 0) this.problems.push("reconcile widened an orphaned note to org");
     const dead = this.beliefs.filter((d) => d.visibility === "group" && d.groupKey === group);
     for (const d of dead) await this.pool.query("DELETE FROM documents WHERE id = $1", [d.docId]);
     this.beliefs = this.beliefs.filter((d) => !dead.includes(d));
@@ -360,7 +385,7 @@ export class MemoryViewerWorld {
   }
 
   /** HL4: a note of a second tenant whose owner id COLLIDES with member A/B's; it must be invisible to everyone here. */
-  async ingestForeign(owner: "A" | "B", visibility: "private" | "org"): Promise<void> {
+  async ingestForeign(owner: "A" | "B", visibility: "private" | "org" | "group", group?: GroupKey): Promise<void> {
     const otherTenant = randomUUID();
     const chunkId = randomUUID();
     const fc = { scopes: ["global"], scopeSource: "inherited" as const, assertedAt: "2026-01-01T00:00:00Z", trustTier: 2 as const, sensitivity: "public" as const, epistemicStatus: "stated" as const, components: [] };
@@ -374,6 +399,8 @@ export class MemoryViewerWorld {
       metadata: { format: "markdown" },
       visibility,
       ownerSubject: `user:${this.member[owner]}`,
+      // Review finding (a): a group note of ANOTHER tenant carrying THIS tenant's group id (a colliding or guessed id); no viewer here may read it.
+      ...(visibility === "group" && { groupId: this.gid[group ?? "X"] }),
       expiresAt: "2099-01-01T00:00:00Z",
       chunks: [{ id: chunkId, content: `${WORD} foreign ${visibility}`, chunkIndex: 0, tokenCount: 3, metadata: {}, embedding: VECTOR, embeddingModel: "fake", factContext: fc, propositions: [] }],
     });

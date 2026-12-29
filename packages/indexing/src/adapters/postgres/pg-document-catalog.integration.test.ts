@@ -439,4 +439,47 @@ describe("indexing/adapters/postgres - PgDocumentCatalog and agent-notes seams a
       await expect(catalog.listExpired(t1, EXP, { now: "2025-01-01T00:00:00Z", limit: 10 })).resolves.toEqual({ items: [] });
     });
   });
+
+  describe("listGroupNotes (writer side, G3 hygiene job)", () => {
+    const GN = "group-notes-test";
+    const t1 = randomUUID();
+    const t2 = randomUUID();
+    const G1 = "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const G2 = "22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const w = (id: string, over: Partial<DocumentWrite>) => ({ ...doc(id, `body ${id}`, over), source: GN });
+
+    beforeAll(async () => {
+      await store.writeDocument(t1, w("g1a", { visibility: "group", groupId: G1, ownerSubject: "user:a" }));
+      await store.writeDocument(t1, w("g1b", { visibility: "group", groupId: G1, ownerSubject: "user:b" }));
+      await store.writeDocument(t1, w("g2a", { visibility: "group", groupId: G2, ownerSubject: "user:a" }));
+      await store.writeDocument(t1, w("org1", { visibility: "org" }));
+      await store.writeDocument(t1, w("priv1", { visibility: "private", ownerSubject: "user:a" }));
+      await store.writeDocument(t2, w("other", { visibility: "group", groupId: G1, ownerSubject: "user:z" }));
+    });
+
+    it("lists only this tenant's group rows with their group ids, never org or private rows, no body", async () => {
+      const { items, nextCursor } = await catalog.listGroupNotes(t1, GN, { limit: 10 });
+      expect(items.map((i) => `${i.groupId}/${i.sourceId}`).sort()).toEqual([`${G1}/g1a`, `${G1}/g1b`, `${G2}/g2a`]);
+      expect(Object.keys(items[0]!).sort()).toEqual(["groupId", "sourceId"]);
+      expect(nextCursor).toBeUndefined();
+      await expect(catalog.listGroupNotes(t2, GN, { limit: 10 })).resolves.toEqual({ items: [{ sourceId: "other", groupId: G1 }] });
+    });
+
+    it("pages stably with no row skipped or repeated", async () => {
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await catalog.listGroupNotes(t1, GN, { limit: 1, ...(cursor ? { cursor } : {}) });
+        seen.push(...page.items.map((i) => `${i.groupId}/${i.sourceId}`));
+        cursor = page.nextCursor;
+      } while (cursor);
+      expect([...seen].sort()).toEqual([`${G1}/g1a`, `${G1}/g1b`, `${G2}/g2a`]);
+    });
+
+    it("a row rewritten to private (the revert) leaves the listing", async () => {
+      await store.writeDocument(t1, w("g2a", { visibility: "private", ownerSubject: "user:a" }));
+      const { items } = await catalog.listGroupNotes(t1, GN, { limit: 10 });
+      expect(items.map((i) => i.sourceId).sort()).toEqual(["g1a", "g1b"]);
+    });
+  });
 });

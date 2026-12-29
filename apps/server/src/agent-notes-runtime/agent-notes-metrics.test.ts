@@ -15,7 +15,7 @@ import {
   createObservationInstruments,
   observationsSchedulerState,
   createMemoryToolInstruments,
-  createGroupLookupCounter, createMemoryVisibilityInstruments,
+  createGroupLookupCounter, createMemoryVisibilityInstruments, createGroupReconcileInstruments,
   MAX_SAMPLED_TENANTS,
   registerAgentNotesConfigInfo,
   registerAgentNotesGauges,
@@ -115,11 +115,12 @@ describe("agent-notes counters", () => {
     expect(r.created).not.toContain("agent_notes_share_transitions_total");
   });
 
-  it("memory_share_total is zero-initialised over direction x outcome (12 series)", () => {
+  it("memory_share_total is zero-initialised over direction x outcome (30 series, five directions)", () => {
     const r = recordingMeter();
     createAgentNotesTelemetry(r.meter);
     const zeros = r.adds.filter((a) => a.name === "memory_share_total" && a.value === 0).map((a) => `${(a.attrs as { direction: string }).direction}/${(a.attrs as { outcome: string }).outcome}`);
-    expect(zeros).toHaveLength(12);
+    expect(zeros).toHaveLength(30);
+    for (const d of ["share_group", "unshare_group", "retarget_group"]) expect(zeros).toContain(`${d}/applied`);
     expect(zeros).toContain("unshare/refused");
     expect(zeros).toContain("share/unavailable");
   });
@@ -552,7 +553,7 @@ describe("createObservationInstruments", () => {
     const labels = (n: string, k: string) => r.adds.filter((a) => a.name === n).map((a) => (a.attrs as Record<string, string>)[k]).sort();
     expect(labels("memory_observations_runs_total", "outcome")).toEqual(["error", "ok", "skipped_disabled", "skipped_interval", "stopped_budget"]);
     expect(labels("memory_observations_groups_total", "result")).toEqual(["deleted", "discarded", "refused_visibility", "rejected", "skipped_unchanged", "truncated", "written"]);
-    expect(labels("memory_observations_evidence_dropped_total", "reason")).toEqual(["disputed", "expired", "forgotten", "owner_gone", "visibility_changed"]);
+    expect(labels("memory_observations_evidence_dropped_total", "reason")).toEqual(["disputed", "expired", "forgotten", "group_gone", "owner_gone", "visibility_changed"]);
     expect(r.created).not.toContain("memory_observations_llm_errors_total");
     expect(r.created).not.toContain("memory_observations_notes_processed_total");
     expect(r.adds.filter((a) => a.name === "memory_observations_llm_calls_total")).toHaveLength(4 * MODEL_TIERS.length);
@@ -616,5 +617,32 @@ describe("createObservationInstruments", () => {
   it("scheduler state is running only with the listener flag on", () => {
     expect(observationsSchedulerState({ enabled: true })).toBe("running");
     expect(observationsSchedulerState({ enabled: false })).toBe("idle_listener_off");
+  });
+});
+
+describe("createGroupReconcileInstruments", () => {
+  it("seeds every closed-enum series at 0 and counts runs, ticks and reverted notes with no tenant, group, author or note label", () => {
+    const r = recordingMeter();
+    const m = createGroupReconcileInstruments(r.meter);
+    const seeded = r.adds.filter((a) => a.value === 0).map((a) => `${a.name}${a.attrs ? JSON.stringify(a.attrs) : ""}`).sort();
+    expect(seeded).toEqual([
+      'agent_notes_group_reconcile_ticks_total{"outcome":"list_failed"}',
+      'agent_notes_group_reconcile_ticks_total{"outcome":"ok"}',
+      'agent_notes_group_reconcile_ticks_total{"outcome":"skipped_overlap"}',
+      'agent_notes_group_reconcile_total{"outcome":"error"}',
+      'agent_notes_group_reconcile_total{"outcome":"ok"}',
+      'agent_notes_group_reconcile_total{"outcome":"partial"}',
+      "memory_group_notes_reverted_total",
+    ]);
+    m.run("partial");
+    m.reverted(3);
+    m.tick("ok");
+    const live = r.adds.filter((a) => a.value > 0);
+    expect(live).toEqual([
+      { name: "agent_notes_group_reconcile_total", value: 1, attrs: { outcome: "partial" } },
+      { name: "memory_group_notes_reverted_total", value: 3 },
+      { name: "agent_notes_group_reconcile_ticks_total", value: 1, attrs: { outcome: "ok" } },
+    ]);
+    for (const a of r.adds) for (const k of Object.keys(a.attrs ?? {})) expect(["outcome"]).toContain(k);
   });
 });

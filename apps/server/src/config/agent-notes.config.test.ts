@@ -9,6 +9,8 @@ describe("loadAgentNotesConfig", () => {
       mcpWriteEnabled: false,
       groupsEnabled: false,
       maxGroupsPerMember: 50,
+      groupReconcileIntervalMs: 300_000,
+      groupReconcileBatch: 200,
       observationsJobIntervalMs: 3_600_000,
       port: 3680,
       trustedProxyCount: 0,
@@ -121,5 +123,10 @@ describe("loadAgentNotesConfig", () => {
     expect(loadAgentNotesConfig({ MEMORY_MAX_GROUPS_PER_MEMBER: "200" }).maxGroupsPerMember).toBe(200);
     expect(() => loadAgentNotesConfig({ MEMORY_MAX_GROUPS_PER_MEMBER: "201" })).toThrow(/at most 200/);
     expect(() => loadAgentNotesConfig({ MEMORY_MAX_GROUPS_PER_MEMBER: "0" })).toThrow();
+  });
+
+  it("group reconcile knobs read their own variables, positive integers only", () => {
+    expect(loadAgentNotesConfig({ AGENT_NOTES_GROUP_RECONCILE_INTERVAL_MS: "60000", AGENT_NOTES_GROUP_RECONCILE_BATCH: "10" })).toMatchObject({ groupReconcileIntervalMs: 60_000, groupReconcileBatch: 10 });
+    expect(() => loadAgentNotesConfig({ AGENT_NOTES_GROUP_RECONCILE_BATCH: "0" })).toThrow();
   });
 });

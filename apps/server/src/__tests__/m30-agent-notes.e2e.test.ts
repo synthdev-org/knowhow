@@ -182,7 +182,7 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
         ingest: new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] }),
         inboxStatus: new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock }),
         documentCatalog,
-        groupMembership: { groupIdsFor: async () => [], isMember: async () => false },
+        groupMembership: { groupIdsFor: async () => [], isMember: async () => false, groupsOf: async () => [] },
         agentKeyResolver: new AgentKeyResolver(new PgAgentKeyStore(pool as never), tenantResolver, { add: () => undefined }),
         metrics: new Proxy({}, { get: () => () => undefined }) as never,
         ...(tenantSettings && { tenantSettings }),
@@ -207,7 +207,7 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
       ingest: new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] }),
       inboxStatus: new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock }),
       documentCatalog,
-      groupMembership: { groupIdsFor: async () => [], isMember: async () => false },
+      groupMembership: { groupIdsFor: async () => [], isMember: async () => false, groupsOf: async () => [] },
       metrics: noop,
       now: () => sweepNow,
       listActiveTenantIds: async () => [tenant],
@@ -221,7 +221,7 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
       ingest: new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] }),
       inboxStatus: new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock }),
       documentCatalog,
-      groupMembership: { groupIdsFor: async () => [], isMember: async () => false },
+      groupMembership: { groupIdsFor: async () => [], isMember: async () => false, groupsOf: async () => [] },
       metrics: noop,
     });
     const indexQuery = new PgIndexQuery(pools, tenantResolver, graphStore);

@@ -102,7 +102,7 @@ class _Base:
     def _f_note(self, key: str) -> Flow:
         d = yield from self._notes().call("GET", key)
         return NoteState(str(d.get("key", key)), _flow.req_str(d, "state", "note"), d.get("title"), d.get("updated_at"),
-                         d.get("reason"), d.get("visibility"))
+                         d.get("reason"), d.get("visibility"), d.get("group_id"))
 
     def _f_list(self, scope: str, limit: int | None, cursor: str | None) -> Flow:
         q = {k: str(v) for k, v in (("scope", scope), ("limit", limit), ("cursor", cursor)) if v is not None}

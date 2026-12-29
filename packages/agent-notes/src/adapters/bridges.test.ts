@@ -79,7 +79,7 @@ describe("RuntimeNoteInboxStatus", () => {
   });
 });
 
-const NO_GROUPS = { groupIdsFor: vi.fn(async () => [] as string[]), isMember: vi.fn(async () => false) };
+const NO_GROUPS = { groupIdsFor: vi.fn(async () => [] as string[]), isMember: vi.fn(async () => false), groupsOf: vi.fn(async () => [] as { id: string; name: string }[]) };
 
 describe("IndexingNoteCatalog", () => {
   const entry = (visibility: "org" | "private" = "org") => ({ sourceId: "agent-notes:a/k", title: "T", visibility, updatedAt: "u" });
@@ -88,6 +88,7 @@ describe("IndexingNoteCatalog", () => {
     countAll: vi.fn(async () => 3),
     countByVisibility: vi.fn(async () => ({ org: 0, private: 0, group: 0 })),
     listExpired: vi.fn(async () => ({ items: [] })),
+    listGroupNotes: vi.fn(async () => ({ items: [] })),
     exists: vi.fn(async () => true),
     find: vi.fn(async () => ({ sourceId: "a/k", title: null, visibility: "private" as const, updatedAt: "2026-01-01T00:00:00.000Z" })),
     findContent: vi.fn(async () => null),
@@ -219,7 +220,7 @@ describe("IndexingNoteCatalog", () => {
         if (ids instanceof Error) throw ids;
         return ids as string[];
       }),
-      isMember: vi.fn(async () => false),
+      isMember: vi.fn(async () => false), groupsOf: vi.fn(async () => [] as { id: string; name: string }[]),
     });
 
     it("resolves the caller's live groups on EVERY call (never cached) and hands them to each member-facing read", async () => {

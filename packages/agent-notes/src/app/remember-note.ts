@@ -2,13 +2,14 @@
 // one runtime call. Same author + same key replaces the note; there is no per-key rewrite limit.
 import { parseNoteFields, validateKey, validateTitle } from "../domain/grammar.js";
 import { estimateTokens } from "../domain/estimate-tokens.js";
-import type { NoteCatalog, NoteInboxStatus, NotePusher, TenantNoteSettings } from "../domain/ports.js";
+import type { GroupMembership, NoteCatalog, NoteInboxStatus, NotePusher, TenantNoteSettings } from "../domain/ports.js";
 import { renderNote } from "../domain/render-note.js";
 import { noteScopesFor } from "../domain/scope.js";
 import { checkNoSecrets } from "../domain/secret-tripwire.js";
 import { fail, ok, type NoteVisibility, type Result } from "../domain/types.js";
 import { noopNotesMetrics, type NotesMetrics } from "../domain/notes-metrics.js";
-import { ShareNote } from "./share-note.js";
+import { resolveGroupRef } from "../domain/group-ref.js";
+import { ShareNote, shareDirection, type Audience } from "./share-note.js";
 import { DAY_MS, DEFAULT_NOTES_LIMITS, MAX_TTL_DAYS, noopLogger, noteSourceId, ownerSubjectOf, type NotesLimits, type NotesLogger } from "./config.js";
 
 export interface RememberInput {
@@ -21,6 +22,8 @@ export interface RememberInput {
   payload: unknown;
   /** Optional (P2-01 rule 9): honoured only when the private flag is on; an explicit `org` on an existing private note shares it. */
   visibility?: NoteVisibility;
+  /** The target group (an id, or the name of one of the caller's own groups) when `visibility` is `group`. Resolved against the caller's own groups only. */
+  group?: string;
   /** Optional lifetime in days (positive integer, at most MAX_TTL_DAYS); overrides `limits.defaultTtlDays`. Metadata only, never in the note body. */
   ttlDays?: number;
 }
@@ -28,6 +31,8 @@ export interface RememberResult {
   status: "accepted";
   key: string;
   visibility: NoteVisibility;
+  /** Set iff `visibility` is `group`. */
+  groupId?: string;
   /** True when the key already had a note (indexed or still pending) and this write replaced it: remember is idempotent by key. */
   replaced: boolean;
   /** ISO 8601 expiry this write set (explicit or default ttl); absent when the note does not expire. For logs. */
@@ -42,6 +47,8 @@ export interface RememberNoteDeps {
   metrics?: NotesMetrics;
   /** Per-tenant default ttl; beats `limits.defaultTtlDays`, loses to an explicit ttlDays. A failing resolver falls back to the env default. */
   tenantSettings?: TenantNoteSettings;
+  /** Resolves a `group` target and re-checks an omitted-visibility rewrite of a group note. Absent: no group can be targeted (flag off). */
+  groups?: Pick<GroupMembership, "groupsOf">;
   now?: () => number;
   logger?: NotesLogger;
 }
@@ -59,6 +66,8 @@ interface Prepared {
   tenantTtl: number | undefined;
 }
 
+const VISIBILITIES: ReadonlySet<string> = new Set(['private', 'org', 'group']);
+
 function validTtl(n: number): boolean {
   return Number.isInteger(n) && n >= 1 && n <= MAX_TTL_DAYS;
 }
@@ -68,15 +77,13 @@ function validateHead(input: RememberInput): Result<{ key: string; display: stri
   if (!key.ok) return key;
   const display = validateTitle(input.authorDisplayName, "author_display_name");
   if (!display.ok) return display;
+  // Untrusted from the REST body (the MCP schema already pins these): anything but the three visibilities, or a non-string group, never reaches the audience logic.
+  if (input.visibility !== undefined && !VISIBILITIES.has(input.visibility)) return fail({ kind: "validation", field: "visibility", message: "visibility must be private, org or group" });
+  if (input.group !== undefined && (typeof input.group !== "string" || input.group.trim() === "" || input.group.length > 200)) return fail({ kind: "validation", field: "group", message: "group must be a non-empty string of at most 200 characters" });
   if (input.ttlDays !== undefined && !validTtl(input.ttlDays)) {
     return fail({ kind: "validation", field: "ttlDays", message: `ttlDays must be an integer from 1 to ${MAX_TTL_DAYS}` });
   }
   return ok({ key: key.value, display: display.value });
-}
-
-/** Omitted keeps the stored value (new notes private); an explicit value is honoured, and org on a stored private note goes through share. */
-function resolveVisibility(requested: NoteVisibility | undefined, stored: NoteVisibility | undefined): NoteVisibility {
-  return requested ?? stored ?? "private";
 }
 
 function ttlSource(explicit: number | undefined, tenant: number | undefined, effective: number | undefined): "explicit" | "tenant" | "default" | "none" {
@@ -151,27 +158,52 @@ export class RememberNote {
     const guarded = await this.checkWrite(tenantId, authorUuid, sourceId, fields.disputes);
     if (!guarded.ok) return guarded;
 
-    // The flag only decides NEW notes. A rewrite keeps the stored visibility, so rolling the flag back can
-    // never publish an existing private note (the upsert overwrites the column).
+    // A rewrite keeps the stored visibility (and group) when none is asked for, so nothing already stored widens by accident.
     const existing = await this.lookupExisting(tenantId, authorUuid, sourceId);
     if (!existing.ok) return existing;
     const { stored, pending } = existing.value;
-    const visibility = resolveVisibility(input.visibility, stored?.visibility);
-    const sharing = stored?.visibility === "private" && visibility === "org";
+    const target = await this.resolveTarget(input, stored);
+    if (!target.ok) return target;
+    const audience = target.value;
+    const from: Audience | null = stored ? { visibility: stored.visibility, ...(stored.groupId !== undefined && { groupId: stored.groupId }) } : null;
+    // Only a real audience change is a share event; a private-to-org one stamps the sharer (ShareNote.publish).
+    const moving = from !== null && (from.visibility !== audience.visibility || (from.groupId ?? null) !== (audience.groupId ?? null));
     // Computed on every write, so a rewrite restarts the clock; with no ttl and no default the field is absent (the store keeps any stored expiry).
     const expiresAt = this.expiryOf(ttl);
-    const pushed = await this.guarded(() => this.pushNote({ tenantId, authorUuid, key, sourceId, rendered, repo: fields.repo, visibility, sharing, expiresAt }));
+    const pushed = await this.guarded(() => this.pushNote({ tenantId, authorUuid, key, sourceId, rendered, repo: fields.repo, audience, from, moving, expiresAt }));
     if (!pushed.ok) {
-      this.logger.warn("agent_notes.push_failed", { tenantId, author: authorUuid, key, visibility, errorClass: "push_failed" });
+      this.logger.warn("agent_notes.push_failed", { tenantId, author: authorUuid, key, visibility: audience.visibility, errorClass: "push_failed" });
       return pushed;
     }
-    this.recordWrite({ tenantId, authorUuid, key, visibility, sharing, expiresAt, ttlSrc: ttlSource(input.ttlDays, tenantTtl, ttl) });
-    return ok({ status: "accepted", key, visibility, replaced: stored !== null || pending, ...(expiresAt !== undefined && { expiresAt }) });
+    this.recordWrite({ tenantId, authorUuid, key, visibility: audience.visibility, direction: moving && from !== null ? shareDirection(from, audience) : null, expiresAt, ttlSrc: ttlSource(input.ttlDays, tenantTtl, ttl) });
+    return ok({ status: "accepted", key, visibility: audience.visibility, ...(audience.groupId !== undefined && { groupId: audience.groupId }), replaced: stored !== null || pending, ...(expiresAt !== undefined && { expiresAt }) });
   }
 
-  private recordWrite(w: { tenantId: string; authorUuid: string; key: string; visibility: NoteVisibility; sharing: boolean; expiresAt: string | undefined; ttlSrc: ReturnType<typeof ttlSource> }): void {
+  /**
+   * The audience this write lands in. Omitted keeps the stored one (new notes: private). `group` resolves against the caller's OWN groups
+   * (not found and not-a-member answer the same, D5). An omitted-visibility rewrite of a group note whose author has since left the group is
+   * refused with a clear message instead of being silently parked at delivery; the author can still unshare or forget it.
+   */
+  private async resolveTarget(input: RememberInput, stored: { visibility: NoteVisibility; groupId?: string } | null): Promise<Result<Audience>> {
+    const visibility = input.visibility ?? stored?.visibility ?? "private";
+    if (visibility !== "group") {
+      if (input.group !== undefined) return fail({ kind: "validation", field: "group", message: "group is only valid with visibility: group" });
+      return ok({ visibility });
+    }
+    const ref = input.group ?? (input.visibility === undefined ? stored?.groupId : undefined);
+    if (ref === undefined) return fail({ kind: "validation", field: "group", message: "visibility group needs a group (an id or the name of one of your groups)" });
+    const own = await this.guarded(async () => ok(this.deps.groups ? await this.deps.groups.groupsOf(input.tenantId, input.authorUuid) : []));
+    if (!own.ok) return own;
+    const id = resolveGroupRef(own.value, ref);
+    if (id !== null) return ok({ visibility: "group", groupId: id });
+    if (input.group === undefined) return fail({ kind: "validation", field: "group", message: "you are no longer in this note's group; pass visibility private or org to move it, or forget it" });
+    return fail({ kind: "not_found" });
+  }
+
+  private recordWrite(w: { tenantId: string; authorUuid: string; key: string; visibility: NoteVisibility; direction: ReturnType<typeof shareDirection> | null; expiresAt: string | undefined; ttlSrc: ReturnType<typeof ttlSource> }): void {
     const metrics = this.deps.metrics ?? noopNotesMetrics;
-    if (w.sharing) metrics.shared("share", "applied");
+    // Counted as before for private to org; unshare through remember stays uncounted (as it was); every group transition is counted.
+    if (w.direction !== null && w.direction !== "unshare") metrics.shared(w.direction, "applied");
     metrics.ttlApplied(w.ttlSrc);
     if (w.key.startsWith(CAPTURE_KEY_PREFIX)) metrics.captureAccepted();
     this.logger.info("agent_notes.write", { tenantId: w.tenantId, author: w.authorUuid, key: w.key, operation: "remember", visibility: w.visibility, ...(w.expiresAt !== undefined && { expires_at: w.expiresAt }) });
@@ -194,14 +226,17 @@ export class RememberNote {
     sourceId: string;
     rendered: Prepared["rendered"];
     repo: Prepared["fields"]["repo"];
-    visibility: NoteVisibility;
-    sharing: boolean;
+    audience: Audience;
+    from: Audience | null;
+    moving: boolean;
     expiresAt: string | undefined;
   }): Promise<Result<null>> {
     const doc = { title: p.rendered.title, content: p.rendered.content, scopes: noteScopesFor(p.repo) };
-    if (p.sharing) await this.share.publish(p.tenantId, p.authorUuid, p.key, doc, "org", p.expiresAt);
+    // The tripwire already ran on the new text (prepare). An audience change goes through ShareNote.publish for the stamp and the audit line.
+    if (p.moving) await this.share.publish(p.tenantId, p.authorUuid, p.key, doc, p.audience, p.expiresAt, p.from ?? undefined);
     else {
-      await this.deps.pusher.push(p.tenantId, { type: "upsert", sourceId: p.sourceId, ...doc, format: "markdown", visibility: p.visibility, ownerSubject: ownerSubjectOf(p.authorUuid), ...(p.expiresAt !== undefined && { expiresAt: p.expiresAt }) });
+      const { visibility, groupId } = p.audience;
+      await this.deps.pusher.push(p.tenantId, { type: "upsert", sourceId: p.sourceId, ...doc, format: "markdown", visibility, ownerSubject: ownerSubjectOf(p.authorUuid), ...(groupId !== undefined && { groupId }), ...(p.expiresAt !== undefined && { expiresAt: p.expiresAt }) });
     }
     return ok(null);
   }
