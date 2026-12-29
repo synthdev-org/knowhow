@@ -300,39 +300,33 @@ function reportCliError(err: unknown): number {
  * validation/output logic lives in the handle* helpers above so this
  * function is a thin dispatcher (SonarQube S3776).
  */
+type CommandHandler = (rest: string[], deps: WikiAdminCliDeps) => Promise<number>;
+
+const COMMAND_HANDLERS = new Map<string, CommandHandler>([
+  ["list-proposals", handleListProposals],
+  ["inspect-proposal", handleInspectProposal],
+  ["approve-proposal", handleApproveProposal],
+  ["reject-proposal", handleRejectProposal],
+  ["observe", handleObserve],
+  ["reconcile", handleReconcile],
+  ["go-live", handleGoLive],
+  ["export-confluence", handleExportConfluence],
+]);
+
+function dispatchNonHandler(command: string | undefined): number {
+  if (command === undefined || command === "help" || command === "--help" || command === "-h") {
+    console.log(USAGE);
+    return command === undefined ? 1 : 0;
+  }
+  console.error(`wiki-admin: unknown command "${command}"\n\n${USAGE}`);
+  return 1;
+}
+
 export async function runWikiAdminCli(argv: string[], deps: WikiAdminCliDeps): Promise<number> {
   const [command, ...rest] = argv;
-
+  const handler = command === undefined ? undefined : COMMAND_HANDLERS.get(command);
   try {
-    switch (command) {
-      case "list-proposals":
-        return await handleListProposals(rest, deps);
-      case "inspect-proposal":
-        return await handleInspectProposal(rest, deps);
-      case "approve-proposal":
-        return await handleApproveProposal(rest, deps);
-      case "reject-proposal":
-        return await handleRejectProposal(rest, deps);
-      case "observe":
-        return await handleObserve(rest, deps);
-      case "reconcile":
-        return await handleReconcile(rest, deps);
-      case "go-live":
-        return await handleGoLive(rest, deps);
-      case "export-confluence":
-        return await handleExportConfluence(rest, deps);
-
-      case undefined:
-      case "help":
-      case "--help":
-      case "-h":
-        console.log(USAGE);
-        return command === undefined ? 1 : 0;
-
-      default:
-        console.error(`wiki-admin: unknown command "${command}"\n\n${USAGE}`);
-        return 1;
-    }
+    return handler ? await handler(rest, deps) : dispatchNonHandler(command);
   } catch (err) {
     return reportCliError(err);
   }
