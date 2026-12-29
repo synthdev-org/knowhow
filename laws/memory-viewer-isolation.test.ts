@@ -21,10 +21,12 @@
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 import type { Tx } from "@quodlex/lexlegis/pg";
-import { it } from "vitest";
+import { afterAll, expect, it } from "vitest";
 
 import { openTx, testDatabaseGate } from "./db/db-support.ts";
 import { MemoryViewerWorld, PROBES, requiredProbes, WHOS, type Who } from "./support/memory-viewer-world.ts";
+
+const flips = { group: 0, runs: 0 };
 
 class MemoryViewerIsolationLaw extends Law {
   tx?: Tx;
@@ -81,6 +83,14 @@ class MemoryViewerIsolationLaw extends Law {
         if (!(await this.world.ingestGroup(owner, group, chunks, props))) return;
         await this.world.probeAll(who);
       }),
+      // plan-memory-groups.md D5 / the plan's laws agent-notes-share-forget-ordering: share to a group, unshare from it and retarget flip `documents` only;
+      // every viewer (a member of the old group, of the new one, of neither, no viewer) must obey the new audience on the very next read.
+      action("flipGroup", { at: Gen.int(0, 50), group: Gen.choice(["X", "Y"] as const), to: Gen.choice(["group", "private", "org"] as const), who: Gen.choice(WHOS) }, async ({ at, group, to, who }) => {
+        if (!(await this.world.flipGroup(at, group, to))) return;
+        await this.world.probeAll(who);
+        await this.world.probeAll("D"); // in both groups
+        await this.world.probeAll("E"); // in none
+      }),
       action("groupBelief", { group: Gen.choice(["X", "Y"] as const), who: Gen.choice(WHOS) }, async ({ group, who }) => {
         await this.world.ingestBelief("A", "group", 1, false, group);
         await this.world.probeAll(who);
@@ -113,6 +123,8 @@ class MemoryViewerIsolationLaw extends Law {
     for (const { registry, name } of required) c.verify((PROBES[registry] as readonly string[]).includes(name), `${registry}.${name} has no probe`);
     const problems = [...this.world.problems, ...this.world.liveness()];
     c.verify(problems.length === 0, problems.slice(0, 5).join(" | "));
+    flips.runs++;
+    flips.group += this.world.ran.get("flipGroup") ?? 0;
   }
 }
 
@@ -223,6 +235,10 @@ class MemoryViewerGroupTruthTableLaw extends Law {
 const gate = testDatabaseGate();
 if (gate.ok) {
   lawTest(() => new MemoryViewerIsolationLaw());
+  afterAll(() => {
+    // Liveness: a generator that never shares/unshares/retargets a note across groups would pass the flipGroup probes vacuously.
+    if (flips.runs > 0) expect(flips.group, "no group share/unshare flip ever ran").toBeGreaterThan(0);
+  });
   lawTest(() => new MemoryViewerNegativeControlLaw());
   lawTest(() => new MemoryViewerGroupTruthTableLaw());
 } else {
