@@ -53,7 +53,7 @@ function hasGitEntry(entries: readonly DirEntry[]): boolean {
   return entries.some((e) => e.name === ".git" && e.kind !== "other");
 }
 
-function enqueueChildren(queue: Array<{ dir: string; depth: number }>, dir: string, depth: number, entries: readonly DirEntry[]): void {
+function enqueueChildren(queue: { dir: string; depth: number }[], dir: string, depth: number, entries: readonly DirEntry[]): void {
   for (const e of [...entries].sort((a, b) => a.name.localeCompare(b.name))) {
     if (e.kind === "dir" && !e.name.startsWith(".") && !SKIPPED_DIRS.has(e.name)) queue.push({ dir: path.join(dir, e.name), depth: depth + 1 });
   }
@@ -98,8 +98,8 @@ export class CodeGitRepoDiscovery {
     return found;
   }
 
-  private async resolveRoots(roots: readonly string[]): Promise<Array<{ dir: string; depth: number }>> {
-    const queue: Array<{ dir: string; depth: number }> = [];
+  private async resolveRoots(roots: readonly string[]): Promise<{ dir: string; depth: number }[]> {
+    const queue: { dir: string; depth: number }[] = [];
     for (const root of roots) {
       try {
         queue.push({ dir: await this.fs.realpath(root), depth: 0 });

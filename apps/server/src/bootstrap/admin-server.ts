@@ -200,7 +200,9 @@ async function handleRequest(
   // listener the stream's 'error' event is an uncaught exception that kills
   // this shared process (mcp-server, wiki, and accounts
   // included). This handler must itself never throw.
-  stream.on("error", (error) => onStreamError(res, error));
+  stream.on("error", (error) => {
+    onStreamError(res, error);
+  });
   stream.pipe(res);
 }
 

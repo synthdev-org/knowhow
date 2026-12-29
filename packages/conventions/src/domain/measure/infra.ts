@@ -49,8 +49,8 @@ function instructions(lines: readonly string[]): { op: string; arg: string }[] {
     buf = "";
     const m = /^([A-Za-z]+)\s*(.*)$/.exec(full);
     if (!m) continue;
-    const op = (m[1] ?? "").toUpperCase();
-    const arg = m[2] ?? "";
+    const op = (m.at(1) ?? "").toUpperCase();
+    const arg = m.at(2) ?? "";
     out.push({ op, arg });
     const h = /<<-?\s*["']?(\w+)["']?/.exec(arg);
     if (h && (op === "RUN" || op === "COPY")) heredoc = h[1];
@@ -117,8 +117,8 @@ function commandsOf(path: string, lines: readonly string[]): string[] {
   for (let i = 0; i < lines.length; i++) {
     const m = key.exec(lines.at(i) ?? "");
     if (!m) continue;
-    const keyIndent = (m[1] ?? "").length + (m[2]?.length ?? 0);
-    const value = (m[3] ?? "").trim();
+    const keyIndent = (m.at(1) ?? "").length + (m[2]?.length ?? 0);
+    const value = (m.at(3) ?? "").trim();
     if (value !== "" && !/^[|>][+-]?\d*$/.test(value)) { out.push(value); continue; }
     for (let j = i + 1; j < lines.length; j++) {
       const l = lines.at(j) ?? "";

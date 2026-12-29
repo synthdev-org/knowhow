@@ -73,6 +73,13 @@ function isValidOpenThreads(value: unknown): value is readonly SlackOpenThread[]
   );
 }
 
+interface RawCursor {
+  sinceTs?: unknown;
+  historyCursor?: unknown;
+  openThreads?: unknown;
+  runMaxTs?: unknown;
+}
+
 function isStringOrNull(v: unknown): boolean {
   return typeof v === "string" || v === null;
 }
@@ -87,13 +94,13 @@ export function decodeCursor(cursor: string | null): SlackCursor {
     throw new Error(`slack connector: unparseable cursor ${JSON.stringify(cursor)}`);
   }
 
-  const o = parsed as Record<string, unknown> | null;
-  if (typeof o === "object" && o !== null && isStringOrNull(o["sinceTs"]) && isStringOrNull(o["historyCursor"])) {
+  const o = parsed as RawCursor | null;
+  if (typeof o === "object" && o !== null && isStringOrNull(o.sinceTs) && isStringOrNull(o.historyCursor)) {
     // `openThreads` didn't exist before this field was added — a
     // previously-persisted cursor (or one missing/malformed on this field
     // alone) decodes to an empty tracked set rather than throwing, so
     // deploying this change never breaks an in-flight sync.
-    const rawOpenThreads = o["openThreads"];
+    const rawOpenThreads = o.openThreads;
     const openThreads = isValidOpenThreads(rawOpenThreads) ? rawOpenThreads : [];
     // Same backward-compat treatment for `runMaxTs`: a pre-existing persisted
     // cursor from before this field existed decodes to `null` (meaning "no
@@ -101,11 +108,11 @@ export function decodeCursor(cursor: string | null): SlackCursor {
     // the worst case is a resumed multi-page run recomputing its max from
     // just its remaining pages, which self-corrects (or requires at most one
     // extra `fetchAll` reconciliation sweep), not a broken deploy.
-    const rawRunMaxTs = o["runMaxTs"];
+    const rawRunMaxTs = o.runMaxTs;
     const runMaxTs = typeof rawRunMaxTs === "string" ? rawRunMaxTs : null;
     return {
-      sinceTs: o["sinceTs"] as string | null,
-      historyCursor: o["historyCursor"] as string | null,
+      sinceTs: o.sinceTs as string | null,
+      historyCursor: o.historyCursor as string | null,
       openThreads,
       runMaxTs,
     };

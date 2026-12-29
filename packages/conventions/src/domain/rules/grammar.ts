@@ -81,7 +81,7 @@ export function parseProse(content: string): ProseDoc {
     const fenceOpen = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
     if (fenceOpen) {
       flush();
-      fence = (fenceOpen[1] ?? "").slice(0, 3);
+      fence = (fenceOpen.at(1) ?? "").slice(0, 3);
       continue;
     }
     if (line.trim() === "") {
@@ -92,8 +92,8 @@ export function parseProse(content: string): ProseDoc {
     const heading = ATX.exec(line);
     if (heading) {
       flush();
-      const level = (heading[1] ?? "").length;
-      const text = heading[2] ?? "";
+      const level = (heading.at(1) ?? "").length;
+      const text = heading.at(2) ?? "";
       while (headings.length > 0 && (headings.at(-1)?.level ?? 0) >= level) headings.pop();
       headings.push({ level, text });
       firstHeading ??= text;
@@ -216,7 +216,7 @@ function imperative(text: string): boolean {
   const t = text.replace(/^(?:\*\*|__|\*|_)+/, "").replace(/^please\s+/i, "");
   if (/^(?:make sure|be sure to)\b/i.test(t)) return true;
   const w = /^([A-Za-z]+)(?=[\s*_])/.exec(t);
-  return w !== null && VERBS.has((w[1] ?? "").toLowerCase());
+  return w !== null && VERBS.has((w.at(1) ?? "").toLowerCase());
 }
 
 /** Classifies one raw sentence (G-M/G-I, then X2/X4-X7, then the length rules). `text` in a rule verdict is the N1 text. */
@@ -229,7 +229,7 @@ export function classifySentence(raw: string): SentenceVerdict {
   const isImp = !m && imperative(probe);
   if (!m && !isImp) return { kind: "none" };
   if (words < 5) return { kind: "none" };
-  const modal: "must" | "should" = m ? (MODALS.find(([k]) => k === (m[1] ?? "").toLowerCase())?.[1] ?? "should") : "should";
+  const modal: "must" | "should" = m ? (MODALS.find(([k]) => k === (m.at(1) ?? "").toLowerCase())?.[1] ?? "should") : "should";
   const modalAt = m ? m.index : 0;
   // X4 first: a historical sentence is reported as such even when it is also a template.
   if (HISTORICAL.test(probe)) return { kind: "excluded", reason: "historical" };
@@ -284,7 +284,7 @@ export function isGateCommand(line: string): boolean {
   for (const seg of commandSegments(line)) {
     if (gateToolsOf(seg) !== null || scriptInvoked(seg) !== null) return true;
     const mj = /^(?:make|just)\s+([\w:.-]+)/.exec(seg);
-    if (mj && !NOT_GATE_TARGET.test(mj[1] ?? "")) return true;
+    if (mj && !NOT_GATE_TARGET.test(mj.at(1) ?? "")) return true;
   }
   return false;
 }

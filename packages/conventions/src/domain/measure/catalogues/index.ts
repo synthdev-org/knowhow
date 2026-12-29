@@ -13,7 +13,7 @@ import { TEST_FRAMEWORKS } from "./test-frameworks.js";
 
 /** `catalogue file name (without .ts)` -> its data, JSON-friendly (sets as sorted arrays, regexes as source strings). */
 export const CATALOGUE_VOCABULARIES: Readonly<Record<string, unknown>> = {
-  "api-style": { styles: API_STYLES, libraries: API_STYLE_LIBRARIES, definitionFiles: Object.fromEntries(Object.entries(API_DEFINITION_FILES).map(([k, v]) => [k, v ? String(v) : null])) },
+  "api-style": { styles: API_STYLES, libraries: API_STYLE_LIBRARIES, definitionFiles: Object.fromEntries(Array.from(API_DEFINITION_FILES, ([k, v]) => [k, v ? String(v) : null])) },
   "authn-authz": { label: AUTHN_AUTHZ_LABEL, libraries: AUTHN_AUTHZ, permissionCall: String(PERMISSION_CALL) },
   "di-container": { label: DI_CONTAINER_LABEL, libraries: DI_CONTAINER },
   "error-types": { databaseLibraries: DATABASE_LIBRARIES, builtinErrors: [...BUILTIN_ERRORS].sort() },

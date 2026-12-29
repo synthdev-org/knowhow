@@ -47,7 +47,32 @@ function region(lines: readonly string[], from: number, col = 0): [number, numbe
 /** The plain one-line string literal value of `key` on this line (no escapes, no templates), or null. */
 function quotedValue(line: string, key: string): string | null {
   const m = new RegExp(`(?:^|[\\s{,])["']?${key}["']?\\s*:\\s*(["'])((?:(?!\\1)[^\\\\])+)\\1`).exec(line);
-  return m ? (m[2] ?? "") : null;
+  return m ? (m.at(2) ?? "") : null;
+}
+
+/** A line that is only one plain quoted string (no escapes), optionally followed by `,` and a `//` comment: its inner text, or null. */
+function plainQuoted(line: string): string | null {
+  let t = line.trim();
+  const comment = t.indexOf("//");
+  if (comment > 0) {
+    const head = t.slice(0, comment).trimEnd().replace(/,$/, "").trimEnd();
+    if (head.length > 1 && head.endsWith(t.charAt(0))) t = head;
+  }
+  if (t.endsWith(",")) t = t.slice(0, -1).trimEnd();
+  const q = t.charAt(0);
+  if ((q !== '"' && q !== "'") || t.length < 3 || !t.endsWith(q)) return null;
+  const inner = t.slice(1, -1);
+  return inner.includes(q) || inner.includes("\\") ? null : inner;
+}
+
+/** A `run:` line of a workflow: the column of `run` and the inline value, or null. */
+function runLine(line: string): { keyCol: number; value: string } | null {
+  const idx = line.indexOf("run");
+  if (idx < 0) return null;
+  const lead = line.slice(0, idx).trimStart();
+  if (lead !== "" && !(lead.length > 1 && lead.startsWith("-") && lead.slice(1).trim() === "")) return null;
+  const rest = line.slice(idx + 3).trimStart();
+  return rest.startsWith(":") ? { keyCol: idx, value: rest.slice(1).trim() } : null;
 }
 
 const finish = (units: RawUnit[], extra: Partial<ExtractResult> = {}): ExtractResult => ({ units, tooBroad: false, tooLong: 0, ...extra });
@@ -64,8 +89,8 @@ function sentenceUnits(lines: readonly string[], from: number, to: number, key: 
     if (v === null && keyOnly.test(clean2(ln(lines, i)))) {
       let k = i + 1;
       while (k <= to && k < i + 4 && (ln(lines, k).trim() === "" || /^\s*\/\//.test(ln(lines, k)))) k++;
-      const m = k <= to ? /^\s*(["'])((?:(?!\1)[^\\])+)\1\s*,?\s*(?:\/\/.*)?$/.exec(ln(lines, k)) : null;
-      if (m) { v = (m[2] ?? ""); at = k; }
+      const next = k <= to ? plainQuoted(ln(lines, k)) : null;
+      if (next !== null) { v = next; at = k; }
     }
     if (v === null || (skip && skip(i))) continue;
     const text = normaliseRuleSpan(v);
@@ -191,7 +216,11 @@ export function extractEslint(lines: readonly string[]): ExtractResult {
     i = r[1];
   }
   const seen = new Set<number>();
-  const units = out.filter((u) => !seen.has(u.startLine) && seen.add(u.startLine));
+  const units = out.filter((u) => {
+    if (seen.has(u.startLine)) return false;
+    seen.add(u.startLine);
+    return true;
+  });
   return finish(units, { tooLong, scoped });
 }
 
@@ -228,10 +257,15 @@ const TSC_KEYS = new Set(
 export function extractTsconfig(lines: readonly string[]): ExtractResult {
   const units: RawUnit[] = [];
   lines.forEach((l, i) => {
-    const m = /^\s*"([A-Za-z]{1,60})"\s*:\s*true\s*,?\s*(?:\/\/.*)?$/.exec(l);
+    const m = /^\s*"([A-Za-z]+)"\s*:\s*true\s*,?\s*(?:\/\/.*)?$/.exec(l);
     if (m && TSC_KEYS.has(m[1])) units.push({ text: `"${m[1]}": true`, startLine: i + 1, endLine: i + 1, unitKind: "setting", modal: null, headingPath: "" });
   });
   return finish(units);
+}
+
+/** True when the line is whitespace for `col` columns, then `-` and a whitespace character (a YAML list-item dash). */
+function isDashAt(line: string, col: number): boolean {
+  return line.slice(0, col).trim() === "" && line.charAt(col) === "-" && /\s/.test(line.charAt(col + 1));
 }
 
 const commandUnit = (text: string, line: number): RawUnit => ({ text: normaliseRuleSpan(text), startLine: line, endLine: line, unitKind: "command", modal: null, headingPath: "" });
@@ -262,7 +296,7 @@ export function extractCi(lines: readonly string[], gitlab: boolean): ExtractRes
   const onAt = lines.findIndex((l) => /^["']?on["']?\s*:/.test(l));
   if (onAt < 0) return finish([]);
   let onText = ln(lines, onAt);
-  for (let k = onAt + 1; k < lines.length && (ln(lines, k).trim() === "" || /^\s/.test(ln(lines, k))); k++) onText += `\n${lines[k]}`;
+  for (let k = onAt + 1; k < lines.length && (ln(lines, k).trim() === "" || /^\s/.test(ln(lines, k))); k++) onText += `\n${ln(lines, k)}`;
   if (!/\b(?:pull_request|push|merge_group)\b/.test(onText)) return finish([]);
   const jobsAt = lines.findIndex((l) => /^jobs\s*:/.test(l));
   if (jobsAt < 0) return finish([]);
@@ -272,19 +306,19 @@ export function extractCi(lines: readonly string[], gitlab: boolean): ExtractRes
   let jobDisabled = false;
   let examined = 0;
   for (let i = jobsAt + 1; i < lines.length; i++) {
-    const m = /^(\s*)(?:-\s+)?run\s*:\s*(.*)$/.exec(ln(lines, i));
-    if (!m) continue;
+    const m = runLine(ln(lines, i));
+    if (m === null) continue;
     // Work bound (review 2026-12-20): at most MAX_RUN_LINES `run:` lines per file and MAX_STEP_LINES lines scanned around each, so no file is quadratic.
     if (++examined > MAX_RUN_LINES || units.length >= 200) break;
-    const keyCol = m[0].indexOf("run");
+    const keyCol = m.keyCol;
     // step bounds: from the dash line (column keyCol-2) to the next line at or left of it
     let s = i;
-    if (!/^\s*-\s/.test(ln(lines, i))) { const dash = new RegExp(`^\\s{${Math.max(0, keyCol - 2)}}-\\s`); while (s > jobsAt && i - s < MAX_STEP_LINES && !dash.test(ln(lines, s))) s--; }
+    if (!/^\s*-\s/.test(ln(lines, i))) { const col = Math.max(0, keyCol - 2); while (s > jobsAt && i - s < MAX_STEP_LINES && !isDashAt(ln(lines, s), col)) s--; }
     let e = i;
     for (let k = i + 1; k < lines.length && k - i <= MAX_STEP_LINES; k++) { if (ln(lines, k).trim() !== "" && indentOf(ln(lines, k)) <= keyCol - 2) break; e = k; }
     if (lines.slice(s, e + 1).some((l) => /continue-on-error\s*:\s*true/.test(l))) continue;
     // The enclosing job is found once per job (review 2026-12-20: a per-step scan of the whole job was quadratic), reused while `i` stays inside it.
-    if (true) {
+    {
       let j = i;
       while (j > jobsAt && !(ln(lines, j).trim() !== "" && indentOf(ln(lines, j)) === jobIndent)) j--;
       jobEnd = i;
@@ -292,7 +326,7 @@ export function extractCi(lines: readonly string[], gitlab: boolean): ExtractRes
       jobDisabled = lines.slice(j, jobEnd + 1).some((l) => indentOf(l) === jobIndent + 2 && /^\s*if\s*:\s*false\s*$/.test(l));
     }
     if (jobDisabled) continue;
-    const val = (m[2] ?? "").trim();
+    const val = m.value;
     if (/^[|>][+-]?\s*$/.test(val)) {
       let n = 0;
       for (let k = i + 1; k < lines.length && n < 5; k++) {
@@ -317,8 +351,9 @@ export function extractHooks(lines: readonly string[], husky: boolean): ExtractR
       const t = l.trim();
       if (t !== "" && !t.startsWith("#") && !/^(?:\.|source)\s/.test(t) && !/^exit\b/.test(t)) cmd = t;
     } else {
-      const m = /^\s*(?:-\s+)?(?:run|entry)\s*:\s*(.+?)\s*$/.exec(l);
-      if (m && !/^[|>][+-]?$/.test(m[1])) cmd = unquote(m[1].replace(/\s+#.*$/, ""));
+      const m = /^\s*(?:-\s+)?(?:run|entry)\s*:(.*)$/.exec(l);
+      const v = m?.[1]?.trim() ?? "";
+      if (v !== "" && !/^[|>][+-]?$/.test(v)) cmd = unquote(v.replace(/\s+#.*$/, ""));
     }
     if (cmd !== null && isGateCommand(cmd)) units.push(commandUnit(cmd, i + 1));
   });

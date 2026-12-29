@@ -94,11 +94,14 @@ function forbidImport(env: Env, m: Extract<ShapeMatch, { shape: "forbid-import" 
 function scanShape(env: Env, m: Extract<ShapeMatch, { shape: "forbid-token" | "prefer-over" }>): Outcome {
   if (env.sources.length < MIN_RULE_POPULATION) return { abstain: "vacuous" };
   const wanted = m.shape === "forbid-token" ? [m.t] : [m.y, m.x];
-  const sets = wanted.map((t) => filesWith(env, t));
-  if (sets.some((s) => s === null)) return null; // token budget spent: documented-only, never a silent partial count
   const measuredBy = m.shape === "forbid-token" ? "S2:forbid-token" : "S3:prefer-over";
-  const items = wanted.map((tok, i) => ev("token-occurrence", `source files containing ${tok}`, sets[i]!.size, env.sources.length, sets[i]!, measuredBy));
-  if (m.shape === "prefer-over" && items[0].numerator === 0 && items[1].numerator === 0) return { abstain: "referent_missing" };
+  const items = [];
+  for (const tok of wanted) {
+    const set = filesWith(env, tok);
+    if (set === null) return null; // token budget spent: documented-only, never a silent partial count
+    items.push(ev("token-occurrence", `source files containing ${tok}`, set.size, env.sources.length, set, measuredBy));
+  }
+  if (m.shape === "prefer-over" && items.every((it) => it.numerator === 0)) return { abstain: "referent_missing" };
   return { evidence: items };
 }
 

@@ -1287,7 +1287,19 @@ async function routeEnrichmentConfigRoutes(
 }
 
 /** docs/plans/plan-project-onboarding.md Phase 5's project routes (unmatched method/path falls through to 404). */
-const PROJECT_PATH_RE = /^\/api\/accounts\/projects\/([^/]+)(?:\/(disable|purge|sources)(?:\/([^/]+)(\/policy)?)?)?$/;
+const PROJECT_PATH_PREFIX = "/api/accounts/projects/";
+const PROJECT_TAILS: ReadonlySet<string> = new Set(["disable", "purge", "sources"]);
+
+/** Splits `<id>[/<tail>[/<sid>[/policy]]]` after the prefix; undefined when the path is not a project-item path. */
+function parseProjectPath(path: string): { rawId: string; tail?: string; rawSid?: string; policy?: string } | undefined {
+  if (!path.startsWith(PROJECT_PATH_PREFIX)) return undefined;
+  const parts = path.slice(PROJECT_PATH_PREFIX.length).split("/");
+  if (parts.length > 4 || parts.some((p) => p === "")) return undefined;
+  const [rawId, tail, rawSid, policy] = parts;
+  if (rawId === undefined || (tail !== undefined && !PROJECT_TAILS.has(tail))) return undefined;
+  if (policy !== undefined && policy !== "policy") return undefined;
+  return { rawId, tail, rawSid, policy: policy === undefined ? undefined : "/policy" };
+}
 
 async function routeProjectRoutes(
   req: IncomingMessage,
@@ -1300,10 +1312,10 @@ async function routeProjectRoutes(
   if (ctx.deps.github !== undefined && (await routeGithubRoutes(req, res, url, method, ctx))) return true;
   const collection = await routeProjectCollection(req, res, path, method, ctx);
   if (collection !== undefined) return collection;
-  const m = PROJECT_PATH_RE.exec(path);
-  if (!m) return false;
-  const [, rawId, tail, rawSid, policy] = m;
-  const id = decodeURIComponent(rawId!);
+  const m = parseProjectPath(path);
+  if (m === undefined) return false;
+  const { rawId, tail, rawSid, policy } = m;
+  const id = decodeURIComponent(rawId);
   if (tail === undefined) return routeProjectItem(req, res, url, method, ctx, id);
   const handler = PROJECT_SUB_ROUTES.get(projectSubRouteKey(method, tail, rawSid, policy));
   if (handler === undefined) return false;

@@ -305,7 +305,10 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
     sendFailure(res, f);
   };
 
-  type Scope = { tenantId: string; authorUuid: string };
+  interface Scope {
+    tenantId: string;
+    authorUuid: string;
+  }
 
   async function handleForgetAll(url: URL, res: ServerResponse, caller: Caller, scopeIds: Scope): Promise<void> {
     // Only the literal `confirm=true` confirms; anything else touches nothing (400 before the use case runs).

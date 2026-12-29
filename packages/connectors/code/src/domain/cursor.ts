@@ -39,6 +39,12 @@ export interface CodeCursor {
 
 const INITIAL_CURSOR: CodeCursor = { sinceSha: null, targetSha: null, offset: 0 };
 
+interface RawCursor {
+  sinceSha?: unknown;
+  targetSha?: unknown;
+  offset?: unknown;
+}
+
 function isStringOrNull(v: unknown): boolean {
   return typeof v === "string" || v === null;
 }
@@ -53,13 +59,13 @@ export function decodeCursor(cursor: string | null): CodeCursor {
     throw new Error(`code connector: unparseable cursor ${JSON.stringify(cursor)}`);
   }
 
-  const o = parsed as Record<string, unknown> | null;
+  const o = parsed as RawCursor | null;
   if (
     typeof o === "object" &&
     o !== null &&
-    isStringOrNull(o["sinceSha"]) &&
-    isStringOrNull(o["targetSha"]) &&
-    typeof o["offset"] === "number"
+    isStringOrNull(o.sinceSha) &&
+    isStringOrNull(o.targetSha) &&
+    typeof o.offset === "number"
   ) {
     return o as unknown as CodeCursor;
   }

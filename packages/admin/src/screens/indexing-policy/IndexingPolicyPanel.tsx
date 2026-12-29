@@ -274,7 +274,9 @@ function PolicyRow({ policy, tenantDefaultOn, showAdvanced, warnNoMatch, disable
       {showAdvanced ? <TableCell>
         <TriStateSelect id={`${id}-l4`} label={`Entity graph for ${name}`} value={policy.layer4Enabled} disabled={disabled || !llmOn} onChange={(v) => save({ layer4Enabled: v })} />
       </TableCell> : null}
-      <ResetCell name={name} disabled={disabled} onConfirm={() => onRemove(policy.source, policy.containerKey)} />
+      <ResetCell name={name} disabled={disabled} onConfirm={() => {
+          onRemove(policy.source, policy.containerKey);
+        }} />
     </TableRow>
   );
 }
@@ -293,7 +295,9 @@ function ResetCell({ name, disabled, onConfirm }: { name: string; disabled: bool
           </Button>
         </div>
       ) : (
-        <Button intent="secondary" disabled={disabled} aria-label={`Reset ${name} to default`} onClick={() => setConfirming(true)}>
+        <Button intent="secondary" disabled={disabled} aria-label={`Reset ${name} to default`} onClick={() => {
+            setConfirming(true);
+          }}>
           Reset to default
         </Button>
       )}

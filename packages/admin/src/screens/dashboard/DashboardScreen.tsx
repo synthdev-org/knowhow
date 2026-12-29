@@ -71,7 +71,9 @@ function useFamilyLoad<T>(fetcher: () => Promise<T>): FamilyState<T> {
     setLoading(true);
     setError(null);
     fetcher()
-      .then(setData, (cause: unknown) => setError(describeApiError(cause)))
+      .then(setData, (cause: unknown) => {
+        setError(describeApiError(cause));
+      })
       .finally(() => {
         setLoading(false);
         setSettled(true);

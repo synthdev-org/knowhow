@@ -12,7 +12,7 @@
 // `api:*`, `auth:*` (per item or per family).
 import { MAX_STRING_CHARS } from "../caps.js";
 import type { MeasuredItem, RepoFile } from "../dtos.js";
-import { API_DEFINITION_FILES, API_STYLE_LIBRARIES, API_STYLES } from "./catalogues/api-style.js";
+import { API_DEFINITION_FILES, API_STYLE_LIBRARIES } from "./catalogues/api-style.js";
 import { AUTHN_AUTHZ, AUTHN_AUTHZ_LABEL, PERMISSION_CALL } from "./catalogues/authn-authz.js";
 import { DI_CONTAINER, DI_CONTAINER_LABEL } from "./catalogues/di-container.js";
 import { matchesEntry, type LibraryEntry, type LibraryFamily } from "./catalogues/library-entry.js";
@@ -133,12 +133,12 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
 
   // ---- API style (entry 37): packages implementing a style by catalogue import or a definition file in the package.
   const api: MeasuredItem[] = [];
-  for (const style of API_STYLES) {
-    const by = new Set(pkgRows.filter((r) => importsAny(API_STYLE_LIBRARIES[style], r)).map((r) => r.pkg ?? ""));
-    const def = API_DEFINITION_FILES[style];
+  for (const [style, libraries] of Object.entries(API_STYLE_LIBRARIES)) {
+    const by = new Set(pkgRows.filter((r) => importsAny(libraries, r)).map((r) => r.pkg ?? ""));
+    const def = API_DEFINITION_FILES.get(style) ?? null;
     if (def !== null) for (const f of view.files) if (def.test(f.path) && !isTestSupportPath(f.path)) { const p = view.unitOf(f.path); if (p !== null) by.add(p); }
     const n = [...by].filter((p) => packages.has(p));
-    if (n.length > 0) api.push(predicted(item(`api:style:${style}`, `packages implementing a ${style} API`, n.length, packages.size, n), new Set(n), API_STYLE_LIBRARIES[style]));
+    if (n.length > 0) api.push(predicted(item(`api:style:${style}`, `packages implementing a ${style} API`, n.length, packages.size, n), new Set(n), libraries));
   }
 
   // ---- Observability (entry 35): console calls, metric names.
@@ -153,7 +153,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     if (r.pkg === null || !importsAny(METRICS, r)) continue;
     const text = stripComments(r.content);
     for (const re of [METRIC_CTOR, METRIC_CALL]) for (const m of text.matchAll(re)) {
-      const name = m[2] ?? "";
+      const name = m.at(2) ?? "";
       if (name.length <= MAX_METRIC_NAME_CHARS && METRIC_NAME.test(name)) getOrSet(names, name, () => new Set<string>()).add(r.pkg);
     }
   }

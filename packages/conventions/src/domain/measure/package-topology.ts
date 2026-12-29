@@ -84,7 +84,7 @@ const blockEnd = (text: string, from: number): number => {
 /** Index just past the closing quote (or past the text when unterminated). */
 const stringEnd = (text: string, from: number): number => {
   let j = from + 1;
-  while (j < text.length && text[j] !== text[from]) j += text[j] === "\\" ? 2 : 1;
+  while (j < text.length && text.charAt(j) !== text.charAt(from)) j += text.charAt(j) === "\\" ? 2 : 1;
   return j + 1;
 };
 

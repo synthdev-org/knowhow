@@ -538,11 +538,11 @@ export function writeAndAwaitDrain(res: ServerResponse, chunk: string): Promise<
   });
 }
 
-type CsvExportRequest = {
+interface CsvExportRequest {
   session: NonNullable<Awaited<ReturnType<typeof requireSession>>>;
   range: { from: string; to: string };
   filterParams: Exclude<UsageEntryFilterParamsResult, { failure: ErrorResponse }>;
-};
+}
 
 async function authorizeCsvExport(req: IncomingMessage, res: ServerResponse, ctx: LlmUsageRouteContext): Promise<CsvExportRequest | undefined> {
   const session = await requireSession(req, res, ctx);

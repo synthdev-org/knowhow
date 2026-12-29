@@ -10,7 +10,7 @@ import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
 import { byString, declarations, declaringPackage, getOrSet, isTestSupportPath, item, key, stripComments, type ClassDecl } from "./shared.js";
 
 const TS_FILE = /\.(tsx?|mts|cts)$/;
-const CONSTRUCTOR_OPEN = /(?:^|[\s;{}])(?:(?:public|protected|private)\s+)?constructor\s*\(/g;
+const CONSTRUCTOR_OPEN = /(?:^|[\s;{}])constructor\s*\(/g;
 const MAX_CONSTRUCTOR_CHARS = 2_000;
 const REPOSITORY_NAME = /(?:Repository|Repo|Store|Dao|Gateway)$/;
 const TEST_DOUBLE_NAME = /^(?:InMemory|Fake|Stub|Mock|Fixture)/;
@@ -47,7 +47,7 @@ export function constructorParams(classContent: string): string | null {
 function bracketDelta(s: string, i: number, arrowAware: boolean): number {
   const c = s.charAt(i);
   if ("([{<".includes(c)) return 1;
-  if (")]}".includes(c) || (c === ">" && !(arrowAware && s[i - 1] === "="))) return -1;
+  if (")]}".includes(c) || (c === ">" && !(arrowAware && s.charAt(i - 1) === "="))) return -1;
   return 0;
 }
 
@@ -59,7 +59,7 @@ function splitTopLevel(s: string): string[] {
   for (let i = 0; i < s.length; i++) {
     const delta = bracketDelta(s, i, true);
     if (delta !== 0) depth = Math.max(0, depth + delta);
-    else if (s[i] === "," && depth === 0) {
+    else if (s.charAt(i) === "," && depth === 0) {
       out.push(s.slice(start, i));
       start = i + 1;
     }
@@ -72,11 +72,11 @@ function splitTopLevel(s: string): string[] {
 function decoratorEnd(s: string): number {
   let i = 1;
   while (i < s.length && /[\w.$]/.test(s.charAt(i))) i++;
-  if (s[i] !== "(") return i;
+  if (s.charAt(i) !== "(") return i;
   let depth = 0;
   for (; i < s.length; i++) {
-    if (s[i] === "(") depth++;
-    else if (s[i] === ")" && --depth === 0) return i + 1;
+    if (s.charAt(i) === "(") depth++;
+    else if (s.charAt(i) === ")" && --depth === 0) return i + 1;
   }
   return i;
 }
@@ -93,7 +93,7 @@ function typeColon(s: string): number {
   for (let i = 0; i < s.length; i++) {
     const delta = bracketDelta(s, i, false);
     if (delta !== 0) depth = Math.max(0, depth + delta);
-    else if (s[i] === ":" && depth === 0) return i;
+    else if (s.charAt(i) === ":" && depth === 0) return i;
   }
   return -1;
 }
@@ -105,7 +105,7 @@ function typeText(s: string, colon: number): string {
   for (let i = colon + 1; i < s.length; i++) {
     const delta = bracketDelta(s, i, true);
     if (delta !== 0) depth = Math.max(0, depth + delta);
-    else if (s[i] === "=" && depth === 0 && s[i + 1] !== ">") break;
+    else if (s.charAt(i) === "=" && depth === 0 && s.charAt(i + 1) !== ">") break;
     type += s.charAt(i);
   }
   return type;

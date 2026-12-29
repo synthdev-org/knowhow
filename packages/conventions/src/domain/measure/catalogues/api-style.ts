@@ -24,7 +24,7 @@ export const API_STYLE_LIBRARIES: Readonly<Record<ApiStyle, readonly LibraryEntr
 };
 
 /** Definition files by path (names only; the file is never read): `.proto`, `.graphql`/`.gql`, `openapi.*`/`swagger.*`. */
-export const API_DEFINITION_FILES: Readonly<Record<ApiStyle, RegExp | null>> = {
+const API_DEFINITION_RECORD: Readonly<Record<ApiStyle, RegExp | null>> = {
   rest: null,
   graphql: /\.(graphql|gql)$/,
   grpc: /\.proto$/,
@@ -32,3 +32,5 @@ export const API_DEFINITION_FILES: Readonly<Record<ApiStyle, RegExp | null>> = {
   trpc: null,
   openapi: /(^|\/)(openapi|swagger)[^/]*\.(json|ya?ml)$/i,
 };
+/** The same table as a Map, so callers look a style up with `.get()` instead of indexing by a variable. */
+export const API_DEFINITION_FILES: ReadonlyMap<string, RegExp | null> = new Map(Object.entries(API_DEFINITION_RECORD));

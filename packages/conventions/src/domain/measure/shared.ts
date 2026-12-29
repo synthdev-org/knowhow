@@ -286,7 +286,7 @@ export function textImportSpecifiers(file: RepoFile): string[] {
   if (content === undefined || content.length > MAX_STRING_CHARS || !/\.(tsx?|jsx?|mjs|cjs|mts|cts)$/.test(file.path)) return [];
   const text = stripComments(content);
   const out = new Set<string>();
-  for (const re of [IMPORT_FROM, IMPORT_SIDE_EFFECT, REQUIRE_OR_DYNAMIC]) for (const m of text.matchAll(re)) out.add(m[1] ?? "");
+  for (const re of [IMPORT_FROM, IMPORT_SIDE_EFFECT, REQUIRE_OR_DYNAMIC]) for (const m of text.matchAll(re)) out.add(m.at(1) ?? "");
   return [...out];
 }
 
@@ -301,13 +301,13 @@ export function* envReadSites(files: readonly RepoFile[], roots: ReadonlySet<str
     if (pkg === null) continue;
     for (let line of scanLines(f)) {
       for (const m of line.matchAll(ENV_DESTRUCTURE)) {
-        for (const part of (m[1] ?? "").split(",")) {
+        for (const part of (m.at(1) ?? "").split(",")) {
           const name = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|=|$)/.exec(part)?.[1];
           if (name) yield { path: f.path, pkg, name };
         }
       }
       line = line.replace(ENV_DESTRUCTURE, "");
-      for (const re of ENV_READS) for (const m of line.matchAll(re)) yield { path: f.path, pkg, name: m[1] ?? "" };
+      for (const re of ENV_READS) for (const m of line.matchAll(re)) yield { path: f.path, pkg, name: m.at(1) ?? "" };
       for (const re of ENV_DYNAMIC_READS) for (const _m of line.matchAll(re)) yield { path: f.path, pkg, name: null };
     }
   }
@@ -322,7 +322,7 @@ export function creatorsOf(files: readonly RepoFile[], roots: ReadonlySet<string
     if (pkg === null) continue;
     for (const line of scanLines(f, true)) {
       for (const m of line.matchAll(CREATE_TABLE)) {
-        const t = (m[1] ?? "").toLowerCase();
+        const t = (m.at(1) ?? "").toLowerCase();
         setFor(creators, t).add(pkg);
       }
     }
