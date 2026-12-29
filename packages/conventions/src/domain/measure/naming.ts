@@ -27,10 +27,14 @@ export const stemOf = (path: string): string => {
  * The classes are NESTED, as the convention names are: a single lower-case word is valid kebab-case and valid snake_case (W1), so
  * `index` is an exception to neither claim. camelCase and PascalCase need a capital letter.
  */
+const WORD = /^[a-z0-9]+$/;
+/** True when `stem` is non-empty lower-case words joined by single `sep`. */
+const allWords = (stem: string, sep: string): boolean => stem.split(sep).every((w) => WORD.test(w));
+
 export function casesOf(stem: string): NameCase[] {
   const out: NameCase[] = [];
-  if (/^[a-z0-9]+(-[a-z0-9]+)*$/.test(stem)) out.push("kebab");
-  if (/^[a-z0-9]+(_[a-z0-9]+)*$/.test(stem)) out.push("snake");
+  if (allWords(stem, "-")) out.push("kebab");
+  if (allWords(stem, "_")) out.push("snake");
   if (/^[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*$/.test(stem)) out.push("camel");
   if (/^[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*$/.test(stem)) out.push("pascal");
   return out;

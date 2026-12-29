@@ -4,7 +4,7 @@ import { splitSentences } from "./grammar.js";
 import { normaliseRuleSpan } from "./normalise.js";
 
 const ROOT_AGENT_FILE = /^(?:AGENTS\.md|CLAUDE\.md|GEMINI\.md|\.cursorrules|\.github\/copilot-instructions\.md)$/;
-const ROOT_README = /^README(?:\.[A-Za-z]+)?$/;
+const ROOT_README = /^README$|^README\.[A-Za-z]+$/;
 
 export const isDeliveredAgentFile = (path: string): boolean => ROOT_AGENT_FILE.test(path);
 export const isDeliveredPath = (path: string): boolean => ROOT_AGENT_FILE.test(path) || ROOT_README.test(path);

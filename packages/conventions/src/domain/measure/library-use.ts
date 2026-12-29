@@ -103,7 +103,13 @@ const importsAny = (entries: readonly LibraryEntry[], r: Row): boolean => entrie
 const METRIC_CTOR = /\bnew\s+(?:\w+\.)?(?:Counter|Gauge|Histogram|Summary)\s*\(\s*\{[^{}]{0,400}?\bname\s*:\s*(["'])([^"'\n]+)\1/g;
 const METRIC_CALL = /\.(?:count|observe|inc|gauge|histogram)\(\s*(["'])([^"'\n]+)\1/g;
 const METRIC_NAME = /^[A-Za-z_][\w.:-]*$/;
-const UNIT_SUFFIX = /^[a-z][a-z0-9]*(_[a-z0-9]+)*_(total|seconds|bytes|count|ratio|info)$/;
+const UNIT_WORD = /^[a-z0-9]+$/;
+const UNIT_SUFFIXES: ReadonlySet<string> = new Set(["total", "seconds", "bytes", "count", "ratio", "info"]);
+/** `<word>(_<word>)*_<unit>`: lower-case words, the first starting with a letter, ending in a unit suffix. */
+const hasUnitSuffix = (n: string): boolean => {
+  const parts = n.split("_");
+  return parts.length >= 2 && /^[a-z]/.test(n) && UNIT_SUFFIXES.has(parts.at(-1) ?? "") && parts.every((p) => UNIT_WORD.test(p));
+};
 const prefixOf = (n: string): string => n.split("_")[0] ?? n;
 const CONSOLE_CALL = /\bconsole\.(?:log|warn|error|info|debug)\s*\(/;
 
@@ -159,7 +165,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   }
   if (names.size >= MIN_METRIC_NAMES) {
     const all = [...names.keys()].sort(byString);
-    const noUnit = all.filter((n) => !UNIT_SUFFIX.test(n));
+    const noUnit = all.filter((n) => !hasUnitSuffix(n));
     obs.push(item("obs:metric-names-with-unit-suffix", "metric names passed to a counter, gauge or histogram call that end in a unit suffix", all.length - noUnit.length, all.length, noUnit));
     const prefixPkgs = new Map<string, Set<string>>();
     for (const n of all) for (const p of names.get(n) ?? []) getOrSet(prefixPkgs, prefixOf(n), () => new Set<string>()).add(p);

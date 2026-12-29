@@ -63,7 +63,7 @@ const MIN_SUBDOMAIN_LABELS = 3;
  * to clear MIN_SUBDOMAIN_LABELS — but is not a subdomain of anything, so it
  * must be excluded explicitly to honor this file's header comment's promise
  * that `127.0.0.1` falls through to "no credential" like `localhost` does. */
-const IPV4_LITERAL_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const IPV4_LITERAL_PATTERN = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 
 function headerValue(headers: RequestHeaders, name: string): string | undefined {
   const raw = headers[name];
