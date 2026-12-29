@@ -120,28 +120,35 @@ function createRecentTenants() {
   };
 }
 
+function lifecycleMetrics(c: NotesInstruments, expiryLastTick: NotesMetrics["expiryLastTick"]): Partial<NotesMetrics> {
+  const { forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expirySweep, expiryDuration, expired } = c;
+  return {
+    forgetAll: (outcome, source) => forgetAll.add(1, { outcome, source }),
+    forgetAllRequested: (notes) => forgetAllRequested.record(notes),
+    forgetAllPendingDropped: (count) => forgetAllPendingDropped.add(count),
+    ttlApplied: (source) => ttlApplied.add(1, { source }),
+    ttlFallback: (reason) => ttlFallback.add(1, { reason }),
+    expiryTick: (outcome) => expiryTicks.add(1, { outcome }),
+    expiryTickError: (where) => expiryTickErrors.add(1, { where }),
+    expiryLastTick,
+    expiryDeferred: (reason) => expiryDeferred.add(1, { reason }),
+    expiryError: (stage) => expiryErrors.add(1, { stage }),
+    expirySweepRun: (outcome) => expirySweep.add(1, { outcome }),
+    expirySweepDuration: (seconds) => expiryDuration.record(seconds),
+    expired: (visibility) => expired.add(1, { visibility }),
+  };
+}
+
 export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
   const c = createNotesInstruments(meter);
   seedNotesInstruments(c);
-  const { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, captureAccepted, captureSettingFailures, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped } = c;
+  const { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, captureAccepted, captureSettingFailures, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, capped } = c;
   const expiryLastTick = createLastSeenGauge(meter, "agent_notes_expiry_last_tick_timestamp_seconds", "Unix time the expiry scheduler last finished a tick (absent until the first); a stale value means a wedged scheduler.");
   const recent = createRecentTenants();
   return {
     metrics: {
       ...noopNotesMetrics,
-      forgetAll: (outcome, source) => forgetAll.add(1, { outcome, source }),
-      forgetAllRequested: (notes) => forgetAllRequested.record(notes),
-      forgetAllPendingDropped: (count) => forgetAllPendingDropped.add(count),
-      ttlApplied: (source) => ttlApplied.add(1, { source }),
-      ttlFallback: (reason) => ttlFallback.add(1, { reason }),
-      expiryTick: (outcome) => expiryTicks.add(1, { outcome }),
-      expiryTickError: (where) => expiryTickErrors.add(1, { where }),
-      expiryLastTick,
-      expiryDeferred: (reason) => expiryDeferred.add(1, { reason }),
-      expiryError: (stage) => expiryErrors.add(1, { stage }),
-      expirySweepRun: (outcome) => expirySweep.add(1, { outcome }),
-      expirySweepDuration: (seconds) => expiryDuration.record(seconds),
-      expired: (visibility) => expired.add(1, { visibility }),
+      ...lifecycleMetrics(c, expiryLastTick),
       // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
       accepted: (visibility) => accepted.add(1, { visibility }),
       forgotten: (visibility) => forgotten.add(1, { visibility }),

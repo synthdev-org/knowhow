@@ -40,36 +40,29 @@ export interface MemoryCostingInstruments extends BudgetMetrics, MemoryCostingHt
 
 /** Budget and settings counters for the observations job (spec-shared-memory.md P4-D10). Closed enums, no tenant label, seeded at 0. */
 export function createMemoryCostingInstruments(meter: Meter): MemoryCostingInstruments {
-  const budgetStop = meter.createCounter("memory_budget_stop_total", { description: "A background memory job's budget guard refused the next model call, by job and reason (period_limit is the spend limit being reached)." });
-  const changed = meter.createCounter("memory_settings_changed_total", { description: "Memory costing settings changed by an admin, by field (one per field edited, not per request)." });
-  const updates = meter.createCounter("memory_costing_updates_total", { description: "Memory costing settings updates that succeeded (one per request)." });
-  const alerts = meter.createCounter("memory_budget_alert_total", { description: "A tenant crossed its budget alert threshold, by job. At most once per process per tenant and period window (in-memory dedupe): a restart can alert again." });
-  const checks = meter.createCounter("memory_budget_checks_total", { description: "Budget guard checks before a model call, by job and decision (ok, stop): the denominator of the stop counters." });
-  const unpricedOk = meter.createCounter("memory_budget_unpriced_ok_total", { description: "Model calls admitted on the token cap alone because the period had an unpriced row (no money limit enforced), by job." });
-  const checkDuration = meter.createHistogram("memory_budget_check_duration_seconds", {
-    description: "Seconds the budget guard spent reading the ledger before a model call, by job.",
-    unit: "s",
-    advice: { explicitBucketBoundaries: [0.001, 0.005, 0.025, 0.1, 0.5, 2, 10] },
-  });
-  const requests = meter.createCounter("memory_costing_requests_total", { description: "Memory costing admin route responses, by route (get, put, spend) and outcome." });
-  const unpricedReadout = meter.createCounter("memory_spend_readout_unpriced_total", { description: "Spend readouts shown as a lower bound because an observations row has no price." });
-  const storeErrors = meter.createCounter("memory_costing_store_errors_total", { description: "Memory costing settings store calls that failed, by op (get, set, resolve)." });
-  const storeDuration = meter.createHistogram("memory_costing_store_duration_seconds", {
-    description: "Seconds per memory costing settings store call, by op.",
-    unit: "s",
-    advice: { explicitBucketBoundaries: [0.001, 0.005, 0.025, 0.1, 0.5, 2] },
-  });
+  const histogram = (name: string, description: string, bounds: number[]) => meter.createHistogram(name, { description, unit: "s", advice: { explicitBucketBoundaries: bounds } });
+  const counter = (name: string, description: string) => meter.createCounter(name, { description });
+  const budgetStop = counter("memory_budget_stop_total", "A background memory job's budget guard refused the next model call, by job and reason (period_limit is the spend limit being reached).");
+  const changed = counter("memory_settings_changed_total", "Memory costing settings changed by an admin, by field (one per field edited, not per request).");
+  const updates = counter("memory_costing_updates_total", "Memory costing settings updates that succeeded (one per request).");
+  const alerts = counter("memory_budget_alert_total", "A tenant crossed its budget alert threshold, by job. At most once per process per tenant and period window (in-memory dedupe): a restart can alert again.");
+  const checks = counter("memory_budget_checks_total", "Budget guard checks before a model call, by job and decision (ok, stop): the denominator of the stop counters.");
+  const unpricedOk = counter("memory_budget_unpriced_ok_total", "Model calls admitted on the token cap alone because the period had an unpriced row (no money limit enforced), by job.");
+  const checkDuration = histogram("memory_budget_check_duration_seconds", "Seconds the budget guard spent reading the ledger before a model call, by job.", [0.001, 0.005, 0.025, 0.1, 0.5, 2, 10]);
+  const requests = counter("memory_costing_requests_total", "Memory costing admin route responses, by route (get, put, spend) and outcome.");
+  const unpricedReadout = counter("memory_spend_readout_unpriced_total", "Spend readouts shown as a lower bound because an observations row has no price.");
+  const storeErrors = counter("memory_costing_store_errors_total", "Memory costing settings store calls that failed, by op (get, set, resolve).");
+  const storeDuration = histogram("memory_costing_store_duration_seconds", "Seconds per memory costing settings store call, by op.", [0.001, 0.005, 0.025, 0.1, 0.5, 2]);
   for (const job of BUDGET_JOBS) {
     alerts.add(0, { job });
     unpricedOk.add(0, { job });
     for (const decision of ["ok", "stop"] as const) checks.add(0, { job, decision });
+    for (const reason of BUDGET_STOP_REASONS) budgetStop.add(0, { job, reason });
   }
-  for (const job of BUDGET_JOBS) for (const reason of BUDGET_STOP_REASONS) budgetStop.add(0, { job, reason });
   for (const field of MEMORY_COSTING_FIELDS) changed.add(0, { field });
   for (const route of COSTING_ROUTES) for (const outcome of COSTING_OUTCOMES) requests.add(0, { route, outcome });
   for (const op of COSTING_STORE_OPS) storeErrors.add(0, { op });
-  updates.add(0);
-  unpricedReadout.add(0);
+  for (const c of [updates, unpricedReadout]) c.add(0);
   return {
     budgetStop: (job, reason) => { budgetStop.add(1, { job, reason }); },
     budgetAlert: (job) => { alerts.add(1, { job }); },
