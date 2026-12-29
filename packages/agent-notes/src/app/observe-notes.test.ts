@@ -152,6 +152,21 @@ describe("ObserveNotes", () => {
     expect(h.counts["drop:owner_gone"]).toBe(1);
   });
 
+  it("deletes a private belief whose own private evidence was all shared, though its owner still has another private note (law observations, seed 7756472791731949391)", async () => {
+    const h = new Harness();
+    h.notes = [note(A, "o1", "org"), note(A, "p1", "private"), note(A, "p2", "private")];
+    h.groupReply = (n) => ({ clusters: [n.map((x) => x.ref).filter((r) => !r.endsWith("/p2")), [`${A}/p2`]] });
+    await h.run();
+    const [belief] = [...h.stored.values()];
+    expect(belief!.visibility).toBe("private");
+    expect(belief!.evidenceRefs.sort()).toEqual([`${A}/o1`, `${A}/p1`]);
+    h.notes = [note(A, "o1", "org"), note(A, "p1", "org"), note(A, "p2", "private")];
+    h.groupReply = () => ({ clusters: [["not-a-note"]] }); // a rejected reply keeps a still-valid belief, so validity alone must drop this one
+    await h.run();
+    expect(h.stored.size).toBe(0);
+    expect(h.counts["drop:owner_gone"]).toBe(1);
+  });
+
   it("never touches source notes: the corpus is read-only and the notes array is unchanged", async () => {
     const h = new Harness();
     h.notes = [note(A, "o1", "org"), note(B, "o2", "org")];

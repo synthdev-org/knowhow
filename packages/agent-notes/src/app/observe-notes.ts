@@ -251,15 +251,20 @@ export class ObserveNotes {
     }
   }
 
-  /** The belief's evidence is all live (for its audience), in the right visibility class, and its private owner still has a note. */
+  /** The belief's evidence is all live (for its audience), in the right visibility class, and a private belief still rests on a private note of its owner (not merely any note the owner has: a belief whose own private notes were all shared has nothing private left). */
   private isValid(b: StoredBelief, snap: Snapshot): boolean {
     const live = snap.live(b.ownerUuid ?? "org");
     if (b.evidenceRefs.length === 0 || !b.evidenceRefs.every((r) => live.has(r))) return false;
     if (b.evidenceRefs.some((r) => this.visibilityChanged(b, must(snap.byId, r), r))) return false;
     if (b.visibility === "private") {
-      if (b.ownerUuid === undefined || ![...live.keys()].some((id) => must(snap.byId, id).visibility === "private" && ownerOfSourceId(id) === b.ownerUuid)) return false;
+      if (b.ownerUuid === undefined || !this.privateEvidence(b, snap)) return false;
     }
     return true;
+  }
+
+  /** An evidence note that is still a private note of the belief's owner (a missing note is not). */
+  private privateEvidence(b: StoredBelief, snap: Snapshot): boolean {
+    return b.evidenceRefs.some((id) => snap.byId.get(id)?.visibility === "private" && ownerOfSourceId(id) === b.ownerUuid);
   }
 
   /** Unchanged since it was written. */
@@ -279,7 +284,7 @@ export class ObserveNotes {
     for (const [reason, count] of Object.entries(r.dropped)) if (count > 0) this.metrics.evidenceDropped(reason as "forgotten", count);
     const changed = b.evidenceRefs.filter((ref) => live.has(ref) && this.visibilityChanged(b, must(snap.byId, ref), ref)).length;
     if (changed > 0) this.metrics.evidenceDropped("visibility_changed", changed);
-    if (b.visibility === "private" && ![...live.keys()].some((id) => must(snap.byId, id).visibility === "private" && ownerOfSourceId(id) === b.ownerUuid)) this.metrics.evidenceDropped("owner_gone", 1);
+    if (b.visibility === "private" && !this.privateEvidence(b, snap)) this.metrics.evidenceDropped("owner_gone", 1);
   }
 
   /** Candidate pools minus refs an unchanged belief already covers, cut into grouping batches. A private batch needs a private note. */
