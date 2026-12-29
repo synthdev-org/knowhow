@@ -47,10 +47,19 @@ function loadPublicBaseUrl(raw: string | undefined): string {
   } catch {
     return fail("PROJECTS_GITHUB_PUBLIC_BASE_URL", "must be an absolute URL");
   }
-  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
-  if (url.protocol !== "https:" && !(local && url.protocol === "http:")) fail("PROJECTS_GITHUB_PUBLIC_BASE_URL", "must be https (http only for localhost)");
-  if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) fail("PROJECTS_GITHUB_PUBLIC_BASE_URL", "must be an origin only: no credentials, path, query or fragment");
+  if (!isAllowedScheme(url)) fail("PROJECTS_GITHUB_PUBLIC_BASE_URL", "must be https (http only for localhost)");
+  if (!isOriginOnly(url)) fail("PROJECTS_GITHUB_PUBLIC_BASE_URL", "must be an origin only: no credentials, path, query or fragment");
   return url.origin;
+}
+
+function isAllowedScheme(url: URL): boolean {
+  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  return url.protocol === "https:" || (local && url.protocol === "http:");
+}
+
+function isOriginOnly(url: URL): boolean {
+  const extras = [url.username, url.password, url.search, url.hash];
+  return !extras.some(Boolean) && (url.pathname === "/" || url.pathname === "");
 }
 
 export function loadProjectsGithubConfig(projects: Pick<ProjectsConfig, "enabled">, env: NodeJS.ProcessEnv = process.env): ProjectsGithubConfig {

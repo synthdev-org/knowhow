@@ -43,26 +43,24 @@ function clampExpand(expand: number | undefined): number {
 // plan-workstream-6.md A4 — untrusted model output: strings only, trimmed,
 // 1-300 chars, case-insensitive dedupe, equal-to-question dropped, capped at
 // `limit`. Malformed => undefined, never throws.
+const squash = (t: string): string => t.trim().replace(/\s+/g, " ").toLowerCase();
+
+function isUsableRewrite(candidate: string): boolean {
+  return candidate !== "" && candidate.length <= MAX_REWRITE_LENGTH;
+}
+
 function normalizeRewrites(raw: unknown, question: string | undefined, limit: number): string[] | undefined {
   if (limit < 1 || !Array.isArray(raw)) {
     return undefined;
   }
-  const squash = (t: string): string => t.trim().replace(/\s+/g, " ").toLowerCase();
-  const asked = question === undefined ? undefined : squash(question);
-  const seen = new Set<string>();
+  // Seeding `seen` with the question drops equal-to-question rewrites in the same check.
+  const seen = new Set<string>(question === undefined ? [] : [squash(question)]);
   const out: string[] = [];
   for (const entry of raw) {
-    if (out.length >= limit) {
-      break;
-    }
-    if (typeof entry !== "string") {
-      continue;
-    }
-    const candidate = entry.trim();
+    if (out.length >= limit) break;
+    const candidate = typeof entry === "string" ? entry.trim() : "";
     const key = squash(candidate);
-    if (candidate === "" || candidate.length > MAX_REWRITE_LENGTH || key === asked || seen.has(key)) {
-      continue;
-    }
+    if (!isUsableRewrite(candidate) || seen.has(key)) continue;
     seen.add(key);
     out.push(candidate);
   }

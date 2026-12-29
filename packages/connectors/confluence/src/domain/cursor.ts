@@ -48,6 +48,12 @@ export interface ConfluenceCursor {
 
 const INITIAL_CURSOR: ConfluenceCursor = { since: null, start: 0, runMaxSeen: null };
 
+function hasCursorCore(parsed: unknown): boolean {
+  if (typeof parsed !== "object" || parsed === null || !("since" in parsed) || !("start" in parsed)) return false;
+  const { since, start } = parsed as { since: unknown; start: unknown };
+  return (typeof since === "string" || since === null) && typeof start === "number";
+}
+
 export function decodeCursor(cursor: string | null): ConfluenceCursor {
   if (cursor === null) return INITIAL_CURSOR;
 
@@ -58,14 +64,7 @@ export function decodeCursor(cursor: string | null): ConfluenceCursor {
     throw new Error(`confluence connector: unparseable cursor ${JSON.stringify(cursor)}`);
   }
 
-  if (
-    typeof parsed === "object" &&
-    parsed !== null &&
-    "since" in parsed &&
-    "start" in parsed &&
-    (typeof (parsed as { since: unknown }).since === "string" || (parsed as { since: unknown }).since === null) &&
-    typeof (parsed as { start: unknown }).start === "number"
-  ) {
+  if (hasCursorCore(parsed)) {
     // `runMaxSeen` didn't exist before this field was added — a
     // previously-persisted cursor (or one missing/malformed on this field
     // alone) decodes to `null` (meaning "no in-progress run to resume a
