@@ -285,14 +285,22 @@ function documentFields(document: Document, layerConfig: PipelinePolicy): Omit<D
     title: document.title,
     content: document.content,
     metadata: document.metadata,
-    containerKey: document.containerKey ?? null,
     llmEnrichment: llmAllowed(layerConfig),
-    visibility: document.visibility ?? "org",
-    ownerSubject: document.ownerSubject ?? null,
-    groupId: document.groupId ?? null,
-    sharedBy: document.sharedBy ?? null,
-    sharedAt: document.sharedAt ?? null,
+    ...nullableDocumentFields(document),
     ...(document.expiresAt !== undefined ? { expiresAt: document.expiresAt } : {}),
+  };
+}
+
+const orNull = <T>(value: T | null | undefined): T | null => value ?? null;
+
+function nullableDocumentFields(document: Document) {
+  return {
+    containerKey: orNull(document.containerKey),
+    visibility: document.visibility ?? "org",
+    ownerSubject: orNull(document.ownerSubject),
+    groupId: orNull(document.groupId),
+    sharedBy: orNull(document.sharedBy),
+    sharedAt: orNull(document.sharedAt),
   };
 }
 
