@@ -133,6 +133,6 @@ export interface SsoPluginModule {
   pluginApiVersion: typeof SSO_PLUGIN_API_VERSION;
   manifest: { name: string; version: string };
   /** The plugin's schema `enterprise_sso`, as data with no filesystem paths. */
-  migrations: ReadonlyArray<{ name: string; sql: string }>;
+  migrations: readonly { name: string; sql: string }[];
   createSsoPlugin(deps: SsoPluginDeps): Promise<SsoPlugin>;
 }

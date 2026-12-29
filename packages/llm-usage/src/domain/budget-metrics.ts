@@ -23,11 +23,11 @@ export interface BudgetMetrics {
 }
 
 export const noopBudgetMetrics: BudgetMetrics = {
-  budgetStop: () => {},
-  budgetAlert: () => {},
-  budgetCheck: () => {},
-  budgetUnpricedOk: () => {},
-  budgetCheckDuration: () => {},
+  budgetStop: () => { /* noop */ },
+  budgetAlert: () => { /* noop */ },
+  budgetCheck: () => { /* noop */ },
+  budgetUnpricedOk: () => { /* noop */ },
+  budgetCheckDuration: () => { /* noop */ },
 };
 
 /** Structured log sink; tenant ids and figures belong here, never on a metric label. Never pass free text from a tenant. */

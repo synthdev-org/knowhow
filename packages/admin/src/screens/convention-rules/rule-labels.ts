@@ -3,7 +3,7 @@ import type { ConventionRuleDto } from "../../api/client";
 
 export type RuleStatus = ConventionRuleDto["status"];
 
-export const STATUS_TABS: ReadonlyArray<{ status: RuleStatus; label: string }> = [
+export const STATUS_TABS: readonly { status: RuleStatus; label: string }[] = [
   { status: "pending", label: "Pending" },
   { status: "approved", label: "Approved" },
   { status: "rejected", label: "Rejected" },

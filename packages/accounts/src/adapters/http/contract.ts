@@ -1340,11 +1340,11 @@ export interface ListGithubConnectionsResponse {
   connections: GithubConnectionDto[];
 }
 export interface GithubRepositoriesResponse {
-  repositories: Array<{ owner: string; name: string; defaultBranch: string; private: boolean }>;
+  repositories: { owner: string; name: string; defaultBranch: string; private: boolean }[];
 }
 
 export interface RepoCandidatesResponse {
-  repos: Array<{ path: string; name: string; currentBranch?: string }>;
+  repos: { path: string; name: string; currentBranch?: string }[];
   truncated: boolean;
 }
 export interface PurgeProjectResponse {
@@ -1388,9 +1388,9 @@ export interface ConventionRuleDto {
   unitKind: string;
   modal: "must" | "should" | null;
   enforcement: "enforced" | "documented";
-  gateLinks: Array<{ path: string; line: number }>;
-  evidence: Array<{ kind: string; label: string; numerator: number; denominator: number; examples: string[] }>;
-  alsoIn: Array<{ path: string; startLine: number }>;
+  gateLinks: { path: string; line: number }[];
+  evidence: { kind: string; label: string; numerator: number; denominator: number; examples: string[] }[];
+  alsoIn: { path: string; startLine: number }[];
   /** The conventions tripwire verdict (one pattern list, computed server-side): the UI WARNS on it and never hides the rule. */
   injectionLike: boolean;
   status: "pending" | "approved" | "rejected" | "suspended" | "stale";

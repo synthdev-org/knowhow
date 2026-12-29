@@ -29,7 +29,7 @@ export interface StampBudget {
 export async function runStampBatches(
   runBatch: (limit: number) => Promise<number>,
   batchSize: number = DEFAULT_STAMP_BATCH_SIZE,
-  onError: (error: unknown) => void = () => {},
+  onError: (error: unknown) => void = () => { /* noop */ },
   budget: StampBudget = { budgetMs: DEFAULT_STAMP_BUDGET_MS },
 ): Promise<{ stampsPending: boolean }> {
   const now = budget.now ?? Date.now;

@@ -105,7 +105,7 @@ export function testPem(): string {
 
 /** A scriptable GithubApi: records calls, answers from tables. */
 export class FakeGithubApi implements GithubApi {
-  calls: Array<{ method: string; args: unknown[] }> = [];
+  calls: { method: string; args: unknown[] }[] = [];
   manifest = { appId: 7, slug: "knowhow-acme", clientId: "Iv1.client", clientSecret: "client-secret-value", pem: "PEM", ownerLogin: "acme" };
   /** installation ids per user code */
   userInstallations = new Map<string, number[]>();

@@ -4,7 +4,7 @@
  * from the barrel. */
 export class Semaphore {
   private free: number;
-  private readonly waiters: Array<() => void> = [];
+  private readonly waiters: (() => void)[] = [];
 
   constructor(size: number) {
     if (!Number.isInteger(size) || size < 1) {

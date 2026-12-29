@@ -386,7 +386,7 @@ export class AgeGraphStore implements GraphStore {
   ) {}
 
   async upsertEntities(
-    entities: { entities: Array<{ type: string; name: string }>; relationships: unknown[] },
+    entities: { entities: { type: string; name: string }[]; relationships: unknown[] },
     documentId: string,
   ): Promise<void> {
     const relationships = entities.relationships.map((raw, index) => parseRelationshipRecord(raw, index));

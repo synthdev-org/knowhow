@@ -9,8 +9,8 @@ import type { BenchDataset, DatasetAdapter } from "../types.js";
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "fixtures");
 
-interface CorpusFile { documents: Array<{ sourceID: string; title: string; content: string }> }
-interface QueriesFile { queries: Array<{ id: string; query: string; relevant: string[]; category?: string }> }
+interface CorpusFile { documents: { sourceID: string; title: string; content: string }[] }
+interface QueriesFile { queries: { id: string; query: string; relevant: string[]; category?: string }[] }
 
 export function goldenSetDataset(corpus: CorpusFile, queries: QueriesFile, limitQueries: number, seed: number): BenchDataset {
   const answerable = queries.queries.filter((q) => q.relevant.length > 0);
