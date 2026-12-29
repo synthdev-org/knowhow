@@ -170,7 +170,7 @@ async function sweepSource(
   const outcomes: ContainerFetchOutcome[] = [];
   const containerOutcomes = new Map<string, ContainerFetchOutcome>();
   /** Why a container failed, for the skipped-deletes log line. */
-  const errors: Record<string, string> = {};
+  const errors = new Map<string, string>();
 
   for (const ref of refs) {
     const key = refKey(ref.connectorInstance, ref.containerKey);
@@ -179,7 +179,7 @@ async function sweepSource(
     liveSourceIds.push(...result.liveSourceIds);
     outcomes.push(result.outcome);
     containerOutcomes.set(key, result.outcome);
-    if (result.error !== undefined) errors[key] = result.error;
+    if (result.error !== undefined) errors.set(key, result.error);
   }
 
   const indexedRefs = await deps.documentIngest.listDocumentRefs(tenantID, source);
@@ -187,7 +187,7 @@ async function sweepSource(
 
   const plan = planSweepDeletes(liveSourceIds, indexedSourceIds, outcomes);
 
-  await applySweepPlan(plan, tenantID, source, deps, containerOutcomes, errors);
+  await applySweepPlan(plan, tenantID, source, deps, containerOutcomes, Object.fromEntries(errors));
 
   return { skipped: plan.skipped, deleted: plan.skipped ? [] : plan.toDelete, containerOutcomes };
 }

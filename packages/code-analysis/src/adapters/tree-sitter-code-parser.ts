@@ -753,20 +753,18 @@ function buildImmediateParents(all: RawDeclaration[]): Map<RawDeclaration, RawDe
   const parents = new Map<RawDeclaration, RawDeclaration | undefined>();
   const stack: RawDeclaration[] = [];
   for (const decl of forStack) {
-    while (stack.length > 0 && stack[stack.length - 1].node.endIndex <= decl.node.startIndex) {
+    while (stack.length > 0 && (stack.at(-1)?.node.endIndex ?? 0) <= decl.node.startIndex) {
       stack.pop();
     }
     // A duplicate capture of the exact same node is never its own ancestor (mirrors the original
     // walk's identical-range exclusion) — skip past any same-range entries near the stack top.
-    let parentIndex = stack.length - 1;
-    while (
-      parentIndex >= 0 &&
-      stack[parentIndex].node.startIndex === decl.node.startIndex &&
-      stack[parentIndex].node.endIndex === decl.node.endIndex
-    ) {
-      parentIndex--;
+    let parent = stack.at(-1);
+    let skipped = 1;
+    while (parent !== undefined && parent.node.startIndex === decl.node.startIndex && parent.node.endIndex === decl.node.endIndex) {
+      skipped++;
+      parent = stack.at(-skipped);
     }
-    parents.set(decl, parentIndex >= 0 ? stack[parentIndex] : undefined);
+    parents.set(decl, parent);
     stack.push(decl);
   }
   return parents;
@@ -798,11 +796,11 @@ function findCallOwners(declarations: RawDeclaration[], calls: RawCall[]): Map<R
   const stack: RawDeclaration[] = [];
   let declIndex = 0;
   for (const call of callsForStack) {
-    while (declIndex < declsForStack.length && declsForStack[declIndex].node.startIndex <= call.node.startIndex) {
-      stack.push(declsForStack[declIndex]);
+    for (let next = declsForStack.at(declIndex); next !== undefined && next.node.startIndex <= call.node.startIndex; next = declsForStack.at(declIndex)) {
+      stack.push(next);
       declIndex++;
     }
-    while (stack.length > 0 && stack[stack.length - 1].node.endIndex <= call.node.startIndex) {
+    while (stack.length > 0 && (stack.at(-1)?.node.endIndex ?? 0) <= call.node.startIndex) {
       stack.pop();
     }
     owners.set(call, stack.length > 0 ? stack[stack.length - 1] : undefined);
@@ -1080,20 +1078,19 @@ export class TreeSitterCodeParser implements CodeParser {
       if (!this.typescriptGrammars) return undefined;
       return isJsxLikePath(path) ? this.typescriptGrammars.tsx : this.typescriptGrammars.ts;
     }
-    const grammars: Record<Exclude<SupportedFamily, "typescript">, LanguageGrammarSet | undefined> = {
-      php: this.phpGrammar,
-      go: this.goGrammar,
-      python: this.pythonGrammar,
-      ruby: this.rubyGrammar,
-      java: this.javaGrammar,
-      rust: this.rustGrammar,
-      c: this.cGrammar,
-      cpp: this.cppGrammar,
-      csharp: this.csharpGrammar,
-      kotlin: this.kotlinGrammar,
-      swift: this.swiftGrammar,
-    };
-    return grammars[family];
+    switch (family) {
+      case "php": return this.phpGrammar;
+      case "go": return this.goGrammar;
+      case "python": return this.pythonGrammar;
+      case "ruby": return this.rubyGrammar;
+      case "java": return this.javaGrammar;
+      case "rust": return this.rustGrammar;
+      case "c": return this.cGrammar;
+      case "cpp": return this.cppGrammar;
+      case "csharp": return this.csharpGrammar;
+      case "kotlin": return this.kotlinGrammar;
+      case "swift": return this.swiftGrammar;
+    }
   }
 }
 

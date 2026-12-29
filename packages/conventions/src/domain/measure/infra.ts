@@ -34,6 +34,9 @@ export function safeInfraContent(path: string, content: string | undefined): str
 interface Stage { image: string; alias: string | undefined; user: string | undefined; unresolvedUser: boolean }
 interface Docker { path: string; stages: Stage[]; starts: boolean }
 
+const INSTRUCTION_LINE = /^([A-Za-z]+)\s*(.*)$/;
+const HEREDOC_START = /<<-?\s*["']?(\w+)["']?/;
+
 function instructions(lines: readonly string[]): { op: string; arg: string }[] {
   const out: { op: string; arg: string }[] = [];
   let buf = "";
@@ -47,13 +50,13 @@ function instructions(lines: readonly string[]): { op: string; arg: string }[] {
     if (line.endsWith("\\")) { buf += `${line.slice(0, -1)} `; continue; }
     const full = `${buf}${line}`.trim();
     buf = "";
-    const m = /^([A-Za-z]+)\s*(.*)$/.exec(full);
+    const m = INSTRUCTION_LINE.exec(full);
     if (!m) continue;
     const op = (m.at(1) ?? "").toUpperCase();
     const arg = m.at(2) ?? "";
     out.push({ op, arg });
-    const h = /<<-?\s*["']?(\w+)["']?/.exec(arg);
-    if (h && (op === "RUN" || op === "COPY")) heredoc = h[1];
+    const h = HEREDOC_START.exec(arg);
+    if (h && (op === "RUN" || op === "COPY")) heredoc = h.at(1);
   }
   return out;
 }
