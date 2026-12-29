@@ -111,6 +111,14 @@ function assertVisibilityValid(input: IndexDocumentInput): void {
   }
 }
 
+interface DedupLookup {
+  decision: DedupOutcomeDecision;
+  errorClass?: "timeout" | "other";
+  fingerprint?: string;
+  lookupSeconds: number;
+  skippable?: { documentId: string; chunkCount: number };
+}
+
 export class IndexDocument {
   constructor(private readonly deps: IndexDocumentDeps) {}
 
@@ -159,64 +167,10 @@ export class IndexDocument {
     // fact-context -> assemble DocumentWrite, all outside any DB transaction.
     // Fail-open dedup decision; only `enforce` acts on it.
     const dedup = this.deps.dedup;
-    let decision: DedupOutcomeDecision | undefined;
-    let errorClass: "timeout" | "other" | undefined;
+    const lookup = dedup === undefined ? undefined : await this.dedupLookup(dedup, input, document, layerConfig);
+    let decision = lookup?.decision;
+    const { fingerprint, skippable } = lookup ?? {};
     let stamp: DedupStampOutcome = "none";
-    let fingerprint: string | undefined;
-    let lookupSeconds: number | undefined;
-    let skippable: { documentId: string; chunkCount: number } | undefined;
-    if (dedup !== undefined) {
-      const lookupStart = performance.now();
-      try {
-        const contentHash = contentSha256(document.content);
-        const computed = computeIngestFingerprint({
-          contentSha256: contentHash,
-          format: document.format,
-          contextDefaults: input.contextDefaults,
-          assertedAt: document.assertedAt,
-          embedderModel: this.deps.embedder.model,
-          // The effective policy (not resolvedFrom: provenance must not invalidate the stamp).
-          // With the master switch off layer4Enabled is always false, yet layer4Requested still decides whether the
-          // zero-LLM AST entity path runs, so it must invalidate the stamp (only hashed when off: on-stamps unchanged).
-          layerConfig: {
-            llmEnrichment: layerConfig.llmEnrichment,
-            layer2Enabled: layerConfig.layer2Enabled,
-            layer4Enabled: layerConfig.layer4Enabled,
-            ...(layerConfig.llmEnrichment ? {} : { layer4Requested: layerConfig.layer4Requested }),
-          },
-          chunkerId: dedup.chunkerId,
-          salt: dedup.salt,
-          containerKey: input.containerKey,
-          visibility: input.visibility,
-          ownerSubject: input.ownerSubject,
-          groupId: input.groupId,
-          sharedBy: input.sharedBy,
-          sharedAt: input.sharedAt,
-        });
-        const state = await dedup.store.getDedupState(
-          input.tenantId,
-          document.source,
-          document.sourceID,
-          { contentSha256: contentHash, title: document.title, sourceUrl: document.sourceUrl, metadata: document.metadata, visibility: input.visibility ?? "org", ownerSubject: input.ownerSubject ?? null, groupId: input.groupId ?? null },
-          DEDUP_STATE_TIMEOUT_MS,
-        );
-        lookupSeconds = (performance.now() - lookupStart) / 1000;
-        const verdict = decideDedup(computed, state);
-        decision = verdict.kind === "unchanged" ? "shadow_would_skip" : `write_${verdict.reason}`;
-        fingerprint = computed;
-        if (dedup.mode === "enforce" && verdict.kind === "unchanged") skippable = verdict;
-      } catch (error) {
-        lookupSeconds = (performance.now() - lookupStart) / 1000;
-        decision = "error_open";
-        errorClass = isTimeoutError(error) ? "timeout" : "other";
-        // eslint-disable-next-line no-console
-        console.error("indexing: ingest dedup lookup failed, indexing normally", {
-          tenantId: input.tenantId,
-          documentId: document.sourceID,
-          error: error instanceof Error ? error.name : "UnknownError",
-        });
-      }
-    }
 
     try {
       if (skippable !== undefined && dedup !== undefined && fingerprint !== undefined) {
@@ -230,20 +184,83 @@ export class IndexDocument {
         stamp = s;
       });
     } finally {
-      if (dedup !== undefined && decision !== undefined && this.deps.onDedupOutcome !== undefined) {
-        try {
-          this.deps.onDedupOutcome({
-            decision,
-            stamp,
-            source: bucketDedupSource(document.source),
-            ...(errorClass !== undefined ? { errorClass } : {}),
-            contentBytes: Buffer.byteLength(document.content, "utf8"),
-            ...(lookupSeconds !== undefined ? { lookupSeconds } : {}),
-          });
-        } catch {
-          // telemetry must never fail ingest
-        }
-      }
+      this.emitDedupOutcome(decision, stamp, document, lookup);
+    }
+  }
+
+  private emitDedupOutcome(decision: DedupOutcomeDecision | undefined, stamp: DedupStampOutcome, document: ReturnType<typeof mapInputToDocument>, lookup: DedupLookup | undefined): void {
+    if (lookup === undefined || decision === undefined || this.deps.onDedupOutcome === undefined) return;
+    try {
+      this.deps.onDedupOutcome({
+        decision,
+        stamp,
+        source: bucketDedupSource(document.source),
+        ...(lookup.errorClass !== undefined ? { errorClass: lookup.errorClass } : {}),
+        contentBytes: Buffer.byteLength(document.content, "utf8"),
+        lookupSeconds: lookup.lookupSeconds,
+      });
+    } catch {
+      // telemetry must never fail ingest
+    }
+  }
+
+  private async dedupLookup(
+    dedup: NonNullable<IndexDocumentDeps["dedup"]>,
+    input: IndexDocumentInput,
+    document: ReturnType<typeof mapInputToDocument>,
+    layerConfig: EffectiveIndexingPolicy,
+  ): Promise<DedupLookup> {
+    const lookupStart = performance.now();
+    try {
+      const contentHash = contentSha256(document.content);
+      const computed = computeIngestFingerprint({
+        contentSha256: contentHash,
+        format: document.format,
+        contextDefaults: input.contextDefaults,
+        assertedAt: document.assertedAt,
+        embedderModel: this.deps.embedder.model,
+        // The effective policy (not resolvedFrom: provenance must not invalidate the stamp).
+        // With the master switch off layer4Enabled is always false, yet layer4Requested still decides whether the
+        // zero-LLM AST entity path runs, so it must invalidate the stamp (only hashed when off: on-stamps unchanged).
+        layerConfig: {
+          llmEnrichment: layerConfig.llmEnrichment,
+          layer2Enabled: layerConfig.layer2Enabled,
+          layer4Enabled: layerConfig.layer4Enabled,
+          ...(layerConfig.llmEnrichment ? {} : { layer4Requested: layerConfig.layer4Requested }),
+        },
+        chunkerId: dedup.chunkerId,
+        salt: dedup.salt,
+        containerKey: input.containerKey,
+        visibility: input.visibility,
+        ownerSubject: input.ownerSubject,
+        groupId: input.groupId,
+        sharedBy: input.sharedBy,
+        sharedAt: input.sharedAt,
+      });
+      const state = await dedup.store.getDedupState(
+        input.tenantId,
+        document.source,
+        document.sourceID,
+        { contentSha256: contentHash, title: document.title, sourceUrl: document.sourceUrl, metadata: document.metadata, visibility: input.visibility ?? "org", ownerSubject: input.ownerSubject ?? null, groupId: input.groupId ?? null },
+        DEDUP_STATE_TIMEOUT_MS,
+      );
+      const lookupSeconds = (performance.now() - lookupStart) / 1000;
+      const verdict = decideDedup(computed, state);
+      const decision: DedupOutcomeDecision = verdict.kind === "unchanged" ? "shadow_would_skip" : `write_${verdict.reason}`;
+      return {
+        decision,
+        fingerprint: computed,
+        lookupSeconds,
+        ...(dedup.mode === "enforce" && verdict.kind === "unchanged" ? { skippable: verdict } : {}),
+      };
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error("indexing: ingest dedup lookup failed, indexing normally", {
+        tenantId: input.tenantId,
+        documentId: document.sourceID,
+        error: error instanceof Error ? error.name : "UnknownError",
+      });
+      return { decision: "error_open", errorClass: isTimeoutError(error) ? "timeout" : "other", lookupSeconds: (performance.now() - lookupStart) / 1000 };
     }
   }
 
