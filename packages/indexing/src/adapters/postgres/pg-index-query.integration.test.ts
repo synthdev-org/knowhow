@@ -100,6 +100,7 @@ const MIGRATIONS = [
   "migrations/0027_documents_visibility.sql",
   "migrations/0028_documents_expires_at.sql",
   // plan-memory-groups.md G2: documents.group_id and the widened visibility CHECKs (the group arm of the viewer predicate).
+  "migrations/0029_create_memory_costing_settings.sql", "migrations/0030_memory_costing_capture_allowed.sql", // 0032 alters memory_costing_settings
   "migrations/0031_documents_group_visibility.sql", "migrations/0032_memory_costing_reflect.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
