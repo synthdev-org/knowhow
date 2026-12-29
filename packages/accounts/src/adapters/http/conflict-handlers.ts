@@ -140,52 +140,61 @@ async function requireSession(req: IncomingMessage, res: ServerResponse, resolve
 
 // --- GET /api/accounts/conflicts ---------------------------------------------
 
+type ListQuery =
+  | { disposition?: ConflictDisposition; status?: ConflictStatus; limit: number; cursor?: string }
+  | { invalidField: string };
+
+type Parsed<T> = { ok: true; value: T } | { ok: false };
+
+function parseLimit(raw: string | null): number | null {
+  const limit = raw === null ? DEFAULT_LIST_LIMIT : parsePositiveIntParam(raw);
+  return limit === null || limit > MAX_LIST_LIMIT ? null : limit;
+}
+
+function parseOptionalEnum<T extends string>(raw: string | null, guard: (v: string) => v is T): Parsed<T | undefined> {
+  if (raw === null) {
+    return { ok: true, value: undefined };
+  }
+  return guard(raw) ? { ok: true, value: raw } : { ok: false };
+}
+
+// `limit` uses the shared strict positive-integer grammar (parsePositiveIntParam), like llm-usage-handlers.ts.
+function parseListQuery(req: IncomingMessage): ListQuery {
+  const params = new URL(req.url ?? "/", "https://internal").searchParams;
+  const disposition = parseOptionalEnum(params.get("disposition"), isConflictDisposition);
+  if (!disposition.ok) {
+    return { invalidField: "disposition" };
+  }
+  const status = parseOptionalEnum(params.get("status"), isConflictStatus);
+  if (!status.ok) {
+    return { invalidField: "status" };
+  }
+  const limit = parseLimit(params.get("limit"));
+  if (limit === null) {
+    return { invalidField: "limit" };
+  }
+  return { disposition: disposition.value, status: status.value, limit, cursor: params.get("cursor") ?? undefined };
+}
+
 export async function handleListConflicts(req: IncomingMessage, res: ServerResponse, ctx: ConflictRouteContext): Promise<void> {
   const session = await requireSession(req, res, ctx.deps.resolveSession, "conflicts");
   if (session === undefined) {
     return;
   }
 
-  const url = new URL(req.url ?? "/", "https://internal");
-
-  const dispositionParam = url.searchParams.get("disposition");
-  if (dispositionParam !== null && !isConflictDisposition(dispositionParam)) {
-    sendJson(res, 400, { error: "invalid_argument", field: "disposition" } satisfies ErrorResponse);
+  const query = parseListQuery(req);
+  if ("invalidField" in query) {
+    sendJson(res, 400, { error: "invalid_argument", field: query.invalidField } satisfies ErrorResponse);
     return;
   }
-
-  const statusParam = url.searchParams.get("status");
-  if (statusParam !== null && !isConflictStatus(statusParam)) {
-    sendJson(res, 400, { error: "invalid_argument", field: "status" } satisfies ErrorResponse);
-    return;
-  }
-
-  const limitParam = url.searchParams.get("limit");
-  let limit = DEFAULT_LIST_LIMIT;
-  if (limitParam !== null) {
-    // Strict positive-integer format via the shared `parsePositiveIntParam`
-    // helper (code-review finding: `Number.parseInt` alone silently
-    // truncates non-integer/garbage-suffixed input like "5.9" or "5abc" to 5
-    // instead of rejecting it — mirrors llm-usage-handlers.ts's `limit`
-    // validation, which this file's own `limitParam`/`DEFAULT_LIST_LIMIT`/
-    // `MAX_LIST_LIMIT` shape had drifted from; both now share one grammar
-    // instead of hand-copying the regex).
-    const parsed = parsePositiveIntParam(limitParam);
-    if (parsed === null || parsed > MAX_LIST_LIMIT) {
-      sendJson(res, 400, { error: "invalid_argument", field: "limit" } satisfies ErrorResponse);
-      return;
-    }
-    limit = parsed;
-  }
-
-  const cursor = url.searchParams.get("cursor") ?? undefined;
+  const { disposition, status, limit, cursor } = query;
 
   try {
     const result = await ctx.deps.listConflicts.execute({
       actingRole: session.role,
       tenantId: session.tenantId,
-      disposition: dispositionParam ?? undefined,
-      status: statusParam ?? undefined,
+      disposition,
+      status,
       limit,
       cursor,
     });
