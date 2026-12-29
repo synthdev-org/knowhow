@@ -792,6 +792,16 @@ let wikiRateLimitDefaults: {
   DEFAULT_ANSWER_RATE_LIMIT_REFILL_PER_SECOND: number;
 };
 
+// This file's beforeAll (and each test that does `vi.resetModules()` + a fresh
+// `import("../main.js")`) transforms and loads the WHOLE server composition
+// root: ~0.7 s for the hook and ~0.4 s per test on an idle machine, so vitest's
+// 10 s hook / 5 s test defaults leave only a ~10x slowdown margin. In a full
+// parallel `pnpm test:unit` at load average ~30 that margin was exhausted and
+// the file failed as `FAIL main.test.ts [ file ]` (HookTimeoutError, all tests
+// skipped). The work is deterministic and legitimately heavy, so give only
+// this file headroom; no assertion is touched.
+vi.setConfig({ hookTimeout: 120_000, testTimeout: 60_000 });
+
 const ORIGINAL_ARGV = process.argv;
 const ORIGINAL_EXIT_CODE = process.exitCode;
 
