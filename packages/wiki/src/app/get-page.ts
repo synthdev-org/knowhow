@@ -112,40 +112,13 @@ export class GetPage {
       // (spec-wiki.md "Hub and front-door pages"). No search/app call here
       // at all: nothing to fetch that isn't already in `allPages`.
       const body = page.kind === "hub" ? renderHubBody(page, allPages) : renderFrontDoorBody(allPages);
-      return {
-        ref: toPageRefString(page.id),
-        slug: page.slug,
-        title: page.title,
-        body,
-        citations: [],
-        memberEntities: [],
-        breadcrumbs,
-        updatedAt: page.updatedAt,
-      };
+      return pageContent(page, body, [], [], breadcrumbs);
     }
 
     const memberEntities = await this.resolveMemberEntities(page, queryContext);
 
-    let searchResult: SearchResult;
-    try {
-      searchResult = await this.deps.search.execute(page.title, queryContext, { limit: this.deps.searchLimit ?? DEFAULT_GETPAGE_SEARCH_LIMIT, noQueryRewrite: true } satisfies SearchOpts);
-      if (searchResult.results.length === 0) {
-        throw new NoSynthesizableContentError(page.slug);
-      }
-    } catch (cause) {
-      // Degrade explicitly (architecture rule 12) rather than crash the
-      // request — a retrieval-degraded notice, not a thrown error, per
-      // plan-phase-6.md's own example of this exact behavior. Log every
-      // *genuine* failure (Search threw — e.g. an LLM-provider timeout under
-      // contention) so an operator watching logs has some signal a page is
-      // silently degrading; a `NoSynthesizableContentError` is the expected,
-      // non-error "nothing to show yet" case and would just be noise (bug
-      // found by overnight-testing scenario 2, 2026-09-04: this catch had no
-      // logging at all, so the degraded state left zero trace anywhere).
-      if (!(cause instanceof NoSynthesizableContentError)) {
-        // eslint-disable-next-line no-console
-        console.error("wiki: GetPage degraded — Search failed", { tenantId: queryContext.tenantId, slug: page.slug, cause });
-      }
+    const searchResult = await this.searchOrNull(page, queryContext);
+    if (searchResult === null) {
       return degradedPageContent(page, breadcrumbs, memberEntities);
     }
 
@@ -179,16 +152,26 @@ export class GetPage {
       .filter((result) => body.includes(`[^${result.ref.type}:${result.ref.id}]`))
       .map((result) => citationFromScoredResult(result, null));
 
-    return {
-      ref: toPageRefString(page.id),
-      slug: page.slug,
-      title: page.title,
-      body,
-      citations,
-      memberEntities,
-      breadcrumbs,
-      updatedAt: page.updatedAt,
-    };
+    return pageContent(page, body, citations, memberEntities, breadcrumbs);
+  }
+
+  /** Null means "degrade": Search failed or returned nothing synthesizable. */
+  private async searchOrNull(page: PageRecord, queryContext: QueryContext): Promise<SearchResult | null> {
+    try {
+      const searchResult = await this.deps.search.execute(page.title, queryContext, { limit: this.deps.searchLimit ?? DEFAULT_GETPAGE_SEARCH_LIMIT, noQueryRewrite: true } satisfies SearchOpts);
+      if (searchResult.results.length === 0) {
+        throw new NoSynthesizableContentError(page.slug);
+      }
+      return searchResult;
+    } catch (cause) {
+      // Degrade explicitly (architecture rule 12). A genuine Search failure is logged;
+      // NoSynthesizableContentError is the expected "nothing to show yet" case (noise).
+      if (!(cause instanceof NoSynthesizableContentError)) {
+        // eslint-disable-next-line no-console
+        console.error("wiki: GetPage degraded — Search failed", { tenantId: queryContext.tenantId, slug: page.slug, cause });
+      }
+      return null;
+    }
   }
 
   private async resolveMemberEntities(page: PageRecord, queryContext: QueryContext): Promise<MemberEntityRef[]> {
@@ -211,6 +194,19 @@ export class GetPage {
 // time, so it never reaches a model (fail closed); sources carry the real content.
 function modelSafeTitle(page: PageRecord): string {
   return page.kind === "entity" || page.kind === "cluster" ? `${page.kind} page` : page.title;
+}
+
+function pageContent(page: PageRecord, body: string, citations: Citation[], memberEntities: MemberEntityRef[], breadcrumbs: Breadcrumb[]): PageContent {
+  return {
+    ref: toPageRefString(page.id),
+    slug: page.slug,
+    title: page.title,
+    body,
+    citations,
+    memberEntities,
+    breadcrumbs,
+    updatedAt: page.updatedAt,
+  };
 }
 
 function degradedPageContent(page: PageRecord, breadcrumbs: Breadcrumb[], memberEntities: MemberEntityRef[]): PageContent {
