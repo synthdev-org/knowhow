@@ -458,50 +458,51 @@ const DEFAULT_LM_STUDIO_MODEL_FOR_CLI = "local-model";
  * `selectRawChatModel` coverage — this had zero test coverage until now.
  */
 export function selectRawChatModelForCli(config: LlmProviderConfig): RawChatModel {
-  const provider = config.provider ?? "lm-studio";
-
-  switch (provider) {
-    case "bedrock": {
-      if (!config.bedrock.region) {
-        throw new Error("BEDROCK_REGION is required when LLM_PROVIDER=bedrock");
-      }
-      return new BedrockChatModel({ region: config.bedrock.region, modelId: config.bedrock.modelId ?? DEFAULT_BEDROCK_MODEL_ID_FOR_CLI });
-    }
-    case "vertex": {
-      const { projectId, location, modelId } = config.vertex;
-      if (!projectId || !location || !modelId) {
-        throw new Error(
-          "VERTEX_PROJECT_ID, VERTEX_LOCATION, and VERTEX_MODEL_ID are all required when LLM_PROVIDER=vertex",
-        );
-      }
-      return new VertexChatModel({ projectId, location, modelId });
-    }
-    case "feihoa": {
-      // Matching main.ts's own `selectRawChatModel` case "feihoa" branch —
-      // same error message wording, same construction (docs/plans/plan-
-      // feihoa-indexing-provider.md Phase 4). NOT imported from main.ts —
-      // see this function's own doc comment for why this file duplicates
-      // rather than imports.
-      if (!config.feihoa.apiKey) {
-        throw new Error(
-          "FEIHOA_API_KEY is required when LLM_PROVIDER=feihoa or INDEXING_LLM_PROVIDER=feihoa",
-        );
-      }
-      return new FeihoaChatModel({
-        apiKey: config.feihoa.apiKey,
-        baseUrl: config.feihoa.baseUrl,
-        model: config.feihoa.model,
-        maxQueueWaitMs: config.feihoa.maxQueueWaitMs,
-        requestTimeoutMs: config.feihoa.requestTimeoutMs,
-      });
-    }
-    case "lm-studio":
-    default: {
-      const baseUrl = config.lmStudio.baseUrl ?? DEFAULT_LM_STUDIO_BASE_URL_FOR_CLI;
-      const model = config.lmStudio.model ?? DEFAULT_LM_STUDIO_MODEL_FOR_CLI;
-      return new LmStudioChatModel({ baseUrl, model, timeoutMs: config.lmStudio.timeoutMs });
-    }
+  switch (config.provider ?? "lm-studio") {
+    case "bedrock":
+      return buildBedrockForCli(config);
+    case "vertex":
+      return buildVertexForCli(config);
+    case "feihoa":
+      return buildFeihoaForCli(config);
+    default:
+      return buildLmStudioForCli(config);
   }
+}
+
+function buildBedrockForCli(config: LlmProviderConfig): RawChatModel {
+  if (!config.bedrock.region) {
+    throw new Error("BEDROCK_REGION is required when LLM_PROVIDER=bedrock");
+  }
+  return new BedrockChatModel({ region: config.bedrock.region, modelId: config.bedrock.modelId ?? DEFAULT_BEDROCK_MODEL_ID_FOR_CLI });
+}
+
+function buildVertexForCli(config: LlmProviderConfig): RawChatModel {
+  const { projectId, location, modelId } = config.vertex;
+  if (!projectId || !location || !modelId) {
+    throw new Error("VERTEX_PROJECT_ID, VERTEX_LOCATION, and VERTEX_MODEL_ID are all required when LLM_PROVIDER=vertex");
+  }
+  return new VertexChatModel({ projectId, location, modelId });
+}
+
+// Mirrors main.ts's `selectRawChatModel` feihoa case (same message, same construction).
+function buildFeihoaForCli(config: LlmProviderConfig): RawChatModel {
+  if (!config.feihoa.apiKey) {
+    throw new Error("FEIHOA_API_KEY is required when LLM_PROVIDER=feihoa or INDEXING_LLM_PROVIDER=feihoa");
+  }
+  return new FeihoaChatModel({
+    apiKey: config.feihoa.apiKey,
+    baseUrl: config.feihoa.baseUrl,
+    model: config.feihoa.model,
+    maxQueueWaitMs: config.feihoa.maxQueueWaitMs,
+    requestTimeoutMs: config.feihoa.requestTimeoutMs,
+  });
+}
+
+function buildLmStudioForCli(config: LlmProviderConfig): RawChatModel {
+  const baseUrl = config.lmStudio.baseUrl ?? DEFAULT_LM_STUDIO_BASE_URL_FOR_CLI;
+  const model = config.lmStudio.model ?? DEFAULT_LM_STUDIO_MODEL_FOR_CLI;
+  return new LmStudioChatModel({ baseUrl, model, timeoutMs: config.lmStudio.timeoutMs });
 }
 
 /** The schema-fixed `vector(384)` column width (indexing/'s `embeddings`
