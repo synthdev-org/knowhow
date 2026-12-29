@@ -207,9 +207,19 @@ Each phase lands with its tests (rule-testing: unit majority, few integrations, 
 
 ### G1. Groups in `accounts/` (nothing reads them yet; no leak surface)
 
+**G1 status: DONE 2026-12-29.** Evidence in the exit checklist below.
+
 - Migration `accounts` `0012_*`; domain `Group`, `GroupMember`, repository port; use cases `CreateGroup`, `RenameGroup`, `DeleteGroup`, `AddGroupMember`, `RemoveGroupMember`, `ListGroups`, `ListMemberGroupIds`; CASL `Group`; HTTP handlers and routes; `RemoveMember` also deletes memberships; Admin SPA Groups screen; cap and name validation; audit logs and metrics.
 - Tests: unit (name uniqueness and case, cap, last-admin unaffected, authz table admin vs member, tenant isolation of ids, cross-tenant user add refused, idempotent add/remove, `RemoveMember` ordering with a failing step); one integration per adapter (Postgres repository with RLS, cascade on group delete, tenant FK); handlers (contract + authorization); one E2E (admin creates a group, adds a member, member lists own groups, removed member lists none); admin UI tests for empty, error and destructive-confirm states.
 - Exit: `lint:schema` and `lint:boundary` clean; `laws/accounts-authz-rbac.test.ts` extended and green; no other module imports `accounts` internals.
+- [x] Migration `accounts` `0012_accounts_groups.sql`; `PgGroupRepository` (tenant FKs, cascade, per-member cap under concurrent adds, stale directory rows ignored): `pg-group-repository.integration.test.ts`, 15 tests on a throwaway Postgres.
+- [x] Use cases `CreateGroup`, `RenameGroup`, `DeleteGroup`, `AddGroupMember`, `RemoveGroupMember`, `ListGroups`, `ListGroupMembers`, `ListMemberGroupIds` (`accounts/app/groups.ts`); `RemoveMember` drops memberships and a failing step never blocks key and session revokes.
+- [x] CASL `Group` (`read` both, `manage` admin): `authorization.test.ts` table rows; `laws/accounts-authz-rbac.test.ts` extended (`createGroup`, `listGroups` actions), 500 runs green.
+- [x] Routes `/api/accounts/groups*` (`group-handlers.test.ts`, 27 tests); E2E `groups.e2e.test.ts` (admin creates, adds, member lists own, removal effective on the next request, tenant removal drops memberships).
+- [x] Admin SPA Groups screen + nav (`GroupsScreen.test.tsx`: empty, error and retry, create, name taken, delete confirm text, members editor, directory badge, member read-only); Members removal copy gains the group effect.
+- [x] Flag `AGENT_NOTES_GROUPS_ENABLED` (literal `true`, default off) and `MEMORY_MAX_GROUPS_PER_MEMBER` (default 50, hard max 200): `agent-notes.config.test.ts`.
+- [x] Metrics `accounts_group_changes_total{op,source}`, `accounts_group_requests_total{route,outcome}` (seeded at 0); audit lines ids only.
+- Deviation: the delete-confirmation note count (D8) needs an indexing count port and moves to G4 (the screen states the revert to private without a number).
 
 ### G2. Visibility core (lands alone with its full test set; the leak-risk phase)
 

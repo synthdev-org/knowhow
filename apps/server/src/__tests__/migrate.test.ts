@@ -640,6 +640,11 @@ describe("discoverModuleMigrations", () => {
         filename: "0011_accounts_invite_link.sql",
         path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0011_accounts_invite_link.sql"),
       },
+      {
+        module: "accounts",
+        filename: "0012_accounts_groups.sql",
+        path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0012_accounts_groups.sql"),
+      },
     ]);
   });
 
@@ -745,7 +750,7 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 6 files, indexing: 25 files, connectors-runtime: 11 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files, projects: 3 files, conventions: 3 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 6 files, indexing: 25 files, connectors-runtime: 11 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 12 files, licensing: 2 files, projects: 3 files, conventions: 3 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
@@ -860,7 +865,8 @@ describe("runMigrations", () => {
     // + 5: indexing 0028_documents_expires_at (plan-agent-memory.md P3-2)
     // + 5: connectors-runtime 0014_push_inbox_expires_at.sql (plan-agent-memory.md P3-3)
     // + 5: indexing 0029_create_memory_costing_settings (plan-agent-memory.md P4-4)
-    expect(client.executedSql).toHaveLength(433);
+    // + 5: accounts 0012_accounts_groups (plan-memory-groups.md G1)
+    expect(client.executedSql).toHaveLength(438);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

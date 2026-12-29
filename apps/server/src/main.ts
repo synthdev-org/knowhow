@@ -68,7 +68,7 @@ import { loadProjectsConfig } from "./config/projects.config.js";
 import { createMemoryWritePort } from "./agent-notes-runtime/memory-write-port.js";
 import { composeMemoryCosting } from "./agent-notes-runtime/compose-memory-costing.js";
 import { composeObservationsScheduler } from "./agent-notes-runtime/compose-observations.js";
-import { createAccountsMemberCounters, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
+import { createAccountsMemberCounters, createGroupInstruments, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
 import { composeAgentNotesExpiryScheduler, composeAgentNotesLimiters, composeAgentNotesUseCases, consoleNotesLogger, startAgentNotesListener } from "./agent-notes-runtime/compose-agent-notes.js";
 import { withAgentNotesContextDefaults } from "./agent-notes-runtime/context-defaults.js";
 import { loadProjectsGithubConfig } from "./config/projects-github.config.js";
@@ -508,7 +508,15 @@ import {
   LoggingEmailSender,
   Logout,
   PgInvitationRepository,
+  PgGroupRepository,
   PgInviteLinkRepository,
+  AddGroupMember,
+  CreateGroup,
+  DeleteGroup,
+  ListGroupMembers,
+  ListGroups,
+  RemoveGroupMember,
+  RenameGroup,
   PgPasswordResetRepository,
   PgSessionStore,
   PgUserRepository,
@@ -732,6 +740,8 @@ interface AccountsHttpWiringDeps {
   agentKeyLister: PgAgentKeyLister;
   agentKeyRevoker: PgAgentKeyRevoker;
   agentNotesEnabled: boolean;
+  /** plan-memory-groups.md G1: AGENT_NOTES_GROUPS_ENABLED wires the group routes; the per-member cap is MEMORY_MAX_GROUPS_PER_MEMBER. Member removal always drops memberships. */
+  groups: { enabled: boolean; maxGroupsPerMember: number };
   /** plan-agent-memory.md Phase 4: per-tenant costing settings routes and admin screen; always composed. */
   memoryCosting?: NonNullable<ReturnType<typeof composeMemoryCosting>>["http"];
   /** spec-shared-memory.md R15/D6: undefined unless AGENT_NOTES_ENABLED. Plain ports adapted from agent-notes at the composition root. */
@@ -756,6 +766,23 @@ interface AccountsHttpWiringDeps {
 // (SonarQube S3776) — takes every already-constructed dependency it needs
 // as one bundled `deps` object rather than as positional parameters
 // (S107), never a second construction of any of them.
+/** plan-memory-groups.md G1: the group use cases over the one repository, with closed-enum counters and ids-only audit lines. */
+function composeGroupHandlers(groups: PgGroupRepository, maxGroupsPerMember: number, meter: Meter): NonNullable<AccountsServerDeps["groups"]> {
+  const instruments = createGroupInstruments(meter);
+  // eslint-disable-next-line no-console
+  const deps = { groups, maxGroupsPerMember, changed: instruments.changed, auditLog: (event: string, fields: Record<string, unknown>) => { console.info(event, fields); } };
+  return {
+    metrics: instruments,
+    listGroups: new ListGroups(deps),
+    createGroup: new CreateGroup(deps),
+    renameGroup: new RenameGroup(deps),
+    deleteGroup: new DeleteGroup(deps),
+    listGroupMembers: new ListGroupMembers(deps),
+    addGroupMember: new AddGroupMember(deps),
+    removeGroupMember: new RemoveGroupMember(deps),
+  };
+}
+
 async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<void> {
   if (!deps.accountsConfig.transportEnabled) {
     return;
@@ -955,8 +982,10 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     const revokeAgentKey = new RevokeAgentKey({ agentKeyRevoker: deps.agentKeyRevoker, agentKeyLister: deps.agentKeyLister, revoked: agentKeyRevokedCounter });
     const revokeAllAgentKeysForUser = new RevokeAllAgentKeysForUser({ agentKeyUserRevoker: deps.agentKeyRevoker, revoked: agentKeyRevokedCounter });
     const accountsMemberCounters = createAccountsMemberCounters(metrics.getMeter("@knowhow/accounts"));
+    const accountsGroupRepository = new PgGroupRepository(deps.pools.default);
     const removeMember = new RemoveMember({
       userRepository: accountsUserRepository,
+      groupMemberships: accountsGroupRepository,
       sessionStore: accountsSessionStore,
       revokeAgentKeys: revokeAllAgentKeysForUser,
       ...(deps.agentNotesAdmin && { purgeMemberNotes: deps.agentNotesAdmin.purgeMemberNotes, memberNotePurgeFailures: accountsMemberCounters.notePurgeFailures }),
@@ -1137,6 +1166,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       agentKeys: { issueAgentKey, listAgentKeys, revokeAgentKey, ...(deps.agentNotesAdmin && { deleteAgentNote: new DeleteAgentNoteByRef({ deleter: deps.agentNotesAdmin.deleter, adminDeletes: accountsMemberCounters.adminDeletes }) }) },
       agentNotesEnabled: deps.agentNotesEnabled,
       ...(deps.memoryCosting && { memoryCosting: deps.memoryCosting }),
+      ...(deps.groups.enabled && { groups: composeGroupHandlers(accountsGroupRepository, deps.groups.maxGroupsPerMember, metrics.getMeter("@knowhow/accounts")) }),
       projects: deps.projectsManagement,
       ...(deps.conventionRuleAdmin && {
         conventionRules: {
@@ -3697,6 +3727,7 @@ async function main(): Promise<void> {
     agentKeyLister,
     agentKeyRevoker,
     agentNotesEnabled: agentNotesConfig.enabled,
+    groups: { enabled: agentNotesConfig.groupsEnabled, maxGroupsPerMember: agentNotesConfig.maxGroupsPerMember },
     memoryCosting: memoryCosting.http,
     ...(agentNotesConfig.enabled && {
       agentNotesAdmin: {

@@ -12,6 +12,7 @@
 import type { MetricCounter } from "../domain/authentication-method.js";
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
 import { AgentKeyRevokeAllFailedError, MemberNotePurgeFailedError, MemberNotePurgeIncompleteError } from "../domain/errors.js";
+import type { GroupRepository } from "../domain/group-repository.js";
 import type { MemberNotePurger } from "../domain/agent-note-ports.js";
 import type { Role } from "../domain/role.js";
 import type { SessionStore } from "../domain/session-store.js";
@@ -29,6 +30,8 @@ export interface RemoveMemberDeps {
   purgeMemberNotes?: MemberNotePurger;
   /** `member_note_purge_failures_total` */
   memberNotePurgeFailures?: MetricCounter;
+  /** plan-memory-groups.md D4: drops the member's group memberships in the same use case (absent when groups are off). Idempotent. */
+  groupMemberships?: Pick<GroupRepository, "deleteMembershipsForUser">;
   /** `accounts_member_removed_total{notes_cleanup=ok|partial|error|skipped_flag_off}`: one per removal that suspended the member. */
   memberRemoved?: MetricCounter;
 }
@@ -54,9 +57,11 @@ export class RemoveMember {
 
     // R9a: the key revoke-all and the session revoke are independent. Settle both, so a failing key revoke can never leave a removed
     // member's session alive (and vice versa), then rethrow. Both are idempotent, so repeating the removal retries.
-    const [keys, sessions] = await Promise.allSettled([
+    // Group memberships go in the same settle: a failing step never blocks the others, and repeating the removal retries it.
+    const [keys, sessions, groups] = await Promise.allSettled([
       this.deps.revokeAgentKeys?.execute({ actingRole: input.actingRole, tenantId: input.tenantId, targetUserId: input.targetUserId }),
       this.deps.sessionStore.revokeAllForUser(input.tenantId, input.targetUserId),
+      this.deps.groupMemberships?.deleteMembershipsForUser(input.tenantId, input.targetUserId),
     ]);
     // R15 (review S2): purge only AFTER the keys settled, so a key-authorised write cannot land a private note behind the purge's scan.
     // If the key revoke failed the purge still runs (best effort) and the removal throws, so the operator repeats it.
@@ -81,6 +86,10 @@ export class RemoveMember {
     }
     if (sessions.status === "rejected") {
       throw sessions.reason;
+    }
+    if (groups.status === "rejected") {
+      console.error("accounts: group membership delete failed after suspension", { tenantId: input.tenantId, userId: input.targetUserId, err: String(groups.reason) });
+      throw groups.reason;
     }
     if (notes.status === "rejected") {
       throw new MemberNotePurgeFailedError(input.targetUserId);

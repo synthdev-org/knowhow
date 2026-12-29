@@ -167,6 +167,8 @@ export function defineAbilityFor(role: Role): AppAbility {
   can("read", "Project");
   // spec-agent-notes.md D13: members issue, list and revoke agent keys; WHICH keys
   // (their own) is enforced in the use cases, not here. Admins get `manage` below.
+  // plan-memory-groups.md D8: any member may read the groups they belong to (the use case filters to their own); only admins `manage`.
+  can("read", "Group");
   can("create", "AgentKey");
   can("read", "AgentKey");
   can("revoke", "AgentKey");
@@ -203,6 +205,8 @@ export function defineAbilityFor(role: Role): AppAbility {
     can("manage", "IndexingPolicy");
     // docs/plans/plan-project-onboarding.md Phase 5 — gates every project wrapper in app/projects.ts.
     can("manage", "Project");
+    // plan-memory-groups.md D8 / G-D5: group CRUD and membership are admin-only; admins manage membership, never note content.
+    can("manage", "Group");
     // docs/plans/plan-conventions-sourced-rules.md R18/R19 - ConventionRule is admin-only for BOTH `read` and `manage`: a pending quote is
     // untrusted repository text awaiting a human decision, and members have no business with it (no unconditional `read` grant above).
     can("read", "ConventionRule");

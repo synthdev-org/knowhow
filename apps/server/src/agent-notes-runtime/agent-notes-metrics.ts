@@ -211,6 +211,23 @@ export function createAccountsMemberCounters(meter: Meter): { memberRemoved: Ote
   return { memberRemoved, notePurgeFailures, keyRevokeAllFailures, adminDeletes };
 }
 
+export const GROUP_OPS = ["create", "rename", "delete", "member_add", "member_remove"] as const;
+export const GROUP_SOURCES = ["local", "directory"] as const;
+export const GROUP_HTTP_ROUTES = ["list", "mine", "create", "rename", "delete", "members", "member_add", "member_remove"] as const;
+export const GROUP_HTTP_OUTCOMES = ["ok", "validation", "forbidden", "not_found", "conflict", "unauthenticated", "unavailable"] as const;
+
+/**
+ * Group management instruments (plan-memory-groups.md "Observability"): `accounts_group_changes_total{op,source}` and
+ * `accounts_group_requests_total{route,outcome}`. Closed enums, seeded at 0; never a tenant, member, group id or name label.
+ */
+export function createGroupInstruments(meter: Meter): { changed(op: (typeof GROUP_OPS)[number], source: (typeof GROUP_SOURCES)[number]): void; request(route: (typeof GROUP_HTTP_ROUTES)[number], outcome: (typeof GROUP_HTTP_OUTCOMES)[number]): void } {
+  const changes = meter.createCounter("accounts_group_changes_total", { description: "Group management changes by operation and source (local, directory)." });
+  const requests = meter.createCounter("accounts_group_requests_total", { description: "Group management HTTP requests by route and outcome." });
+  for (const op of GROUP_OPS) for (const source of GROUP_SOURCES) changes.add(0, { op, source });
+  for (const route of GROUP_HTTP_ROUTES) for (const outcome of GROUP_HTTP_OUTCOMES) requests.add(0, { route, outcome });
+  return { changed: (op, source) => { changes.add(1, { op, source }); }, request: (route, outcome) => { requests.add(1, { route, outcome }); } };
+}
+
 const VISIBILITIES = ["org", "private"] as const;
 const EXPIRY_SWEEP_OUTCOMES = ["ok", "partial", "error"] as const satisfies readonly ExpirySweepOutcome[];
 const FORGET_ALL_SOURCES = ["user", "member_removal"] as const satisfies readonly ForgetAllSource[];
