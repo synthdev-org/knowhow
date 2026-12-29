@@ -7,17 +7,25 @@ import { verifyVerbatim } from "./normalise.js";
 export interface CitedRule { path: string; text: string; startLine: number; endLine: number }
 export type Freshness = { state: "fresh"; startLine: number; endLine: number } | { state: "stale" };
 
+/** Start line of the nearest window of `len` lines (to the cited start) that holds the exact text, or null. */
+function nearestWindow(rule: CitedRule, content: string, len: number): number | null {
+  const total = content.split("\n").length;
+  const dist = (s: number): number => Math.abs(s - rule.startLine);
+  let best: number | null = null;
+  for (let s = 1; s + len - 1 <= total; s++) {
+    if (best !== null && s > rule.startLine && dist(s) >= dist(best)) break;
+    const holds = verifyVerbatim(content, { text: rule.text, startLine: s, endLine: s + len - 1 });
+    if (holds && (best === null || dist(s) < dist(best))) best = s;
+  }
+  return best;
+}
+
 export function reverifyRule(rule: CitedRule, content: string | undefined): Freshness {
   if (content === undefined || rule.text === "") return { state: "stale" };
   if (verifyVerbatim(content, rule)) return { state: "fresh", startLine: rule.startLine, endLine: rule.endLine };
   const len = rule.endLine - rule.startLine + 1;
   if (len < 1 || len > MAX_RULE_SPAN_LINES) return { state: "stale" };
-  const total = content.split("\n").length;
-  let best: number | null = null;
-  for (let s = 1; s + len - 1 <= total; s++) {
-    if (best !== null && Math.abs(s - rule.startLine) >= Math.abs(best - rule.startLine) && s > rule.startLine) break;
-    if (verifyVerbatim(content, { text: rule.text, startLine: s, endLine: s + len - 1 }) && (best === null || Math.abs(s - rule.startLine) < Math.abs(best - rule.startLine))) best = s;
-  }
+  const best = nearestWindow(rule, content, len);
   return best === null ? { state: "stale" } : { state: "fresh", startLine: best, endLine: best + len - 1 };
 }
 
