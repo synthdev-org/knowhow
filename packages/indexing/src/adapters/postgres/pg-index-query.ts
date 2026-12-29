@@ -1269,6 +1269,36 @@ export interface DenseArmOutcome {
   durationMs: number;
 }
 
+/** Positional params $1..$15 shared by every searchCandidates statement ($1 is the dense vector; the lexical arm binds query text there). */
+function searchCandidateParams(
+  req: SearchCandidatesRequest,
+  effectiveSourceTypes: readonly string[],
+  recurringWindowsEnabled: boolean,
+): unknown[] {
+  return [
+    pgVectorLiteral(req.vector),
+    sensitivityRank(req.accessLevel),
+    req.includeExpired,
+    req.asOf,
+    req.limit,
+    req.tenantId,
+    effectiveSourceTypes,
+    req.includeSuperseded,
+    recurringWindowsEnabled,
+    // $10 — defaults false; only search/app's query-context-inference merge sets it true (Decision D3).
+    req.includePastExpired ?? false,
+    // $11 — asOf's month-day ordinal, precomputed once in JS rather than via SQL EXTRACT per row.
+    monthDayOrdinal(req.asOf),
+    // $12 — strict-scope tag set (`text[]`), NULL when not strict.
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- strict mode is rejected upstream unless `scopes` is non-empty (INV-S11).
+    req.scopeMode === "strict" ? [...req.scopes!] : null,
+    req.viewer,
+    viewerGroupsParam(req.viewer, req.viewerGroups),
+    // $15 — INTERNAL source allowlist (`text[]`), NULL = unrestricted.
+    req.sources === undefined ? null : [...req.sources],
+  ];
+}
+
 export class PgIndexQuery implements IndexQuery {
   constructor(
     private readonly pools: TenantPoolMap,
@@ -1355,35 +1385,7 @@ export class PgIndexQuery implements IndexQuery {
     }
 
     return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
-      const params = [
-        // $1 — the dense arm's vector literal (the lexical arm binds the
-        // query TEXT here instead; every other position is shared).
-        pgVectorLiteral(req.vector),
-        sensitivityRank(req.accessLevel),
-        req.includeExpired,
-        req.asOf,
-        req.limit,
-        req.tenantId,
-        effectiveSourceTypes,
-        req.includeSuperseded,
-        this.recurringWindowsEnabled,
-        // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
-        // Assumption A8.1) — $10. Defaults false so every existing caller
-        // that never sets this field keeps today's exact behavior; only
-        // search/app's query-context-inference merge ever sets it true.
-        req.includePastExpired ?? false,
-        // $11 — asOf's month-day ordinal, precomputed once in JS instead of
-        // re-derived via SQL EXTRACT on every scanned row (this file's
-        // `temporalWindowPredicateSql` doc comment).
-        monthDayOrdinal(req.asOf),
-        // $12 — plan-rag-gaps-2026-12.md Phase 2: the strict-scope tag set (bound `text[]`), NULL when not strict.
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- strict mode is rejected upstream unless `scopes` is non-empty (INV-S11).
-        req.scopeMode === "strict" ? [...req.scopes!] : null,
-        req.viewer,
-        viewerGroupsParam(req.viewer, req.viewerGroups),
-        // $15 — INTERNAL source allowlist (bound `text[]`), NULL = unrestricted.
-        req.sources === undefined ? null : [...req.sources],
-      ];
+      const params = searchCandidateParams(req, effectiveSourceTypes, this.recurringWindowsEnabled);
 
       const dense = async (): Promise<CandidateHit[]> => {
         await this.applyEfSearch(client, req.limit);
