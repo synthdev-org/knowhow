@@ -146,17 +146,22 @@ interface ConfluencePagesDisplayState {
  * construction (`needsAttentionFilteredToZero` requires
  * `trimmedSearch === ""`), so at most one of the three EmptyStates ever
  * renders. */
+function showControls(error: unknown, zeroConfigured: boolean, hasLoadedOnce: boolean, loading: boolean): boolean {
+  return !error && !zeroConfigured && (hasLoadedOnce || !loading);
+}
+
 function deriveConfluencePagesDisplayState(props: ConfluencePagesPanelProps): ConfluencePagesDisplayState {
   const { loading, hasLoadedOnce, error, pages, needsAttentionOnly, searchValue } = props;
   const trimmedSearch = searchValue.trim();
-  const isEmptyResult = !loading && !error && pages.length === 0;
+  const noError = !loading && !error;
+  const isEmptyResult = noError && pages.length === 0;
   const zeroConfigured = isEmptyResult && !needsAttentionOnly && trimmedSearch === "";
   return {
     trimmedSearch,
     searchYieldedZero: isEmptyResult && trimmedSearch !== "",
     needsAttentionFilteredToZero: isEmptyResult && needsAttentionOnly && trimmedSearch === "",
     zeroConfigured,
-    showRows: !loading && !error && pages.length > 0,
+    showRows: noError && pages.length > 0,
     // The search box + "needs attention only" toggle stay visible through
     // every state except "zero pages configured at all" (mirrors
     // ConnectorsPanel.tsx's own `allCount > 0` gate for its Switch) — an
@@ -170,7 +175,7 @@ function deriveConfluencePagesDisplayState(props: ConfluencePagesPanelProps): Co
     // outright; every reload after that keeps them mounted, matching
     // `UsageEntriesTable.tsx`'s own filter `Select`s, which are never gated
     // on `loading` at all.
-    showControls: !error && !zeroConfigured && (hasLoadedOnce || !loading),
+    showControls: showControls(error, zeroConfigured, hasLoadedOnce, loading),
   };
 }
 

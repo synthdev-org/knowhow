@@ -58,18 +58,19 @@ const MAX_EMPTY_PAGE_SKIPS = 20;
  * shown on screen. */
 export function compareConfluencePages(a: ConfluencePageReportRowDto, b: ConfluencePageReportRowDto, column: ConfluencePageSortColumn, direction: SortDirection): number {
   const dir = direction === "ascending" ? 1 : -1;
-  switch (column) {
-    case "title":
-      return dir * (a.title ?? a.sourceId).localeCompare(b.title ?? b.sourceId);
-    case "spaceKey":
-      return dir * (a.spaceKey ?? "—").localeCompare(b.spaceKey ?? "—");
-    case "status":
-      return dir * deriveConfluencePageStatus(a).localeCompare(deriveConfluencePageStatus(b));
-    case "lastAttemptedAt":
-      return dir * a.lastAttemptedAt.localeCompare(b.lastAttemptedAt);
-    default:
-      return 0;
-  }
+  return dir * compareByColumn(a, b, column);
+}
+
+const SORT_KEYS: ReadonlyMap<string, (r: ConfluencePageReportRowDto) => string> = new Map([
+  ["title", (r) => r.title ?? r.sourceId],
+  ["spaceKey", (r) => r.spaceKey ?? "—"],
+  ["status", deriveConfluencePageStatus],
+  ["lastAttemptedAt", (r) => r.lastAttemptedAt],
+]);
+
+function compareByColumn(a: ConfluencePageReportRowDto, b: ConfluencePageReportRowDto, column: ConfluencePageSortColumn): number {
+  const key = SORT_KEYS.get(column);
+  return key ? key(a).localeCompare(key(b)) : 0;
 }
 
 export interface ConfluencePagesScreenProps {
