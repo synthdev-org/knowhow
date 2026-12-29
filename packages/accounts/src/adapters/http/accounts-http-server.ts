@@ -1349,6 +1349,8 @@ async function routeEnrichmentConfigRoutes(
 }
 
 /** docs/plans/plan-project-onboarding.md Phase 5's project routes (unmatched method/path falls through to 404). */
+const PROJECT_PATH_RE = /^\/api\/accounts\/projects\/([^/]+)(?:\/(disable|purge|sources)(?:\/([^/]+)(\/policy)?)?)?$/;
+
 async function routeProjectRoutes(
   req: IncomingMessage,
   res: ServerResponse,
@@ -1358,44 +1360,67 @@ async function routeProjectRoutes(
 ): Promise<boolean> {
   const path = url.pathname;
   if (ctx.deps.github !== undefined && (await routeGithubRoutes(req, res, url, method, ctx))) return true;
+  const collection = await routeProjectCollection(req, res, path, method, ctx);
+  if (collection !== undefined) return collection;
+  const m = PROJECT_PATH_RE.exec(path);
+  if (!m) return false;
+  const [, rawId, tail, rawSid, policy] = m;
+  const id = decodeURIComponent(rawId!);
+  if (tail === undefined) return routeProjectItem(req, res, url, method, ctx, id);
+  const handler = PROJECT_SUB_ROUTES.get(projectSubRouteKey(method, tail, rawSid, policy));
+  if (handler === undefined) return false;
+  await handler(req, res, ctx, id, decodeURIComponent(rawSid ?? ""));
+  return true;
+}
+
+function projectSubRouteKey(method: string, tail: string, sid: string | undefined, policy: string | undefined): string {
+  return `${method} ${tail}${sid === undefined ? "" : ":sid"}${policy === undefined ? "" : ":policy"}`;
+}
+
+async function routeProjectCollection(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string,
+  method: string,
+  ctx: ProjectRouteContext,
+): Promise<boolean | undefined> {
   if (path === "/api/accounts/project-repo-candidates" && method === "GET") {
     await handleListRepoCandidates(req, res, ctx);
     return true;
   }
-  if (path === "/api/accounts/projects") {
-    if (method === "GET") await handleListProjects(req, res, ctx);
-    else if (method === "POST") await handleCreateProject(req, res, ctx);
-    else return false;
-    return true;
-  }
-  const m = /^\/api\/accounts\/projects\/([^/]+)(?:\/(disable|purge|sources)(?:\/([^/]+)(\/policy)?)?)?$/.exec(path);
-  if (!m) return false;
-  const [, rawId, tail, rawSid, policy] = m;
-  const id = decodeURIComponent(rawId!);
-  const sid = rawSid === undefined ? undefined : decodeURIComponent(rawSid);
-  if (tail === undefined) {
-    if (method === "GET") await handleGetProject(req, res, ctx, id);
-    else if (method === "PUT") await handleUpdateProject(req, res, ctx, id);
-    else if (method === "DELETE") await handleDeleteProject(req, res, ctx, id, url.searchParams.get("purge") === "true");
-    else return false;
-  } else if (tail === "disable" && sid === undefined && method === "POST") {
-    await handleDisableProject(req, res, ctx, id);
-  } else if (tail === "purge" && sid === undefined && method === "POST") {
-    await handlePurgeProject(req, res, ctx, id);
-  } else if (tail === "sources" && sid === undefined && method === "POST") {
-    await handleAddProjectSource(req, res, ctx, id);
-  } else if (tail === "sources" && sid !== undefined && policy === undefined && method === "PUT") {
-    await handleUpdateProjectSource(req, res, ctx, id, sid);
-  } else if (tail === "sources" && sid !== undefined && policy === undefined && method === "DELETE") {
-    await handleRemoveProjectSource(req, res, ctx, id, sid);
-  } else if (tail === "sources" && sid !== undefined && policy !== undefined && method === "PUT") {
-    await handleSetProjectSourcePolicy(req, res, ctx, id, sid);
-  } else {
-    return false;
-  }
+  if (path !== "/api/accounts/projects") return undefined;
+  if (method === "GET") await handleListProjects(req, res, ctx);
+  else if (method === "POST") await handleCreateProject(req, res, ctx);
+  else return false;
   return true;
 }
 
+async function routeProjectItem(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  method: string,
+  ctx: ProjectRouteContext,
+  id: string,
+): Promise<boolean> {
+  if (method === "GET") await handleGetProject(req, res, ctx, id);
+  else if (method === "PUT") await handleUpdateProject(req, res, ctx, id);
+  else if (method === "DELETE") await handleDeleteProject(req, res, ctx, id, url.searchParams.get("purge") === "true");
+  else return false;
+  return true;
+}
+
+type ProjectSubHandler = (req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext, id: string, sid: string) => Promise<void>;
+
+/** Keyed "METHOD tail[:sid][:policy]"; unmatched combinations fall through to 404. */
+const PROJECT_SUB_ROUTES = new Map<string, ProjectSubHandler>([
+  ["POST disable", (req, res, ctx, id) => handleDisableProject(req, res, ctx, id)],
+  ["POST purge", (req, res, ctx, id) => handlePurgeProject(req, res, ctx, id)],
+  ["POST sources", (req, res, ctx, id) => handleAddProjectSource(req, res, ctx, id)],
+  ["PUT sources:sid", handleUpdateProjectSource],
+  ["DELETE sources:sid", handleRemoveProjectSource],
+  ["PUT sources:sid:policy", handleSetProjectSourcePolicy],
+]);
 /** docs/plans/plan-conventions-sourced-rules.md Phase 3's routes (unmatched method/path falls through to 404). */
 async function routeConventionRuleRoutes(req: IncomingMessage, res: ServerResponse, url: URL, method: string, ctx: ConventionRuleRouteContext): Promise<boolean> {
   const path = url.pathname;
