@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { HookState, HookStatePort } from "../adapters/hook-state.js";
 import type { McpClientPort } from "../adapters/mcp-client.js";
-import { SAVE_NUDGE_REASON } from "../domain/save-guidance.js";
+import { CAPTURE_REASON, SAVE_NUDGE_REASON } from "../domain/save-guidance.js";
 import { execute, type HookCommandDeps } from "./hook-command.js";
 
 const goodResult = { content: [], structuredContent: { results: [{ ref: "chunk:1", content: "hello", scope_match: "note" }] } };
@@ -181,6 +181,67 @@ describe("hook stop", () => {
   ])("stays silent for %s", async (_n, input, st, env) => {
     const res = await run({ state: stateWith(st).state, readStdin: async () => stdin(input), env: { KNOWHOW_MCP_URL: "http://127.0.0.1:1/mcp", KNOWHOW_API_KEY: "k", ...env } });
     expect(res).toEqual({ exitCode: 0 });
+  });
+});
+
+describe("hook capture-stop", () => {
+  const notes = { KNOWHOW_NOTES_URL: "http://127.0.0.1:1", KNOWHOW_NOTES_KEY: "k" };
+  const stdin = (o: object = {}) => JSON.stringify({ session_id: "s1", ...o });
+  const stateWith = (s: Partial<HookState>) => {
+    const m = new Map<string, HookState>([["s1", { prompts: 3, recalled: false, nudged: false, ...s }]]);
+    return { m, state: { load: (id: string) => m.get(id) as HookState, save: (id: string, v: HookState) => (m.set(id, v), true) } satisfies HookStatePort };
+  };
+  const run = (d: Partial<HookCommandDeps>, env: object = notes) => execute(deps({ env: { ...deps().env, ...env }, ...d }), "capture-stop");
+
+  it("asks once per session with the capture wording, then never again", async () => {
+    const { state } = stateWith({});
+    const res = await run({ state, readStdin: async () => stdin() });
+    expect(JSON.parse(res.stdout as string)).toEqual({ decision: "block", reason: CAPTURE_REASON });
+    expect((await run({ state, readStdin: async () => stdin() })).stdout).toBeUndefined();
+  });
+
+  it("never fires after the plain nudge already fired for the session (shared flag)", async () => {
+    expect((await run({ state: stateWith({ nudged: true }).state, readStdin: async () => stdin() })).stdout).toBeUndefined();
+  });
+
+  it("wording points at propose and never tells an agent to accept", () => {
+    expect(CAPTURE_REASON).toContain("knowhow-axi propose");
+    expect(CAPTURE_REASON.toLowerCase()).not.toContain("accept");
+    expect(CAPTURE_REASON).not.toContain("--yes");
+  });
+
+  it.each([
+    ["stop_hook_active", { stop_hook_active: true }, {}, {}],
+    ["a trivial session", {}, { prompts: 2 }, {}],
+    ["KNOWHOW_CAPTURE=0", {}, {}, { KNOWHOW_CAPTURE: "0" }],
+  ])("stays silent for %s", async (_n, input, st, extra) => {
+    expect(await run({ state: stateWith(st).state, readStdin: async () => stdin(input) }, { ...notes, ...extra })).toEqual({ exitCode: 0 });
+  });
+
+  it("stays silent when notes are not configured", async () => {
+    expect(await run({ state: stateWith({}).state, readStdin: async () => stdin() }, {})).toEqual({ exitCode: 0 });
+  });
+
+  it("does not read or echo anything from stdin beyond session id and the active flag", async () => {
+    const res = await run({ state: stateWith({}).state, readStdin: async () => stdin({ transcript_path: "/secret/t.jsonl", last_assistant_message: "AKIAABCDEFGHIJKLMNOP" }) });
+    expect(res.stdout).not.toContain("transcript");
+    expect(res.stdout).not.toContain("AKIA");
+  });
+});
+
+describe("hook session-start proposal count (CAP-2.2)", () => {
+  it("adds one counts-only line when proposals wait", async () => {
+    const res = await execute(deps({ proposalCount: async () => 2 }), "session-start");
+    expect(res.stdout).toContain("2 capture proposals waiting");
+    expect(res.stdout).toContain("chunk:1 hello");
+  });
+  it("prints the line even without a repo recall, singular for one", async () => {
+    const res = await execute(deps({ gitRemote: async () => undefined, proposalCount: async () => 1 }), "session-start");
+    expect(res.stdout).toBe("1 capture proposal waiting; the member can review them with: knowhow-axi proposals");
+  });
+  it.each([["zero", async () => 0, {}], ["a failing count", () => Promise.reject(new Error("x")), {}], ["KNOWHOW_CAPTURE=0", async () => 3, { KNOWHOW_CAPTURE: "0" }]])("adds nothing for %s", async (_n, proposalCount, extra) => {
+    const res = await execute(deps({ proposalCount, env: { ...deps().env, ...extra } }), "session-start");
+    expect(res.stdout ?? "").not.toContain("waiting");
   });
 });
 

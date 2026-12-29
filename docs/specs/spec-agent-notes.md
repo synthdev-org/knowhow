@@ -602,6 +602,7 @@ Metrics (module namespace `agent_notes_*`): `accepted_total`, `forgotten_total`,
 `rejected_total{reason}`, `rate_limited_total{scope=credential|member|tenant|ip}`,
 `limit_reached_total{scope=tenant|author}`, `inbox_backlog_total`, `secret_rejected_total`,
 `push_error_total`, `disputes_total`, `anchored_total` (notes written with `paths`),
+`capture_accepted_total` (accepted notes under key prefix `capture/`; no labels, seeded 0; amended 2026-12-29, `spec-shared-memory.md` "Capture proposals"; `rejected_total` gains `reason=capture_disabled`),
 `note_count` gauge (from `NoteCatalog`, sampled). *(Amended 2026-12-23, `spec-agent-notes.md`.)*
 Added: gauges `agent_notes_inbox_pending` and `agent_notes_oldest_pending_age_seconds` (gauges,
 not `_total` counters); `agent_key_rejected_total{reason}`;

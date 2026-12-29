@@ -85,6 +85,8 @@ function ttlSource(explicit: number | undefined, tenant: number | undefined, eff
   return effective !== undefined ? "default" : "none";
 }
 
+/** Accepted capture proposals (`knowhow-axi proposals accept`) are written under this key prefix (plan D9). */
+export const CAPTURE_KEY_PREFIX = "capture/";
 const MAX_FORGET_CANDIDATES = 5;
 const MAX_CACHE_ENTRIES = 1000;
 
@@ -108,6 +110,10 @@ export class RememberNote {
     const head = validateHead(input);
     if (!head.ok) return head;
     const { key, display } = head.value;
+    if (key.startsWith(CAPTURE_KEY_PREFIX) && !(await this.captureAllowed(tenantId))) {
+      this.logger.warn("agent_notes.capture_disabled", { tenantId, author: authorUuid });
+      return fail({ kind: "capture_disabled" });
+    }
     const tenantTtl = input.ttlDays === undefined ? await this.tenantTtl(tenantId) : undefined;
     const ttl = input.ttlDays ?? tenantTtl ?? this.limits.defaultTtlDays;
     const parsed = parseNoteFields(input.payload, authorUuid, this.limits.caps);
@@ -167,6 +173,7 @@ export class RememberNote {
     const metrics = this.deps.metrics ?? noopNotesMetrics;
     if (w.sharing) metrics.shared("share", "applied");
     metrics.ttlApplied(w.ttlSrc);
+    if (w.key.startsWith(CAPTURE_KEY_PREFIX)) metrics.captureAccepted();
     this.logger.info("agent_notes.write", { tenantId: w.tenantId, author: w.authorUuid, key: w.key, operation: "remember", visibility: w.visibility, ...(w.expiresAt !== undefined && { expires_at: w.expiresAt }) });
   }
 
@@ -197,6 +204,16 @@ export class RememberNote {
       await this.deps.pusher.push(p.tenantId, { type: "upsert", sourceId: p.sourceId, ...doc, format: "markdown", visibility: p.visibility, ownerSubject: ownerSubjectOf(p.authorUuid), ...(p.expiresAt !== undefined && { expiresAt: p.expiresAt }) });
     }
     return ok(null);
+  }
+
+  /** Fails closed: a missing or failing setting store must not let a capture note through once an admin may have switched it off. No store wired = no setting = allowed. */
+  private async captureAllowed(tenantId: string): Promise<boolean> {
+    if (!this.deps.tenantSettings) return true;
+    try {
+      return await this.deps.tenantSettings.captureAllowed(tenantId);
+    } catch {
+      return false;
+    }
   }
 
   /** A tenant setting must never fail a write: any error (or an out-of-range value) falls back to the env default. */

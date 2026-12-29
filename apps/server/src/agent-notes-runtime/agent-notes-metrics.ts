@@ -46,6 +46,7 @@ function createNotesInstruments(meter: Meter) {
   const limitReached = counter("agent_notes_limit_reached_total", "New notes refused at a volume cap, by scope (tenant, author).");
   const inboxBacklog = counter("agent_notes_inbox_backlog_total", "Writes refused because the tenant's push inbox backlog was full.");
   const secretRejected = counter("agent_notes_secret_rejected_total", "Writes refused by the secret tripwire.");
+  const captureAccepted = counter("agent_notes_capture_accepted_total", "Accepted notes under the capture/ key prefix (capture proposals the member accepted). No labels; proposals and rejects are never counted (plan-memory-auto-capture D6).");
   const pushError = counter("agent_notes_push_error_total", "Writes, forgets or expiry deletes that failed against the runtime or catalog, by source (request, sweep).");
   const memoryShare = counter("memory_share_total", "Memory share/unshare attempts by direction and outcome (applied, noop, refused, not_found, pending, unavailable). refused is the secret tripwire or a forbidden source; unavailable is infrastructure down.");
   const disputes = counter("agent_notes_disputes_total", "Notes written with a dispute reference.");
@@ -74,13 +75,13 @@ function createNotesInstruments(meter: Meter) {
     advice: { explicitBucketBoundaries: [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120] },
   });
   const capped = counter("agent_notes_drain_tick_capped_total", "Drain ticks where the agent-notes container hit its per-tick row cap (debug).");
-  return { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped };
+  return { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, captureAccepted, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped };
 }
 
 type NotesInstruments = ReturnType<typeof createNotesInstruments>;
 
 function seedNotesInstruments(c: NotesInstruments): void {
-  const { accepted, forgotten, rateLimited, pushError, memoryShare, expired, expirySweep, forgetAll, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors } = c;
+  const { accepted, forgotten, rateLimited, pushError, captureAccepted, memoryShare, expired, expirySweep, forgetAll, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors } = c;
   // Seeded so "absent" differs from "zero"; `unknown` is a forget of a note not (yet) indexed (documented in spec-shared-memory.md finding 11).
   const seeds: readonly (readonly [OtelCounter, string, readonly string[]])[] = [
     [accepted, "visibility", VISIBILITIES],
@@ -97,6 +98,7 @@ function seedNotesInstruments(c: NotesInstruments): void {
     [expiryErrors, "stage", EXPIRY_ERROR_STAGES],
   ];
   for (const [counter, label, values] of seeds) for (const value of values) counter.add(0, { [label]: value });
+  captureAccepted.add(0);
   for (const outcome of FORGET_ALL_OUTCOMES) for (const source of FORGET_ALL_SOURCES) forgetAll.add(0, { outcome, source });
   for (const direction of ["share", "unshare"] as const) for (const outcome of SHARE_OUTCOMES) memoryShare.add(0, { direction, outcome });
 }
@@ -119,7 +121,7 @@ function createRecentTenants() {
 export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
   const c = createNotesInstruments(meter);
   seedNotesInstruments(c);
-  const { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped } = c;
+  const { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, captureAccepted, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped } = c;
   const expiryLastTick = createLastSeenGauge(meter, "agent_notes_expiry_last_tick_timestamp_seconds", "Unix time the expiry scheduler last finished a tick (absent until the first); a stale value means a wedged scheduler.");
   const recent = createRecentTenants();
   return {
@@ -152,6 +154,8 @@ export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
       // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
       secretRejected: () => secretRejected.add(1),
       // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
+      // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
+      captureAccepted: () => captureAccepted.add(1),
       pushError: (source = "request") => pushError.add(1, { source }),
       disputesWritten: () => disputes.add(1),
       // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative

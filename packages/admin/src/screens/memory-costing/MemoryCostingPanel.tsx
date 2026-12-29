@@ -46,6 +46,7 @@ type Tier = "general" | "indexing";
 
 interface Draft {
   observationsEnabled: boolean;
+  captureAllowed: boolean;
   limitUsd: string;
   period: "daily" | "monthly";
   perRunTokenCap: string;
@@ -64,6 +65,7 @@ const str = (n: number | null): string => (n === null ? "" : String(n));
 function toDraft(c: MemoryCostingDto): Draft {
   return {
     observationsEnabled: c.observationsEnabled,
+    captureAllowed: c.captureAllowed,
     limitUsd: c.spendLimitMicroUsd === null ? "" : microToUsd(c.spendLimitMicroUsd),
     period: c.period,
     perRunTokenCap: str(c.perRunTokenCap),
@@ -84,6 +86,7 @@ type PatchRule = readonly [read: (d: Draft) => string | boolean, toPatch: (d: Dr
 // One rule per field: how to read it from a draft (for the changed check) and what it contributes to the PUT body.
 const PATCH_RULES: readonly PatchRule[] = [
   [(d) => d.observationsEnabled, (d) => ({ observationsEnabled: d.observationsEnabled })],
+  [(d) => d.captureAllowed, (d) => ({ captureAllowed: d.captureAllowed })],
   [
     (d) => d.limitUsd,
     (d) => {
@@ -252,21 +255,24 @@ function TierField({ id, label, value, disabled, optional, onChange }: TierField
 }
 
 interface EnabledFieldProps {
+  id: string;
+  label: string;
+  hint: string;
   checked: boolean;
   disabled: boolean;
   onChange: (checked: boolean) => void;
 }
 
-function EnabledField({ checked, disabled, onChange }: EnabledFieldProps) {
+function EnabledField({ id, label, hint, checked, disabled, onChange }: EnabledFieldProps) {
   const state = checked ? "on" : undefined;
   return (
     <Field>
-      <FieldLabel id="mc-enabled-label">Build observations from agent notes</FieldLabel>
+      <FieldLabel id={`${id}-label`}>{label}</FieldLabel>
       <label className="inline-flex items-center gap-xs w-fit">
         <span className="relative inline-flex">
           <Switch
-            id="mc-enabled"
-            aria-labelledby="mc-enabled-label"
+            id={id}
+            aria-labelledby={`${id}-label`}
             checked={checked}
             state={state}
             disabled={disabled}
@@ -278,7 +284,7 @@ function EnabledField({ checked, disabled, onChange }: EnabledFieldProps) {
         </span>
         <Text>{checked ? "Enabled" : "Disabled"}</Text>
       </label>
-      <FieldHint>Off by default. Turning it on lets a background job spend LLM budget grouping notes into observations. Set a spend limit or a per-run token cap first; the server refuses to enable without one.</FieldHint>
+      <FieldHint>{hint}</FieldHint>
     </Field>
   );
 }
@@ -306,7 +312,8 @@ function SettingsForm({ config, isAdmin, saving, saveError, onSave }: SettingsFo
 
       {saveError ? <SaveErrorAlert message={saveError} /> : null}
 
-      <EnabledField checked={draft.observationsEnabled} disabled={disabled} onChange={(v) => { set("observationsEnabled", v); }} />
+      <EnabledField id="mc-enabled" label="Build observations from agent notes" hint="Off by default. Turning it on lets a background job spend LLM budget grouping notes into observations. Set a spend limit or a per-run token cap first; the server refuses to enable without one." checked={draft.observationsEnabled} disabled={disabled} onChange={(v) => { set("observationsEnabled", v); }} />
+      <EnabledField id="mc-capture" label="Allow capture notes" hint="On by default. Members still opt in on their own machine. Turning it off makes the server refuse notes whose key starts with capture/ (accepted capture proposals); notes already saved stay." checked={draft.captureAllowed} disabled={disabled} onChange={(v) => { set("captureAllowed", v); }} />
       <NumberField id="mc-limit" label="Spend limit (USD)" value={draft.limitUsd} disabled={disabled} onChange={(v) => { set("limitUsd", v); }} hint="Leave empty for no spend limit; the per-run token cap is then the only guard. With a limit set, runs stop while the model has no price entry, because spend cannot be measured." />
       <Field>
         <FieldLabel id="mc-period-label">Limit period</FieldLabel>

@@ -1077,6 +1077,7 @@ export type UpdateEnrichmentLayerConfigRequest = z.infer<typeof updateEnrichment
 
 export interface MemoryCostingDto {
   observationsEnabled: boolean;
+  captureAllowed: boolean;
   spendLimitMicroUsd: number | null;
   period: "daily" | "monthly";
   perRunTokenCap: number | null;
@@ -1104,6 +1105,7 @@ const modelTierSchema = z.enum(["general", "indexing"]);
 export const updateMemoryCostingRequestSchema = z
   .object({
     observationsEnabled: z.boolean(),
+    captureAllowed: z.boolean(),
     spendLimitMicroUsd: z.number().nullable(),
     period: z.enum(["daily", "monthly"]),
     perRunTokenCap: z.number().nullable(),

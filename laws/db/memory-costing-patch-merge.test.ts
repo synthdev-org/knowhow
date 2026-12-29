@@ -21,6 +21,7 @@ const MIGRATION = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..
 // One candidate value per field, plus null for every field (a null on a non-nullable field must be rejected).
 const VALUES: Record<string, unknown[]> = {
   observationsEnabled: [true, false],
+  captureAllowed: [true, false],
   spendLimitMicroUsd: [0, 5_000_000, null],
   period: ["daily", "monthly"],
   perRunTokenCap: [1000, null],
@@ -47,6 +48,7 @@ class PatchMergeLaw extends Law {
     await ensureSchemas(pool);
     const { rows } = await pool.query("SELECT to_regclass('public.memory_costing_settings') IS NULL AS missing");
     if (rows[0].missing) await pool.query(readFileSync(MIGRATION, "utf-8"));
+    await pool.query(readFileSync(MIGRATION.replace("0029_create_memory_costing_settings.sql", "0030_memory_costing_capture_allowed.sql"), "utf-8")); // idempotent
     this.tenant = randomUUID();
     await insertTenant(pool, this.tenant, "costing-merge");
     this.store = new PgMemoryCostingStore({ default: pool }, new PgTenantResolver(pool));

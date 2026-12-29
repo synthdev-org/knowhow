@@ -207,6 +207,18 @@ describe("hooks and instruction blocks", () => {
     expect(w.files.has(CODEX_HOOKS)).toBe(false);
   });
 
+  it("codex: --capture is opt-in, installs the capture Stop hook, and uninstall removes it", async () => {
+    const w = world();
+    await execute(run("codex"), w.deps);
+    expect(w.files.get(CODEX_HOOKS)).not.toContain("capture-stop");
+    const res = await execute({ ...run("codex"), capture: true }, w.deps);
+    expect(res.stdout).toContain("capture: Stop added");
+    expect(JSON.parse(w.files.get(CODEX_HOOKS)!).hooks.Stop[0].hooks[0].command).toBe("knowhow-axi hook capture-stop");
+    expect((await execute({ ...run("codex"), capture: true }, w.deps)).stdout).toContain("capture: unchanged");
+    await execute(run("codex", "uninstall"), w.deps);
+    expect(w.files.has(CODEX_HOOKS)).toBe(false);
+  });
+
   it("codex: warns, and never edits, when AGENTS.override.md hides AGENTS.md", async () => {
     const w = world({ files: { "/h/.codex/AGENTS.override.md": "mine\n" } });
     expect((await execute(run("codex"), w.deps)).stdout).toContain("WARNING: /h/.codex/AGENTS.override.md");

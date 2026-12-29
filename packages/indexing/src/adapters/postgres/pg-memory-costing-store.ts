@@ -20,6 +20,7 @@ import { withTenantScopedConnection } from "./tenant-scoped.js";
 // Column names are a closed constant list, never caller input.
 const COLUMN: Record<keyof MemoryCostingSettings, string> = {
   observationsEnabled: "observations_enabled",
+  captureAllowed: "capture_allowed",
   spendLimitMicroUsd: "spend_limit_micro_usd",
   period: "spend_period",
   perRunTokenCap: "per_run_token_cap",
@@ -72,7 +73,7 @@ export class PgMemoryCostingStore implements MemoryCostingResolver, MemoryCostin
       return settingsOf(await this.get(tenantId));
     } catch (err) {
       this.onResolveError?.(err); // fail open: defaults keep observations off
-      return { ...DEFAULT_MEMORY_COSTING };
+      return { ...DEFAULT_MEMORY_COSTING, captureAllowed: false }; // capture fails closed (D5)
     }
   }
 

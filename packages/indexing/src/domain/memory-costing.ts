@@ -8,6 +8,8 @@ export type SpendPeriod = (typeof SPEND_PERIODS)[number];
 
 export interface MemoryCostingSettings {
   observationsEnabled: boolean;
+  /** Capture kill switch (plan-memory-auto-capture D5): false makes the server refuse `capture/` notes. Default true; fails closed on a read error. */
+  captureAllowed: boolean;
   /** Integer micro-USD (1 USD = 1,000,000); null = no spend limit (the per-run token cap is then the only guard). */
   spendLimitMicroUsd: number | null;
   period: SpendPeriod;
@@ -36,6 +38,7 @@ export interface MemoryCostingLastRun {
 
 export const DEFAULT_MEMORY_COSTING: Readonly<MemoryCostingSettings> = Object.freeze({
   observationsEnabled: false,
+  captureAllowed: true,
   spendLimitMicroUsd: null,
   period: "monthly",
   perRunTokenCap: null,
@@ -61,6 +64,7 @@ const orNull = (r: Rule): Rule => (v) => v === null || r(v);
 
 const RULES: Record<keyof MemoryCostingSettings, Rule> = {
   observationsEnabled: bool,
+  captureAllowed: bool,
   spendLimitMicroUsd: orNull(int(0, MAX_MICRO_USD)),
   period: oneOf(SPEND_PERIODS),
   perRunTokenCap: orNull(int(1, 100_000_000)),

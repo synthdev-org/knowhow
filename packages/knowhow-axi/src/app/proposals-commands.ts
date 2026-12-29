@@ -109,7 +109,7 @@ export async function executeProposals(args: ProposalsArgs, deps: ProposalsDeps,
   if (args.action === "show") {
     const r = await sweepAnd(deps, (q, now) => ({ queue: q, result: { p: itemOf(q, args.id), now } }));
     if (r.p === undefined) return missing(args.id, options);
-    return out({ ...shown(r.p, r.now), suggested_next: [`ask the member to run \`knowhow-axi proposals accept ${r.p.id}\` in a terminal (agents cannot accept)`, `knowhow-axi proposals edit ${r.p.id} --body <text>`, `knowhow-axi proposals reject ${r.p.id}`] }, options);
+    return out({ ...shown(r.p, r.now), suggested_next: ["tell the member this is waiting for their review in a terminal (`knowhow-axi proposals`)", `knowhow-axi proposals edit ${r.p.id} --body <text>`, `knowhow-axi proposals reject ${r.p.id}`] }, options);
   }
   if (args.action === "edit") return editProposal(args, deps, options);
   if (args.action === "accept") return acceptProposal(args, deps, options);
@@ -143,7 +143,7 @@ async function acceptProposal(args: Extract<ProposalsArgs, { action: "accept" }>
   const p = r.p;
   // Human gate: stdin and stdout must be a terminal and the member types the id. Nothing is sent otherwise.
   if (!deps.human.interactive()) {
-    return fail("needs_human", "accept needs a person at a terminal (stdin and stdout must be a TTY); it cannot run from an agent or a pipe", options, "INVALID_ARGUMENT", [`ask the member to run \`knowhow-axi proposals accept ${p.id}\` in a terminal`]);
+    return fail("needs_human", "accept needs a person at a terminal (stdin and stdout must be a TTY); it cannot run from an agent or a pipe", options, "INVALID_ARGUMENT", ["tell the member to review their proposals in a terminal (`knowhow-axi proposals`)"]);
   }
   const answer = await deps.human.ask(`${shown(p, r.now).proposal_untrusted as string}\nKey: ${captureKey(p)}${p.warning ? `\nWarning: ${p.warning}` : ""}\nThis saves a PRIVATE note. Type the id (${p.id}) to confirm, anything else cancels: `);
   if (answer.trim() !== p.id) return out({ status: "cancelled", id: p.id }, options, exitCodeFor("INVALID_ARGUMENT"));

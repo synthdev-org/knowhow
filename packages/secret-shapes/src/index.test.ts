@@ -16,6 +16,7 @@ const SAMPLES: Record<string, string> = {
   "private-key-block": j("-----BEGIN RSA ", "PRIVATE KEY-----"),
   jwt: j("eyJ", "abcdefghij", ".", "abcdefghij", ".sig"),
   "keyword-assignment": "password = hunter22",
+  "agent-note-key": j("knk_", "abcdefgh12345678"),
   "keyword-json": `{ secret:"hunter22" }`,
   "keyword-cli-flag": "run --password hunter22",
   "slack-token": j("xox", "b-1234567890"),
@@ -58,11 +59,33 @@ describe("secret-shapes", () => {
     expect(secretShaped(`${SAMPLES["aws-access-key-id"]} ${"x".repeat(20_001)}`)).toBe(false);
   });
 
-  it("parity with the old lists: 14 shapes and the 8 known patterns in original order", () => {
-    expect(SECRET_SHAPES).toHaveLength(14);
+  it("parity with the old lists: 15 shapes and the 8 known patterns in original order", () => {
+    expect(SECRET_SHAPES).toHaveLength(15);
     expect(KNOWN_SECRET_PATTERNS.map((p) => p.kind)).toEqual([
       "slack-webhook", "url-userinfo", "github-pat", "github-fine-grained-pat",
       "slack-token", "authorization-header", "bearer", "token-param",
     ]);
+  });
+
+  it.each([
+    [`{"secret":"hunter22"}`],
+    [`{'password': 'hunter22'}`],
+    [`{"api_key" :"hunter22"}`],
+    [`{"auth":\t"hunter22"}`],
+  ])("keyword-json catches quoted-key form %s", (text) => {
+    expect(detectSecretKinds(text)).toContain("keyword-json");
+  });
+
+  it.each([[`{"secretary":"hunter22"}`], [`{"token":""}`], [`{"token":"abc"}`], ["the password: is rotated monthly"]])(
+    "keyword-json stays quiet on %s",
+    (text) => {
+      expect(detectSecretKinds(text)).not.toContain("keyword-json");
+    },
+  );
+
+  it("agent-note-key needs 8+ key chars and a word boundary", () => {
+    expect(detectSecretKinds("knk_short")).not.toContain("agent-note-key");
+    expect(detectSecretKinds("xknk_abcdefgh1234")).not.toContain("agent-note-key");
+    expect(detectSecretKinds("(knk_abcdefgh1234)")).toContain("agent-note-key");
   });
 });
