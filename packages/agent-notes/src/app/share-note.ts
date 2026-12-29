@@ -61,7 +61,7 @@ function initialDirection(target: ShareInput["target"]): ShareDirection {
 }
 
 function fenceIntact(rest: string): boolean {
-  const fence = /^`{3,}/.exec(rest)?.[0];
+  const fence = /^\x60{3,}/.exec(rest)?.[0];
   if (!fence || !rest.slice(fence.length).startsWith("\n") || !rest.endsWith(`\n${fence}\n`)) return false;
   return fenceFor(rest.slice(fence.length + 1, rest.length - (fence.length + 2))) === fence;
 }
