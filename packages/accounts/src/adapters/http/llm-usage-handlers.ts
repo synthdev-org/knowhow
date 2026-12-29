@@ -538,10 +538,16 @@ export function writeAndAwaitDrain(res: ServerResponse, chunk: string): Promise<
   });
 }
 
-export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerResponse, ctx: LlmUsageRouteContext): Promise<void> {
+type CsvExportRequest = {
+  session: NonNullable<Awaited<ReturnType<typeof requireSession>>>;
+  range: { from: string; to: string };
+  filterParams: Exclude<UsageEntryFilterParamsResult, { failure: ErrorResponse }>;
+};
+
+async function authorizeCsvExport(req: IncomingMessage, res: ServerResponse, ctx: LlmUsageRouteContext): Promise<CsvExportRequest | undefined> {
   const session = await requireSession(req, res, ctx);
   if (session === undefined) {
-    return;
+    return undefined;
   }
 
   // CASL check BEFORE parsing query params, BEFORE the rate-limiter check,
@@ -553,7 +559,7 @@ export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerR
     // eslint-disable-next-line no-console
     console.error("accounts: llm usage read failed", { tenantId: session.tenantId, actorUserId: session.userId, route: "llm-usage/entries/export.csv", error: new ForbiddenError("read", "LlmUsage") });
     sendJson(res, 403, { error: "forbidden" } satisfies ErrorResponse);
-    return;
+    return undefined;
   }
 
   const url = new URL(req.url ?? "/", "https://internal");
@@ -561,13 +567,13 @@ export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerR
   const range = parseDateRangeQuery(url, { enforce90DayCap: true });
   if ("failure" in range) {
     sendJson(res, 400, range.failure);
-    return;
+    return undefined;
   }
 
   const filterParams = parseUsageEntryFilterParams(url);
   if ("failure" in filterParams) {
     sendJson(res, 400, filterParams.failure);
-    return;
+    return undefined;
   }
 
   const tenantKey = `tenant:${session.tenantId}`;
@@ -576,8 +582,18 @@ export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerR
     // eslint-disable-next-line no-console
     console.warn("accounts: rate limited", { route: "llm-usage/entries/export.csv", key: tenantKey });
     sendJson(res, 429, { error: "rate_limited" } satisfies ErrorResponse);
+    return undefined;
+  }
+
+  return { session, range, filterParams };
+}
+
+export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerResponse, ctx: LlmUsageRouteContext): Promise<void> {
+  const authorized = await authorizeCsvExport(req, res, ctx);
+  if (authorized === undefined) {
     return;
   }
+  const { session, range, filterParams } = authorized;
 
   const filename = `llm-usage-${toFilenameDatePart(range.from)}-${toFilenameEndDatePart(range.to, range.from)}.csv`;
   res.writeHead(200, {
