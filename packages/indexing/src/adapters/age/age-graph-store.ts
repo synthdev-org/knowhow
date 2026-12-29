@@ -386,9 +386,50 @@ interface WrittenLink {
   recurrence: Recurrence | null;
 }
 
+interface PathFilters {
+  relFilter: string[] | undefined;
+  maxAllowedRank: number;
+  asOf: string | undefined;
+  includeExpired: boolean;
+  recurringWindowsEnabled: boolean;
+}
+
+/**
+ * Hard filters applied in JS against EVERY hop of a traversal path (AGE's
+ * grammar cannot do this in cypher, see TRAVERSE_CYPHER_SQL_TEMPLATE): rel
+ * allow-list, mirrored sensitivity rank (a missing rank always fails), and,
+ * only when `asOf` is supplied, the temporal window.
+ */
+function isWalkablePath(rawRels: unknown, rels: string[], f: PathFilters): boolean {
+  if (f.relFilter && f.relFilter.length > 0 && !rels.every((r) => f.relFilter!.includes(r))) {
+    return false;
+  }
+  if (parseAgtypeEdgeSensitivityRanks(rawRels).some((rank) => rank > f.maxAllowedRank)) {
+    return false;
+  }
+  const { asOf } = f;
+  if (asOf === undefined) {
+    return true;
+  }
+  return parseAgtypeEdgeTemporalWindows(rawRels).every((w) =>
+    isWithinTemporalWindow(asOf, w.effectiveFrom, w.effectiveUntil, f.includeExpired, f.recurringWindowsEnabled ? w.recurrence : null),
+  );
+}
+
 interface WrittenGraph {
   entityRecords: { id: string; type: string; name: string }[];
   links: WrittenLink[];
+}
+
+/** Maps each optional value to itself or null (SQL NULL). */
+function nulls<T extends unknown[]>(...values: T): { [K in keyof T]: Exclude<T[K], undefined> | null } {
+  return values.map((v) => v ?? null) as { [K in keyof T]: Exclude<T[K], undefined> | null };
+}
+
+function fromEntries3(
+  v: [string | null, string | null, Recurrence | null],
+): Pick<WrittenLink, 'effectiveFrom' | 'effectiveUntil' | 'recurrence'> {
+  return { effectiveFrom: v[0], effectiveUntil: v[1], recurrence: v[2] };
 }
 
 async function writeRelationshipLink(
@@ -416,14 +457,11 @@ async function writeRelationshipLink(
     fc.scopes,
     fc.scopeSource,
     fc.assertedAt,
-    fc.effectiveFrom ?? null,
-    fc.effectiveUntil ?? null,
-    fc.recurrence ?? null,
+    ...nulls(fc.effectiveFrom, fc.effectiveUntil, fc.recurrence),
     fc.epistemicStatus,
     fc.trustTier,
     fc.sensitivity,
-    fc.environment ?? null,
-    fc.region ?? null,
+    ...nulls(fc.environment, fc.region),
     fc.components,
   ]);
 
@@ -440,9 +478,7 @@ async function writeRelationshipLink(
     rel: relationship.rel,
     weight,
     sensitivity: fc.sensitivity,
-    effectiveFrom: fc.effectiveFrom ?? null,
-    effectiveUntil: fc.effectiveUntil ?? null,
-    recurrence: fc.recurrence ?? null,
+    ...fromEntries3(nulls(fc.effectiveFrom, fc.effectiveUntil, fc.recurrence)),
   };
 }
 
@@ -561,6 +597,7 @@ export class AgeGraphStore implements GraphStore {
       return [];
     }
 
+    const filters: PathFilters = { relFilter, maxAllowedRank, asOf, includeExpired, recurringWindowsEnabled };
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
       await this.ensureGraph(client);
       const { rows } = await client.query<TraverseRow>(TRAVERSE_CYPHER_SQL_TEMPLATE(depthBound), [
@@ -575,50 +612,11 @@ export class AgeGraphStore implements GraphStore {
       for (const row of rows) {
         const entityId = parseAgtypeString(row.entity_id);
         const pathDepth = parseAgtypeNumber(row.path_depth);
-        // relFilter enforcement happens HERE, in JS, against every hop of
-        // this path - not in the cypher query itself (see
-        // TRAVERSE_CYPHER_SQL_TEMPLATE's own comment for why: AGE's grammar
-        // has no working ALL()/list-comprehension-property-access path for
-        // this). A path is walkable under relFilter only if EVERY one of its
-        // hops has a rel in the allowed set.
+        // relFilter / sensitivity / temporal hard filters: every hop of the
+        // path must pass (see walkablePath).
         const rels = parseAgtypeEdgeRels(row.rels);
-        if (relFilter && relFilter.length > 0 && !rels.every((r) => relFilter.includes(r))) {
+        if (!isWalkablePath(row.rels, rels, filters)) {
           continue;
-        }
-        // Sensitivity hard filter, same per-hop/every-hop-must-pass shape as
-        // relFilter above (see this file's "SENSITIVITY HARD FILTER" header
-        // note on TRAVERSE_CYPHER_SQL_TEMPLATE) — a path is walkable only if
-        // EVERY hop's mirrored sensitivity_rank is within the caller's
-        // accessLevel; a missing/unmirrored rank
-        // (MISSING_EDGE_SENSITIVITY_RANK) always fails this check.
-        const sensitivityRanks = parseAgtypeEdgeSensitivityRanks(row.rels);
-        if (sensitivityRanks.some((rank) => rank > maxAllowedRank)) {
-          continue;
-        }
-        // Temporal hard filter, same per-hop/every-hop-must-pass shape as
-        // relFilter/sensitivity above (see this file's "TEMPORAL HARD
-        // FILTER" header note on TRAVERSE_CYPHER_SQL_TEMPLATE) — only
-        // applied when the caller actually supplies `asOf` (the one real
-        // caller, `pg-index-query.ts`'s `neighbors`, always does; omitting
-        // it, e.g. from a caller that doesn't care about temporal
-        // filtering, reproduces the exact pre-fix "no temporal filtering at
-        // all" behavior rather than filtering against an arbitrary
-        // default).
-        if (asOf !== undefined) {
-          const temporalWindows = parseAgtypeEdgeTemporalWindows(row.rels);
-          const failsTemporalWindow = temporalWindows.some(
-            (window) =>
-              !isWithinTemporalWindow(
-                asOf,
-                window.effectiveFrom,
-                window.effectiveUntil,
-                includeExpired,
-                recurringWindowsEnabled ? window.recurrence : null,
-              ),
-          );
-          if (failsTemporalWindow) {
-            continue;
-          }
         }
         const lastRel = rels.length > 0 ? rels[rels.length - 1] : "";
 
