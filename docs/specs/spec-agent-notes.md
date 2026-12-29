@@ -33,7 +33,7 @@ requirement **and** lists it as an open question for the owner to confirm or rel
 OQ7, OQ10, OQ12); those four are decided, not open (see "Open questions").
 
 **Decisions already made with the owner (not re-litigated here):**
-explicit curated notes only (no transcript mining or auto-capture); the tenant is the sharing
+explicit curated notes only (no transcript mining or auto-capture, except local capture proposals accepted one by one, spec-shared-memory.md); the tenant is the sharing
 boundary; one credential per person with a new write-capable kind; a small new module that owns
 zero tables and calls `connectors/runtime`; notes skip LLM enrichment; HTTP endpoint plus
 `knowhow-axi` commands; cleanup reuses existing machinery, hard expiry only if justified.
@@ -89,7 +89,7 @@ find it later.
 
 ## Non-goals
 
-- Transcript mining, auto-capture, hooks that save sessions. Explicit calls only.
+- Transcript mining, auto-capture, hooks that save sessions. Explicit calls only, except local capture proposals the member accepts one by one (amended 2026-12-29, `spec-shared-memory.md` "Capture proposals"): nothing leaves the machine before that explicit accept.
 - Per-note access control beyond the two visibilities `private` and `org`, per-repo isolation.
   *(Amended 2026-12-27, `spec-shared-memory.md`; not yet in force: "per-person private notes" is no
   longer a non-goal; it is the `private` visibility. Per-note ACLs and groups stay out, groups being

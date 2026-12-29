@@ -115,6 +115,10 @@ when `stop_hook_active` is true, so it cannot loop. Cursor gets no Stop nudge: i
   cut to 500 characters, only for prompts of 20 or more characters that are not slash commands.
 - Never sent: a prompt that matches a secret pattern (the search is skipped without a message), the
   assistant's replies, transcripts, file contents, or your keys. Nothing is uploaded when a session ends.
+- Capture proposals (`knowhow-axi propose`): nothing is sent until you run `knowhow-axi proposals accept <id>` in a terminal (you type the id to confirm; an agent cannot) for that one
+  proposal. Candidates wait in a private file on your machine (`~/.local/state/knowhow-axi/proposals.json`, mode 0600) for up to
+  14 days. Text that looks like a secret or like an instruction to an AI agent is dropped before it is written. No hook creates
+  proposals yet (planned, opt-in).
 - Kept on your machine: a counters-only state file in a per-user temp directory (no text).
 - Every hook gives up after 3 seconds and exits 0 with no error output.
 - Private or org-only notes do not exist yet: anything you save with `remember` is visible to the
