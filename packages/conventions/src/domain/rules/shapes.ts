@@ -28,6 +28,27 @@ const S6 = new RegExp(`^(?:Use|Write|Run) (?:tests|specs) (?:with|using|in) ${TO
 /** A token usable as a scanned word (S2/S3 slots). */
 export const SCAN_TOKEN = /^[A-Za-z0-9_.@/$-]{2,60}$/;
 
+const firstMatch = (res: readonly RegExp[], t: string): RegExpExecArray | null => {
+  for (const re of res) {
+    const m = re.exec(t);
+    if (m) return m;
+  }
+  return null;
+};
+
+function matchSentence(t: string): ShapeMatch | null {
+  const s1a = S1[0].exec(t);
+  if (s1a) return { shape: "forbid-import", a: s1a[1], b: s1a[2] };
+  const s1b = firstMatch([S1[1], S1[2]], t);
+  if (s1b) return { shape: "forbid-import", a: s1b[2], b: s1b[1] };
+  const s3 = firstMatch(S3, t);
+  if (s3) return SCAN_TOKEN.test(s3[1]) && SCAN_TOKEN.test(s3[2]) ? { shape: "prefer-over", x: s3[1], y: s3[2] } : null;
+  const s2 = firstMatch(S2, t);
+  if (s2) return SCAN_TOKEN.test(s2[1]) ? { shape: "forbid-token", t: s2[1] } : null;
+  const s6 = S6.exec(t);
+  return s6 ? { shape: "test-framework", f: s6[1] } : null;
+}
+
 export function matchShape(unit: Pick<RuleUnit, "text" | "sourceClass" | "unitKind">): ShapeMatch | null {
   if (unit.sourceClass === "tsconfig") {
     const m = /^"([A-Za-z]{1,60})": true$/.exec(unit.text);
@@ -35,12 +56,5 @@ export function matchShape(unit: Pick<RuleUnit, "text" | "sourceClass" | "unitKi
   }
   if (unit.sourceClass === "ci" || unit.sourceClass === "hooks" || unit.sourceClass === "scripts") return { shape: "gate-link" };
   if (unit.unitKind !== "sentence") return null;
-  const t = unit.text;
-  let m: RegExpExecArray | null;
-  if ((m = S1[0].exec(t))) return { shape: "forbid-import", a: m[1], b: m[2] };
-  if ((m = S1[1].exec(t)) || (m = S1[2].exec(t))) return { shape: "forbid-import", a: m[2], b: m[1] };
-  if ((m = S3[0].exec(t)) || (m = S3[1].exec(t))) return SCAN_TOKEN.test(m[1]) && SCAN_TOKEN.test(m[2]) ? { shape: "prefer-over", x: m[1], y: m[2] } : null;
-  if ((m = S2[0].exec(t)) || (m = S2[1].exec(t))) return SCAN_TOKEN.test(m[1]) ? { shape: "forbid-token", t: m[1] } : null;
-  if ((m = S6.exec(t))) return { shape: "test-framework", f: m[1] };
-  return null;
+  return matchSentence(unit.text);
 }
