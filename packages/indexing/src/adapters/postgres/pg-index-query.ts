@@ -1297,6 +1297,41 @@ export class PgIndexQuery implements IndexQuery {
     private readonly options: PgIndexQueryOptions = {},
   ) {}
 
+  private async applyEfSearch(client: PgPoolClient, limit: number): Promise<void> {
+    if (this.options.efSearch === undefined) return;
+    // Parameterized, validated integer (A2) — never concatenated. Savepointed
+    // like iterative_scan: a db_target pool without pgvector rejects
+    // the GUC and the failure would abort the whole transaction.
+    await client.query("SAVEPOINT ef_search_guc");
+    try {
+      await client.query("SELECT set_config('hnsw.ef_search', $1, true)", [
+        String(resolveEfSearch(this.options.efSearch, limit)),
+      ]);
+    } catch {
+      await client.query("ROLLBACK TO SAVEPOINT ef_search_guc");
+      this.notifyGucFallback("ef_search");
+    }
+  }
+
+  /** Returns the effective iterative-scan mode (undefined when unset or the GUC was rejected). */
+  private async applyIterativeScan(client: PgPoolClient): Promise<string | undefined> {
+    const iterativeScan = this.options.iterativeScan;
+    if (iterativeScan === undefined || iterativeScan === "off") return iterativeScan;
+    // The boot probe only covers the default pool; a db_target pool on
+    // pgvector < 0.8 rejects this GUC and the failed statement would
+    // abort the transaction. Savepoint, then degrade to the unset shape.
+    const mode = parseIterativeScan(iterativeScan); // invalid config still throws
+    await client.query("SAVEPOINT iterative_scan_guc");
+    try {
+      await client.query("SELECT set_config('hnsw.iterative_scan', $1, true)", [mode]);
+      return iterativeScan;
+    } catch {
+      await client.query("ROLLBACK TO SAVEPOINT iterative_scan_guc");
+      this.notifyGucFallback("iterative_scan");
+      return undefined;
+    }
+  }
+
   private notifyGucFallback(guc: "ef_search" | "iterative_scan"): void {
     try {
       this.options.onGucFallback?.(guc);
@@ -1351,35 +1386,8 @@ export class PgIndexQuery implements IndexQuery {
       ];
 
       const dense = async (): Promise<CandidateHit[]> => {
-        if (this.options.efSearch !== undefined) {
-          // Parameterized, validated integer (A2) — never concatenated. Savepointed
-          // like iterative_scan below: a db_target pool without pgvector rejects
-          // the GUC and the failure would abort the whole transaction.
-          await client.query("SAVEPOINT ef_search_guc");
-          try {
-            await client.query("SELECT set_config('hnsw.ef_search', $1, true)", [
-              String(resolveEfSearch(this.options.efSearch, req.limit)),
-            ]);
-          } catch {
-            await client.query("ROLLBACK TO SAVEPOINT ef_search_guc");
-            this.notifyGucFallback("ef_search");
-          }
-        }
-        let iterativeScan = this.options.iterativeScan;
-        if (iterativeScan !== undefined && iterativeScan !== "off") {
-          // The boot probe only covers the default pool; a db_target pool on
-          // pgvector < 0.8 rejects this GUC and the failed statement would
-          // abort the transaction. Savepoint, then degrade to the unset shape.
-          const mode = parseIterativeScan(iterativeScan); // invalid config still throws
-          await client.query("SAVEPOINT iterative_scan_guc");
-          try {
-            await client.query("SELECT set_config('hnsw.iterative_scan', $1, true)", [mode]);
-          } catch {
-            await client.query("ROLLBACK TO SAVEPOINT iterative_scan_guc");
-            iterativeScan = undefined;
-            this.notifyGucFallback("iterative_scan");
-          }
-        }
+        await this.applyEfSearch(client, req.limit);
+        const iterativeScan = await this.applyIterativeScan(client);
         // ANN-first only with iterative scan: ef_search alone filters after a
         // fixed-size ANN pass, which starves a small tenant behind a denser
         // one (proven in the WS5 audit: 0 rows). efSearch alone only tunes
