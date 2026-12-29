@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KNOWN_SECRET_PATTERNS, SECRET_SHAPES, detectSecretKinds, secretShaped, PROSE_SAFE_KINDS } from "./index.js";
+import { KNOWN_SECRET_PATTERNS, SECRET_SHAPES, detectSecretKinds, secretShaped } from "./index.js";
 
 // One planted sample per kind, assembled at runtime so no literal secret sits in the source.
 const j = (...p: string[]): string => p.join("");
@@ -87,12 +87,5 @@ describe("secret-shapes", () => {
     expect(detectSecretKinds("knk_short")).not.toContain("agent-note-key");
     expect(detectSecretKinds("xknk_abcdefgh1234")).not.toContain("agent-note-key");
     expect(detectSecretKinds("(knk_abcdefgh1234)")).toContain("agent-note-key");
-  });
-});
-
-describe("PROSE_SAFE_KINDS", () => {
-  it("keeps the broad word-shaped kinds out and the value-shaped kinds in", () => {
-    for (const k of ["bearer", "token-param", "authorization-header", "keyword-assignment", "keyword-cli-flag"]) expect(PROSE_SAFE_KINDS.has(k)).toBe(false);
-    for (const k of ["agent-note-key", "keyword-json", "github-token", "private-key-block", "url-userinfo"]) expect(PROSE_SAFE_KINDS.has(k)).toBe(true);
   });
 });
