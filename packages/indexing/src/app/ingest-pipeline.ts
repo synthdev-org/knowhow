@@ -502,32 +502,39 @@ export async function buildEntityExtractionWrite(
     }
   };
 
+  const absorb = (
+    extraction: Awaited<ReturnType<typeof deps.enricher.extractEntities>>,
+    chunk: ChunkWrite,
+  ): void => {
+    for (const entity of extraction.entities ?? []) {
+      registerEntity(entity);
+    }
+
+    for (const relationship of extraction.relationships ?? []) {
+      // Guarantee the aggregate entity set always contains both endpoints
+      // of every aggregate relationship — see this function's doc comment
+      // "root cause" note above for why this can't be assumed from the
+      // model's own `entities[]` array alone.
+      registerEntity(relationship.fromEntity);
+      registerEntity(relationship.toEntity);
+
+      relationships.push({
+        fromEntity: relationship.fromEntity,
+        toEntity: relationship.toEntity,
+        rel: relationship.rel,
+        factContext: derivePropositionFactContext(chunk.factContext, relationship.context),
+        ...(relationship.context.supersedesRef !== undefined
+          ? { supersedesRef: relationship.context.supersedesRef }
+          : {}),
+      });
+    }
+  };
+
   for (const chunk of chunks) {
     try {
       const extraction = await deps.enricher.extractEntities(chunk.content, document.tenantId);
 
-      for (const entity of extraction.entities ?? []) {
-        registerEntity(entity);
-      }
-
-      for (const relationship of extraction.relationships ?? []) {
-        // Guarantee the aggregate entity set always contains both endpoints
-        // of every aggregate relationship — see this function's doc comment
-        // "root cause" note above for why this can't be assumed from the
-        // model's own `entities[]` array alone.
-        registerEntity(relationship.fromEntity);
-        registerEntity(relationship.toEntity);
-
-        relationships.push({
-          fromEntity: relationship.fromEntity,
-          toEntity: relationship.toEntity,
-          rel: relationship.rel,
-          factContext: derivePropositionFactContext(chunk.factContext, relationship.context),
-          ...(relationship.context.supersedesRef !== undefined
-            ? { supersedesRef: relationship.context.supersedesRef }
-            : {}),
-        });
-      }
+      absorb(extraction, chunk);
     } catch (error) {
       // Degrade path: this chunk contributes no entities/relationships.
       // Never fails the whole IndexDocument/ReindexDocument call — but must
