@@ -27,13 +27,10 @@ export interface PackedChunk {
  */
 export function packUnits(units: string[], tokenizer: Tokenizer, maxTokens: number, overlapTokens: number): PackedChunk[] {
   const nonEmptyUnits = units.map((u) => u.trim()).filter((u) => u !== "");
-  if (nonEmptyUnits.length === 0) {
-    return [];
-  }
+  if (nonEmptyUnits.length === 0) return [];
   if (maxTokens <= 0) {
     throw new Error(`packUnits: maxTokens must be positive after subtracting the prefix reserve, got ${maxTokens}`);
   }
-
   const chunks: PackedChunk[] = [];
   let currentUnits: string[] = [];
   let currentTokens = 0;
@@ -46,14 +43,11 @@ export function packUnits(units: string[], tokenizer: Tokenizer, maxTokens: numb
 
   for (const unit of nonEmptyUnits) {
     const unitTokens = tokenizer.countTokens(unit);
-
     if (unitTokens > maxTokens) {
       flush();
       currentUnits = [];
       currentTokens = 0;
-      for (const piece of hardSplitOversizedUnit(unit, tokenizer, maxTokens)) {
-        chunks.push({ content: piece, tokenCount: tokenizer.countTokens(piece) });
-      }
+      pushHardSplit(chunks, unit, tokenizer, maxTokens);
       continue;
     }
 
@@ -63,12 +57,8 @@ export function packUnits(units: string[], tokenizer: Tokenizer, maxTokens: numb
       currentUnits = overlapUnits;
       currentTokens = overlapTokenCount;
 
-      // The carried overlap was sized against overlapTokens, not against this
-      // specific next unit - it can still combine with unitTokens to exceed
-      // maxTokens (unitTokens is only guaranteed <= maxTokens on its own, per
-      // the oversized-unit branch above). Trim the oldest overlap units until
-      // the new unit fits, so the invariant this function documents actually
-      // holds instead of only holding when overlap + next unit happens to fit.
+      // Overlap was sized against overlapTokens, not this unit: trim the oldest
+      // overlap units until the new unit fits so the maxTokens invariant holds.
       while (currentUnits.length > 0 && currentTokens + unitTokens > maxTokens) {
         const dropped = currentUnits.shift()!;
         currentTokens -= tokenizer.countTokens(dropped);
@@ -81,6 +71,12 @@ export function packUnits(units: string[], tokenizer: Tokenizer, maxTokens: numb
   flush();
 
   return chunks;
+}
+
+function pushHardSplit(chunks: PackedChunk[], unit: string, tokenizer: Tokenizer, maxTokens: number): void {
+  for (const piece of hardSplitOversizedUnit(unit, tokenizer, maxTokens)) {
+    chunks.push({ content: piece, tokenCount: tokenizer.countTokens(piece) });
+  }
 }
 
 function carryOverlap(
