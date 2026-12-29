@@ -133,19 +133,10 @@ export class PhpCrossFileResolver implements CrossFileResolver {
       return null;
     }
 
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(manifestContent);
-    } catch {
-      return null;
-    }
-    if (typeof parsed !== "object" || parsed === null) return null;
-    const autoload = (parsed as Record<string, unknown>).autoload;
-    if (typeof autoload !== "object" || autoload === null) return null;
-    const psr4 = (autoload as Record<string, unknown>)["psr-4"];
-    if (typeof psr4 !== "object" || psr4 === null) return null;
+    const psr4 = readPsr4Object(manifestContent);
+    if (!psr4) return null;
 
-    for (const rawPrefix of Object.keys(psr4 as Record<string, unknown>)) {
+    for (const rawPrefix of Object.keys(psr4)) {
       const topSegment = extractPackageNameFromNamespace(rawPrefix);
       if (topSegment.length > 0) return topSegment;
       // The flat/empty-string PSR-4 catch-all prefix (`""`) names no vendor namespace to match
@@ -282,6 +273,21 @@ function extractPackageNameFromNamespace(fromModule: string): string {
 // CODE-REVIEW FIX (2026-09-28): `groupCandidatesByPackageName` and `crossContainerToPath` are now
 // imported from cross-file-resolver-shared.ts (were independently redefined here).
 
+/** Parses `composer.json` text and returns its `autoload.psr-4` object, or undefined when the
+ *  JSON is invalid or the object is absent. */
+function readPsr4Object(content: string): Record<string, unknown> | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return undefined;
+  }
+  const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+  if (!isObject(parsed) || !isObject(parsed.autoload)) return undefined;
+  const psr4 = parsed.autoload["psr-4"];
+  return isObject(psr4) ? psr4 : undefined;
+}
+
 /** One PSR-4 entry: a namespace prefix (always normalized to end with exactly one trailing `\`,
  *  per the PSR-4 spec's own boundary rule) mapped to one or more base directories, relative to
  *  the container root (the directory holding `composer.json` itself, mirroring
@@ -301,21 +307,12 @@ function buildPsr4Map(repoFiles: RepoFile[]): Psr4Entry[] | undefined {
   const composerFile = findContainerManifest(repoFiles, "composer.json");
   if (!composerFile) return undefined;
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(composerFile.content);
-  } catch {
-    return undefined;
-  }
-  if (typeof parsed !== "object" || parsed === null) return undefined;
-  const autoload = (parsed as Record<string, unknown>).autoload;
-  if (typeof autoload !== "object" || autoload === null) return undefined;
-  const psr4 = (autoload as Record<string, unknown>)["psr-4"];
-  if (typeof psr4 !== "object" || psr4 === null) return undefined;
+  const psr4 = readPsr4Object(composerFile.content);
+  if (!psr4) return undefined;
 
   const containerRoot = posix.dirname(composerFile.path);
   const entries: Psr4Entry[] = [];
-  for (const [rawPrefix, rawDirs] of Object.entries(psr4 as Record<string, unknown>)) {
+  for (const [rawPrefix, rawDirs] of Object.entries(psr4)) {
     const prefix = normalizePsr4Prefix(rawPrefix);
     const dirCandidates = Array.isArray(rawDirs) ? rawDirs : [rawDirs];
     const dirs = dirCandidates
