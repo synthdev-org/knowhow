@@ -604,6 +604,23 @@ environment; retained for reference, not active.**
   **Moot 2026-09-10 — the `backup` role's only planned consumer (managed) is dropped**; would
   only resurface if `backup` is later repurposed for dogfood (Rollout order step 2's note).
 
+## Memory reflect (`knowhow_reflect`, built 2026-12-29, off for every tenant)
+
+`docs/specs/spec-shared-memory.md` "Reflect decisions", `docs/plans/plan-memory-reflect.md`. **There is no env flag.** The tool is registered with the memory tools
+(`AGENT_NOTES_ENABLED` plus the MCP write wiring); every call is refused (`reflect_disabled`, no retrieval, no model call) until a tenant admin turns on
+`reflectEnabled` in the memory settings screen. Egress: a call sends the asking member's own private notes, group notes and shared notes (up to the top results)
+to the configured chat model; with a hosted provider that is data leaving the host. The consent text in the admin screen says so. Enabling needs a reflect spend limit
+(micro-USD per period, counted from call site `memory_reflect` only); the per-member rate defaults to 6 calls a minute (an hourly cap of 10 times that is fixed). Answers are
+never stored. **Metrics** (closed labels, seeded at 0, no tenant, member, key, query or note label): `memory_reflect_calls_total{outcome}` (answered, abstained, no_results, denied,
+rate_limited, budget_exhausted, disabled, error), `memory_reflect_duration_seconds{outcome}`, `memory_reflect_sources_used`, and `memory_budget_stop_total{job="reflect",reason}`.
+Logs: INFO `mcp.reflect_call` (tenant and member ids, query length, status, reason, citation count; never text), WARN `mcp.reflect_failed` (error class only).
+**Enablement checklist (nothing is enabled automatically; the owner decides each step):**
+1. The chat model for the instance is the one you accept the egress to (LM Studio on the host keeps it local).
+2. An admin sets a reflect spend limit, then switches `reflectEnabled` on for the tenant; tell members (`docs/tenant-guides/agent-notes.md` "Reflect").
+3. Watch `memory_reflect_calls_total` for `error` and `budget_exhausted`, and the usage screen for call site `memory_reflect`.
+4. To stop: switch `reflectEnabled` off (effective on the next call, no restart).
+**Measured:** one real-model run on a fixed 16-note set, `tools/bench/results/2026-12-29-memory-reflect/README.md` (positive on that set only; not real notes, not the real embedder).
+
 ## Non-goals
 
 - **Customer self-hosted packaging/distribution** — `spec-self-hosted.md`.

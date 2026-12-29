@@ -214,6 +214,14 @@ Exit: amendments written; findings recorded in `spec-shared-memory.md` as "Refle
   agent install guide lists tools.
 - Exit: eval tool unit-tested; docs merged; enablement checklist written; nothing enabled automatically.
 
+**Phase 4 status (2026-12-29): DONE.**
+- [x] `tools/memory-reflect-eval.ts` (sibling tool, not a mode of the quality eval) and `tools/fixtures/memory-reflect-eval-set.json`, `pnpm eval:memory-reflect`; unit test `tools/memory-reflect-eval.test.ts` (6 tests, includes a fake-model POSITIVE run, an injection-obeying NEGATIVE run, INCONCLUSIVE and latency NEGATIVE).
+- [x] Thresholds pre-registered in `tools/bench/results/2026-12-29-memory-reflect/README.md` BEFORE the run (the rule-3 wording and the retrieval fill rule were corrected before any model call; nothing after).
+- [x] Real-model run (owner call waived by this swarm task): POSITIVE, 3 identical runs, every criterion held; evidence `run{1,2,3}.json`, `report.json`. Container stopped and removed. Scope limit stated in the README: fixed fictional set, simulated retrieval, one model.
+- [x] `docs/ops/hosting.md` "Memory reflect" (settings, metrics, egress, enablement checklist), `docs/tenant-guides/agent-notes.md` "Reflect", index row, decision log.
+- [x] Exit: eval tool unit-tested; docs written; checklist written; nothing enabled automatically.
+- Deviation: the plan said "flag ... default off ... remove after the Phase 4 measurement"; there is no env flag (owner decision), so nothing to remove. The measurement does NOT meet "positive on real notes"; enabling on a real tenant still needs the owner's call and a look at real answers.
+
 ## Reuse inventory (paths verified to exist 2026-12-29)
 
 - `packages/search/src/app/synthesize-answer.ts` (use case; floors `DEFAULT_MIN_ANSWER_SOURCES=2`,
