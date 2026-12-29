@@ -220,10 +220,6 @@ export class ResolveCrossFileEdges {
     branch: string,
     crossContainerCandidates: CrossContainerCandidate[],
   ): Promise<ResolveCrossFileEdgesResult> {
-    const onLanguageResolveFailure = this.deps.onLanguageResolveFailure ?? defaultOnLanguageResolveFailure;
-    const onFileWriteFailure = this.deps.onFileWriteFailure ?? defaultOnFileWriteFailure;
-    const onWorkerCrash = this.deps.onWorkerCrash ?? defaultOnWorkerCrash;
-    const parseTimeoutMicros = this.deps.parseTimeoutMicros ?? DEFAULT_TIMEOUT_MICROS;
     const now = this.deps.now ?? (() => new Date());
 
     const containerKey = `${tenantID}:${repo}:${branch}`;
@@ -248,41 +244,10 @@ export class ResolveCrossFileEdges {
 
     // Step 3.
     const nextCarryOver = new Set<string>();
-    const parseResults = await this.deps.workerRunner.parseFiles(
-      filesToParse.map((file) => ({
-        sourceID: file.sourceID,
-        content: file.content,
-        language: file.language,
-        path: file.path,
-        repo,
-        branch,
-      })),
-      parseTimeoutMicros,
-      (context, error) => {
-        nextCarryOver.add(context.sourceID);
-        onWorkerCrash(context, error);
-      },
-    );
+    const parseResults = await this.parseAll(filesToParse, repo, branch, nextCarryOver);
 
     // Step 4: aggregate per language, resolve per language (isolated).
-    const importsByLanguage = new Map<string, UnresolvedImport[]>();
-    for (const file of filesToParse) {
-      const analysis = parseResults.get(file.sourceID);
-      if (!analysis) continue; // crashed, or the worker's own try/catch degrade — nothing to aggregate.
-      for (const imp of analysis.imports) {
-        const list = importsByLanguage.get(file.language) ?? [];
-        list.push({
-          documentSourceID: file.sourceID,
-          path: file.path,
-          language: file.language,
-          importedName: imp.importedName,
-          fromModule: imp.fromModule,
-          usedBy: imp.usedBy,
-        });
-        importsByLanguage.set(file.language, list);
-      }
-    }
-
+    const importsByLanguage = aggregateImportsByLanguage(filesToParse, parseResults);
     const repoFiles = allFiles.map((file) => ({ path: file.path, language: file.language, content: file.content }));
 
     // Exclude THIS container's own entry from the tenant-wide candidate index before it ever
@@ -296,123 +261,21 @@ export class ResolveCrossFileEdges {
       (candidate) => !(candidate.repo === repo && candidate.branch === branch),
     );
 
-    let languageFailures = 0;
-    const resolvedEdges: ResolvedImportEdge[] = [];
-    for (const [language, imports] of importsByLanguage) {
-      const resolver = this.deps.crossFileResolvers.find((candidate) => candidate.supports(language));
-      if (!resolver) continue; // no resolver wired for this language yet — zero edges, not a failure.
-      try {
-        // Third parameter: the tenant-wide cross-container candidate index (Decision 16,
-        // docs/plans/plan-workstream-d.md Phase 1/2, spec-code-ast-analysis.md "Ports"/"Scale") —
-        // now the REAL value this method's own caller (`resolution-scheduler.ts`) built once for
-        // this tenant this tick and passed into `execute()`, not a placeholder. A tenant whose
-        // index build failed/timed out upstream still reaches here with `crossContainerCandidates:
-        // []` (that degrade decision is `resolution-scheduler.ts`'s own, not re-decided here),
-        // which reproduces exactly today's intra-container-only behavior for that tenant this
-        // tick — never an error at this layer. Filtered to `externalCandidates` (this container's
-        // own entry excluded, above) so a self-referential manifest-name match can never occur.
-        resolvedEdges.push(...(await resolver.resolve(imports, repoFiles, externalCandidates)));
-      } catch (error) {
-        languageFailures++;
-        onLanguageResolveFailure({ language, repo, branch }, error);
-      }
-    }
+    const { resolvedEdges, languageFailures } = await this.resolveByLanguage(
+      importsByLanguage,
+      repoFiles,
+      externalCandidates,
+      { repo, branch },
+    );
 
-    // Files whose raw imports (with at least one referencing symbol) never
-    // produced a matching resolved edge this run — carried over so a
-    // now-existing target gets picked up next run without waiting for the
-    // file itself to change again (this file's own header, step 2).
-    const resolvedModulesByFile = new Map<string, Set<string>>();
-    for (const edge of resolvedEdges) {
-      const owningFile = fileEntityNameOfQualifiedName(edge.fromQualifiedName);
-      const modules = resolvedModulesByFile.get(owningFile) ?? new Set<string>();
-      modules.add(edge.toModule);
-      resolvedModulesByFile.set(owningFile, modules);
-    }
-    for (const file of filesToParse) {
-      const analysis = parseResults.get(file.sourceID);
-      if (!analysis) continue; // already carried over via the worker-crash path above.
-      const owningFile = fileEntityName(repo, branch, file.path);
-      const resolvedModules = resolvedModulesByFile.get(owningFile) ?? new Set<string>();
-      const hasUnresolvedImport = analysis.imports.some(
-        (imp) => imp.usedBy.length > 0 && !resolvedModules.has(imp.fromModule),
-      );
-      if (hasUnresolvedImport) {
-        nextCarryOver.add(file.sourceID);
-      }
+    // Files whose raw imports never produced a matching resolved edge this run are carried over so
+    // a now-existing target gets picked up next run without waiting for the file itself to change.
+    for (const sourceID of unresolvedImportFiles(filesToParse, parseResults, resolvedEdges, repo, branch)) {
+      nextCarryOver.add(sourceID);
     }
 
     // Step 5: map + write, grouped by calling file, isolated per file.
-    const filesByEntityName = new Map<string, CodeContainerFile>(allFiles.map((file) => [fileEntityName(repo, branch, file.path), file]));
-    const edgesByFile = new Map<string, ResolvedImportEdge[]>();
-    for (const edge of resolvedEdges) {
-      const owningFile = fileEntityNameOfQualifiedName(edge.fromQualifiedName);
-      const list = edgesByFile.get(owningFile) ?? [];
-      list.push(edge);
-      edgesByFile.set(owningFile, list);
-    }
-
-    // Each file's write is isolated (try/caught) and targets a distinct
-    // documentId anchor, so there's no ordering dependency between them —
-    // dispatched concurrently rather than one sequential round trip per
-    // file, but capped in batches of WRITE_CONCURRENCY_LIMIT rather than
-    // all-at-once: resolution-scheduler.ts's own container loop runs
-    // strictly sequentially specifically to avoid pool exhaustion for a
-    // large batch, and an unbounded Promise.all here would reintroduce that
-    // exact risk within a single container (a big rebase/first-ever run can
-    // touch hundreds of files at once).
-    let fileWriteFailures = 0;
-    let importsResolved = 0;
-    let crossContainerEdgesResolved = 0;
-    let crossContainerEdgesDropped = 0;
-    const fileWrites = Array.from(edgesByFile.entries());
-    for (let i = 0; i < fileWrites.length; i += WRITE_CONCURRENCY_LIMIT) {
-      await Promise.all(
-        fileWrites.slice(i, i + WRITE_CONCURRENCY_LIMIT).map(async ([owningFileEntityName, edges]) => {
-          const callingFile = filesByEntityName.get(owningFileEntityName);
-          if (!callingFile) return; // defensive — every fromQualifiedName's file must exist in this container.
-
-          const relationships: EntityExtractionRelationshipWrite[] = edges.map((edge) => {
-            // `edge.toPath` is already `${repo}:${branch}:${path}`
-            // (`TypeScriptCrossFileResolver`'s own doc comment/implementation) —
-            // exactly `fileEntityName`'s own format, so it IS the target file's
-            // `entities.name` directly; never re-derived or re-prefixed here.
-            const toEntity: EntityExtractionEntityWrite =
-              edge.toQualifiedName !== null ? { type: "symbol", name: edge.toQualifiedName } : { type: "file", name: edge.toPath };
-            return {
-              fromEntity: { type: "symbol", name: edge.fromQualifiedName },
-              toEntity,
-              rel: "calls",
-              factContext: deriveFactContext(callingFile.contextDefaults, callingFile.assertedAt),
-            };
-          });
-
-          const crossContainerCount = edges.filter((edge) => isCrossContainerEdge(edge, repo, branch)).length;
-
-          // A cross-container match targets a synthetic `#external-package:<name>` file entity no
-          // ingest ever wrote (crossContainerToPath), so it must be created in this same call or the
-          // graph store rejects the relationship as an unresolvable reference. Upsert is idempotent;
-          // in-container targets already exist and are left untouched.
-          const syntheticTargets = new Map<string, EntityExtractionEntityWrite>();
-          for (const edge of edges) {
-            if (edge.toQualifiedName === null && isCrossContainerEdge(edge, repo, branch)) {
-              syntheticTargets.set(edge.toPath, { type: "file", name: edge.toPath });
-            }
-          }
-
-          try {
-            await this.deps.graphStore.upsertEntities({ entities: [...syntheticTargets.values()], relationships }, callingFile.documentId);
-            importsResolved += relationships.length;
-            crossContainerEdgesResolved += crossContainerCount;
-          } catch (error) {
-            fileWriteFailures++;
-            crossContainerEdgesDropped += crossContainerCount;
-            nextCarryOver.add(callingFile.sourceID);
-            onFileWriteFailure({ sourceID: callingFile.sourceID, path: callingFile.path }, error);
-          }
-        }),
-      );
-    }
+    const writes = await this.writeEdges(allFiles, resolvedEdges, repo, branch, nextCarryOver);
 
     // Step 6: full success (or only isolated failures above) -> advance the
     // cursor. Any OTHER failure already propagated out of this method by
@@ -429,14 +292,191 @@ export class ResolveCrossFileEdges {
       filesConsidered: allFiles.length,
       filesParsed: filesToParse.length,
       filesSkippedByCursor: allFiles.length - filesToParse.length,
-      importsResolved,
+      importsResolved: writes.importsResolved,
       languageFailures,
-      fileWriteFailures,
+      fileWriteFailures: writes.fileWriteFailures,
       carriedOverFileCount: nextCarryOver.size,
       cursorAdvanced: true,
       durationMs,
-      crossContainerEdgesResolved,
-      crossContainerEdgesDropped,
+      crossContainerEdgesResolved: writes.crossContainerEdgesResolved,
+      crossContainerEdgesDropped: writes.crossContainerEdgesDropped,
     };
   }
+
+  private async parseAll(filesToParse: CodeContainerFile[], repo: string, branch: string, nextCarryOver: Set<string>): Promise<ParseResults> {
+    const onWorkerCrash = this.deps.onWorkerCrash ?? defaultOnWorkerCrash;
+    return this.deps.workerRunner.parseFiles(
+      filesToParse.map((file) => ({
+        sourceID: file.sourceID,
+        content: file.content,
+        language: file.language,
+        path: file.path,
+        repo,
+        branch,
+      })),
+      this.deps.parseTimeoutMicros ?? DEFAULT_TIMEOUT_MICROS,
+      (context, error) => {
+        nextCarryOver.add(context.sourceID);
+        onWorkerCrash(context, error);
+      },
+    );
+  }
+
+  private async resolveByLanguage(
+    importsByLanguage: Map<string, UnresolvedImport[]>,
+    repoFiles: { path: string; language: string; content: string }[],
+    externalCandidates: CrossContainerCandidate[],
+    container: { repo: string; branch: string },
+  ): Promise<{ resolvedEdges: ResolvedImportEdge[]; languageFailures: number }> {
+    const onLanguageResolveFailure = this.deps.onLanguageResolveFailure ?? defaultOnLanguageResolveFailure;
+    let languageFailures = 0;
+    const resolvedEdges: ResolvedImportEdge[] = [];
+    for (const [language, imports] of importsByLanguage) {
+      const resolver = this.deps.crossFileResolvers.find((candidate) => candidate.supports(language));
+      if (!resolver) continue; // no resolver wired for this language yet — zero edges, not a failure.
+      try {
+        // Third parameter: the tenant-wide cross-container candidate index (Decision 16,
+        // docs/plans/plan-workstream-d.md Phase 1/2). A tenant whose index build failed upstream
+        // arrives with `[]`, reproducing intra-container-only behaviour — never an error here.
+        // Filtered to `externalCandidates` so a self-referential manifest-name match can't occur.
+        resolvedEdges.push(...(await resolver.resolve(imports, repoFiles, externalCandidates)));
+      } catch (error) {
+        languageFailures++;
+        onLanguageResolveFailure({ language, ...container }, error);
+      }
+    }
+    return { resolvedEdges, languageFailures };
+  }
+
+  // Each file's write is isolated (try/caught) and targets a distinct documentId anchor, so there's
+  // no ordering dependency between them — dispatched concurrently, but capped in batches of
+  // WRITE_CONCURRENCY_LIMIT: an unbounded Promise.all would risk pool exhaustion within a single
+  // container (a big rebase/first-ever run can touch hundreds of files at once).
+  private async writeEdges(
+    allFiles: CodeContainerFile[],
+    resolvedEdges: ResolvedImportEdge[],
+    repo: string,
+    branch: string,
+    nextCarryOver: Set<string>,
+  ): Promise<WriteTotals> {
+    const onFileWriteFailure = this.deps.onFileWriteFailure ?? defaultOnFileWriteFailure;
+    const filesByEntityName = new Map<string, CodeContainerFile>(allFiles.map((file) => [fileEntityName(repo, branch, file.path), file]));
+    const edgesByFile = new Map<string, ResolvedImportEdge[]>();
+    for (const edge of resolvedEdges) {
+      pushTo(edgesByFile, fileEntityNameOfQualifiedName(edge.fromQualifiedName), edge);
+    }
+    const totals: WriteTotals = { fileWriteFailures: 0, importsResolved: 0, crossContainerEdgesResolved: 0, crossContainerEdgesDropped: 0 };
+    const fileWrites = Array.from(edgesByFile.entries());
+    for (let i = 0; i < fileWrites.length; i += WRITE_CONCURRENCY_LIMIT) {
+      await Promise.all(
+        fileWrites.slice(i, i + WRITE_CONCURRENCY_LIMIT).map(async ([owningFileEntityName, edges]) => {
+          const callingFile = filesByEntityName.get(owningFileEntityName);
+          if (!callingFile) return; // defensive — every fromQualifiedName's file must exist in this container.
+          const relationships = buildRelationships(edges, callingFile);
+          const crossContainerCount = edges.filter((edge) => isCrossContainerEdge(edge, repo, branch)).length;
+          try {
+            await this.deps.graphStore.upsertEntities(
+              { entities: syntheticTargetsOf(edges, repo, branch), relationships },
+              callingFile.documentId,
+            );
+            totals.importsResolved += relationships.length;
+            totals.crossContainerEdgesResolved += crossContainerCount;
+          } catch (error) {
+            totals.fileWriteFailures++;
+            totals.crossContainerEdgesDropped += crossContainerCount;
+            nextCarryOver.add(callingFile.sourceID);
+            onFileWriteFailure({ sourceID: callingFile.sourceID, path: callingFile.path }, error);
+          }
+        }),
+      );
+    }
+    return totals;
+  }
+}
+
+interface WriteTotals {
+  fileWriteFailures: number;
+  importsResolved: number;
+  crossContainerEdgesResolved: number;
+  crossContainerEdgesDropped: number;
+}
+
+function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+type ParseResults = Awaited<ReturnType<ResolveCrossFileEdgesDeps["workerRunner"]["parseFiles"]>>;
+
+function aggregateImportsByLanguage(filesToParse: CodeContainerFile[], parseResults: ParseResults): Map<string, UnresolvedImport[]> {
+  const importsByLanguage = new Map<string, UnresolvedImport[]>();
+  for (const file of filesToParse) {
+    const analysis = parseResults.get(file.sourceID);
+    if (!analysis) continue; // crashed, or the worker's own try/catch degrade — nothing to aggregate.
+    for (const imp of analysis.imports) {
+      pushTo(importsByLanguage, file.language, {
+        documentSourceID: file.sourceID,
+        path: file.path,
+        language: file.language,
+        importedName: imp.importedName,
+        fromModule: imp.fromModule,
+        usedBy: imp.usedBy,
+      });
+    }
+  }
+  return importsByLanguage;
+}
+
+/** sourceIDs of files with at least one referenced import that no resolved edge covers. */
+function unresolvedImportFiles(
+  filesToParse: CodeContainerFile[],
+  parseResults: ParseResults,
+  resolvedEdges: ResolvedImportEdge[],
+  repo: string,
+  branch: string,
+): string[] {
+  const resolvedModulesByFile = new Map<string, Set<string>>();
+  for (const edge of resolvedEdges) {
+    const owningFile = fileEntityNameOfQualifiedName(edge.fromQualifiedName);
+    const modules = resolvedModulesByFile.get(owningFile) ?? new Set<string>();
+    modules.add(edge.toModule);
+    resolvedModulesByFile.set(owningFile, modules);
+  }
+  const result: string[] = [];
+  for (const file of filesToParse) {
+    const analysis = parseResults.get(file.sourceID);
+    if (!analysis) continue; // already carried over via the worker-crash path.
+    const resolvedModules = resolvedModulesByFile.get(fileEntityName(repo, branch, file.path));
+    if (analysis.imports.some((imp) => imp.usedBy.length > 0 && !resolvedModules?.has(imp.fromModule))) {
+      result.push(file.sourceID);
+    }
+  }
+  return result;
+}
+
+function buildRelationships(edges: ResolvedImportEdge[], callingFile: CodeContainerFile): EntityExtractionRelationshipWrite[] {
+  return edges.map((edge) => {
+    // `edge.toPath` is already `${repo}:${branch}:${path}` — exactly `fileEntityName`'s format.
+    const toEntity: EntityExtractionEntityWrite =
+      edge.toQualifiedName !== null ? { type: "symbol", name: edge.toQualifiedName } : { type: "file", name: edge.toPath };
+    return {
+      fromEntity: { type: "symbol", name: edge.fromQualifiedName },
+      toEntity,
+      rel: "calls",
+      factContext: deriveFactContext(callingFile.contextDefaults, callingFile.assertedAt),
+    };
+  });
+}
+
+// A cross-container match targets a synthetic `#external-package:<name>` file entity no ingest ever
+// wrote, so it must be created in the same call or the graph store rejects the relationship.
+function syntheticTargetsOf(edges: ResolvedImportEdge[], repo: string, branch: string): EntityExtractionEntityWrite[] {
+  const targets = new Map<string, EntityExtractionEntityWrite>();
+  for (const edge of edges) {
+    if (edge.toQualifiedName === null && isCrossContainerEdge(edge, repo, branch)) {
+      targets.set(edge.toPath, { type: "file", name: edge.toPath });
+    }
+  }
+  return [...targets.values()];
 }
