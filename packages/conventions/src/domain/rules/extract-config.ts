@@ -229,7 +229,7 @@ export function extractTsconfig(lines: readonly string[]): ExtractResult {
   const units: RawUnit[] = [];
   lines.forEach((l, i) => {
     const m = /^\s*"([A-Za-z]{1,60})"\s*:\s*true\s*,?\s*(?:\/\/.*)?$/.exec(l);
-    if (m && TSC_KEYS.has(m[1]!)) units.push({ text: `"${m[1]}": true`, startLine: i + 1, endLine: i + 1, unitKind: "setting", modal: null, headingPath: "" });
+    if (m && TSC_KEYS.has(m[1])) units.push({ text: `"${m[1]}": true`, startLine: i + 1, endLine: i + 1, unitKind: "setting", modal: null, headingPath: "" });
   });
   return finish(units);
 }
@@ -247,14 +247,14 @@ export function extractCi(lines: readonly string[], gitlab: boolean): ExtractRes
     for (let i = 0; i < lines.length; i++) {
       const m = /^(\s*)(?:before_)?script:\s*$/.exec(ln(lines, i));
       if (!m) continue;
-      const base = m[1]!.length;
+      const base = m[1].length;
       for (let k = i + 1; k < lines.length; k++) {
         const l = ln(lines, k);
         if (l.trim() === "") continue;
-        if (/^\s*/.exec(l)![0].length <= base && !/^\s*-/.test(l)) break;
+        if (leadingWs(l) <= base && !/^\s*-/.test(l)) break;
         const it = /^\s*-\s+(.+?)\s*$/.exec(l);
-        if (it) push(unquote(it[1]!), k + 1);
-        else if (/^\s*/.exec(l)![0].length <= base) break;
+        if (it) push(unquote(it[1]), k + 1);
+        else if (leadingWs(l) <= base) break;
       }
     }
     return finish(units.slice(0, 200));
@@ -318,7 +318,7 @@ export function extractHooks(lines: readonly string[], husky: boolean): ExtractR
       if (t !== "" && !t.startsWith("#") && !/^(?:\.|source)\s/.test(t) && !/^exit\b/.test(t)) cmd = t;
     } else {
       const m = /^\s*(?:-\s+)?(?:run|entry)\s*:\s*(.+?)\s*$/.exec(l);
-      if (m && !/^[|>][+-]?$/.test(m[1]!)) cmd = unquote(m[1]!.replace(/\s+#.*$/, ""));
+      if (m && !/^[|>][+-]?$/.test(m[1])) cmd = unquote(m[1].replace(/\s+#.*$/, ""));
     }
     if (cmd !== null && isGateCommand(cmd)) units.push(commandUnit(cmd, i + 1));
   });
@@ -334,7 +334,11 @@ export function extractScripts(lines: readonly string[]): ExtractResult {
   const units: RawUnit[] = [];
   for (let i = r[0] + 1; i < r[1] && units.length < 12; i++) {
     const m = /^\s*"([^"\\]{1,80})"\s*:\s*"((?:[^"\\]|\\.){1,1000})"\s*,?\s*$/.exec(ln(lines, i));
-    if (m && SCRIPT_KEY.test(m[1]!)) units.push(commandUnit(`"${m[1]}": "${m[2]}"`, i + 1));
+    if (m && SCRIPT_KEY.test(m[1])) units.push(commandUnit(`"${m[1]}": "${m[2]}"`, i + 1));
   }
   return finish(units);
+}
+
+function leadingWs(s: string): number {
+  return s.length - s.trimStart().length;
 }
