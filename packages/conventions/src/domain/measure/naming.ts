@@ -39,12 +39,16 @@ export function casesOf(stem: string): NameCase[] {
 /** The last PascalCase word of a class name (`HTTPServer` -> `Server`, `FooAPI` -> `API`), or null for a name with no capital word. */
 export const suffixOf = (name: string): string | null => /[A-Z]+(?![a-z])$|[A-Z][a-z0-9]*$/.exec(name)?.[0] ?? null;
 
+const EXTENSION = /\.[^.]+$/;
+const SEPARATORS = /[-_.]+/;
+const LAST_WORD = /[A-Z][a-z0-9]*$|[A-Z]+$|[a-z0-9]+$/;
+
 /** The last word of a file name (extension dropped), split on `-`, `_`, `.` and case: `user.service.ts` -> `service`, `fooReporter.ts` -> `reporter`. */
-export const lastToken = (path: string): string => {
-  const base = path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
-  const part = base.split(/[-_.]+/).filter(Boolean).pop() ?? "";
-  return (/[A-Z][a-z0-9]*$|[A-Z]+$|[a-z0-9]+$/.exec(part)?.[0] ?? "").toLowerCase();
-};
+export function lastToken(path: string): string {
+  const base = path.slice(path.lastIndexOf("/") + 1).replace(EXTENSION, "");
+  const part = base.split(SEPARATORS).filter(Boolean).pop() ?? "";
+  return (LAST_WORD.exec(part)?.[0] ?? "").toLowerCase();
+}
 
 const normalize = (s: string): string => s.toLowerCase().replace(/[-_.\s]/g, "");
 
