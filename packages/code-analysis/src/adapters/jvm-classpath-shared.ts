@@ -82,6 +82,23 @@ export function buildJvmPackageBuckets(repoFiles: RepoFile[]): Map<string, RepoF
   return buckets;
 }
 
+function jvmSymbolResult(symbol: DeclaredSymbol): { toPath: string; toQualifiedName: string | null } {
+  // `lastIndexOf`, not `indexOf` — see GoCrossFileResolver's own identical comment: `path` is a
+  // real repo file path that can legitimately contain "#"; `symbolPath` never can.
+  return {
+    toPath: symbol.qualifiedName.slice(0, symbol.qualifiedName.lastIndexOf("#")),
+    toQualifiedName: symbol.qualifiedName,
+  };
+}
+
+function declaredSymbolsOf(analysis: CodeFileAnalysis | null): DeclaredSymbol[] {
+  const out: DeclaredSymbol[] = [];
+  for (const unit of analysis?.units ?? []) {
+    if (unit.symbol) out.push(unit.symbol);
+  }
+  return out;
+}
+
 /** Resolves `className` within one already-located package bucket — searches every file in the
  *  bucket (Java and Kotlin alike) for a declared symbol whose bare name matches; falls back to
  *  "exactly one symbol in the whole bucket" (a single-class-per-file package, the overwhelming
@@ -98,27 +115,18 @@ export function resolveJvmSymbolInBucket(
   codeParser: CodeParser,
   timeoutMicros: number,
 ): { toPath: string; toQualifiedName: string | null } {
-  const toResult = (symbol: DeclaredSymbol): { toPath: string; toQualifiedName: string | null } => ({
-    // `lastIndexOf`, not `indexOf` — see GoCrossFileResolver's own identical comment: `path` is a
-    // real repo file path that can legitimately contain "#"; `symbolPath` never can.
-    toPath: symbol.qualifiedName.slice(0, symbol.qualifiedName.lastIndexOf("#")),
-    toQualifiedName: symbol.qualifiedName,
-  });
-
   const sortedFiles = [...bucketFiles].sort((a, b) => a.path.localeCompare(b.path));
   const allSymbols: DeclaredSymbol[] = [];
   let everyFileParsed = true;
   for (const file of sortedFiles) {
     const analysis = analyzeTargetFile(file, repo, branch, cache, supportsJvmSourceLanguage, codeParser, timeoutMicros);
     if (analysis === null) everyFileParsed = false;
-    for (const unit of analysis?.units ?? []) {
-      if (unit.symbol) allSymbols.push(unit.symbol);
-    }
+    allSymbols.push(...declaredSymbolsOf(analysis));
   }
 
   const byName = allSymbols.filter((s) => s.name === className);
-  if (everyFileParsed && byName.length === 1) return toResult(byName[0]);
-  if (everyFileParsed && allSymbols.length === 1) return toResult(allSymbols[0]);
+  if (everyFileParsed && byName.length === 1) return jvmSymbolResult(byName[0]);
+  if (everyFileParsed && allSymbols.length === 1) return jvmSymbolResult(allSymbols[0]);
 
   const representative = sortedFiles[0];
   return { toPath: `${repo}:${branch}:${representative.path}`, toQualifiedName: null };
