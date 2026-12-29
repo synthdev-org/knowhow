@@ -328,11 +328,20 @@ export const MEMORY_SURFACES = ["search", "fetch", "related", "list", "count", "
 // `member` is the `list`/`count` surfaces' member read; search/fetch/related report `member_with_groups` / `member_no_groups` (plan-memory-groups.md G2).
 export const MEMORY_VIEWER_KINDS = ["member", "none", "member_with_groups", "member_no_groups"] as const;
 export const VIEWER_MISSING_REASONS = ["member_credential_without_member_id", "wire_viewer_rejected", "groups_without_member"] as const;
-export const GROUP_LOOKUP_OUTCOMES = ["ok", "empty", "error", "timeout"] as const;
+export const GROUP_LOOKUP_OUTCOMES = ["ok", "empty", "error", "invalid", "timeout"] as const;
+
+/** `memory_group_lookup_duration_seconds`: one per group lookup, no label. */
+export function createGroupLookupDuration(meter: Meter): Histogram {
+  return meter.createHistogram("memory_group_lookup_duration_seconds", {
+    description: "Seconds per member group lookup at the agent-key resolver (the timeout is 0.25 s).",
+    unit: "s",
+    advice: { explicitBucketBoundaries: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5] },
+  });
+}
 
 /** `memory_group_lookup_total{outcome}`: one per authenticated agent-key request that resolved a group set. No tenant, member or group label. */
 export function createGroupLookupCounter(meter: Meter): OtelCounter {
-  const c = meter.createCounter("memory_group_lookup_total", { description: "Per-request member group lookups at the agent-key resolver, by outcome (ok, empty, error, timeout)." });
+  const c = meter.createCounter("memory_group_lookup_total", { description: "Per-request member group lookups at the agent-key resolver, by outcome (ok, empty, error=threw, invalid=malformed or over-cap, timeout)." });
   for (const outcome of GROUP_LOOKUP_OUTCOMES) c.add(0, { outcome });
   return c;
 }

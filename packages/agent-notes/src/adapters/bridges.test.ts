@@ -223,6 +223,17 @@ describe("IndexingNoteCatalog", () => {
       isMember: vi.fn(async () => false), groupsOf: vi.fn(async () => [] as { id: string; name: string }[]),
     });
 
+    it("warns once a minute on a failed lookup with tenant and error class only", async () => {
+      const warn = vi.fn();
+      let now = 0;
+      const c = new IndexingNoteCatalog(base(), withGroups(new TypeError("secret detail")), 20, { warn, info: vi.fn() }, () => now);
+      for (let i = 0; i < 3; i++) await c.exists(TENANT, "a/k", UUID);
+      expect(warn.mock.calls).toEqual([["identity.group_lookup_failed", { tenantId: TENANT, outcome: "error", error_class: "TypeError" }]]);
+      now = 61_000;
+      await c.exists(TENANT, "a/k", UUID);
+      expect(warn).toHaveBeenCalledTimes(2);
+    });
+
     it("resolves the caller's live groups on EVERY call (never cached) and hands them to each member-facing read", async () => {
       const d = base();
       const g = withGroups([G1]);

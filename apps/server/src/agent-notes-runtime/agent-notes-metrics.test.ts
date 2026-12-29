@@ -15,7 +15,8 @@ import {
   createObservationInstruments,
   observationsSchedulerState,
   createMemoryToolInstruments,
-  createGroupLookupCounter, createMemoryVisibilityInstruments, createGroupReconcileInstruments,
+  createGroupLookupCounter,
+  createGroupLookupDuration, createMemoryVisibilityInstruments, createGroupReconcileInstruments,
   createReflectInstruments,
   REFLECT_OUTCOMES,
   MAX_SAMPLED_TENANTS,
@@ -253,14 +254,21 @@ describe("phase 1 visibility metrics", () => {
     expect(new Set(reads.map((a) => a.attrs!.surface))).toEqual(new Set(["search", "fetch", "related", "list", "count", "wiki", "export", "admin"]));
   });
 
-  it("memory_group_lookup_total seeds its four outcomes at 0 and carries no tenant, member or group label", () => {
+  it("memory_group_lookup_total seeds its five outcomes at 0 and carries no tenant, member or group label", () => {
     const r = recordingMeter();
     const c = createGroupLookupCounter(r.meter);
     const seeded = r.adds.filter((a) => a.name === "memory_group_lookup_total");
-    expect(seeded.map((a) => a.attrs)).toEqual([{ outcome: "ok" }, { outcome: "empty" }, { outcome: "error" }, { outcome: "timeout" }]);
+    expect(seeded.map((a) => a.attrs)).toEqual([{ outcome: "ok" }, { outcome: "empty" }, { outcome: "error" }, { outcome: "invalid" }, { outcome: "timeout" }]);
     expect(seeded.every((a) => a.value === 0)).toBe(true);
     c.add(1, { outcome: "ok" });
     expect(r.adds.at(-1)).toMatchObject({ name: "memory_group_lookup_total", value: 1, attrs: { outcome: "ok" } });
+  });
+
+  it("memory_group_lookup_duration_seconds is a seconds histogram with a 0.25 s and a 0.5 s bucket and no labels", () => {
+    const r = recordingMeter();
+    createGroupLookupDuration(r.meter).record(0.01);
+    expect(r.histograms[0]).toMatchObject({ name: "memory_group_lookup_duration_seconds", opts: { unit: "s", advice: { explicitBucketBoundaries: expect.arrayContaining([0.25, 0.5]) } } });
+    expect(r.records[0]).toMatchObject({ name: "memory_group_lookup_duration_seconds", value: 0.01, attrs: undefined });
   });
 
   it("no new metric carries a per-member, owner, ref, key or source_id label, and no fetch/related denial counter exists", () => {

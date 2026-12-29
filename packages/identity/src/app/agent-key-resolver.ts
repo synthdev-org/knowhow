@@ -31,7 +31,11 @@ export interface AgentKeyGroupOptions {
   /** `memory_group_lookup_total{outcome}`. */
   counter?: Counter;
   timeoutMs?: number;
+  /** `memory_group_lookup_duration_seconds`: every lookup, whatever its outcome. */
+  duration?: { record(seconds: number, attributes?: Record<string, string>): void };
 }
+
+const WARN_EVERY_MS = 60_000;
 
 export class AgentKeyResolver implements IdentityResolver {
   constructor(
@@ -47,11 +51,27 @@ export class AgentKeyResolver implements IdentityResolver {
     private readonly groups?: AgentKeyGroupOptions,
   ) {}
 
+  private readonly lastWarnAt = new Map<string, number>();
+
+  /** `identity.group_lookup_failed`, at most once per minute per outcome per process; tenant + outcome + error class only. */
+  private warnLookupFailed(tenantId: string, outcome: MemberGroupLookupOutcome, errorClass: string): void {
+    const at = this.now();
+    const last = this.lastWarnAt.get(outcome);
+    if (last !== undefined && at - last < WARN_EVERY_MS) return;
+    this.lastWarnAt.set(outcome, at);
+    console.warn("identity.group_lookup_failed", { tenantId, outcome, error_class: errorClass });
+  }
+
   /** Live group ids for one member. Fail closed: a throw, a timeout, a malformed id or an over-cap answer is `[]` (narrows, never widens). */
   private async groupIdsFor(tenantId: string, userId: string): Promise<readonly string[] | undefined> {
     if (this.groups === undefined) return undefined;
-    const { lookup, counter, timeoutMs = DEFAULT_GROUP_LOOKUP_TIMEOUT_MS } = this.groups;
-    const count = (outcome: MemberGroupLookupOutcome): void => counter?.add(1, { outcome });
+    const { lookup, counter, duration, timeoutMs = DEFAULT_GROUP_LOOKUP_TIMEOUT_MS } = this.groups;
+    const started = performance.now();
+    const count = (outcome: MemberGroupLookupOutcome, errorClass?: string): void => {
+      counter?.add(1, { outcome });
+      duration?.record((performance.now() - started) / 1000);
+      if (errorClass !== undefined) this.warnLookupFailed(tenantId, outcome, errorClass);
+    };
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const timedOut = Symbol("timeout");
@@ -62,18 +82,18 @@ export class AgentKeyResolver implements IdentityResolver {
         }),
       ]);
       if (raced === timedOut) {
-        count("timeout");
+        count("timeout", "timeout");
         return [];
       }
       if (!Array.isArray(raced) || raced.length > MEMBER_GROUP_LOOKUP_CAP || raced.some((id) => typeof id !== "string" || !GROUP_ID.test(id))) {
-        count("error");
+        count("invalid", "invalid");
         return [];
       }
       const ids = [...new Set(raced.map((id) => id.toLowerCase()))].sort();
       count(ids.length === 0 ? "empty" : "ok");
       return ids;
-    } catch {
-      count("error");
+    } catch (err) {
+      count("error", err instanceof Error ? err.name : "unknown");
       return [];
     } finally {
       if (timer !== undefined) clearTimeout(timer);

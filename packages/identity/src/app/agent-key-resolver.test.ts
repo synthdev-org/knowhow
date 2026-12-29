@@ -182,14 +182,31 @@ describe("AgentKeyResolver group set (plan-memory-groups.md D1/D2)", () => {
   it.each([
     ["a throwing lookup", async (): Promise<readonly string[]> => { throw new Error("db down"); }, "error"],
     ["a hung lookup", () => new Promise<readonly string[]>(() => undefined), "timeout"],
-    ["a malformed id", async () => [G1, "not-a-uuid"], "error"],
-    ["an injection-shaped id", async () => [`${G1}'); DROP TABLE x; --`], "error"],
-    ["a non-array answer", async () => "all" as unknown as readonly string[], "error"],
-    ["more ids than the hard cap", async () => Array.from({ length: 201 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`), "error"],
+    ["a malformed id", async () => [G1, "not-a-uuid"], "invalid"],
+    ["an injection-shaped id", async () => [`${G1}'); DROP TABLE x; --`], "invalid"],
+    ["a non-array answer", async () => "all" as unknown as readonly string[], "invalid"],
+    ["more ids than the hard cap", async () => Array.from({ length: 201 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`), "invalid"],
   ])("%s fails closed to an empty set and is counted", async (_l, lookup, outcome) => {
     const { resolver, outcomes } = build(lookup);
     expect(await groupsOf(resolver)).toEqual([]);
     expect(outcomes).toEqual([outcome]);
+  });
+
+  it("warns once per minute per outcome with tenant, outcome and error class only, and records a duration per lookup", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const records: number[] = [];
+    let now = NOW;
+    const store: AgentKeyStore = { findByKeyHash: async () => activeRecord, touchLastUsed: async () => {} };
+    const tenantResolver: TenantResolver = { resolve: async () => ({ ok: true, dbTarget: null }) };
+    const lookup = { groupIdsFor: async (): Promise<readonly string[]> => { throw new TypeError("secret detail"); } };
+    const resolver = new AgentKeyResolver(store, tenantResolver, { add: () => {} }, () => now, undefined, { lookup, duration: { record: (s) => records.push(s) } });
+    for (let i = 0; i < 3; i++) await resolver.resolve({ kind: "agent_note_key", token: TOKEN });
+    expect(warn.mock.calls.filter((c) => c[0] === "identity.group_lookup_failed")).toEqual([["identity.group_lookup_failed", { tenantId: TENANT_ID, outcome: "error", error_class: "TypeError" }]]);
+    expect(records).toHaveLength(3);
+    now += 61_000;
+    await resolver.resolve({ kind: "agent_note_key", token: TOKEN });
+    expect(warn.mock.calls.filter((c) => c[0] === "identity.group_lookup_failed")).toHaveLength(2);
+    warn.mockRestore();
   });
 
   it("still authenticates the key when the lookup fails (a groupless read, never a refusal)", async () => {
