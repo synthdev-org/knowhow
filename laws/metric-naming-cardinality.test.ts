@@ -37,7 +37,7 @@ const OWNED: Record<string, string> = {
   indexing_policy_stamp_errors_total: "packages/indexing/src/",
 };
 
-const MEMORY_METRICS = ["memory_group_lookup_total", "memory_visibility_reads_total", "memory_viewer_missing_total", "memory_budget_stop_total", "memory_observations_corpus_notes", "memory_settings_changed_total", "memory_observations_runs_total", "memory_observations_run_duration_seconds", "memory_observations_llm_calls_total", "memory_observations_groups_total", "memory_observations_evidence_dropped_total", "memory_observations_rejected_total", "memory_observations_run_tokens", "memory_observations_scheduler_info", ...Object.keys(OWNED)];
+const MEMORY_METRICS = ["memory_group_lookup_total", "memory_visibility_reads_total", "memory_viewer_missing_total", "memory_budget_stop_total", "memory_observations_corpus_notes", "memory_settings_changed_total", "memory_observations_runs_total", "memory_observations_run_duration_seconds", "memory_observations_llm_calls_total", "memory_observations_groups_total", "memory_observations_evidence_dropped_total", "memory_observations_rejected_total", "memory_observations_run_tokens", "memory_observations_scheduler_info", "memory_reflect_calls_total", "memory_reflect_duration_seconds", "memory_reflect_sources_used", ...Object.keys(OWNED)];
 
 const FORBIDDEN_LABEL = /\b(member_?id|owner(_?subject)?|subject|note_?id|author|content|body|title|principal|group(_?id|_?name|s)?)\b\s*[:,}]/i;
 const CALL = /\.(?:add|record|observe)\(\s*[^,()]+,\s*(\{[\s\S]*?\})\s*\)/g;

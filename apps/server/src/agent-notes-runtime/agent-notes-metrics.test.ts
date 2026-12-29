@@ -15,6 +15,8 @@ import {
   createObservationInstruments,
   observationsSchedulerState,
   createMemoryToolInstruments,
+  createReflectInstruments,
+  REFLECT_OUTCOMES,
   createGroupLookupCounter, createMemoryVisibilityInstruments,
   MAX_SAMPLED_TENANTS,
   registerAgentNotesConfigInfo,
@@ -616,5 +618,46 @@ describe("createObservationInstruments", () => {
   it("scheduler state is running only with the listener flag on", () => {
     expect(observationsSchedulerState({ enabled: true })).toBe("running");
     expect(observationsSchedulerState({ enabled: false })).toBe("idle_listener_off");
+  });
+});
+
+describe("createReflectInstruments (plan-memory-reflect.md Phase 3)", () => {
+  it("seeds every outcome at 0, names the three instruments, and uses the outcome label only", () => {
+    const r = recordingMeter();
+    createReflectInstruments(r.meter);
+    expect(r.created).toEqual(["memory_reflect_calls_total", "memory_reflect_duration_seconds", "memory_reflect_sources_used"]);
+    expect(r.adds.every((a) => a.name === "memory_reflect_calls_total" && a.value === 0)).toBe(true);
+    expect(r.adds.map((a) => (a.attrs as { outcome: string }).outcome)).toEqual([...REFLECT_OUTCOMES]);
+    for (const a of r.adds) expect(Object.keys(a.attrs ?? {})).toEqual(["outcome"]);
+  });
+
+  it("increments the outcome counter, records duration only for outcomes that ran the gate, and sources for answers", () => {
+    const r = recordingMeter();
+    const i = createReflectInstruments(r.meter);
+    const seeded = r.adds.length;
+    i.onCall("answered", 1.5);
+    i.onCall("disabled", 0);
+    i.onCall("budget_exhausted", 0);
+    i.onSources(3);
+    i.onDenied();
+    expect(r.adds.slice(seeded)).toEqual([
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "answered" } },
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "disabled" } },
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "budget_exhausted" } },
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "denied" } },
+    ]);
+    expect(r.records).toEqual([
+      { name: "memory_reflect_duration_seconds", value: 1.5, attrs: { outcome: "answered" } },
+      { name: "memory_reflect_sources_used", value: 3, attrs: undefined },
+    ]);
+  });
+
+  it("never carries a tenant, member, key, query or note label", () => {
+    const r = recordingMeter();
+    const i = createReflectInstruments(r.meter);
+    for (const o of REFLECT_OUTCOMES) i.onCall(o, 0.1);
+    i.onSources(1);
+    const attrs = [...r.adds, ...r.records].flatMap((x) => Object.keys((x.attrs ?? {}) as object));
+    expect([...new Set(attrs)]).toEqual(["outcome"]);
   });
 });

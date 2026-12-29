@@ -196,6 +196,12 @@ Exit: amendments written; findings recorded in `spec-shared-memory.md` as "Refle
 - Exit: tool lists/hides correctly; the single e2e passes on `knowhow_test`; no tool is registered on instances
   without the flag.
 
+**Phase 3 status (2026-12-29): DONE.**
+- [x] `packages/mcp-server/src/app/reflect-tool.ts` (thin handler), `ReflectPort` and the hooks in `ports.ts`, tool registration and description in `tool-registrations.ts` (strict input, `readOnlyHint`, registered only with a `ReflectPort`), wire in `spec-mcp-server.md`. No `domain/memory-wire.ts` change (wire types live beside the handler).
+- [x] `main.ts`: a second `SynthesizeAnswer` + `Reflect` composed behind the memory write wiring; `createReflectInstruments` (`memory_reflect_calls_total{outcome}`, `memory_reflect_duration_seconds`, `memory_reflect_sources_used`), seeded at 0, one closed label.
+- [x] Tests: handler and registration units (15), metrics units (3), laws `mcp-tool-allowlist` and `mcp-wire-viewer-rejected` extended with the tool, `metric-naming-cardinality` liveness for the three metrics, one E2E `apps/server/src/__tests__/m36-memory-reflect.e2e.test.ts` (passes on the dedicated DB).
+- Deviations: no `AGENT_MEMORY_REFLECT_ENABLED` and no `agent-notes.config.ts` change (owner decision: per-tenant setting only; rate defaults live in the tenant row); `domain/memory-wire.ts` unchanged; **finding**: a member key is `public` and notes are `internal`, so `scope: "memory"` reads at `internal` (see RF-D10); the e2e creates notes through the ingest use case and shares by a re-push (the plan's "A remembers" step uses `knowhow_remember`, which needs the agent-notes use-case graph that m30 builds; m35 sets the precedent for the ingest route).
+
 ### Phase 4: measurement, docs, enablement (size S)
 
 - R-RF13.

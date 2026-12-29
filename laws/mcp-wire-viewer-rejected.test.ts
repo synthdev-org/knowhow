@@ -21,11 +21,12 @@ const ARGS: Record<string, Record<string, unknown>> = {
   knowhow_share: { key: "k" },
   knowhow_forget: { key: "k" },
   knowhow_my_memories: {},
+  knowhow_reflect: { query: "q" },
 };
 // Memory tools have no query_context: the viewer/owner is never an argument at all, so the wire rejection is the
 // strict input schema (an `owner` / `viewer` / `tenant_id` argument fails to parse), checked on the registered schema.
 // `visibility` is the share TARGET on those tools, not a viewer, so it is not probed here.
-const MEMORY_TOOLS = new Set(["knowhow_remember", "knowhow_share", "knowhow_forget", "knowhow_my_memories"]);
+const MEMORY_TOOLS = new Set(["knowhow_remember", "knowhow_share", "knowhow_forget", "knowhow_my_memories", "knowhow_reflect"]);
 const MEMORY_FORBIDDEN = ["viewer", "owner", "tenant_id", "member_id", "groups", "group_id", "groupIds"] as const;
 
 class McpWireViewerRejectedLaw extends Law {
@@ -55,6 +56,7 @@ class McpWireViewerRejectedLaw extends Law {
       toonEncodingEnabled: true,
       toonEncoder,
       memoryWrite: { remember: record, share: record, unshare: record, forget: record, list: record },
+      reflect: { execute: async (...a: unknown[]) => { await record(...a); return { status: "no_results" as const }; } },
     };
     const server = {
       registerTool: (name: string, cfg: { inputSchema?: never }, h: never) => {
