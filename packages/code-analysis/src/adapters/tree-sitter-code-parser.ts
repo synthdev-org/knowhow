@@ -196,46 +196,28 @@ export const SUPPORTED_LANGUAGE_FAMILIES: readonly SupportedFamily[] = [
   "swift",
 ];
 
+// Canonical language strings match packages/connectors/code/src/domain/map-file.ts's
+// LANGUAGE_BY_EXTENSION table. JavaScript parses under the TypeScript grammar family (a syntactic
+// superset; the package depends on `tree-sitter-typescript` only), matching the plan's single
+// "TypeScript/JavaScript" Tier 1 language.
+const FAMILY_BY_LANGUAGE: ReadonlyMap<string, SupportedFamily> = new Map<string, SupportedFamily>([
+  ["typescript", "typescript"],
+  ["javascript", "typescript"],
+  ["php", "php"],
+  ["go", "go"],
+  ["python", "python"],
+  ["ruby", "ruby"],
+  ["java", "java"],
+  ["rust", "rust"],
+  ["c", "c"],
+  ["cpp", "cpp"],
+  ["csharp", "csharp"],
+  ["kotlin", "kotlin"],
+  ["swift", "swift"],
+]);
+
 function normalizeLanguage(language: string): SupportedFamily | undefined {
-  switch (language) {
-    case "typescript":
-    case "javascript":
-      // DOCUMENTED JUDGMENT CALL: this package's dependency list (per the plan) is
-      // `tree-sitter-typescript` only — no separate `tree-sitter-javascript` grammar package is
-      // a direct dependency here (it's only a transitive dependency of tree-sitter-typescript
-      // itself, per pnpm-lock.yaml). TypeScript's grammar is a syntactic superset of JavaScript,
-      // so plain `.js`/`.mjs`/`.cjs` files parse correctly under the same "typescript" grammar
-      // family used for `.ts` — matching the plan's own Tier 1 language enumeration, which
-      // names "TypeScript/JavaScript" as ONE Tier 1 language, not two.
-      return "typescript";
-    case "php":
-      return "php";
-    case "go":
-      return "go";
-    case "python":
-      return "python";
-    // Tier 2 (Phase 6) — canonical language strings match
-    // packages/connectors/code/src/domain/map-file.ts's own LANGUAGE_BY_EXTENSION table exactly
-    // (the single source of truth for what string a `code` document's `metadata.language` holds).
-    case "ruby":
-      return "ruby";
-    case "java":
-      return "java";
-    case "rust":
-      return "rust";
-    case "c":
-      return "c";
-    case "cpp":
-      return "cpp";
-    case "csharp":
-      return "csharp";
-    case "kotlin":
-      return "kotlin";
-    case "swift":
-      return "swift";
-    default:
-      return undefined;
-  }
+  return FAMILY_BY_LANGUAGE.get(language);
 }
 
 function isJsxLikePath(path: string): boolean {
@@ -1129,25 +1111,20 @@ export class TreeSitterCodeParser implements CodeParser {
       if (!this.typescriptGrammars) return undefined;
       return isJsxLikePath(path) ? this.typescriptGrammars.tsx : this.typescriptGrammars.ts;
     }
-    if (family === "php") return this.phpGrammar;
-    if (family === "go") return this.goGrammar;
-    if (family === "python") return this.pythonGrammar;
-    // Tier 2 (Phase 6).
-    if (family === "ruby") return this.rubyGrammar;
-    if (family === "java") return this.javaGrammar;
-    if (family === "rust") return this.rustGrammar;
-    if (family === "c") return this.cGrammar;
-    if (family === "cpp") return this.cppGrammar;
-    if (family === "csharp") return this.csharpGrammar;
-    if (family === "kotlin") return this.kotlinGrammar;
-    if (family === "swift") return this.swiftGrammar;
-    // Exhaustiveness check, not a runtime-reachable branch: if `SupportedFamily` ever gains a
-    // member without a matching `if` above, this line fails to COMPILE (not silently falls
-    // through to whichever grammar happened to be last) — the previous unconditional
-    // `return this.csharpGrammar` catch-all here silently returned the wrong grammar for any
-    // language the branches above didn't cover.
-    const exhaustive: never = family;
-    throw new Error(`TreeSitterCodeParser.resolveGrammarSet: unhandled language family "${exhaustive}"`);
+    const grammars: Record<Exclude<SupportedFamily, "typescript">, LanguageGrammarSet | undefined> = {
+      php: this.phpGrammar,
+      go: this.goGrammar,
+      python: this.pythonGrammar,
+      ruby: this.rubyGrammar,
+      java: this.javaGrammar,
+      rust: this.rustGrammar,
+      c: this.cGrammar,
+      cpp: this.cppGrammar,
+      csharp: this.csharpGrammar,
+      kotlin: this.kotlinGrammar,
+      swift: this.swiftGrammar,
+    };
+    return grammars[family];
   }
 }
 
