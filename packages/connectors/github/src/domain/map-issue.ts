@@ -83,23 +83,13 @@ export function mapGitHubIssueToSourceDocument(
   issue: GitHubIssueApiPayload,
   comments: readonly GitHubCommentApiPayload[],
   repoFullName: string,
-  // Pull-request-only content (both default to `[]` for a plain issue, which
-  // never has reviews/review-comments): inline diff comments and review
-  // verdicts. Without these, a PR whose entire discussion happened through
-  // GitHub's review UI (the common workflow) would index only its bare
-  // description — see this stage's report for why that was a real gap, not
-  // an accepted v1 scoping call like GitHub "discussions" above.
+  // PR-only content (inline diff comments, review verdicts); `[]` for issues.
   reviewComments: readonly GitHubCommentApiPayload[] = [],
   reviews: readonly GitHubReviewApiPayload[] = [],
 ): SourceDocument {
   const type = githubItemType(issue);
-
   return {
-    // BARE per-repo-qualified id — see spi.ts's `SourceDocument.sourceId`
-    // doc: bare means "not instance-qualified" (the runtime does that with
-    // `connector_instance`), but repo qualification lives HERE, in the
-    // connector, because github issue/PR NUMBERS restart per repository —
-    // two repos in the same instance would otherwise collide on "#issue/1".
+    // Repo-qualified: numbers restart per repo.
     sourceId: `${repoFullName}#${type}/${issue.number}`,
     sourceUrl: issue.html_url,
     title: issue.title,
