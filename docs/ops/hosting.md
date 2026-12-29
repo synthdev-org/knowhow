@@ -415,6 +415,10 @@ queued notes still index after a rollback.
   `agent_notes_group_reconcile_total{outcome=ok|partial|error}`, `agent_notes_group_reconcile_ticks_total{outcome=ok|list_failed|skipped_overlap}`,
   `memory_group_notes_reverted_total`, `memory_share_total{direction}` with `share_group|unshare_group|retarget_group`, `memory_observations_evidence_dropped_total{reason=group_gone}`.
   Nothing here is verified against a live agent client or a production-size tenant.
+- **Directory group mapping (plan-memory-groups.md G5; no flag).** Inert unless an SSO plugin exposes a `directory` port (`docs/tenant-guides/sso-directory-plugin.md`). Knob:
+  `KNOWHOW_GROUP_DIRECTORY_MAX_STALENESS_HOURS` (default 24; `0` disables expiry; a non-integer or negative value, or one above 8760, aborts boot). A directory membership older than the limit grants nothing.
+  Metrics (closed enums, seeded at 0, no tenant, user, group or claim label): `accounts_group_directory_sync_total{outcome=synced|unavailable|timeout|malformed|error|skipped_inactive}`,
+  `accounts_group_directory_last_success_timestamp_seconds` (gauge, 0 until the first success; alert when it lags the limit), `accounts_group_changes_total{source=directory}`. Not verified against a real IdP.
 - **Observability additions (2026-12-28; closed labels, no tenant label, seeded at 0).** `indexing_policy_stamp_errors_total{scope=container|tenant_default}`:
   a policy re-stamp stopped early, so documents may keep a stale `llm_enrichment` until the next ingest or edit (the `indexing: policy stamping incomplete`
   log carries tenant and container). `search_cursor_rejected_total` gains `has_viewer`; `filter_hash` with `has_viewer=true` points at a viewer change between

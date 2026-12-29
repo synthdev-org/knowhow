@@ -488,6 +488,9 @@ export { ConfigureSso, DisableSso, GetSsoConfig, UpdateSsoConfig } from "./app/s
 // plan-memory-groups.md G1: member groups (accounts owns the tables; nothing reads them for visibility until G2).
 export { AddGroupMember, CreateGroup, DeleteGroup, ExistingGroupIds, ListGroupMembers, ListGroups, ListMemberGroupIds, ListMemberGroups, RemoveGroupMember, RenameGroup, type GroupDeps, type GroupOp } from "./app/groups.js";
 export { DEFAULT_MAX_GROUPS_PER_MEMBER, HARD_MAX_GROUPS_PER_MEMBER, MAX_GROUP_NAME_LENGTH, normalizeGroupName, resolveMaxGroupsPerMember, type Group, type GroupMemberEntry, type GroupSource, type GroupSummary } from "./domain/group.js";
-export type { AddGroupMemberOutcome, GroupRepository } from "./domain/group-repository.js";
+export type { AddGroupMemberOutcome, DirectorySnapshotResult, GroupRepository } from "./domain/group-repository.js";
+// plan-memory-groups.md G5: the optional directory seam (fail-closed no-op default, host-side sink).
+export { NoOpGroupDirectoryPort } from "./domain/group-directory-noop.js";
+export { DIRECTORY_SYNC_OUTCOMES, SyncDirectoryGroups, type DirectorySyncOutcome, type SyncDirectoryGroupsDeps } from "./app/sync-directory-groups.js";
 export { PgGroupRepository } from "./adapters/postgres/pg-group-repository.js";
 export type { GroupHandlerDeps, GroupHttpMetrics, GroupOutcome, GroupRoute } from "./adapters/http/group-handlers.js";

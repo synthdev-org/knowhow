@@ -4,6 +4,14 @@ import type { Group, GroupMemberEntry, GroupSummary } from "./group.js";
 
 export type AddGroupMemberOutcome = "added" | "exists";
 
+export interface DirectorySnapshotResult {
+  added: number;
+  removed: number;
+  refreshed: number;
+  /** Groups skipped: the name belongs to another group, or the member cap is reached. */
+  ignored: number;
+}
+
 export interface GroupRepository {
   /** Throws {@link GroupConflictError} (`name_taken`) when the name is in use (case-insensitive) in the tenant. */
   create(input: { tenantId: string; name: string; createdBy: string }): Promise<Group>;
@@ -29,4 +37,10 @@ export interface GroupRepository {
    * Directory-sourced rows older than `directoryMaxStalenessMs` are ignored (G5; 0 or absent disables the check).
    */
   listGroupIdsForUser(tenantId: string, userId: string, opts?: { directoryMaxStalenessMs?: number }): Promise<string[]>;
+  /**
+   * Replaces ONE active user's `source = 'directory'` memberships with the snapshot, in one transaction (G5). Directory groups are
+   * matched by `externalId` and created when new; a name already used by another group is ignored (never merged or renamed). `local`
+   * rows are never read or written. A user who is not an active member of the tenant gets nothing (returns all zeros).
+   */
+  applyDirectorySnapshot(input: { tenantId: string; userId: string; groups: readonly { externalId: string; name: string }[]; maxGroupsPerMember: number }): Promise<DirectorySnapshotResult>;
 }

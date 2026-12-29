@@ -27,6 +27,8 @@ import {
   createAccountsMemberCounters,
   createAgentKeyRevokedCounter,
   createPolicyStampErrorHandler,
+  createGroupDirectoryInstruments,
+  DIRECTORY_SYNC_METRIC_OUTCOMES,
 } from "./agent-notes-metrics.js";
 
 type Add = { name: string; value: number; attrs?: Record<string, unknown> };
@@ -687,5 +689,33 @@ describe("createReflectInstruments (plan-memory-reflect.md Phase 3)", () => {
     i.onSources(1);
     const attrs = [...r.adds, ...r.records].flatMap((x) => Object.keys((x.attrs ?? {}) as object));
     expect([...new Set(attrs)]).toEqual(["outcome"]);
+  });
+});
+
+describe("group directory instruments (plan-memory-groups.md G5)", () => {
+  it("seeds every outcome at 0, increments one outcome, and carries only the closed `outcome` label (no tenant, user, group, claim)", () => {
+    const r = recordingMeter();
+    const d = createGroupDirectoryInstruments(r.meter, () => 5_000_000);
+    const seeded = r.adds.filter((a) => a.name === "accounts_group_directory_sync_total");
+    expect(seeded.map((a) => a.attrs)).toEqual(DIRECTORY_SYNC_METRIC_OUTCOMES.map((outcome) => ({ outcome })));
+    expect(seeded.every((a) => a.value === 0)).toBe(true);
+    d.outcome("timeout");
+    expect(r.adds.at(-1)).toEqual({ name: "accounts_group_directory_sync_total", value: 1, attrs: { outcome: "timeout" } });
+    for (const a of r.adds) expect(Object.keys(a.attrs ?? {})).toEqual(["outcome"]);
+  });
+
+  it("the last-success gauge reads 0 until a sync succeeds, and failed outcomes never advance it", async () => {
+    const r = recordingMeter();
+    const d = createGroupDirectoryInstruments(r.meter, () => 5_000_000);
+    const read = async () => {
+      const obs: unknown[][] = [];
+      await r.gauges.get("accounts_group_directory_last_success_timestamp_seconds")!.callbacks[0]!({ observe: (v: number, a: unknown) => obs.push([v, a]) });
+      return obs;
+    };
+    expect(await read()).toEqual([[0, undefined]]);
+    for (const o of ["unavailable", "timeout", "malformed", "error", "skipped_inactive"] as const) d.outcome(o);
+    expect(await read()).toEqual([[0, undefined]]);
+    d.outcome("synced");
+    expect(await read()).toEqual([[5000, undefined]]);
   });
 });

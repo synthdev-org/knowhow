@@ -249,6 +249,21 @@ export function createGroupInstruments(meter: Meter): { changed(op: (typeof GROU
   return { changed: (op, source) => { changes.add(1, { op, source }); }, request: (route, outcome) => { requests.add(1, { route, outcome }); } };
 }
 
+export const DIRECTORY_SYNC_METRIC_OUTCOMES = ["synced", "unavailable", "timeout", "malformed", "error", "skipped_inactive"] as const;
+
+/**
+ * Directory seam (plan-memory-groups.md G5): `accounts_group_directory_sync_total{outcome}` plus a last-success gauge
+ * (`accounts_group_directory_last_success_timestamp_seconds`, 0 until the first synced run; alert when it falls behind the staleness limit).
+ * Process-wide by design: a per-tenant stale-member count would need a cross-tenant read, and no label may name a tenant, user or group.
+ */
+export function createGroupDirectoryInstruments(meter: Meter, now: () => number = Date.now): { outcome(o: (typeof DIRECTORY_SYNC_METRIC_OUTCOMES)[number]): void } {
+  const syncs = meter.createCounter("accounts_group_directory_sync_total", { description: "Directory group syncs after SSO sign-in, by outcome." });
+  for (const outcome of DIRECTORY_SYNC_METRIC_OUTCOMES) syncs.add(0, { outcome });
+  let lastSuccessSeconds = 0;
+  meter.createObservableGauge("accounts_group_directory_last_success_timestamp_seconds", { description: "Unix time of the last successful directory sync (0 = none yet)." }).addCallback((r) => { r.observe(lastSuccessSeconds); });
+  return { outcome: (o) => { syncs.add(1, { outcome: o }); if (o === "synced") lastSuccessSeconds = Math.floor(now() / 1000); } };
+}
+
 const VISIBILITIES = ["org", "private", "group"] as const;
 const EXPIRY_SWEEP_OUTCOMES = ["ok", "partial", "error"] as const satisfies readonly ExpirySweepOutcome[];
 const FORGET_ALL_SOURCES = ["user", "member_removal"] as const satisfies readonly ForgetAllSource[];

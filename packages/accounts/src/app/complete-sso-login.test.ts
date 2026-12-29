@@ -45,7 +45,9 @@ function build(opts: {
   const sessionStore = fakeSessionStore();
   const counts: Array<[string, Record<string, unknown> | undefined]> = [];
   const counter = (name: string) => ({ add: (_n: number, a?: Record<string, unknown>) => void counts.push([name, a]) });
+  const directorySync = { execute: vi.fn(async (_i: { tenantId: string; userId: string }) => "synced") };
   const useCase = new CompleteSsoLogin({
+    directorySync,
     sso,
     userRepository,
     invitationRepository,
@@ -55,7 +57,7 @@ function build(opts: {
     sessionTtlMs: 1000,
     metrics: { loginFailures: counter("fail"), loginSuccesses: counter("ok"), jitProvisioned: counter("jit") },
   });
-  return { useCase, sso, userRepository, invitationRepository, sessionStore, calls, counts };
+  return { useCase, directorySync, sso, userRepository, invitationRepository, sessionStore, calls, counts };
 }
 
 describe("CompleteSsoLogin failures from the plugin", () => {
@@ -192,5 +194,27 @@ describe("CompleteSsoLogin.abandon", () => {
 
     t.sso.abandonLogin.mockResolvedValueOnce({ ok: false } as never);
     await expect(t.useCase.abandon({ state: "s", browserBinding: null })).resolves.toBe(false);
+  });
+});
+
+describe("CompleteSsoLogin directory sync (G5)", () => {
+  const EXISTING: SsoCompleteResult = { ok: true, resolution: "existing_identity", tenantId: TENANT_ID, userId: "ann" };
+
+  it("syncs the signed-in user's directory groups after the session is minted, for an existing and a first sign-in", async () => {
+    const a = build({ complete: EXISTING, byId: ANN({ id: "ann" }) });
+    await a.useCase.execute(INPUT);
+    expect(a.directorySync.execute).toHaveBeenCalledWith({ tenantId: TENANT_ID, userId: "ann" });
+    const b = build();
+    await b.useCase.execute(INPUT);
+    expect(b.directorySync.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("never syncs a refused sign-in (no session, no directory call)", async () => {
+    const a = build({ complete: { ok: false, reason: "idp_unavailable" } });
+    await a.useCase.execute(INPUT);
+    const b = build({ complete: EXISTING, byId: ANN({ status: "suspended" }) });
+    await b.useCase.execute(INPUT);
+    expect(a.directorySync.execute).not.toHaveBeenCalled();
+    expect(b.directorySync.execute).not.toHaveBeenCalled();
   });
 });
