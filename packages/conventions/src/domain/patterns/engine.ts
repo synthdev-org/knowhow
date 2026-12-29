@@ -75,6 +75,17 @@ export function makeLookup(ctx: PatternContext): PatternLookup {
   };
 }
 
+function suppressionReason(p: PatternSignature, signals: readonly SignalOutcome[], metFamilies: number, metWeight: number): SuppressionReason | undefined {
+  const positives = signals.filter((s) => !s.signal.anti);
+  const requiredIs = (status: SignalOutcome["status"]): boolean => positives.some((s) => s.signal.required && s.status === status);
+  if (requiredIs("unmeasured")) return "signal_unmeasured";
+  if (requiredIs("unmet")) return "required_unmet";
+  if (signals.some((s) => s.signal.anti && s.status === "met")) return "contradicted";
+  if (metFamilies < p.minFamilies) return "too_few_families";
+  if (metWeight < p.minWeight) return "too_little_weight";
+  return undefined;
+}
+
 function evaluateOne(p: PatternSignature, lookup: PatternLookup): PatternOutcome {
   const signals: SignalOutcome[] = p.signals.slice(0, MAX_PATTERN_SIGNALS).map((signal) => {
     const resolution = signal.resolve(lookup);
@@ -85,13 +96,7 @@ function evaluateOne(p: PatternSignature, lookup: PatternLookup): PatternOutcome
   const met = positives.filter((s) => s.status === "met");
   const metFamilies = new Set(met.map((s) => s.signal.family)).size;
   const metWeight = met.reduce((n, s) => n + s.signal.weight, 0);
-  const reason: SuppressionReason | undefined =
-    positives.some((s) => s.signal.required && s.status === "unmeasured") ? "signal_unmeasured"
-    : positives.some((s) => s.signal.required && s.status === "unmet") ? "required_unmet"
-    : signals.some((s) => s.signal.anti && s.status === "met") ? "contradicted"
-    : metFamilies < p.minFamilies ? "too_few_families"
-    : metWeight < p.minWeight ? "too_little_weight"
-    : undefined;
+  const reason = suppressionReason(p, signals, metFamilies, metWeight);
   return { pattern: p, status: reason ? "suppressed" : "published", ...(reason ? { reason } : {}), signals, metFamilies, metWeight };
 }
 
