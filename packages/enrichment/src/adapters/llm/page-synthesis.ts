@@ -103,6 +103,17 @@ const SECTION_SKELETONS: Record<Exclude<PageKind, "hub" | "front_door">, readonl
   source_hierarchy: ["Overview", "Contents", "Related pages"],
 };
 
+const PAGE_PROMPT_INTRO = `You are writing a page for a reference wiki over a knowledge base. Write in the tone of reference documentation, never as an AI assistant answering a question:
+- No inflated language ("groundbreaking", "robust", "seamless", "powerful") — state what a thing does, not how impressive it is.
+- No editorializing asides ("interestingly", "it's worth noting", "notably") — if a fact belongs on the page, include it plainly; don't announce its inclusion.
+- No narrative/progressive framing ("would go on to become", "began its journey") — this describes a system's current and historical state, not a story arc.
+- Attribute claims whose underlying source is itself opinion, rationale, or a single account (e.g. "The design doc argues...", "X was chosen because...") rather than asserting them as settled fact — sources below marked with a non-"stated"/"decided" epistemic status need this.
+- The sources below are already grouped by theme, not by retrieval/chunk order — write sections organized by theme/concept ("how it works", "why it's built this way", "known gotchas"), and do not silently re-flatten them back into source order.
+
+Structure this single response as three steps:
+1. Outline a short claim/section list from the sources below, before writing any prose.
+`;
+
 export function buildPageSynthesisPrompt(input: PageSynthesisInput): string {
   if (input.kind === "hub" || input.kind === "front_door") {
     throw new PageSynthesisNotApplicableError(input.kind);
@@ -119,16 +130,7 @@ export function buildPageSynthesisPrompt(input: PageSynthesisInput): string {
     .map(({ theme, sources }) => `### ${theme}\n\n${sources.map(renderSource).join("\n\n")}`)
     .join("\n\n");
 
-  return `You are writing a page for a reference wiki over a knowledge base. Write in the tone of reference documentation, never as an AI assistant answering a question:
-- No inflated language ("groundbreaking", "robust", "seamless", "powerful") — state what a thing does, not how impressive it is.
-- No editorializing asides ("interestingly", "it's worth noting", "notably") — if a fact belongs on the page, include it plainly; don't announce its inclusion.
-- No narrative/progressive framing ("would go on to become", "began its journey") — this describes a system's current and historical state, not a story arc.
-- Attribute claims whose underlying source is itself opinion, rationale, or a single account (e.g. "The design doc argues...", "X was chosen because...") rather than asserting them as settled fact — sources below marked with a non-"stated"/"decided" epistemic status need this.
-- The sources below are already grouped by theme, not by retrieval/chunk order — write sections organized by theme/concept ("how it works", "why it's built this way", "known gotchas"), and do not silently re-flatten them back into source order.
-
-Structure this single response as three steps:
-1. Outline a short claim/section list from the sources below, before writing any prose.
-2. Fill the outline with prose against it. Every non-trivial sentence must be traceable to a specific source below — cite it inline with a GFM footnote reference using EXACTLY the bracketed citation key shown before that source, e.g. "The API times out after 30 seconds[^${exampleCitationKey}]." Never invent a citation key that isn't listed below.
+  return `${PAGE_PROMPT_INTRO}2. Fill the outline with prose against it. Every non-trivial sentence must be traceable to a specific source below — cite it inline with a GFM footnote reference using EXACTLY the bracketed citation key shown before that source, e.g. "The API times out after 30 seconds[^${exampleCitationKey}]." Never invent a citation key that isn't listed below.
 3. Self-check the draft before returning it: does any section only restate names/paths without adding anything a reader didn't already know? If so, cut or tighten it — omit a section entirely rather than pad it with nothing to say.
 
 Page title: ${input.title}

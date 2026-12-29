@@ -38,8 +38,7 @@ const SENSITIVITIES = ["public", "internal", "restricted", "confidential"] as co
 // never lets an invalid one through.
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
-export function buildLayer2Prompt(content: string): string {
-  return `You are decomposing one chunk of text from a knowledge base into atomic propositions.
+const LAYER2_PROMPT_HEAD = `You are decomposing one chunk of text from a knowledge base into atomic propositions.
 
 A proposition is a single, self-contained factual statement — pronouns resolved and any
 necessary context inlined — so it is meaningful entirely on its own, out of context.
@@ -92,7 +91,10 @@ string. For example, {"propositions": ["some fact"]} is WRONG; {"propositions": 
 
 Chunk content:
 """
-${content}
+`;
+
+export function buildLayer2Prompt(content: string): string {
+  return `${LAYER2_PROMPT_HEAD}${content}
 """`;
 }
 
