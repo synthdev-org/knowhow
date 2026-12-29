@@ -110,8 +110,8 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
   const [sortDirection, setSortDirection] = useState<SortDirection>("ascending");
 
   useEffect(() => {
-    const timer = setTimeout(() => setSearch(searchInput.trim()), SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => { setSearch(searchInput.trim()); }, SEARCH_DEBOUNCE_MS);
+    return () => { clearTimeout(timer); };
   }, [searchInput]);
 
   /** Request-generation guard (same purpose/shape as `use-async-section.ts`'s
@@ -223,17 +223,17 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
       loading={loading}
       hasLoadedOnce={hasLoadedOnce}
       error={loadError}
-      onRetry={() => load(cursor)}
+      onRetry={() => { load(cursor); }}
       pages={sortedPages}
       sortColumn={sortColumn}
       sortDirection={sortDirection}
       onSort={handleSort}
       needsAttentionOnly={needsAttentionOnly}
-      onToggleNeedsAttentionOnly={() => setNeedsAttentionOnly((current) => !current)}
+      onToggleNeedsAttentionOnly={() => { setNeedsAttentionOnly((current) => !current); }}
       searchValue={searchInput}
       onSearchChange={setSearchInput}
       nextCursor={nextCursor}
-      onNextPage={() => load(nextCursor)}
+      onNextPage={() => { load(nextCursor); }}
     />
   );
 }

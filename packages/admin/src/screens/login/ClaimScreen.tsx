@@ -124,11 +124,11 @@ export function ClaimScreen({ apiDeps = {}, navigate, onAlreadyClaimed }: ClaimS
       <Text size="sm" tone="muted">
         Nobody has set this install up yet. Submitting this form makes your account its admin, and closes sign-up for everyone else.
       </Text>
-      <form onSubmit={(event) => void handleSubmit(event)} noValidate>
+      <form onSubmit={(event) => { void handleSubmit(event); }} noValidate>
         <Stack gap="md">
           <Field>
             <FieldLabel id="claim-name-label">Company name</FieldLabel>
-            <Input id="claim-name" aria-labelledby="claim-name-label" required value={companyName} onChange={(e) => changeName(e.target.value)} />
+            <Input id="claim-name" aria-labelledby="claim-name-label" required value={companyName} onChange={(e) => { changeName(e.target.value); }} />
           </Field>
           <Field>
             <FieldLabel id="claim-key-label">Company key</FieldLabel>
@@ -145,7 +145,7 @@ export function ClaimScreen({ apiDeps = {}, navigate, onAlreadyClaimed }: ClaimS
           </Field>
           <Field>
             <FieldLabel id="claim-email-label">Admin email</FieldLabel>
-            <Input id="claim-email" aria-labelledby="claim-email-label" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Input id="claim-email" aria-labelledby="claim-email-label" type="email" autoComplete="username" required value={email} onChange={(e) => { setEmail(e.target.value); }} />
           </Field>
           <Field>
             <FieldLabel id="claim-password-label">Password</FieldLabel>
@@ -156,7 +156,7 @@ export function ClaimScreen({ apiDeps = {}, navigate, onAlreadyClaimed }: ClaimS
               autoComplete="new-password"
               required
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => { setPassword(e.target.value); }}
             />
           </Field>
           {error === null ? null : (

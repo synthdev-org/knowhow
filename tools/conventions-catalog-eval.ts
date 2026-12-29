@@ -825,7 +825,10 @@ export function parseArgs(argv: readonly string[]): Args {
   return { positional, flags };
 }
 
-const writeJson = (path: string, value: unknown): void => (mkdirSync(dirname(path), { recursive: true }), writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`));
+const writeJson = (path: string, value: unknown): void => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+};
 
 export async function main(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;

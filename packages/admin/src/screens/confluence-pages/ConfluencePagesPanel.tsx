@@ -244,7 +244,7 @@ export function ConfluencePagesPanel(props: ConfluencePagesPanelProps) {
               type="search"
               value={searchValue}
               placeholder="e.g. Runbook or ARCH"
-              onChange={(event) => onSearchChange(event.target.value)}
+              onChange={(event) => { onSearchChange(event.target.value); }}
             />
           </Field>
 
@@ -272,7 +272,7 @@ export function ConfluencePagesPanel(props: ConfluencePagesPanelProps) {
         <EmptyState>
           <EmptyStateTitle>No pages match &ldquo;{trimmedSearch}&rdquo;</EmptyStateTitle>
           <EmptyStateDescription>Try a different title or space key, or clear the search.</EmptyStateDescription>
-          <Button intent="secondary" onClick={() => onSearchChange("")}>
+          <Button intent="secondary" onClick={() => { onSearchChange(""); }}>
             Clear search
           </Button>
         </EmptyState>

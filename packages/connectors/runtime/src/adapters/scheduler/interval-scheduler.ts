@@ -43,7 +43,9 @@ export type ScheduleTick = (callback: () => void, intervalMs: number) => Schedul
 export const nodeIntervalTick: ScheduleTick = (callback, intervalMs) => {
   const handle = setInterval(callback, intervalMs);
   return {
-    cancel: () => clearInterval(handle),
+    cancel: () => {
+      clearInterval(handle);
+    },
   };
 };
 

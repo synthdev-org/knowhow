@@ -277,12 +277,12 @@ function ConflictRow({ conflict, isAdmin, onOpenAction }: ConflictRowProps) {
       {isAdmin ? (
         <TableCell align="end">
           {canDismiss ? (
-            <Button intent="ghost" onClick={() => onOpenAction(conflict, "dismiss")}>
+            <Button intent="ghost" onClick={() => { onOpenAction(conflict, "dismiss"); }}>
               Dismiss
             </Button>
           ) : null}
           {canRevert ? (
-            <Button intent="ghost" onClick={() => onOpenAction(conflict, "revert")}>
+            <Button intent="ghost" onClick={() => { onOpenAction(conflict, "revert"); }}>
               Revert
             </Button>
           ) : null}
@@ -389,7 +389,7 @@ function ConflictActionModal({ target, submitting, error, onCancel, onConfirm }:
                   aria-labelledby="conflict-note-label"
                   required
                   value={note}
-                  onChange={(event) => setNote(event.target.value)}
+                  onChange={(event) => { setNote(event.target.value); }}
                 />
               </Field>
               {error ? (

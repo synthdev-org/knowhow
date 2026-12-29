@@ -97,7 +97,9 @@ function routeRequest(req: IncomingMessage, res: ServerResponse, deps: McpServer
 
   if (url === "/ready" && req.method === "GET") {
     readinessCheck()
-      .then((ready) => sendJson(res, ready ? 200 : 503, { ready }))
+      .then((ready) => {
+        sendJson(res, ready ? 200 : 503, { ready });
+      })
       .catch(() => sendJson(res, 503, { ready: false }));
     return;
   }

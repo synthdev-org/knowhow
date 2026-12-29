@@ -10,7 +10,9 @@ interface ProbePool {
 }
 
 type LogError = (message: string, fields: { errorName: string }) => void;
-const defaultLog: LogError = (m, f) => console.error(m, f);
+const defaultLog: LogError = (m, f) => {
+  console.error(m, f);
+};
 
 async function probeGuc(pool: ProbePool, guc: string, envVar: string, logError: LogError): Promise<boolean> {
   try {

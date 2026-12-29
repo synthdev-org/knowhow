@@ -123,8 +123,8 @@ export function WikiExportSettingsScreen({ apiDeps = {} }: WikiExportSettingsScr
     if (toast === null) {
       return;
     }
-    const timer = setTimeout(() => setToast(null), TOAST_DURATION_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => { setToast(null); }, TOAST_DURATION_MS);
+    return () => { clearTimeout(timer); };
   }, [toast]);
 
   const isAdmin = session?.role === "admin";
@@ -179,7 +179,7 @@ export function WikiExportSettingsScreen({ apiDeps = {} }: WikiExportSettingsScr
     <WikiExportSettingsPanel
       loading={loading}
       error={loadError}
-      onRetry={() => load()}
+      onRetry={() => { load(); }}
       config={config}
       isAdmin={isAdmin}
       saving={saving}

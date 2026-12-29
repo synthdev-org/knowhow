@@ -53,8 +53,9 @@ export class PublishProfile {
     const io = { ingest, store };
     // One run-summary line per run (plan Phase 2). The `convention_run` row is keyed by the profile id, so that is the run id;
     // `estimatedTokens` is 0 until Phase 3's LLM path spends any. Never carries content.
-    const summarise = (outcome: PublishOutcome | "failed") =>
+    const summarise = (outcome: PublishOutcome | "failed") => {
       log.event("conventions.run_summary", { tenantId, repo: scope.repo, branch: scope.branch, runId: profileId, outcome, estimatedTokens: prior?.tokensEstimated ?? 0 });
+    };
     // `conventions_runs_total` is counted once per run by RunConventions (a throw before this write path used to go uncounted here).
     const done = (outcome: PublishOutcome) => {
       summarise(outcome);

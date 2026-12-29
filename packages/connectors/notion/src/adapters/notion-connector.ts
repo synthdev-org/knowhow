@@ -214,7 +214,8 @@ export class NotionConnector implements Connector {
   /** A 404 skips a child; on the root it would empty the live set. */
   private missing(from: string | undefined, path: string): undefined {
     if (from === undefined) throw classifyHttpError(404, null, path);
-    return this.skip("not_found");
+    this.skip("not_found");
+    return undefined;
   }
 
   /** Follows block parents (columns, toggles) up to the page or data source holding them. */

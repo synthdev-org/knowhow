@@ -107,9 +107,9 @@ export function checkFixture(set: NoiseSet): string[] {
   const bad: string[] = [];
   if (ids.size !== set.notes.length) bad.push("duplicate note id");
   const need = (id: string, where: string): void => { if (!ids.has(id)) bad.push(`${where}: unknown note ${id}`); };
-  for (const c of set.duplicateClusters) c.notes.forEach((n) => need(n, `cluster ${c.id}`));
-  for (const c of set.conflicts) { c.notes.forEach((n) => need(n, "conflict")); if (!c.notes.includes(c.newer)) bad.push(`conflict newer ${c.newer} not in pair`); }
-  for (const q of set.questions) { if (q.answer.length === 0) bad.push(`no answer: ${q.q}`); q.answer.forEach((n) => need(n, `question ${q.q}`)); }
+  for (const c of set.duplicateClusters) for (const n of c.notes) need(n, `cluster ${c.id}`);
+  for (const c of set.conflicts) { for (const n of c.notes) need(n, "conflict"); if (!c.notes.includes(c.newer)) bad.push(`conflict newer ${c.newer} not in pair`); }
+  for (const q of set.questions) { if (q.answer.length === 0) bad.push(`no answer: ${q.q}`); for (const n of q.answer) need(n, `question ${q.q}`); }
   return bad;
 }
 

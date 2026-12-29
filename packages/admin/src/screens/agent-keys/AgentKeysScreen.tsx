@@ -108,7 +108,7 @@ export function AgentKeysScreen({ apiDeps = {}, now = () => new Date() }: AgentK
           &quot;internal&quot; visibility floor: anyone who can search internal content can read them. Do not put
           restricted or secret information in a note. Each member can hold up to two active keys.
         </Text>
-        <Button intent="primary" onClick={() => setIssueModalOpen(true)}>
+        <Button intent="primary" onClick={() => { setIssueModalOpen(true); }}>
           Issue new key
         </Button>
       </Stack>
@@ -123,7 +123,7 @@ export function AgentKeysScreen({ apiDeps = {}, now = () => new Date() }: AgentK
 
       {loading ? <Text tone="muted">Loading agent keys…</Text> : null}
 
-      {loadError ? <LoadErrorAlert error={loadError} onRetry={() => load()} /> : null}
+      {loadError ? <LoadErrorAlert error={loadError} onRetry={() => { load(); }} /> : null}
 
       {!loading && !loadError && keys.length === 0 ? (
         <EmptyState>
@@ -168,7 +168,7 @@ export function AgentKeysScreen({ apiDeps = {}, now = () => new Date() }: AgentK
       {issueModalOpen ? (
         <IssueAgentKeyModal
           apiDeps={apiDeps}
-          onClose={() => setIssueModalOpen(false)}
+          onClose={() => { setIssueModalOpen(false); }}
           onIssued={() => {
             setIssueModalOpen(false);
             void load();
@@ -258,7 +258,7 @@ function IssueAgentKeyModal({ apiDeps, onClose, onIssued }: IssueAgentKeyModalPr
                     aria-labelledby="issue-agent-key-name-label"
                     type="text"
                     value={displayName}
-                    onChange={(event) => setDisplayName(event.target.value)}
+                    onChange={(event) => { setDisplayName(event.target.value); }}
                   />
                 </Field>
                 <Field>
@@ -267,7 +267,7 @@ function IssueAgentKeyModal({ apiDeps, onClose, onIssued }: IssueAgentKeyModalPr
                       id="issue-agent-key-memory-write"
                       type="checkbox"
                       checked={memoryWrite}
-                      onChange={(event) => setMemoryWrite(event.target.checked)}
+                      onChange={(event) => { setMemoryWrite(event.target.checked); }}
                     />{" "}
                     Can write memories
                   </label>
@@ -275,7 +275,7 @@ function IssueAgentKeyModal({ apiDeps, onClose, onIssued }: IssueAgentKeyModalPr
                     Off by default: the key can only read. New memories stay private until shared.
                   </Text>
                 </Field>
-                {error ? <LoadErrorAlert error={error} onRetry={() => submitIssue()} /> : null}
+                {error ? <LoadErrorAlert error={error} onRetry={() => { submitIssue(); }} /> : null}
               </Stack>
               <ModalFooter>
                 <Button type="button" intent="ghost" onClick={onClose}>

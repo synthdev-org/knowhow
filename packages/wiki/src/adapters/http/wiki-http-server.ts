@@ -132,7 +132,10 @@ export function createWikiServer(deps: WikiServerDeps, options: WikiHttpServerOp
     server: httpServer,
     close: () =>
       new Promise<void>((resolve, reject) => {
-        httpServer.close((err) => (err ? reject(err) : resolve()));
+        httpServer.close((err) => {
+        if (err) reject(err);
+        else resolve();
+      });
       }),
   };
 }

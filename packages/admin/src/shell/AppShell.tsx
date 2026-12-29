@@ -169,7 +169,7 @@ function useIsNarrowViewport(): boolean {
       removeListener: (callback: (event: MediaQueryListEvent) => void) => void;
     };
     legacy.addListener(handleChange);
-    return () => legacy.removeListener(handleChange);
+    return () => { legacy.removeListener(handleChange); };
   }, []);
 
   return isNarrow;
@@ -323,7 +323,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
               tabIndex={0}
               aria-current={active ? "page" : undefined}
               style={touchTarget ? TOUCH_TARGET_STYLE : undefined}
-              onClick={(event) => handleNavItemClick(event, item.href)}
+              onClick={(event) => { handleNavItemClick(event, item.href); }}
             >
               <SidebarItem active={active} className="w-full" style={active ? ACTIVE_ITEM_STYLE : ITEM_STYLE}>
                 {item.label}
@@ -354,7 +354,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
           type="button"
           className="flex items-center rounded-md text-left cursor-pointer"
           style={touchTarget ? TOUCH_TARGET_STYLE : undefined}
-          onClick={() => void signOut()}
+          onClick={() => { void signOut(); }}
         >
           <SidebarItem className="w-full" style={ITEM_STYLE}>
             Sign out
@@ -400,7 +400,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
             aria-label="Open navigation menu"
             aria-haspopup="dialog"
             aria-expanded={sheetOpen}
-            onClick={() => setSheetOpen(true)}
+            onClick={() => { setSheetOpen(true); }}
           >
             <MenuGlyph />
           </IconButton>
@@ -419,7 +419,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
       )}
 
       {isNarrow && sheetOpen ? (
-        <NavigationDrawer onClose={() => setSheetOpen(false)}>{renderNavItems(true)}</NavigationDrawer>
+        <NavigationDrawer onClose={() => { setSheetOpen(false); }}>{renderNavItems(true)}</NavigationDrawer>
       ) : null}
 
       {/* `tabIndex={-1}` makes this a valid, non-tab-order focus target

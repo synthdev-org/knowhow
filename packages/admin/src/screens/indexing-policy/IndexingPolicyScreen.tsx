@@ -90,8 +90,8 @@ export function IndexingPolicyScreen({ apiDeps = {} }: IndexingPolicyScreenProps
 
   useEffect(() => {
     if (toast === null) return;
-    const timer = setTimeout(() => setToast(null), TOAST_DURATION_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => { setToast(null); }, TOAST_DURATION_MS);
+    return () => { clearTimeout(timer); };
   }, [toast]);
 
   async function run(action: () => Promise<string>): Promise<void> {
@@ -148,7 +148,7 @@ export function IndexingPolicyScreen({ apiDeps = {} }: IndexingPolicyScreenProps
     <IndexingPolicyPanel
       loading={loading}
       error={loadError}
-      onRetry={() => load()}
+      onRetry={() => { load(); }}
       isAdmin={session?.role === "admin"}
       policies={policies}
       stampedContainers={stamped}

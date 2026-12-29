@@ -206,7 +206,7 @@ export function JoinScreen({ apiDeps = {}, navigate = defaultNavigate, hash = wi
           <Text size="sm" tone="muted">
             Create your account with your company email, ending in @{phase.domain}. You will join as a member.
           </Text>
-          <form onSubmit={(event) => void handleSubmit(event)} noValidate>
+          <form onSubmit={(event) => { void handleSubmit(event); }} noValidate>
             <Stack gap="md">
               <Field>
                 <FieldLabel id="join-email-label">Company email</FieldLabel>
@@ -218,7 +218,7 @@ export function JoinScreen({ apiDeps = {}, navigate = defaultNavigate, hash = wi
                   placeholder={`you@${phase.domain}`}
                   required
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => { setEmail(event.target.value); }}
                 />
               </Field>
               <Field>
@@ -230,7 +230,7 @@ export function JoinScreen({ apiDeps = {}, navigate = defaultNavigate, hash = wi
                   autoComplete="new-password"
                   required
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => { setPassword(event.target.value); }}
                 />
               </Field>
               {error === null ? null : (

@@ -109,7 +109,7 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
   }, [state.step, state.origin]);
   useEffect(() => {
     if (state.step !== 3 || github !== undefined) return;
-    listGithubConnections(apiDeps).then(setGithub, () => setGithub(null));
+    listGithubConnections(apiDeps).then(setGithub, () => { setGithub(null); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.step]);
   // The repo picker: the repositories the chosen connection can reach (fetched on demand, never cached across connections).
@@ -131,8 +131,8 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
       setShowSpinner(false);
       return;
     }
-    const timer = setTimeout(() => setShowSpinner(true), SPINNER_DELAY_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => { setShowSpinner(true); }, SPINNER_DELAY_MS);
+    return () => { clearTimeout(timer); };
   }, [discovery]);
 
   async function submit() {
@@ -183,8 +183,9 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
     else void submit();
   }
 
-  const set = <K extends Parameters<typeof dispatch>[0] extends infer A ? (A extends { type: "set"; field: infer F } ? F : never) : never>(field: K, value: unknown) =>
+  const set = <K extends Parameters<typeof dispatch>[0] extends infer A ? (A extends { type: "set"; field: infer F } ? F : never) : never>(field: K, value: unknown) => {
     dispatch({ type: "set", field, value } as never);
+  };
   const errorEntries = Object.entries(state.errors);
   const err = (f: string) => state.errors[f];
   const described = (f: string, hint?: boolean) => [hint ? `wiz-${f}-hint` : "", err(f) ? `wiz-${f}-error` : ""].filter(Boolean).join(" ") || undefined;
@@ -192,11 +193,11 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
   const commonFields = (
     <>
             <Choice id="wiz-scopes" label="Scopes (optional)" hint="Comma-separated labels used to narrow searches." error={err("scopes")}>
-              <Input id="wiz-scopes" value={state.scopes} aria-describedby={described("scopes", true)} onChange={(e) => set("scopes", e.target.value)} />
+              <Input id="wiz-scopes" value={state.scopes} aria-describedby={described("scopes", true)} onChange={(e) => { set("scopes", e.target.value); }} />
             </Choice>
             <Choice id="wiz-trust" label="Trust tier">
               <div className="relative inline-block">
-                <Select id="wiz-trust" value={String(state.trustTier)} onChange={(e) => set("trustTier", Number(e.target.value))}>
+                <Select id="wiz-trust" value={String(state.trustTier)} onChange={(e) => { set("trustTier", Number(e.target.value)); }}>
                   <option value="1">1 - highest</option>
                   <option value="2">2 - standard</option>
                   <option value="3">3 - lowest</option>
@@ -206,7 +207,7 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
             </Choice>
             <Choice id="wiz-sensitivity" label="Sensitivity">
               <div className="relative inline-block">
-                <Select id="wiz-sensitivity" value={state.sensitivity} onChange={(e) => set("sensitivity", e.target.value)}>
+                <Select id="wiz-sensitivity" value={state.sensitivity} onChange={(e) => { set("sensitivity", e.target.value); }}>
                   {["public", "internal", "restricted", "confidential"].map((s) => (
                     <option key={s} value={s}>
                       {s}
@@ -263,7 +264,7 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
 
         {state.step === 1 ? (
           <Choice id="wiz-name" label="Project name" error={err("name")}>
-            <Input id="wiz-name" value={state.name} aria-invalid={err("name") ? true : undefined} aria-describedby={described("name")} onChange={(e) => set("name", e.target.value)} />
+            <Input id="wiz-name" value={state.name} aria-invalid={err("name") ? true : undefined} aria-describedby={described("name")} onChange={(e) => { set("name", e.target.value); }} />
           </Choice>
         ) : null}
 
@@ -272,14 +273,14 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
             <legend>Source type</legend>
             <Stack gap="xs">
               <label className="flex items-center gap-xs">
-                <Radio name="sourceType" id="wiz-sourceType" checked={state.sourceType === "code"} onChange={() => set("sourceType", "code")} />
+                <Radio name="sourceType" id="wiz-sourceType" checked={state.sourceType === "code"} onChange={() => { set("sourceType", "code"); }} />
                 <Text>Code (a git repository)</Text>
               </label>
               {(["confluence", "slack", "github"] as const).map((t) => {
                 const on = credentialedSources?.[t] === true;
                 return (
                   <label key={t} className="flex items-center gap-xs">
-                    <Radio name="sourceType" disabled={!on} checked={state.sourceType === t} onChange={() => set("sourceType", t)} />
+                    <Radio name="sourceType" disabled={!on} checked={state.sourceType === t} onChange={() => { set("sourceType", t); }} />
                     <Text tone={on ? "default" : "muted"}>{CREDENTIALED_LABELS[t]}</Text>
                     {on ? null : <Badge tone="neutral">Coming soon</Badge>}
                   </label>
@@ -295,7 +296,7 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
               <legend>Where is the code</legend>
               <Stack gap="xs">
                 <label className="flex items-center gap-xs">
-                  <Radio name="origin" checked={state.origin === "local"} onChange={() => set("origin", "local")} />
+                  <Radio name="origin" checked={state.origin === "local"} onChange={() => { set("origin", "local"); }} />
                   <Text>Local folder</Text>
                 </label>
                 <label className="flex items-center gap-xs">
@@ -351,11 +352,11 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
                     <legend>How should knowhow read it</legend>
                     <Stack gap="xs">
                       <label className="flex items-center gap-xs">
-                        <Radio name="githubAuth" checked={state.githubAuth === "app"} onChange={() => set("githubAuth", "app")} />
+                        <Radio name="githubAuth" checked={state.githubAuth === "app"} onChange={() => { set("githubAuth", "app"); }} />
                         <Text>GitHub App (recommended)</Text>
                       </label>
                       <label className="flex items-center gap-xs">
-                        <Radio name="githubAuth" checked={state.githubAuth === "pat"} onChange={() => set("githubAuth", "pat")} />
+                        <Radio name="githubAuth" checked={state.githubAuth === "pat"} onChange={() => { set("githubAuth", "pat"); }} />
                         <Text>Fine-grained token</Text>
                       </label>
                     </Stack>
@@ -397,14 +398,14 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
                       <legend>{github.connections.length > 0 ? "Add another account or organisation" : "Connect GitHub"}</legend>
                       <Stack gap="xs">
                         <Choice id="wiz-account" label="Account or organisation name" hint="You must own it on GitHub. knowhow gets read-only access to the repositories you pick, nothing else.">
-                          <Input id="wiz-account" value={account.login} onChange={(e) => setAccount({ ...account, login: e.target.value })} />
+                          <Input id="wiz-account" value={account.login} onChange={(e) => { setAccount({ ...account, login: e.target.value }); }} />
                         </Choice>
                         <label className="flex items-center gap-xs">
-                          <Checkbox checked={account.type === "user"} onChange={(e) => setAccount({ ...account, type: e.target.checked ? "user" : "organization" })} />
+                          <Checkbox checked={account.type === "user"} onChange={(e) => { setAccount({ ...account, type: e.target.checked ? "user" : "organization" }); }} />
                           <Text>This is a personal account, not an organisation</Text>
                         </label>
                         <div>
-                          <Button type="button" intent="secondary" disabled={account.login.trim() === ""} onClick={() => void connectGithub()}>
+                          <Button type="button" intent="secondary" disabled={account.login.trim() === ""} onClick={() => { void connectGithub(); }}>
                             Connect on GitHub
                           </Button>
                         </div>
@@ -416,10 +417,10 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
                   <Stack gap="sm">
                     <Alert tone="info"><Text>The GitHub App is the safer choice: its access is narrowed per fetch and never expires on you. Use a token only when you cannot install an app. Create a fine-grained token limited to this one repository with read-only Contents access.</Text></Alert>
                     <Choice id="wiz-github-repo-text" label="Repository (owner/name)" error={err("repo")}>
-                      <Input id="wiz-github-repo-text" value={state.githubRepo} aria-invalid={err("repo") ? true : undefined} onChange={(e) => set("githubRepo", e.target.value)} />
+                      <Input id="wiz-github-repo-text" value={state.githubRepo} aria-invalid={err("repo") ? true : undefined} onChange={(e) => { set("githubRepo", e.target.value); }} />
                     </Choice>
                     <Choice id="wiz-token" label="Fine-grained token" hint="Stored encrypted and never shown again. Paste a new one later to replace it." error={err("token")}>
-                      <Input id="wiz-token" type="password" autoComplete="off" value={state.patToken} aria-invalid={err("token") ? true : undefined} aria-describedby={described("token", true)} onChange={(e) => set("patToken", e.target.value)} />
+                      <Input id="wiz-token" type="password" autoComplete="off" value={state.patToken} aria-invalid={err("token") ? true : undefined} aria-describedby={described("token", true)} onChange={(e) => { set("patToken", e.target.value); }} />
                     </Choice>
                   </Stack>
                 ) : null}
@@ -429,17 +430,17 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
 
             {state.origin === "local" ? (
             <Choice id="wiz-path" label="Folder path" hint="Must be inside an allowed root." error={err("path")}>
-              <Input id="wiz-path" value={state.path} aria-invalid={err("path") ? true : undefined} aria-describedby={described("path", true)} onChange={(e) => set("path", e.target.value)} />
+              <Input id="wiz-path" value={state.path} aria-invalid={err("path") ? true : undefined} aria-describedby={described("path", true)} onChange={(e) => { set("path", e.target.value); }} />
             </Choice>
             ) : null}
             <Choice id="wiz-branch" label="Branch (optional)" hint="Defaults to the repository's current branch." error={err("branch")}>
-              <Input id="wiz-branch" value={state.branch} aria-describedby={described("branch", true)} onChange={(e) => set("branch", e.target.value)} />
+              <Input id="wiz-branch" value={state.branch} aria-describedby={described("branch", true)} onChange={(e) => { set("branch", e.target.value); }} />
             </Choice>
             <Choice id="wiz-include" label="Include globs (optional)" hint="One per line or comma-separated." error={err("include")}>
-              <Textarea id="wiz-include" value={state.include} aria-describedby={described("include", true)} onChange={(e) => set("include", e.target.value)} />
+              <Textarea id="wiz-include" value={state.include} aria-describedby={described("include", true)} onChange={(e) => { set("include", e.target.value); }} />
             </Choice>
             <Choice id="wiz-exclude" label="Exclude globs (optional)" hint="One per line or comma-separated." error={err("exclude")}>
-              <Textarea id="wiz-exclude" value={state.exclude} aria-describedby={described("exclude", true)} onChange={(e) => set("exclude", e.target.value)} />
+              <Textarea id="wiz-exclude" value={state.exclude} aria-describedby={described("exclude", true)} onChange={(e) => { set("exclude", e.target.value); }} />
             </Choice>
             {commonFields}
           </Stack>
@@ -450,48 +451,48 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
             {credentialed === "github" ? <Alert tone="info"><Text>This indexes the issues and pull requests of a repository. To index its code, go back and choose Code, then GitHub.</Text></Alert> : null}
             {credentialed === "slack" ? (
               <Choice id="wiz-channelId" label="Channel id" hint="Invite the bot to the channel first. Public and private channels only, never direct messages." error={err("channelId")}>
-                <Input id="wiz-channelId" value={state.slackChannel} aria-invalid={err("channelId") ? true : undefined} aria-describedby={described("channelId", true)} onChange={(e) => set("slackChannel", e.target.value)} />
+                <Input id="wiz-channelId" value={state.slackChannel} aria-invalid={err("channelId") ? true : undefined} aria-describedby={described("channelId", true)} onChange={(e) => { set("slackChannel", e.target.value); }} />
               </Choice>
             ) : null}
             {credentialed === "github" ? (
               <Choice id="wiz-repo" label="Repository (owner/name)" error={err("repo")}>
-                <Input id="wiz-repo" value={state.issuesRepo} aria-invalid={err("repo") ? true : undefined} aria-describedby={described("repo")} onChange={(e) => set("issuesRepo", e.target.value)} />
+                <Input id="wiz-repo" value={state.issuesRepo} aria-invalid={err("repo") ? true : undefined} aria-describedby={described("repo")} onChange={(e) => { set("issuesRepo", e.target.value); }} />
               </Choice>
             ) : null}
             {credentialed === "confluence" ? (
               <Stack gap="md">
                 <Choice id="wiz-baseUrl" label="Confluence address" hint="The https address of your site. The token is sent only there." error={err("baseUrl")}>
-                  <Input id="wiz-baseUrl" value={state.confluenceBaseUrl} aria-invalid={err("baseUrl") ? true : undefined} aria-describedby={described("baseUrl", true)} onChange={(e) => set("confluenceBaseUrl", e.target.value)} />
+                  <Input id="wiz-baseUrl" value={state.confluenceBaseUrl} aria-invalid={err("baseUrl") ? true : undefined} aria-describedby={described("baseUrl", true)} onChange={(e) => { set("confluenceBaseUrl", e.target.value); }} />
                 </Choice>
                 <Choice id="wiz-email" label="Account email (optional)" hint="Needed for Atlassian Cloud. Leave blank for Data Center tokens." error={err("email")}>
-                  <Input id="wiz-email" value={state.confluenceEmail} aria-describedby={described("email", true)} onChange={(e) => set("confluenceEmail", e.target.value)} />
+                  <Input id="wiz-email" value={state.confluenceEmail} aria-describedby={described("email", true)} onChange={(e) => { set("confluenceEmail", e.target.value); }} />
                 </Choice>
                 <fieldset>
                   <legend>What to index</legend>
                   <Stack gap="xs">
                     <label className="flex items-center gap-xs">
-                      <Radio name="confluenceMode" checked={state.confluenceMode === "space"} onChange={() => set("confluenceMode", "space")} />
+                      <Radio name="confluenceMode" checked={state.confluenceMode === "space"} onChange={() => { set("confluenceMode", "space"); }} />
                       <Text>A whole space</Text>
                     </label>
                     <label className="flex items-center gap-xs">
-                      <Radio name="confluenceMode" checked={state.confluenceMode === "page_subtree"} onChange={() => set("confluenceMode", "page_subtree")} />
+                      <Radio name="confluenceMode" checked={state.confluenceMode === "page_subtree"} onChange={() => { set("confluenceMode", "page_subtree"); }} />
                       <Text>A page and its children</Text>
                     </label>
                   </Stack>
                 </fieldset>
                 {state.confluenceMode === "space" ? (
                   <Choice id="wiz-spaceKey" label="Space key" error={err("spaceKey")}>
-                    <Input id="wiz-spaceKey" value={state.spaceKey} aria-invalid={err("spaceKey") ? true : undefined} aria-describedby={described("spaceKey")} onChange={(e) => set("spaceKey", e.target.value)} />
+                    <Input id="wiz-spaceKey" value={state.spaceKey} aria-invalid={err("spaceKey") ? true : undefined} aria-describedby={described("spaceKey")} onChange={(e) => { set("spaceKey", e.target.value); }} />
                   </Choice>
                 ) : (
                   <Choice id="wiz-rootPageId" label="Page id" error={err("rootPageId")}>
-                    <Input id="wiz-rootPageId" value={state.rootPageId} aria-invalid={err("rootPageId") ? true : undefined} aria-describedby={described("rootPageId")} onChange={(e) => set("rootPageId", e.target.value)} />
+                    <Input id="wiz-rootPageId" value={state.rootPageId} aria-invalid={err("rootPageId") ? true : undefined} aria-describedby={described("rootPageId")} onChange={(e) => { set("rootPageId", e.target.value); }} />
                   </Choice>
                 )}
               </Stack>
             ) : null}
             <Choice id="wiz-token" label="Access token" hint="Stored encrypted and never shown again. The server checks it once before saving. Paste a new one later to replace it." error={err("token")}>
-              <Input id="wiz-token" type="password" autoComplete="off" value={state.credential} aria-invalid={err("token") ? true : undefined} aria-describedby={described("token", true)} onChange={(e) => set("credential", e.target.value)} />
+              <Input id="wiz-token" type="password" autoComplete="off" value={state.credential} aria-invalid={err("token") ? true : undefined} aria-describedby={described("token", true)} onChange={(e) => { set("credential", e.target.value); }} />
             </Choice>
             {commonFields}
           </Stack>
@@ -503,11 +504,11 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
               <legend>LLM enrichment</legend>
               <Stack gap="xs">
                 <label className="flex items-center gap-xs">
-                  <Radio name="llm" id="wiz-llm" checked={state.llm === false} onChange={() => set("llm", false)} />
+                  <Radio name="llm" id="wiz-llm" checked={state.llm === false} onChange={() => { set("llm", false); }} />
                   <Text>Off - keep content on my server</Text>
                 </label>
                 <label className="flex items-center gap-xs">
-                  <Radio name="llm" checked={state.llm === true} onChange={() => set("llm", true)} />
+                  <Radio name="llm" checked={state.llm === true} onChange={() => { set("llm", true); }} />
                   <Text>On - allow sending content to the LLM provider</Text>
                 </label>
               </Stack>
@@ -515,11 +516,11 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
             {state.llm === true ? (
               <Stack gap="xs">
                 <label className="flex items-center gap-xs">
-                  <Checkbox checked={state.layer2} onChange={(e) => set("layer2", e.target.checked)} />
+                  <Checkbox checked={state.layer2} onChange={(e) => { set("layer2", e.target.checked); }} />
                   <Text>Propositions (layer 2)</Text>
                 </label>
                 <label className="flex items-center gap-xs">
-                  <Checkbox checked={state.layer4} onChange={(e) => set("layer4", e.target.checked)} />
+                  <Checkbox checked={state.layer4} onChange={(e) => { set("layer4", e.target.checked); }} />
                   <Text>Entity graph (layer 4)</Text>
                 </label>
               </Stack>
@@ -549,7 +550,7 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
             Cancel
           </Button>
           {state.step > 1 ? (
-            <Button type="button" intent="secondary" onClick={() => dispatch({ type: "back" })} disabled={submitting}>
+            <Button type="button" intent="secondary" onClick={() => { dispatch({ type: "back" }); }} disabled={submitting}>
               Back
             </Button>
           ) : null}

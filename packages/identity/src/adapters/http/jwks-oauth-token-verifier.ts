@@ -179,7 +179,9 @@ export class JwksOAuthTokenVerifier implements OAuthTokenVerifier, OAuthIssuerDi
     const fetchImpl = this.deps.fetchImpl ?? fetch;
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, FETCH_TIMEOUT_MS);
 
     let response: Response;
     try {

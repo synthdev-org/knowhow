@@ -271,8 +271,8 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
     if (toast === null) {
       return;
     }
-    const timer = setTimeout(() => setToast(null), TOAST_DURATION_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => { setToast(null); }, TOAST_DURATION_MS);
+    return () => { clearTimeout(timer); };
   }, [toast]);
 
   const isAdmin = session?.role === "admin";
@@ -382,7 +382,7 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
     <ConnectorsPanel
       loading={loading}
       error={loadError}
-      onRetry={() => load()}
+      onRetry={() => { load(); }}
       allConnectorsCount={allConnectors.length}
       visibleConnectors={visibleConnectors}
       sortColumn={sortColumn}
@@ -391,7 +391,7 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
       needsAttentionOnly={needsAttentionOnly}
       onToggleNeedsAttentionOnly={handleToggleNeedsAttentionOnly}
       hasNextPage={hasNextPage}
-      onNextPage={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+      onNextPage={() => { setVisibleCount((prev) => prev + PAGE_SIZE); }}
       isAdmin={isAdmin}
       retryRowState={retryRowState}
       onRetryConnectorSync={handleRetryConnectorSync}
@@ -404,7 +404,7 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
       toast={toast}
       webhookLoading={webhookLoading}
       webhookError={webhookLoadError}
-      onWebhookRetry={() => loadWebhook()}
+      onWebhookRetry={() => { loadWebhook(); }}
       allWebhookContainersCount={allWebhookContainers.length}
       webhookFirst={allWebhookContainers.some(webhookNeedsAttention) && !allConnectors.some(connectorNeedsAttention)}
       visibleWebhookContainers={visibleWebhookContainers}
@@ -414,7 +414,7 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
       webhookNeedsAttentionOnly={webhookNeedsAttentionOnly}
       onToggleWebhookNeedsAttentionOnly={handleToggleWebhookNeedsAttentionOnly}
       hasWebhookNextPage={hasWebhookNextPage}
-      onWebhookNextPage={() => setWebhookVisibleCount((prev) => prev + PAGE_SIZE)}
+      onWebhookNextPage={() => { setWebhookVisibleCount((prev) => prev + PAGE_SIZE); }}
       webhookRedeliverRowState={webhookRedeliverRowState}
       onRedeliverParkedEvents={handleRedeliverParkedEvents}
       detailRow={detailRow}

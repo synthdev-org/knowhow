@@ -59,7 +59,10 @@ const NOT_MATCHED: readonly AbstainReason[] = ["skipped_whole", "class_unrelease
 export const CLASS_IDS: readonly RuleSourceClass[] = RULE_CLASSES.map((c) => c.id);
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-const writeJson = (path: string, value: unknown): void => (mkdirSync(dirname(path), { recursive: true }), writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`));
+const writeJson = (path: string, value: unknown): void => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+};
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Clopper-Pearson (exact binomial), one-sided 95 percent lower bound: the p with P(X >= k | n, p) = alpha, found by bisection in log space.

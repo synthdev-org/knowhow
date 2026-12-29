@@ -69,8 +69,8 @@ export function ProjectsScreen({ apiDeps = {} }: ProjectsScreenProps) {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), TOAST_DURATION_MS);
-    return () => clearTimeout(t);
+    const t = setTimeout(() => { setToast(null); }, TOAST_DURATION_MS);
+    return () => { clearTimeout(t); };
   }, [toast]);
 
   const sorted = useMemo(() => [...projects].sort((a, b) => (descending ? -1 : 1) * a.name.localeCompare(b.name)), [projects, descending]);
@@ -95,7 +95,7 @@ export function ProjectsScreen({ apiDeps = {} }: ProjectsScreenProps) {
         <AddProjectWizard
           apiDeps={apiDeps}
           credentialedSources={credentialedSources}
-          onCancel={() => setView({ kind: "list" })}
+          onCancel={() => { setView({ kind: "list" }); }}
           onCreated={(p) => {
             setProjects((all) => [...all, p]);
             setToast(`Project ${p.name} created. It starts syncing on the next cycle.`);
@@ -117,7 +117,7 @@ export function ProjectsScreen({ apiDeps = {} }: ProjectsScreenProps) {
           apiDeps={apiDeps}
           onUpdated={replace}
           onMessage={setToast}
-          onBack={() => setView({ kind: "list" })}
+          onBack={() => { setView({ kind: "list" }); }}
           onDeleted={(message) => {
             setProjects((all) => all.filter((p) => p.id !== selected.id));
             setToast(message);
@@ -135,7 +135,7 @@ export function ProjectsScreen({ apiDeps = {} }: ProjectsScreenProps) {
           Projects
         </Heading>
         {isAdmin && !disabledOnServer ? (
-          <Button type="button" intent="primary" onClick={() => setView({ kind: "add" })}>
+          <Button type="button" intent="primary" onClick={() => { setView({ kind: "add" }); }}>
             Add project
           </Button>
         ) : null}
@@ -159,7 +159,7 @@ export function ProjectsScreen({ apiDeps = {} }: ProjectsScreenProps) {
         <Alert tone="danger" role="alert">
           <Stack gap="2xs">
             <Text>{error}</Text>
-            <Button type="button" intent="secondary" onClick={() => void load()}>
+            <Button type="button" intent="secondary" onClick={() => { void load(); }}>
               Retry
             </Button>
           </Stack>
@@ -178,7 +178,7 @@ export function ProjectsScreen({ apiDeps = {} }: ProjectsScreenProps) {
           <TableHead>
             <TableRow>
               <TableCellHead aria-sort={descending ? "descending" : "ascending"}>
-                <button type="button" onClick={() => setDescending((d) => !d)}>
+                <button type="button" onClick={() => { setDescending((d) => !d); }}>
                   Name {descending ? "(Z-A)" : "(A-Z)"}
                 </button>
               </TableCellHead>
@@ -191,7 +191,7 @@ export function ProjectsScreen({ apiDeps = {} }: ProjectsScreenProps) {
             {sorted.map((p) => (
               <TableRow key={p.id}>
                 <TableCell>
-                  <button type="button" onClick={() => setView({ kind: "detail", id: p.id })}>
+                  <button type="button" onClick={() => { setView({ kind: "detail", id: p.id }); }}>
                     {p.name}
                   </button>
                 </TableCell>

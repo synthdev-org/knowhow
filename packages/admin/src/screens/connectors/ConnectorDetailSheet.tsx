@@ -300,7 +300,7 @@ export function ConnectorDetailSheet({ row, isAdmin, retryState, onClose, onRetr
                 onClearQuarantine={() => {
                   onClearQuarantine(row);
                 }}
-                onCopy={() => void copy()}
+                onCopy={() => { void copy(); }}
                 onClose={onClose}
               />
               <ActionNotes showRetryBlocked={isAdmin && running !== undefined} retryError={retryState?.error} copyMessage={copyMessage} />

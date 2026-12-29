@@ -138,7 +138,7 @@ export function OAuthClientsScreen({ apiDeps = {} }: OAuthClientsScreenProps) {
         <Heading size="xl" as="h1">
           OAuth clients
         </Heading>
-        <Button intent="primary" onClick={() => setRegisterModalOpen(true)}>
+        <Button intent="primary" onClick={() => { setRegisterModalOpen(true); }}>
           Register new client
         </Button>
       </Stack>
@@ -158,7 +158,7 @@ export function OAuthClientsScreen({ apiDeps = {} }: OAuthClientsScreenProps) {
         <Alert tone="danger" role="alert">
           <Stack gap="2xs">
             <Text>{loadError}</Text>
-            <Button intent="secondary" onClick={() => load()}>
+            <Button intent="secondary" onClick={() => { load(); }}>
               Retry
             </Button>
           </Stack>
@@ -210,7 +210,7 @@ export function OAuthClientsScreen({ apiDeps = {} }: OAuthClientsScreenProps) {
       ) : null}
 
       {registerModalOpen ? (
-        <RegisterOAuthClientModal apiDeps={apiDeps} onClose={() => setRegisterModalOpen(false)} onRegistered={handleRegistered} />
+        <RegisterOAuthClientModal apiDeps={apiDeps} onClose={() => { setRegisterModalOpen(false); }} onRegistered={handleRegistered} />
       ) : null}
     </Stack>
   );
@@ -339,7 +339,7 @@ function RegisterOAuthClientModal({ apiDeps, onClose, onRegistered }: RegisterOA
                   type="text"
                   required
                   value={issuer}
-                  onChange={(event) => setIssuer(event.target.value)}
+                  onChange={(event) => { setIssuer(event.target.value); }}
                 />
               </Field>
               <Field>
@@ -350,7 +350,7 @@ function RegisterOAuthClientModal({ apiDeps, onClose, onRegistered }: RegisterOA
                   type="text"
                   required
                   value={clientId}
-                  onChange={(event) => setClientId(event.target.value)}
+                  onChange={(event) => { setClientId(event.target.value); }}
                 />
               </Field>
               <Field>
@@ -360,7 +360,7 @@ function RegisterOAuthClientModal({ apiDeps, onClose, onRegistered }: RegisterOA
                   aria-labelledby="register-proof-token-label"
                   required
                   value={proofToken}
-                  onChange={(event) => setProofToken(event.target.value)}
+                  onChange={(event) => { setProofToken(event.target.value); }}
                 />
                 <Text size="xs" tone="muted">
                   A real, currently-valid access token for this client, obtained out of band from your machine
@@ -374,7 +374,7 @@ function RegisterOAuthClientModal({ apiDeps, onClose, onRegistered }: RegisterOA
                     id="register-access-level"
                     aria-labelledby="register-access-level-label"
                     value={accessLevel}
-                    onChange={(event) => setAccessLevel(event.target.value as AccessLevelDto)}
+                    onChange={(event) => { setAccessLevel(event.target.value as AccessLevelDto); }}
                   >
                     {ACCESS_LEVELS.map((level) => (
                       <option key={level} value={level}>
@@ -391,7 +391,7 @@ function RegisterOAuthClientModal({ apiDeps, onClose, onRegistered }: RegisterOA
                 <Alert tone="danger" role="alert">
                   <Stack gap="2xs">
                     <Text>{error}</Text>
-                    <Button type="button" intent="secondary" onClick={() => submitRegister()}>
+                    <Button type="button" intent="secondary" onClick={() => { submitRegister(); }}>
                       Retry
                     </Button>
                   </Stack>

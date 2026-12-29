@@ -141,7 +141,7 @@ export function InviteLinkPanel({ apiDeps = {}, defaultDomain, origin = window.l
         <Alert tone="danger" role="alert">
           <Stack gap="2xs">
             <Text>{loadError}</Text>
-            <Button intent="secondary" onClick={() => void load()}>
+            <Button intent="secondary" onClick={() => { void load(); }}>
               Retry
             </Button>
           </Stack>
@@ -172,9 +172,9 @@ export function InviteLinkPanel({ apiDeps = {}, defaultDomain, origin = window.l
               </Alert>
               <Field>
                 <FieldLabel id="invite-link-url-label">Link to share</FieldLabel>
-                <Input id="invite-link-url" aria-labelledby="invite-link-url-label" readOnly value={issued} onFocus={(event) => event.currentTarget.select()} />
+                <Input id="invite-link-url" aria-labelledby="invite-link-url-label" readOnly value={issued} onFocus={(event) => { event.currentTarget.select(); }} />
               </Field>
-              <Button type="button" intent="secondary" onClick={() => void copy()}>
+              <Button type="button" intent="secondary" onClick={() => { void copy(); }}>
                 {copied ? "Copied" : "Copy link"}
               </Button>
               {copyFailed ? <Text size="xs" role="alert">Could not copy. Select the link above and copy it by hand.</Text> : null}
@@ -188,7 +188,7 @@ export function InviteLinkPanel({ apiDeps = {}, defaultDomain, origin = window.l
               aria-labelledby="invite-link-domain-label"
               autoComplete="off"
               value={domain}
-              onChange={(event) => setDomain(event.target.value)}
+              onChange={(event) => { setDomain(event.target.value); }}
             />
             <Text size="xs" tone="muted">
               Only emails ending in this domain can join. Confirm it before you create the link.
@@ -203,7 +203,7 @@ export function InviteLinkPanel({ apiDeps = {}, defaultDomain, origin = window.l
 
           <Stack gap="xs" align="start">
             {link === null || link.expired ? (
-              <Button intent="primary" onClick={() => void create()} disabled={busy || domain.trim() === ""}>
+              <Button intent="primary" onClick={() => { void create(); }} disabled={busy || domain.trim() === ""}>
                 {busy ? "Creating…" : "Create invite link"}
               </Button>
             ) : (

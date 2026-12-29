@@ -178,7 +178,7 @@ function FilterSelect({
     <Field>
       <FieldLabel id={labelId}>{label}</FieldLabel>
       <div className="relative inline-block">
-        <Select aria-labelledby={labelId} value={value} onChange={(event) => onChange(event.target.value)}>
+        <Select aria-labelledby={labelId} value={value} onChange={(event) => { onChange(event.target.value); }}>
           <option value="">{placeholder}</option>
           {options.map((option) => (
             <option key={option.value} value={option.value}>
@@ -290,7 +290,7 @@ export function UsageEntriesTable({
         />
         <FilterSelect id="usage-filter-status" label="Status" value={filters.status ?? ""} onChange={handleStatusChange} placeholder="All statuses" options={STATUS_FILTER_OPTIONS} />
         {filterActive ? (
-          <Button intent="secondary" onClick={() => onFiltersChange({})}>
+          <Button intent="secondary" onClick={() => { onFiltersChange({}); }}>
             Clear filters
           </Button>
         ) : null}
@@ -327,7 +327,7 @@ export function UsageEntriesTable({
           <EmptyStateTitle>{filterActive ? "No calls match the current filters" : "No calls in this range"}</EmptyStateTitle>
           <EmptyStateDescription>{filterActive ? "Try widening the filters or the date range." : "No LLM calls were recorded for this date range."}</EmptyStateDescription>
           {filterActive ? (
-            <Button intent="secondary" onClick={() => onFiltersChange({})}>
+            <Button intent="secondary" onClick={() => { onFiltersChange({}); }}>
               Clear filters
             </Button>
           ) : null}

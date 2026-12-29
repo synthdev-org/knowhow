@@ -37,6 +37,9 @@ export function createSkillsServer(options: { skillFile: string; installFile: st
 
   return {
     server,
-    close: () => new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
+    close: () => new Promise((resolve, reject) => server.close((err) => {
+          if (err) reject(err);
+          else resolve();
+        })),
   };
 }

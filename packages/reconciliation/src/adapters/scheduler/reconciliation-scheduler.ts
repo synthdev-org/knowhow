@@ -44,7 +44,9 @@ export type ScheduleReconciliationTick = (callback: () => void, intervalMs: numb
 export const nodeReconciliationIntervalTick: ScheduleReconciliationTick = (callback, intervalMs) => {
   const handle = setInterval(callback, intervalMs);
   return {
-    cancel: () => clearInterval(handle),
+    cancel: () => {
+      clearInterval(handle);
+    },
   };
 };
 

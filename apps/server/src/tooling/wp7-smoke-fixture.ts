@@ -337,7 +337,9 @@ async function main(): Promise<void> {
         },
       },
     );
-    child.on("close", (code) => resolve(code ?? 1));
+    child.on("close", (code) => {
+      resolve(code ?? 1);
+    });
   });
 
   console.log(`wp7-smoke: tools/smoke-connector-health.mjs exited with code ${exitCode}`);

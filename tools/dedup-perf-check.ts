@@ -29,8 +29,9 @@ export function assertPerfCheckSafe(env: NodeJS.ProcessEnv = process.env): void 
 }
 
 const pct = (xs: number[], p: number): number => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * p))]!;
-const report = (label: string, xs: number[]): void =>
+const report = (label: string, xs: number[]): void => {
   console.log(`${label}: n=${xs.length} p50=${pct(xs, 0.5).toFixed(2)}ms p95=${pct(xs, 0.95).toFixed(2)}ms`);
+};
 async function time(fn: () => Promise<unknown>): Promise<number> {
   const t = performance.now();
   await fn();

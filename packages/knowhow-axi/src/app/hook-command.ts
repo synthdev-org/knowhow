@@ -131,7 +131,9 @@ export async function execute(deps: HookCommandDeps, event: HookEventName = "ses
     const text = await Promise.race([
       run(deps),
       new Promise<string>((resolve) => {
-        timer = setTimeout(() => resolve(""), deps.deadlineMs ?? HOOK_DEADLINE_MS);
+        timer = setTimeout(() => {
+          resolve("");
+        }, deps.deadlineMs ?? HOOK_DEADLINE_MS);
       }),
     ]);
     return text === "" ? { exitCode: 0 } : { exitCode: 0, stdout: text };

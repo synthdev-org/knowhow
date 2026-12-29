@@ -119,10 +119,14 @@ export class RegisterAccount {
     }
     void this.deps.wikiIngressIssuer
       .provision({ tenantId: tenant.id, ingressKey: tenant.key })
-      .catch((cause: unknown) => this.reportWikiProvisioningFailure(tenant.id, "ingress", "provision wiki ingress", cause));
+      .catch((cause: unknown) => {
+        this.reportWikiProvisioningFailure(tenant.id, "ingress", "provision wiki ingress", cause);
+      });
     void this.deps.wikiTenantConfigWriter
       .upsertTenantConfig(tenant.id, "internal", "active")
-      .catch((cause: unknown) => this.reportWikiProvisioningFailure(tenant.id, "tenant-config", "onboard wiki tenant config", cause));
+      .catch((cause: unknown) => {
+        this.reportWikiProvisioningFailure(tenant.id, "tenant-config", "onboard wiki tenant config", cause);
+      });
 
     return { tenantId: tenant.id, userId: user.id };
   }

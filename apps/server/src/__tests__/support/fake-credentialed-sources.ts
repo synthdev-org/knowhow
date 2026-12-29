@@ -49,40 +49,67 @@ export async function startFakeCredentialedSources(): Promise<FakeCredentialedSo
 
     if (url.pathname.startsWith("/slack/api/")) {
       requests.push({ service: "slack", path: url.pathname, authorization });
-      if (bearer === undefined || !validSlack.has(bearer)) return json(res, 200, { ok: false, error: "invalid_auth" });
+      if (bearer === undefined || !validSlack.has(bearer)) {
+        json(res, 200, { ok: false, error: "invalid_auth" });
+        return;
+      }
       const method = url.pathname.slice("/slack/api/".length);
-      if (method === "users.info") return json(res, 200, { ok: true, user: { profile: { display_name: "alice" } } });
+      if (method === "users.info") {
+        json(res, 200, { ok: true, user: { profile: { display_name: "alice" } } });
+        return;
+      }
       const channel = url.searchParams.get("channel") ?? "";
       const all = slackChannels.get(channel);
-      if (!all) return json(res, 200, { ok: false, error: "channel_not_found" });
+      if (!all) {
+        json(res, 200, { ok: false, error: "channel_not_found" });
+        return;
+      }
       if (method === "conversations.history") {
         const oldest = url.searchParams.get("oldest");
         const latest = url.searchParams.get("latest");
         const limit = Number(url.searchParams.get("limit") ?? "100");
         const messages = all.filter((m) => (oldest === null || m.ts >= oldest) && (latest === null || m.ts <= latest)).sort((a, b) => (a.ts < b.ts ? 1 : -1)).slice(0, limit);
-        return json(res, 200, { ok: true, messages: messages.map((m) => ({ type: "message", ...m })), has_more: false });
+        json(res, 200, { ok: true, messages: messages.map((m) => ({ type: "message", ...m })), has_more: false });
+        return;
       }
-      return json(res, 200, { ok: true, messages: [], has_more: false });
+      json(res, 200, { ok: true, messages: [], has_more: false });
+      return;
     }
 
     if (url.pathname.startsWith("/github/")) {
       requests.push({ service: "github", path: url.pathname, authorization });
-      if (bearer === undefined || !validGithub.has(bearer)) return json(res, 401, { message: "Bad credentials" });
+      if (bearer === undefined || !validGithub.has(bearer)) {
+        json(res, 401, { message: "Bad credentials" });
+        return;
+      }
       const m = /^\/github\/repos\/([^/]+\/[^/]+)\/issues(?:\/\d+\/comments)?$/.exec(url.pathname);
       const issues = m ? githubRepos.get(m[1]) : undefined;
-      if (!m || !issues) return json(res, 404, { message: "Not Found" });
-      if (url.pathname.endsWith("/comments")) return json(res, 200, []);
-      return json(res, 200, issues.map((i) => ({ ...i, html_url: `https://example.test/${m[1]}/issues/${i.number}`, state: "open", comments: 0, user: { login: "bob" } })));
+      if (!m || !issues) {
+        json(res, 404, { message: "Not Found" });
+        return;
+      }
+      if (url.pathname.endsWith("/comments")) {
+        json(res, 200, []);
+        return;
+      }
+      json(res, 200, issues.map((i) => ({ ...i, html_url: `https://example.test/${m[1]}/issues/${i.number}`, state: "open", comments: 0, user: { login: "bob" } })));
+      return;
     }
 
     if (url.pathname.startsWith("/wiki/rest/api/content/search")) {
       requests.push({ service: "confluence", path: url.pathname, authorization });
       const basic = authorization?.startsWith("Basic ") ? Buffer.from(authorization.slice(6), "base64").toString() : undefined;
       const token = basic?.slice(basic.indexOf(":") + 1) ?? bearer;
-      if (token === undefined || !validConfluence.has(token)) return json(res, 401, { message: "unauthorized" });
+      if (token === undefined || !validConfluence.has(token)) {
+        json(res, 401, { message: "unauthorized" });
+        return;
+      }
       const space = /space\s*=\s*"?([A-Za-z0-9]+)"?/i.exec(url.searchParams.get("cql") ?? "")?.[1]?.toUpperCase();
       const pages = space ? confluenceSpaces.get(space) : undefined;
-      if (!pages) return json(res, 404, { message: "no such space" });
+      if (!pages) {
+        json(res, 404, { message: "no such space" });
+        return;
+      }
       return json(res, 200, {
         results: pages.map((p) => ({ id: p.id, type: "page", status: "current", title: p.title, space: { key: p.space }, version: { number: p.version, when: p.when }, body: { storage: { value: p.body } }, _links: { webui: `/spaces/${p.space}/pages/${p.id}` } })),
         size: pages.length,

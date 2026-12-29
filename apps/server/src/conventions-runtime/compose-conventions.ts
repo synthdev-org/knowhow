@@ -154,7 +154,9 @@ function buildReconcileScheduler(deps: ConventionsRuntimeDeps, run: () => Promis
     run,
     scheduleTick: deps.scheduleTick,
     now,
-    onTickSucceeded: (at) => telemetry.setLastSuccessfulTick(at),
+    onTickSucceeded: (at) => {
+        telemetry.setLastSuccessfulTick(at);
+      },
     onTickFailed: (error) => {
       telemetry.metrics.count("conventions_scheduler_tick_failures_total");
       log.event("conventions.tick_failed", { error: error instanceof Error ? error.name : "unknown" });
