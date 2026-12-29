@@ -295,17 +295,11 @@ export async function handleRegister(req: IncomingMessage, res: ServerResponse, 
   console.info("accounts: registration attempt", { companyKey: input.companyKey });
 
   try {
-    // §3.4: "POST /register composes two use cases: RegisterAccount.execute
-    // then Login.execute with the same credentials, because RegisterAccount
-    // does not mint a session." Pure composition — no business logic added.
+    // §3.4: compose RegisterAccount then Login (RegisterAccount mints no session).
     const registerResult = await ctx.deps.registerAccount.execute(input);
     const loginResult = await ctx.deps.login.execute({ email: input.adminEmail, password: input.adminPassword }, { skipSsoCheck: true });
     if (!loginResult.ok) {
-      // RegisterAccount just created this exact user, active, with the
-      // password we're about to log in with — an immediate Login miss here
-      // is not a credentials problem, it's the same class of "something
-      // beneath the use-case layer is broken" as any other unrecognized
-      // rejection (§3.6 "Postgres down/slow"), so it is routed there too.
+      // An immediate Login miss is not a credentials problem: something beneath the use-case layer is broken (§3.6).
       throw new Error("accounts: Login rejected immediately after RegisterAccount created the same user");
     }
 

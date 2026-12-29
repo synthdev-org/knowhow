@@ -246,11 +246,7 @@ export async function handleAcceptInvitation(req: IncomingMessage, res: ServerRe
       return;
     }
 
-    // AcceptInvitationResult carries no `role` field (mirrors LoginResult —
-    // see auth-handlers.ts's handleLogin for the identical reasoning);
-    // ResolveSession is the use case that already joins session -> owning
-    // user's role in one round trip, so it's reused here rather than
-    // guessing at a shape AcceptInvitationResult doesn't expose.
+    // AcceptInvitationResult has no `role` (as LoginResult); reuse ResolveSession to get it.
     const resolved = await ctx.deps.resolveSession.execute({ token: result.token });
     if (!resolved.ok) {
       throw new Error("accounts: ResolveSession rejected a session AcceptInvitation just minted");
@@ -392,8 +388,7 @@ export async function handleInviteMember(req: IncomingMessage, res: ServerRespon
     sendJson(res, 403, { error: "forbidden" } satisfies ErrorResponse);
     return;
   }
-  // §3.2 / plan WP4: "bucketed per tenant (INVITE_TENANT_LIMIT, key
-  // tenant:<id>) — bounds email-bombing from a hijacked admin session."
+  // §3.2: per-tenant bucket bounds email-bombing from a hijacked admin session.
   const tenantKey = `tenant:${session.tenantId}`;
   if (!ctx.rateLimiters.inviteTenant.tryConsume(tenantKey)) {
     rejectRateLimited(res, ctx, "members/invite", tenantKey);
@@ -413,10 +408,7 @@ export async function handleInviteMember(req: IncomingMessage, res: ServerRespon
   }
 
   try {
-    // actingUserId/actingRole/tenantId come ONLY from the resolved session
-    // — never from the request body, even though `InviteMemberInput`
-    // structurally has room for a caller-supplied one (§3.6's "no route
-    // ever accepts a caller-supplied tenantId").
+    // acting identity and tenantId come ONLY from the session, never the body (§3.6).
     const result = await ctx.deps.inviteMember.execute({
       actingUserId: session.userId,
       actingRole: session.role,
