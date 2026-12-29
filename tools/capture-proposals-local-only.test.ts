@@ -21,7 +21,7 @@ const rel = (f: string): string => path.relative(root, f).split(path.sep).join("
 const all = [...walk(path.join(root, "packages")), ...walk(path.join(root, "apps"))].map((f) => ({ f: rel(f), text: readFileSync(f, "utf8") }));
 
 const AXI = "packages/knowhow-axi/src/";
-const OWNERS = new Set([`${AXI}cli.ts`, `${AXI}adapters/proposal-store.ts`, `${AXI}app/proposals-commands.ts`, `${AXI}app/proposals-args.ts`, `${AXI}domain/proposal.ts`, `${AXI}domain/redact-candidate.ts`]);
+const OWNERS = new Set([`${AXI}cli.ts`, `${AXI}cli-wiring.ts`, `${AXI}adapters/proposal-store.ts`, `${AXI}app/proposals-commands.ts`, `${AXI}app/proposals-args.ts`, `${AXI}domain/proposal.ts`, `${AXI}domain/redact-candidate.ts`]);
 const STORE_REFS = /proposal-store|proposals-commands|proposals-args|domain\/proposal|redact-candidate|ProposalStorePort|proposals\.json/;
 
 describe("capture proposals stay local (never reachable from a read path)", () => {
