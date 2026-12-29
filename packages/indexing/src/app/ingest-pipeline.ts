@@ -323,11 +323,7 @@ async function buildChunkWrite(
       embeddingInput = assembleEmbeddingPrefix(enrichment, chunk.content);
       prefixMetadata = { summary: enrichment.summary, intent: enrichment.intent, questions: enrichment.questions };
     } catch (error) {
-      // Degrade path: embed raw content, leave prefix metadata empty, continue.
-      // Never fails the whole IndexDocument/ReindexDocument call — but must be
-      // observable, or a systemic enrichment-provider failure degrades every
-      // document silently (same class of fix as connectors/runtime's
-      // RunDueSyncs, commit cf514b4).
+      // Degrade: embed raw content, empty prefix metadata; logged so systemic provider failures stay visible.
       logEnrichmentFailure("enrichChunk", document, chunk.id, error);
       if (degradeSignal) degradeSignal.degraded = true;
     }
@@ -335,10 +331,7 @@ async function buildChunkWrite(
 
   const embedding = await deps.embedder.embed(embeddingInput);
   const factContext = deriveFactContext(contextDefaults, document.assertedAt);
-  // Layer 2 gate (docs/plans/plan-improve-code-indexing.md Phase 5): when
-  // disabled, `buildPropositionWrites` — and therefore
-  // `Enricher.extractPropositions` — is NEVER CALLED, not called-then-
-  // discarded. The whole point of the gate is to avoid the LLM call itself.
+  // Layer 2 gate: when disabled, extractPropositions is never called (avoids the LLM call itself).
   const propositions = layerConfig.layer2Enabled && llmAllowed(layerConfig)
     ? await buildPropositionWrites(chunk, document, factContext, deps, degradeSignal)
     : [];
@@ -405,6 +398,54 @@ async function buildPropositionWrites(
     if (degradeSignal) degradeSignal.degraded = true;
     return [];
   }
+}
+
+type EntityExtraction = Awaited<ReturnType<IngestPipelineDeps["enricher"]["extractEntities"]>>;
+
+interface ExtractionAccumulator {
+  entities: EntityExtractionEntityWrite[];
+  relationships: EntityExtractionRelationshipWrite[];
+  seen: Set<string>;
+}
+
+function newExtractionAccumulator(): ExtractionAccumulator {
+  return { entities: [], relationships: [], seen: new Set<string>() };
+}
+
+function registerEntity(acc: ExtractionAccumulator, entity: EntityExtractionEntityWrite): void {
+  const key = `${entity.type}::${entity.name}`;
+  if (!acc.seen.has(key)) {
+    acc.seen.add(key);
+    acc.entities.push({ type: entity.type, name: entity.name });
+  }
+}
+
+function absorbExtraction(
+  acc: ExtractionAccumulator,
+  extraction: EntityExtraction,
+  chunk: ChunkWrite,
+): void {
+  for (const entity of extraction.entities ?? []) {
+    registerEntity(acc, entity);
+  }
+
+  for (const relationship of extraction.relationships ?? []) {
+    // Both endpoints must be in the aggregate entity set even if the model's entities[] omitted them.
+    registerEntity(acc, relationship.fromEntity);
+    registerEntity(acc, relationship.toEntity);
+
+    acc.relationships.push({
+      fromEntity: relationship.fromEntity,
+      toEntity: relationship.toEntity,
+      rel: relationship.rel,
+      factContext: derivePropositionFactContext(chunk.factContext, relationship.context),
+      ...supersedesField(relationship.context.supersedesRef),
+    });
+  }
+}
+
+function supersedesField(supersedesRef: string | undefined): { supersedesRef?: string } {
+  return supersedesRef !== undefined ? { supersedesRef } : {};
 }
 
 /**
@@ -490,61 +531,30 @@ export async function buildEntityExtractionWrite(
     return buildStaticEntityExtractionWrite(chunks, codeAnalysis);
   }
 
-  const entities: EntityExtractionEntityWrite[] = [];
-  const seenEntityKeys = new Set<string>();
-  const relationships: EntityExtractionRelationshipWrite[] = [];
-
-  const registerEntity = (entity: EntityExtractionEntityWrite): void => {
-    const key = `${entity.type}::${entity.name}`;
-    if (!seenEntityKeys.has(key)) {
-      seenEntityKeys.add(key);
-      entities.push({ type: entity.type, name: entity.name });
-    }
-  };
-
-  const absorb = (
-    extraction: Awaited<ReturnType<typeof deps.enricher.extractEntities>>,
-    chunk: ChunkWrite,
-  ): void => {
-    for (const entity of extraction.entities ?? []) {
-      registerEntity(entity);
-    }
-
-    for (const relationship of extraction.relationships ?? []) {
-      // Guarantee the aggregate entity set always contains both endpoints
-      // of every aggregate relationship — see this function's doc comment
-      // "root cause" note above for why this can't be assumed from the
-      // model's own `entities[]` array alone.
-      registerEntity(relationship.fromEntity);
-      registerEntity(relationship.toEntity);
-
-      relationships.push({
-        fromEntity: relationship.fromEntity,
-        toEntity: relationship.toEntity,
-        rel: relationship.rel,
-        factContext: derivePropositionFactContext(chunk.factContext, relationship.context),
-        ...(relationship.context.supersedesRef !== undefined
-          ? { supersedesRef: relationship.context.supersedesRef }
-          : {}),
-      });
-    }
-  };
+  const acc = newExtractionAccumulator();
 
   for (const chunk of chunks) {
     try {
       const extraction = await deps.enricher.extractEntities(chunk.content, document.tenantId);
 
-      absorb(extraction, chunk);
+      absorbExtraction(acc, extraction, chunk);
     } catch (error) {
-      // Degrade path: this chunk contributes no entities/relationships.
-      // Never fails the whole IndexDocument/ReindexDocument call — but must
-      // be observable (see buildChunkWrite's identical rationale above).
+      // Degrade: this chunk contributes nothing; logged so failures stay visible.
       logEnrichmentFailure("extractEntities", document, chunk.id, error);
       if (degradeSignal) degradeSignal.degraded = true;
     }
   }
 
-  return { entities, relationships };
+  return { entities: acc.entities, relationships: acc.relationships };
+}
+
+// First declaration to bind a bare name wins a `localCalls` ambiguity.
+function indexFirstByName(symbols: DeclaredSymbol[]): Map<string, DeclaredSymbol> {
+  const byName = new Map<string, DeclaredSymbol>();
+  for (const symbol of symbols) {
+    if (!byName.has(symbol.name)) byName.set(symbol.name, symbol);
+  }
+  return byName;
 }
 
 /**
@@ -610,51 +620,31 @@ function buildStaticEntityExtractionWrite(chunks: ChunkWrite[], codeAnalysis: Co
   const chunkFactContext = chunks[0]!.factContext;
   const sourceSensitivity = chunkFactContext.sensitivity;
 
-  const symbolEntity = (symbol: DeclaredSymbol): EntityExtractionEntityWrite => ({
-    type: "symbol",
-    name: symbol.qualifiedName,
-    metadata: { sourceSensitivity },
-  });
+  const symbolEntity = (symbol: DeclaredSymbol): EntityExtractionEntityWrite =>
+    ({ type: "symbol", name: symbol.qualifiedName, metadata: { sourceSensitivity } });
 
   const relationshipFactContext = (): FactContextWrite => derivePropositionFactContext(chunkFactContext, { epistemicStatus: "stated" });
 
-  // Derived from the first symbol's own qualifiedName (`${repo}:${branch}:${path}#${symbolPath}`)
-  // rather than re-reading document.metadata — see this function's doc comment.
-  const firstQualifiedName = symbols[0]!.qualifiedName;
-  const fileEntityName = firstQualifiedName.slice(0, firstQualifiedName.indexOf("#"));
+  // From the first symbol's qualifiedName (`repo:branch:path#symbolPath`), not document.metadata.
+  const firstName = symbols[0]!.qualifiedName;
+  const fileEntityName = firstName.slice(0, firstName.indexOf("#"));
   const fileEntity: EntityExtractionEntityWrite = { type: "file", name: fileEntityName, metadata: { sourceSensitivity } };
 
-  // First declaration to bind a given bare name wins a `localCalls`
-  // ambiguity — see this function's doc comment.
-  const symbolByBareName = new Map<string, DeclaredSymbol>();
-  for (const symbol of symbols) {
-    if (!symbolByBareName.has(symbol.name)) {
-      symbolByBareName.set(symbol.name, symbol);
-    }
-  }
+  const symbolByBareName = indexFirstByName(symbols);
 
-  const entities: EntityExtractionEntityWrite[] = [fileEntity];
+  const edge = (from: DeclaredSymbol, toEntity: EntityExtractionEntityWrite, rel: string): EntityExtractionRelationshipWrite =>
+    ({ fromEntity: symbolEntity(from), toEntity, rel, factContext: relationshipFactContext() });
+
+  const entities: EntityExtractionEntityWrite[] = [fileEntity, ...symbols.map(symbolEntity)];
   const relationships: EntityExtractionRelationshipWrite[] = [];
 
   for (const symbol of symbols) {
-    entities.push(symbolEntity(symbol));
-
-    relationships.push({
-      fromEntity: symbolEntity(symbol),
-      toEntity: fileEntity,
-      rel: "defined_in",
-      factContext: relationshipFactContext(),
-    });
+    relationships.push(edge(symbol, fileEntity, "defined_in"));
 
     for (const calleeName of symbol.localCalls) {
       const callee = symbolByBareName.get(calleeName);
       if (!callee) continue; // unresolved local call — dropped, never guessed at.
-      relationships.push({
-        fromEntity: symbolEntity(symbol),
-        toEntity: symbolEntity(callee),
-        rel: "calls",
-        factContext: relationshipFactContext(),
-      });
+      relationships.push(edge(symbol, symbolEntity(callee), "calls"));
     }
   }
 

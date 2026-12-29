@@ -91,16 +91,11 @@ export class ReindexDocument {
 
     const { document, contextDefaults } = mapStoredDocumentToDomain(tenantID, source, sourceID, stored);
 
-    // docs/plans/plan-code-ast-analysis.md Phase 3 — see IndexDocument's own
-    // identical block (index-document.ts) for the full reasoning. Shared via
-    // `computeCodeAnalysis`/`logCodeAnalysisBranch` (ingest-pipeline.ts) —
-    // both call sites take identical inputs, so this is ordinary DRY reuse.
+    // Same block as IndexDocument (index-document.ts), shared via computeCodeAnalysis/logCodeAnalysisBranch.
     const { codeMetadata, codeAnalysis, durationMs } = computeCodeAnalysis(document, this.deps.codeParser, this.deps.codeAnalysisConfig);
     logCodeAnalysisBranch(tenantID, document.sourceID, document.format, codeMetadata, this.deps.codeParser, codeAnalysis, durationMs);
 
-    // docs/plans/plan-container-indexing-policy.md Phase 2 — see IndexDocument's
-    // identical step. The container key comes from documents.container_key
-    // (mapStoredDocumentToDomain), and the CURRENT policy is re-resolved.
+    // As IndexDocument: container key from documents.container_key, CURRENT policy re-resolved.
     const language = codeMetadata.language ?? null;
     // A legacy document has no container key, so no container policy can be matched. Its stored stamp is the
     // authority: stamped off -> fail closed; otherwise resolve the tenant/source default. Either way the stored

@@ -221,85 +221,44 @@ export class ResolveCrossFileEdges {
     crossContainerCandidates: CrossContainerCandidate[],
   ): Promise<ResolveCrossFileEdgesResult> {
     const now = this.deps.now ?? (() => new Date());
-
     const containerKey = `${tenantID}:${repo}:${branch}`;
     const priorCarryOver = this.carryOverByContainer.get(containerKey) ?? new Set<string>();
-
-    // Snapshot the cursor watermark before fetching files, not after this run's writes complete —
-    // otherwise a file updated concurrently between the fetch below and the cursor advance at the
-    // end of this method would have its (stale, already-parsed) `updatedAt` fall before the
-    // advanced cursor, permanently hiding its real update from every future run's `filesToParse`
-    // filter until it changes again (code-review finding).
+    // Snapshot the watermark BEFORE fetching files: a file updated mid-run must not fall behind the advanced cursor.
     const runStartedAt = now();
-
-    // Step 1.
     const allFiles = await this.deps.documentStore.listCodeContainerFiles(tenantID, repo, branch);
-
-    // Step 2.
     const resolvedAsOf = await this.deps.cursorStore.getResolvedAsOf(tenantID, repo, branch);
-    const resolvedAsOfMs = resolvedAsOf === null ? null : new Date(resolvedAsOf).getTime();
-    const filesToParse = allFiles.filter(
-      (file) => resolvedAsOfMs === null || new Date(file.updatedAt).getTime() > resolvedAsOfMs || priorCarryOver.has(file.sourceID),
-    );
-
-    // Step 3.
+    const filesToParse = selectFilesToParse(allFiles, resolvedAsOf, priorCarryOver);
     const nextCarryOver = new Set<string>();
     const parseResults = await this.parseAll(filesToParse, repo, branch, nextCarryOver);
 
-    // Step 4: aggregate per language, resolve per language (isolated).
+    // Aggregate and resolve per language (isolated).
     const importsByLanguage = aggregateImportsByLanguage(filesToParse, parseResults);
     const repoFiles = allFiles.map((file) => ({ path: file.path, language: file.language, content: file.content }));
 
-    // Exclude THIS container's own entry from the tenant-wide candidate index before it ever
-    // reaches a resolver (code-review finding): `crossContainerCandidates` is built tenant-wide by
-    // `TenantCandidateIndexBuilder` and includes every in-tenant container, including this one. A
-    // locally-unresolved import that happens to share this container's own manifest-declared
-    // package name would otherwise cross-container-match itself, producing a synthetic
-    // self-referential edge instead of correctly falling through to "external, drop" — no resolver
-    // does its own self-filtering, so it belongs here, once, for every language.
-    const externalCandidates = crossContainerCandidates.filter(
-      (candidate) => !(candidate.repo === repo && candidate.branch === branch),
-    );
+    // Drop THIS container from the tenant-wide candidates so an import never cross-matches itself.
+    const externalCandidates = crossContainerCandidates.filter((c) => !(c.repo === repo && c.branch === branch));
 
-    const { resolvedEdges, languageFailures } = await this.resolveByLanguage(
-      importsByLanguage,
-      repoFiles,
-      externalCandidates,
-      { repo, branch },
-    );
-
-    // Files whose raw imports never produced a matching resolved edge this run are carried over so
-    // a now-existing target gets picked up next run without waiting for the file itself to change.
+    const { resolvedEdges, languageFailures } = await this.resolveByLanguage(importsByLanguage, repoFiles, externalCandidates, { repo, branch });
+    // Unresolved-import files are carried over so a later-appearing target is picked up next run.
     for (const sourceID of unresolvedImportFiles(filesToParse, parseResults, resolvedEdges, repo, branch)) {
       nextCarryOver.add(sourceID);
     }
 
-    // Step 5: map + write, grouped by calling file, isolated per file.
+    // Write grouped by calling file (isolated per file); only isolated failures reach the cursor advance.
     const writes = await this.writeEdges(allFiles, resolvedEdges, repo, branch, nextCarryOver);
-
-    // Step 6: full success (or only isolated failures above) -> advance the
-    // cursor. Any OTHER failure already propagated out of this method by
-    // now (steps 1-3's own calls are not wrapped), so reaching this line at
-    // all already means only isolated failures occurred, if any.
     this.carryOverByContainer.set(containerKey, nextCarryOver);
     await this.deps.cursorStore.upsertResolvedAsOf(tenantID, repo, branch, runStartedAt.toISOString());
-
-    // Measured around the whole six-step body above, using the same `now()`
-    // dependency `runStartedAt` already reuses — never a second clock.
     const durationMs = now().getTime() - runStartedAt.getTime();
 
     return {
       filesConsidered: allFiles.length,
       filesParsed: filesToParse.length,
       filesSkippedByCursor: allFiles.length - filesToParse.length,
-      importsResolved: writes.importsResolved,
+      ...writes,
       languageFailures,
-      fileWriteFailures: writes.fileWriteFailures,
       carriedOverFileCount: nextCarryOver.size,
       cursorAdvanced: true,
       durationMs,
-      crossContainerEdgesResolved: writes.crossContainerEdgesResolved,
-      crossContainerEdgesDropped: writes.crossContainerEdgesDropped,
     };
   }
 
@@ -408,6 +367,17 @@ function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 }
 
 type ParseResults = Awaited<ReturnType<ResolveCrossFileEdgesDeps["workerRunner"]["parseFiles"]>>;
+
+function selectFilesToParse(
+  allFiles: CodeContainerFile[],
+  resolvedAsOf: string | null,
+  priorCarryOver: ReadonlySet<string>,
+): CodeContainerFile[] {
+  const resolvedAsOfMs = resolvedAsOf === null ? null : new Date(resolvedAsOf).getTime();
+  return allFiles.filter(
+    (file) => resolvedAsOfMs === null || new Date(file.updatedAt).getTime() > resolvedAsOfMs || priorCarryOver.has(file.sourceID),
+  );
+}
 
 function aggregateImportsByLanguage(filesToParse: CodeContainerFile[], parseResults: ParseResults): Map<string, UnresolvedImport[]> {
   const importsByLanguage = new Map<string, UnresolvedImport[]>();
