@@ -117,6 +117,27 @@ function insertSourceRow(client: PgPoolClient, tenantId: string, projectId: stri
   ]);
 }
 
+function projectUpdateValues(current: Project, patch: ProjectPatch): unknown[] {
+  const policy = patch.policy ?? current.policy;
+  return [patch.name ?? current.name, patch.status ?? current.status, ...policyValues(policy)];
+}
+
+function policyValues(policy: ProjectPolicy): unknown[] {
+  return [policy.llmEnrichment, policy.layer2Enabled ?? null, policy.layer4Enabled ?? null];
+}
+
+function sourceUpdateValues(current: ProjectSource, patch: ProjectSourcePatch): unknown[] {
+  return [
+    JSON.stringify(patch.config ?? current.config),
+    [...(patch.scopes ?? current.scopes)],
+    ...sourceClassValues(current, patch),
+  ];
+}
+
+function sourceClassValues(current: ProjectSource, patch: ProjectSourcePatch): unknown[] {
+  return [patch.trustTier ?? current.trustTier, patch.sensitivity ?? current.sensitivity, patch.status ?? current.status];
+}
+
 export class PgProjectStore implements ProjectStore, ProjectPolicyReader {
   constructor(private readonly deps: PgProjectStoreDeps) {}
 
@@ -147,12 +168,11 @@ export class PgProjectStore implements ProjectStore, ProjectPolicyReader {
       const { rows } = await client.query<ProjectRow>("SELECT * FROM project WHERE tenant_id = $1 AND id = $2 FOR UPDATE", [tenantId, projectId]);
       if (rows.length === 0) throw new ProjectNotFoundError(projectId);
       const current = toProject(rows[0]);
-      const policy = patch.policy ?? current.policy;
       try {
         const updated = await client.query<ProjectRow>(
           "UPDATE project SET name=$3, status=$4, llm_enrichment=$5, layer2_enabled=$6, layer4_enabled=$7, updated_at=now() " +
             "WHERE tenant_id=$1 AND id=$2 RETURNING *",
-          [tenantId, projectId, patch.name ?? current.name, patch.status ?? current.status, policy.llmEnrichment, policy.layer2Enabled ?? null, policy.layer4Enabled ?? null],
+          [tenantId, projectId, ...projectUpdateValues(current, patch)],
         );
         return toProject(updated.rows[0]);
       } catch (error) {
@@ -199,16 +219,7 @@ export class PgProjectStore implements ProjectStore, ProjectPolicyReader {
       const updated = await client.query<SourceRow>(
         "UPDATE project_source SET config=$4::jsonb, scopes=$5, trust_tier=$6, sensitivity=$7, status=$8, updated_at=now() " +
           "WHERE tenant_id=$1 AND project_id=$2 AND id=$3 RETURNING *",
-        [
-          tenantId,
-          projectId,
-          sourceId,
-          JSON.stringify(patch.config ?? current.config),
-          [...(patch.scopes ?? current.scopes)],
-          patch.trustTier ?? current.trustTier,
-          patch.sensitivity ?? current.sensitivity,
-          patch.status ?? current.status,
-        ],
+        [tenantId, projectId, sourceId, ...sourceUpdateValues(current, patch)],
       );
       if (patch.sealedSecret) await client.query(UPSERT_SECRET_SQL, [tenantId, sourceId, JSON.stringify(patch.sealedSecret)]);
       return toSource(updated.rows[0]);
