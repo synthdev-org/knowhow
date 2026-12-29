@@ -73,6 +73,27 @@ export function mapUseCaseError(error: unknown): { status: number; body: ErrorRe
 
 // --- GET /api/accounts/confluence-pages -------------------------------------
 
+interface ReportQuery {
+  cursor: string | undefined;
+  limit: number;
+  needsAttentionOnly: true | undefined;
+  search: string | undefined;
+}
+
+/** Returns null when `limit` is present but not a positive integer. */
+function parseReportQuery(req: IncomingMessage): ReportQuery | null {
+  const params = new URL(req.url ?? "/", "https://internal").searchParams;
+  const limitParam = params.get("limit");
+  const limit = limitParam === null ? MAX_DOCUMENT_STATUS_LIMIT : parsePositiveIntParam(limitParam);
+  if (limit === null) return null;
+  return {
+    cursor: emptyToUndefined(params.get("cursor")),
+    limit,
+    needsAttentionOnly: params.get("needsAttentionOnly") === "true" ? true : undefined,
+    search: emptyToUndefined(params.get("search")),
+  };
+}
+
 export async function handleGetConfluencePageReport(req: IncomingMessage, res: ServerResponse, ctx: ConfluencePageRouteContext): Promise<void> {
   let session;
   try {
@@ -91,32 +112,19 @@ export async function handleGetConfluencePageReport(req: IncomingMessage, res: S
     return;
   }
 
-  const url = new URL(req.url ?? "/", "https://internal");
-
-  const cursorParam = emptyToUndefined(url.searchParams.get("cursor"));
-
-  const limitParam = url.searchParams.get("limit");
-  let limit = MAX_DOCUMENT_STATUS_LIMIT;
-  if (limitParam !== null) {
-    const parsed = parsePositiveIntParam(limitParam);
-    if (parsed === null) {
-      sendJson(res, 400, { error: "invalid_argument", field: "limit" } satisfies ErrorResponse);
-      return;
-    }
-    limit = parsed;
+  const query = parseReportQuery(req);
+  if (query === null) {
+    sendJson(res, 400, { error: "invalid_argument", field: "limit" } satisfies ErrorResponse);
+    return;
   }
-
-  const needsAttentionOnlyParam = url.searchParams.get("needsAttentionOnly");
-  const needsAttentionOnly = needsAttentionOnlyParam === "true" ? true : undefined;
-  const search = emptyToUndefined(url.searchParams.get("search"));
 
   try {
     const page = await ctx.deps.getConfluencePageReport.execute({
       actingRole: session.role,
       tenantId: session.tenantId,
-      cursor: cursorParam,
-      limit,
-      filter: { needsAttentionOnly, search },
+      cursor: query.cursor,
+      limit: query.limit,
+      filter: { needsAttentionOnly: query.needsAttentionOnly, search: query.search },
     });
     const responseBody: ListConfluencePagesResponse = {
       pages: page.rows.map(toConfluencePageReportRowDto),
