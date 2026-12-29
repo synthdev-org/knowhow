@@ -1,4 +1,4 @@
-// plan-memory-reflect.md Phase 1: `SynthesizeAnswer`'s reflect options (memory eligibility, scope, purpose, containsPrivate)
+// plan-memory-reflect.md Phase 1: `SynthesizeAnswer`'s reflect options (memory eligibility, scope, purpose, containsRestricted)
 // and the two-member leak law (R-RF2, R-RF3, R-RF4, R-RF5, R-RF9).
 //
 // Real `Search` over a FAKED `IndexQuery` and a FAKED `HitSourceLookup` that both honour the viewer predicate
@@ -241,22 +241,22 @@ describe("two-member leak law (R-RF3): another member's private note never reach
   });
 });
 
-describe("containsPrivate (D7)", () => {
+describe("containsRestricted (D7)", () => {
   it("is true when a private source was shown", async () => {
     const t = setup([note("p", "private", ALICE, "mine"), note("o", "org", BOB, "org")]);
-    expect(await t.run(ALICE, REFLECT_ON)).toMatchObject({ status: "answered", containsPrivate: true });
+    expect(await t.run(ALICE, REFLECT_ON)).toMatchObject({ status: "answered", containsRestricted: true });
   });
 
   it("is false when only org sources were shown, even if a private note exists for someone else", async () => {
     const t = setup([note("p", "private", BOB, "bobs"), note("o", "org", BOB, "org"), kb("k", true, "kb")]);
-    expect(await t.run(ALICE, REFLECT_ON)).toMatchObject({ status: "answered", containsPrivate: false });
+    expect(await t.run(ALICE, REFLECT_ON)).toMatchObject({ status: "answered", containsRestricted: false });
   });
 
   it("is absent from the wiki's answers (unchanged shape)", async () => {
     const t = setup([kb("k", true, "kb")]);
     const out = await t.run(ALICE);
     expect(out).toMatchObject({ status: "answered" });
-    expect("containsPrivate" in out).toBe(false);
+    expect("containsRestricted" in out).toBe(false);
   });
 
   it("fails closed to true when the visibility lookup throws and a memory source was shown", async () => {
@@ -264,24 +264,24 @@ describe("containsPrivate (D7)", () => {
     // Only the reflect visibility lookup fails; retrieval still marks the note through its own working lookup.
     const failing = { lookup: vi.fn(async () => { throw new Error("db down"); }) };
     const useCase = new SynthesizeAnswer({ search: t.search, answerSynthesizer: { synthesizeAnswer: t.synthesizeAnswer }, minSources: 1, minScore: 0, visibilityLookup: failing });
-    expect(await useCase.execute("q", CTX(ALICE), {}, REFLECT_ON)).toMatchObject({ status: "answered", containsPrivate: true });
+    expect(await useCase.execute("q", CTX(ALICE), {}, REFLECT_ON)).toMatchObject({ status: "answered", containsRestricted: true });
   });
 
   it("fails closed to true when no visibility lookup is wired and a memory source was shown", async () => {
     const t = setup([note("o", "org", BOB, "org")], { withLookup: false });
-    expect(await t.run(ALICE, REFLECT_ON)).toMatchObject({ containsPrivate: true });
+    expect(await t.run(ALICE, REFLECT_ON)).toMatchObject({ containsRestricted: true });
   });
 
   it("is false with no lookup when only KB sources were shown", async () => {
     const t = setup([kb("k", true, "kb")], { withLookup: false });
-    expect(await t.run(ALICE, REFLECT_ON)).toMatchObject({ containsPrivate: false });
+    expect(await t.run(ALICE, REFLECT_ON)).toMatchObject({ containsRestricted: false });
   });
 
   it("treats a ref the lookup did not resolve as private", async () => {
     const t = setup([note("o", "org", BOB, "org")]);
     const empty = { lookup: vi.fn(async () => []) };
     const useCase = new SynthesizeAnswer({ search: t.search, answerSynthesizer: { synthesizeAnswer: t.synthesizeAnswer }, minSources: 1, minScore: 0, visibilityLookup: empty });
-    expect(await useCase.execute("q", CTX(ALICE), {}, REFLECT_ON)).toMatchObject({ containsPrivate: true });
+    expect(await useCase.execute("q", CTX(ALICE), {}, REFLECT_ON)).toMatchObject({ containsRestricted: true });
   });
 
   it("is not computed (no lookup call) when the model abstains", async () => {

@@ -16,6 +16,8 @@ import {
   observationsSchedulerState,
   createMemoryToolInstruments,
   createGroupLookupCounter, createMemoryVisibilityInstruments, createGroupReconcileInstruments,
+  createReflectInstruments,
+  REFLECT_OUTCOMES,
   MAX_SAMPLED_TENANTS,
   registerAgentNotesConfigInfo,
   registerAgentNotesGauges,
@@ -504,8 +506,8 @@ describe("createMemoryCostingInstruments", () => {
     expect(r.adds.every((a) => a.value === 0)).toBe(true);
     expect(r.created).not.toContain("memory_spend_limit_reached_total");
     expect(r.created).not.toContain("memory_costing_settings_denied_total");
-    expect(r.adds.filter((a) => a.name === "memory_budget_stop_total").every((a) => (a.attrs as { job: string }).job === "observations")).toBe(true);
-    expect(r.adds.filter((a) => a.name === "memory_budget_stop_total").map((a) => (a.attrs as { reason: string }).reason).sort()).toEqual(["period_limit", "run_token_cap", "spend_unreadable", "unpriced_limit", "unpriced_no_cap"]);
+    expect(r.adds.filter((a) => a.name === "memory_budget_stop_total").every((a) => ["observations", "reflect"].includes((a.attrs as { job: string }).job))).toBe(true);
+    expect(r.adds.filter((a) => a.name === "memory_budget_stop_total" && (a.attrs as { job: string }).job === "observations").map((a) => (a.attrs as { reason: string }).reason).sort()).toEqual(["period_limit", "run_token_cap", "spend_unreadable", "unpriced_limit", "unpriced_no_cap"]);
     const fields = r.adds.filter((a) => a.name === "memory_settings_changed_total").map((a) => (a.attrs as { field: string }).field);
     expect(fields).toContain("observationsEnabled");
     expect(fields).toContain("defaultTtlDays");
@@ -644,5 +646,46 @@ describe("createGroupReconcileInstruments", () => {
       { name: "agent_notes_group_reconcile_ticks_total", value: 1, attrs: { outcome: "ok" } },
     ]);
     for (const a of r.adds) for (const k of Object.keys(a.attrs ?? {})) expect(["outcome"]).toContain(k);
+  });
+});
+
+describe("createReflectInstruments (plan-memory-reflect.md Phase 3)", () => {
+  it("seeds every outcome at 0, names the three instruments, and uses the outcome label only", () => {
+    const r = recordingMeter();
+    createReflectInstruments(r.meter);
+    expect(r.created).toEqual(["memory_reflect_calls_total", "memory_reflect_duration_seconds", "memory_reflect_sources_used"]);
+    expect(r.adds.every((a) => a.name === "memory_reflect_calls_total" && a.value === 0)).toBe(true);
+    expect(r.adds.map((a) => (a.attrs as { outcome: string }).outcome)).toEqual([...REFLECT_OUTCOMES]);
+    for (const a of r.adds) expect(Object.keys(a.attrs ?? {})).toEqual(["outcome"]);
+  });
+
+  it("increments the outcome counter, records duration only for outcomes that ran the gate, and sources for answers", () => {
+    const r = recordingMeter();
+    const i = createReflectInstruments(r.meter);
+    const seeded = r.adds.length;
+    i.onCall("answered", 1.5);
+    i.onCall("disabled", 0);
+    i.onCall("budget_exhausted", 0);
+    i.onSources(3);
+    i.onDenied();
+    expect(r.adds.slice(seeded)).toEqual([
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "answered" } },
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "disabled" } },
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "budget_exhausted" } },
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "denied" } },
+    ]);
+    expect(r.records).toEqual([
+      { name: "memory_reflect_duration_seconds", value: 1.5, attrs: { outcome: "answered" } },
+      { name: "memory_reflect_sources_used", value: 3, attrs: undefined },
+    ]);
+  });
+
+  it("never carries a tenant, member, key, query or note label", () => {
+    const r = recordingMeter();
+    const i = createReflectInstruments(r.meter);
+    for (const o of REFLECT_OUTCOMES) i.onCall(o, 0.1);
+    i.onSources(1);
+    const attrs = [...r.adds, ...r.records].flatMap((x) => Object.keys((x.attrs ?? {}) as object));
+    expect([...new Set(attrs)]).toEqual(["outcome"]);
   });
 });

@@ -1,7 +1,7 @@
 // Read-only spend readout for the observations job (plan-agent-memory.md Phase 4, P4-D5): this period's cost from the
 // llm-usage ledger (observations call sites only, never a vendor price claim) plus the job's stored last-run fields.
 import type { MemoryCostingAdmin } from "@knowhow/indexing";
-import { periodStart as windowStart, summarizeObservationsSpend, type UsageSummaryOpts, type UsageSummaryRow } from "@knowhow/llm-usage";
+import { periodStart as windowStart, REFLECT_CALL_SITES, summarizeObservationsSpend, type UsageSummaryOpts, type UsageSummaryRow } from "@knowhow/llm-usage";
 
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
 import type { Role } from "../domain/role.js";
@@ -19,6 +19,8 @@ export interface MemoryCostingSpend {
   lastRunAt: string | null;
   lastStopReason: string | null;
   lastRunNotesProcessed: number | null;
+  /** Reflect's own spend (`memory_reflect` call site only), same period; separate from observations and wiki Ask. */
+  reflect: { spendUsd: number; unpriced: boolean; inputTokens: number; outputTokens: number; callCount: number };
 }
 
 export interface GetMemoryCostingSpendInput {
@@ -44,7 +46,8 @@ export class GetMemoryCostingSpend {
     const periodStart = windowStart(now, view.period).toISOString();
     const rows = await this.deps.usageSummary.execute(input.tenantId, { from: periodStart, to: now.toISOString(), groupBy: "call_site" });
     const obs = summarizeObservationsSpend(rows);
-    if (obs.unpriced) this.deps.onUnpriced?.();
+    const refl = summarizeObservationsSpend(rows, REFLECT_CALL_SITES);
+    if (obs.unpriced || refl.unpriced) this.deps.onUnpriced?.();
     return {
       period: view.period,
       periodStart,
@@ -56,6 +59,7 @@ export class GetMemoryCostingSpend {
       lastRunAt: view.lastRunAt,
       lastStopReason: view.lastStopReason,
       lastRunNotesProcessed: view.lastRunNotesProcessed,
+      reflect: { spendUsd: refl.lowerBoundMicroUsd / 1_000_000, unpriced: refl.unpriced, inputTokens: refl.inputTokens, outputTokens: refl.outputTokens, callCount: refl.callCount },
     };
   }
 }

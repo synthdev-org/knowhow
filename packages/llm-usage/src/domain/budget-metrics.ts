@@ -2,7 +2,7 @@
 // the composition root adapts these to real counters. Both arguments are closed enums, never
 // a tenant id, so the counters stay low-cardinality.
 
-export type BudgetJob = "observations";
+export type BudgetJob = "observations" | "reflect";
 
 /** Why a guard refused the next model call. `spend_unreadable` is the fail-closed answer to a
  * ledger read error (the guard never guesses that spend is fine). */

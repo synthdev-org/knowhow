@@ -95,7 +95,7 @@ export interface SynthesizeAnswerDeps {
    * use case has to an LLM; never calls `llm-provider/`'s `ChatModel`
    * directly. */
   answerSynthesizer: Pick<AnswerSynthesizer, "synthesizeAnswer">;
-  /** Reflect only: resolves each shown source's document visibility for `containsPrivate`. Absent or failing = fail closed (true) when a memory source was shown. */
+  /** Reflect only: resolves each shown source's document visibility for `containsRestricted`. Absent or failing = fail closed (true) when a memory source was shown. */
   visibilityLookup?: HitSourceLookupPort;
   /** `DEFAULT_MIN_ANSWER_SOURCES` override. */
   minSources?: number;
@@ -234,14 +234,14 @@ export class SynthesizeAnswer {
 
     this.deps.onOutcome?.("answered");
     if (!reflect) return { status: "answered", answer: synthesisResult.answer, citations };
-    return { status: "answered", answer: synthesisResult.answer, citations, containsPrivate: await this.containsPrivate(allowed, queryContext) };
+    return { status: "answered", answer: synthesisResult.answer, citations, containsRestricted: await this.containsRestricted(allowed, queryContext) };
   }
 
   /**
    * True when any source shown to the model is a private note. Fails closed: a failing or absent lookup answers true when a
    * memory source was shown (a wrongly cautious flag costs a warning; a missing one could leak into a shared channel).
    */
-  private async containsPrivate(shown: readonly ScoredResult[], queryContext: QueryContext): Promise<boolean> {
+  private async containsRestricted(shown: readonly ScoredResult[], queryContext: QueryContext): Promise<boolean> {
     const refs = shown.map((result) => result.ref).filter((ref): ref is MarkableRef => ref.type === "chunk" || ref.type === "proposition");
     if (refs.length === 0) return false;
     const memoryShown = shown.some(isMemoryResult);

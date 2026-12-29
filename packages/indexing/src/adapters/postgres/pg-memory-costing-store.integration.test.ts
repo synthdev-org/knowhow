@@ -20,7 +20,7 @@ import { PgMemoryCostingStore } from "./pg-memory-costing-store.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
-const MIGRATIONS = ["migrations/0029_create_memory_costing_settings.sql", "migrations/0030_memory_costing_capture_allowed.sql"].map((p) => path.join(CURRENT_DIR, p));
+const MIGRATIONS = ["migrations/0029_create_memory_costing_settings.sql", "migrations/0030_memory_costing_capture_allowed.sql", "migrations/0032_memory_costing_reflect.sql"].map((p) => path.join(CURRENT_DIR, p));
 
 const ROLE = "indexing_memory_costing_rls_test_role";
 
@@ -75,6 +75,7 @@ describe("indexing/adapters/postgres — PgMemoryCostingStore against real Postg
       observationsEnabled: true, captureAllowed: false, spendLimitMicroUsd: 5_000_000, period: "daily" as const, perRunTokenCap: 50_000,
       modelTier: "general" as const, groupingModelTier: "indexing" as const, beliefModelTier: "general" as const,
       clusterSizeCap: 10, minIntervalMinutes: 60, defaultTtlDays: 90, llmConcurrency: 4, alertPct: 80,
+      reflectEnabled: true, reflectSpendLimitMicroUsd: 2_500_000, reflectMemberRatePerMin: 12,
     };
     const set = await store.set(t, patch);
     expect(set).toMatchObject({ ...patch, isDefault: false, lastRunAt: null });
@@ -116,6 +117,14 @@ describe("indexing/adapters/postgres — PgMemoryCostingStore against real Postg
     await expect(
       setupClient.query("INSERT INTO memory_costing_settings (tenant_id, alert_percent) VALUES ($1, 100)", [randomUUID()]),
     ).rejects.toThrow(/check/i);
+  });
+
+  it("reflect is off by default with no limit and 6 per minute, and the reflect CHECKs hold around the validator", async () => {
+    const t = randomUUID();
+    await store.set(t, { observationsEnabled: true });
+    expect(await store.resolve(t)).toMatchObject({ reflectEnabled: false, reflectSpendLimitMicroUsd: null, reflectMemberRatePerMin: 6 });
+    await expect(setupClient.query("INSERT INTO memory_costing_settings (tenant_id, reflect_member_rate_per_min) VALUES ($1, 0)", [randomUUID()])).rejects.toThrow(/check/i);
+    await expect(setupClient.query("INSERT INTO memory_costing_settings (tenant_id, reflect_spend_limit_micro_usd) VALUES ($1, -1)", [randomUUID()])).rejects.toThrow(/check/i);
   });
 
   it("recordRun writes only the last-run fields, shows in get, leaves a tenant without settings alone, and rejects free text", async () => {

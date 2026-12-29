@@ -210,6 +210,33 @@ describe("BudgetGuard observability", () => {
   });
 });
 
+describe("BudgetGuard reflect job", () => {
+  it("counts only memory_reflect rows: observations and wiki spend never move it, and its own spend stops it", async () => {
+    const usage = new FakeUsage();
+    const jobs: string[] = [];
+    const metrics: BudgetMetrics = { budgetStop: (j) => jobs.push(j), budgetAlert: () => {}, budgetCheck: () => {}, budgetUnpricedOk: () => {}, budgetCheckDuration: () => {} };
+    const guard = new BudgetGuard(usage, () => new Date("2026-12-27T10:00:00Z"), metrics, "reflect");
+    usage.rows = [row("observations_belief", 9), row("search_answer_synthesis", 9), row("memory_reflect", 0.5)];
+    expect((await guard.checkBeforeCall(base)).kind).toBe("ok");
+    usage.rows = [row("memory_reflect", 1.5)];
+    expect(await guard.checkBeforeCall(base)).toEqual({ kind: "stop", reason: "period_limit" });
+    expect(jobs).toEqual(["reflect"]);
+  });
+
+  it("an observations guard ignores memory_reflect rows", async () => {
+    const t = setup();
+    t.usage.rows = [row("memory_reflect", 9)];
+    expect((await t.guard.checkBeforeCall(base)).kind).toBe("ok");
+  });
+
+  it("fails closed on an unpriced reflect period when a money limit is set", async () => {
+    const usage = new FakeUsage();
+    const guard = new BudgetGuard(usage, () => new Date("2026-12-27T10:00:00Z"), undefined, "reflect");
+    usage.rows = [row("memory_reflect", null)];
+    expect(await guard.checkBeforeCall(base)).toEqual({ kind: "stop", reason: "unpriced_limit" });
+  });
+});
+
 describe("GuardedRunner", () => {
   it("never exceeds the concurrency cap and admits nothing after a stop", async () => {
     const runner = new GuardedRunner(2);

@@ -69,7 +69,7 @@ import { createMemoryWritePort } from "./agent-notes-runtime/memory-write-port.j
 import { composeMemoryCosting } from "./agent-notes-runtime/compose-memory-costing.js";
 import { composeObservationsScheduler } from "./agent-notes-runtime/compose-observations.js";
 import { createMemberGroups } from "./agent-notes-runtime/member-groups.js";
-import { createAccountsMemberCounters, createGroupInstruments, createGroupReconcileInstruments, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, MEMORY_VIEWER_KINDS, createGroupLookupCounter, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
+import { createAccountsMemberCounters, createGroupInstruments, createGroupReconcileInstruments, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createReflectInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, MEMORY_VIEWER_KINDS, createGroupLookupCounter, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
 import { composeAgentNotesExpiryScheduler, composeGroupReconcileScheduler, composeAgentNotesLimiters, composeAgentNotesUseCases, consoleNotesLogger, startAgentNotesListener } from "./agent-notes-runtime/compose-agent-notes.js";
 import { withAgentNotesContextDefaults } from "./agent-notes-runtime/context-defaults.js";
 import { loadProjectsGithubConfig } from "./config/projects-github.config.js";
@@ -378,6 +378,7 @@ import {
   Search,
   InMemoryQueryActivity,
   type QueryActivityReader,
+  Reflect as ReflectMemory,
   SynthesizeAnswer,
 } from "@knowhow/search";
 
@@ -3273,6 +3274,18 @@ async function main(): Promise<void> {
     onOutcome: (outcome) => searchAnswerSynthesisTotalCounter.add(1, { outcome }),
   });
 
+  // plan-memory-reflect.md Phase 3: `knowhow_reflect`. A SECOND SynthesizeAnswer instance (the wiki's above stays viewer-less and passes no
+  // reflect options) with the visibility lookup that computes `containsRestricted`; no `onOutcome` here, reflect has its own `memory_reflect_*`
+  // metrics (the wiki's `search_answer_synthesis_total` is not reused). `Reflect` gates on the tenant's consent, the per-member rate and the
+  // budget before any retrieval or model call; there is no env switch.
+  const reflectInstruments = createReflectInstruments(metrics.getMeter("@knowhow/mcp-server"));
+  const reflectUseCase = new ReflectMemory({
+    policy: memoryCosting.reflectPolicy,
+    synthesizeAnswer: new SynthesizeAnswer({ search: searchUseCase, answerSynthesizer: enricher, visibilityLookup: unverifiedSources.lookup }),
+    onCall: reflectInstruments.onCall,
+    onSources: reflectInstruments.onSources,
+  });
+
   // docs/plans/plan-axi-mcp-adaptation.md Phase 2 ("Observability &
   // rollback") — mcp-server/'s own module-scoped meter (architecture rule
   // 13: metrics wired under that module's own namespace, never commingled
@@ -3366,6 +3379,10 @@ async function main(): Promise<void> {
     ...(agentNotesConfig.mcpWriteEnabled
       ? {
           memoryWrite: createMemoryWritePort({ useCases: agentNotesUseCases, limiters: agentNotesLimiters, metrics: agentNotesTelemetry.metrics, logger: consoleNotesLogger, onVisibilityRead: onMemoryVisibilityRead }),
+          reflect: reflectUseCase,
+          onReflectDenied: reflectInstruments.onDenied,
+          // eslint-disable-next-line no-console
+          reflectLog: (event: string, fields: Record<string, unknown>) => console.info(event, fields),
           onMemoryToolCall: memoryToolInstruments.onCall,
           onMemoryToolDuration: memoryToolInstruments.onDuration,
           // eslint-disable-next-line no-console

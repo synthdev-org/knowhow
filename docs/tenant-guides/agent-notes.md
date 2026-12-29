@@ -201,6 +201,16 @@ with the same key, or `forget` it.
 - The feature is controlled by the operator (`AGENT_NOTES_ENABLED`). Turning it off leaves
   existing notes searchable; it only stops new ones.
 
+## Reflect (ask your notes a question, off until an admin turns it on)
+
+`knowhow_reflect` answers a question from the notes you are allowed to read: your own private notes, notes shared with a group you are in, and notes shared with
+the whole organisation. It cites the notes it used, and the answer is marked unverified, because the notes are. It never saves the answer.
+Each call sends those notes to the model the operator configured, so an admin has to switch it on first (a separate switch in the memory settings, with its own
+spend limit and a per-person rate). A call can be refused with `reflect_disabled`, `rate_limited` or `budget_exhausted`; use `knowhow_search` then. If the answer says
+`contains_restricted: true`, it used a private or group note: do not paste it into a shared place without checking. Notes that look like instructions are treated as data
+and the model may decline to use them. In a measurement on a small fixed set (16 made-up notes, one model) it answered 8 of 8 answerable questions with the right note cited and
+declined all 3 unsupported ones; that says nothing about your own notes yet.
+
 ## Beliefs (automatic summaries, off until an admin turns them on)
 
 When the operator enables the beliefs job and an admin turns on refinement, the system can write a short summary (a belief) of notes that

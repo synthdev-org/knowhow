@@ -9,6 +9,8 @@ import { assertValidUsageRange, type UsageQuery, type UsageSummaryRow } from "..
 
 /** The one list of observations call sites: the guard enforces on it and the admin spend readout shows it. */
 export const OBSERVATION_CALL_SITES: readonly CallSite[] = ["observations_grouping", "observations_belief"];
+/** Reflect's call sites (plan-memory-reflect.md Phase 2): the `reflect` guard and the reflect readout count only these, so wiki Ask and observations spend never move it. */
+export const REFLECT_CALL_SITES: readonly CallSite[] = ["memory_reflect"];
 const MICRO = 1_000_000;
 
 export interface ObservationsSpend {
@@ -22,10 +24,10 @@ export interface ObservationsSpend {
 }
 
 /** Folds a `groupBy: "call_site"` summary into observations spend; shared by the guard and the readout so they cannot drift. */
-export function summarizeObservationsSpend(rows: readonly UsageSummaryRow[]): ObservationsSpend {
+export function summarizeObservationsSpend(rows: readonly UsageSummaryRow[], sites: readonly CallSite[] = OBSERVATION_CALL_SITES): ObservationsSpend {
   const out: ObservationsSpend = { lowerBoundMicroUsd: 0, unpriced: false, inputTokens: 0, outputTokens: 0, callCount: 0 };
   for (const r of rows) {
-    if (!(OBSERVATION_CALL_SITES as readonly string[]).includes(r.groupKey)) continue;
+    if (!(sites as readonly string[]).includes(r.groupKey)) continue;
     out.inputTokens += r.inputTokens;
     out.outputTokens += r.outputTokens;
     out.callCount += r.callCount;
@@ -95,7 +97,7 @@ export class BudgetGuard {
     const t0 = this.timer();
     try {
       assertValidUsageRange(range);
-      spend = summarizeObservationsSpend(await this.usage.summarize(input.tenantId, { ...range, groupBy: "call_site" }));
+      spend = summarizeObservationsSpend(await this.usage.summarize(input.tenantId, { ...range, groupBy: "call_site" }), this.job === "reflect" ? REFLECT_CALL_SITES : OBSERVATION_CALL_SITES);
     } catch (error) {
       this.logger?.error("memory.budget_spend_unreadable", { tenantId: input.tenantId, job: this.job, errorClass: error instanceof Error ? error.name : "unknown", message: error instanceof Error ? error.message : String(error) });
       return this.stop("spend_unreadable", input);

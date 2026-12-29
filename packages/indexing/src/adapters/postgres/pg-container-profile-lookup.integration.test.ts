@@ -27,7 +27,7 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS = [
   "0001_create_documents", "0002_create_chunks", "0003_create_embeddings", "0004_create_fact_context", "0005_create_propositions",
   "0006_create_fact_supersessions", "0014_add_fact_context_recurrence", "0015_add_fact_context_components", "0016_create_enrichment_layer_config",
-  "0020_add_document_ingest_fingerprint", "0021_create_container_indexing_policy", "0022_create_tenant_indexing_default", "0023_add_document_container_policy_stamp", "0027_documents_visibility", "0028_documents_expires_at", "0029_create_memory_costing_settings", "0030_memory_costing_capture_allowed", "0031_documents_group_visibility",
+  "0020_add_document_ingest_fingerprint", "0021_create_container_indexing_policy", "0022_create_tenant_indexing_default", "0023_add_document_container_policy_stamp", "0027_documents_visibility", "0028_documents_expires_at", "0029_create_memory_costing_settings", "0030_memory_costing_capture_allowed", "0031_documents_group_visibility", "0032_memory_costing_reflect",
 ].map((n) => path.join(DIR, "migrations", `${n}.sql`));
 const TABLES = "fact_supersessions, propositions, fact_context, embeddings, chunks, documents, container_indexing_policy, tenant_indexing_default, enrichment_layer_config";
 const ROLE = "profile_lookup_rls_test_role";

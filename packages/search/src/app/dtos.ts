@@ -306,9 +306,9 @@ export interface AnswerCitation {
  *     actually used back to its `{ citationKey, ref, title }`.
  */
 export type AnswerOutcome =
-  // `containsPrivate` is set only for `purpose: "reflect"` (plan-memory-reflect.md D7): true when any shown source is a
+  // `containsRestricted` is set only for `purpose: "reflect"` (plan-memory-reflect.md D7): true when any shown source is a
   // private note, or when that could not be determined (fail closed). Absent for the wiki's answers.
-  | { status: "answered"; answer: string; citations: AnswerCitation[]; containsPrivate?: boolean }
+  | { status: "answered"; answer: string; citations: AnswerCitation[]; containsRestricted?: boolean }
   | { status: "abstained"; reason: string }
   | { status: "no_results" };
 

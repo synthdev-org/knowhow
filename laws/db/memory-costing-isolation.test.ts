@@ -43,6 +43,7 @@ class CostingIsolationLaw extends Law {
     const { rows } = await pool.query("SELECT to_regclass('public.memory_costing_settings') IS NULL AS missing");
     if (rows[0].missing) await pool.query(readFileSync(MIGRATION, "utf-8"));
     await pool.query(readFileSync(MIGRATION.replace("0029_create_memory_costing_settings.sql", "0030_memory_costing_capture_allowed.sql"), "utf-8")); // idempotent
+    await pool.query(readFileSync(MIGRATION.replace("0029_create_memory_costing_settings.sql", "0032_memory_costing_reflect.sql"), "utf-8")); // idempotent
     if ((await pool.query("SELECT to_regclass('public.llm_usage_log') IS NULL AS m")).rows[0].m) {
       for (const f of readdirSync(LLM_MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) await pool.query(readFileSync(path.join(LLM_MIGRATIONS, f), "utf-8"));
     }

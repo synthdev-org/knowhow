@@ -167,7 +167,7 @@ describe("reflect over real Postgres adapters (plan-memory-reflect.md Phase 1)",
 
   it("the owner's own private note and the org note reach the model, never the other member's private note", async () => {
     const out = await useCase.execute("alpha", ctx(ALICE), { limit: 10 }, reflect);
-    expect(out).toMatchObject({ status: "answered", containsPrivate: true });
+    expect(out).toMatchObject({ status: "answered", containsRestricted: true });
     expect(has("ALICE-PRIVATE") && has("SHARED org")).toBe(true);
     expect(has("BOB-PRIVATE")).toBe(false);
     expect(has("ordinary KB")).toBe(false); // scope memory
@@ -179,9 +179,9 @@ describe("reflect over real Postgres adapters (plan-memory-reflect.md Phase 1)",
     expect(has("ALICE-PRIVATE")).toBe(false);
   });
 
-  it("a null viewer sees org rows only and containsPrivate is false", async () => {
+  it("a null viewer sees org rows only and containsRestricted is false", async () => {
     const out = await useCase.execute("alpha", ctx(null), { limit: 10 }, reflect);
-    expect(out).toMatchObject({ status: "answered", containsPrivate: false });
+    expect(out).toMatchObject({ status: "answered", containsRestricted: false });
     expect(lastShown()).toEqual(["alpha SHARED org note"]);
   });
 
