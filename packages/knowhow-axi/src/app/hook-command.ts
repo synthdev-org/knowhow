@@ -64,6 +64,11 @@ async function build(deps: HookCommandDeps): Promise<string> {
 /** Minimum UserPromptSubmit hooks seen before the save nudge may fire (skips trivial sessions). */
 export const MIN_NUDGE_PROMPTS = 3;
 
+async function slugForCwd(deps: HookCommandDeps, cwd: string | undefined): Promise<string | undefined> {
+  const remote = cwd === undefined ? undefined : await deps.gitRemote(cwd);
+  return remote === undefined ? undefined : repoSlugFromRemote(remote);
+}
+
 // Counts the prompt, then does at most one recall search per session (the attempt is recorded BEFORE the
 // search so a failure or timeout is never retried). The query is the prompt text, secret-checked and capped.
 async function buildPrompt(deps: HookCommandDeps): Promise<string> {
@@ -71,13 +76,10 @@ async function buildPrompt(deps: HookCommandDeps): Promise<string> {
   if (sessionId === undefined || deps.state === undefined) return "";
   const state = deps.state.load(sessionId);
   deps.state.save(sessionId, { ...state, prompts: state.prompts + 1 });
-  if (state.recalled) return "";
-  const query = promptQuery(prompt, (t) => detectSecretKinds(t).length > 0);
-  if (query === undefined) return "";
+  const query = state.recalled ? undefined : promptQuery(prompt, (t) => detectSecretKinds(t).length > 0);
   // Fail closed: if the flag cannot be persisted, every later prompt would search again, so skip.
-  if (!deps.state.save(sessionId, { ...state, prompts: state.prompts + 1, recalled: true })) return "";
-  const remote = cwd === undefined ? undefined : await deps.gitRemote(cwd);
-  const slug = remote === undefined ? undefined : repoSlugFromRemote(remote);
+  if (query === undefined || !deps.state.save(sessionId, { ...state, prompts: state.prompts + 1, recalled: true })) return "";
+  const slug = await slugForCwd(deps, cwd);
   const config = resolveConfig({ timeoutMs: SEARCH_TIMEOUT_MS }, deps.env);
   const result = await deps.mcpClient(config).callTool("knowhow_search", {
     query,

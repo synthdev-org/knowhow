@@ -166,24 +166,29 @@ async function runInstall(ctx: Ctx): Promise<void> {
   hooksInstall(ctx, [SESSION_HOOK, PROMPT_HOOK, ...(ctx.saveNudge ? [NUDGE_HOOK] : []), ...(ctx.capture ? [CAPTURE_HOOK] : [])]);
 }
 
-async function runUninstall(ctx: Ctx): Promise<void> {
-  const { claude, fs, home } = ctx.deps;
-  const existing = await claude.run(["mcp", "get", MCP_SERVER_NAME]);
+async function uninstallMcp(ctx: Ctx): Promise<void> {
+  const existing = await ctx.deps.claude.run(["mcp", "get", MCP_SERVER_NAME]);
   if (existing === undefined) ctx.out.push("mcp: skipped, `claude` not found");
   else if (!existing.ok) ctx.out.push("mcp: not installed");
   else {
-    const removed = await claude.run(["mcp", "remove", MCP_SERVER_NAME, "--scope", "user"]);
+    const removed = await ctx.deps.claude.run(["mcp", "remove", MCP_SERVER_NAME, "--scope", "user"]);
     ctx.out.push(removed?.ok ? "mcp: removed" : `mcp: FAILED to remove; run: claude mcp remove ${MCP_SERVER_NAME} --scope user`);
     if (!removed?.ok) ctx.code = exitCodeFor("INTERNAL_ERROR");
   }
+}
 
+function uninstallSkill(ctx: Ctx): void {
+  const { fs, home } = ctx.deps;
   const sf = skillFile(home);
   const text = fs.read(sf);
   if (text !== undefined && SKILL_NAME_LINE.test(text)) {
     fs.remove(sf);
     ctx.out.push("skill: removed");
   } else ctx.out.push(text === undefined ? "skill: not installed" : "skill: left alone (not knowhow's SKILL.md)");
+}
 
+function uninstallHooks(ctx: Ctx): void {
+  const { fs, home } = ctx.deps;
   const file = settingsFile(home);
   let settings = readSettings(fs, file);
   const before = settings;
@@ -195,6 +200,12 @@ async function runUninstall(ctx: Ctx): Promise<void> {
     }
   }
   if (settings !== before) fs.write(file, `${JSON.stringify(settings, null, 2)}\n`);
+}
+
+async function runUninstall(ctx: Ctx): Promise<void> {
+  await uninstallMcp(ctx);
+  uninstallSkill(ctx);
+  uninstallHooks(ctx);
 }
 
 async function runStatus(ctx: Ctx): Promise<void> {
@@ -227,6 +238,35 @@ async function runTarget(action: InstallAction, ctx: Ctx, target: AgentTarget): 
   if (r.failed) ctx.code = exitCodeFor("INTERNAL_ERROR");
 }
 
+async function runAll(args: InstallArgs, ctx: Ctx, targets: AgentTarget[], ids: string[]): Promise<void> {
+  const { deps } = ctx;
+  // "all": only agents that are present. Output lines are prefixed per agent; the exit code is the worst one.
+  const run = async (id: string, step: (c: Ctx) => Promise<void>): Promise<void> => {
+    const sub: Ctx = { deps, out: [], code: exitCodeFor("SUCCESS"), saveNudge: args.saveNudge, capture: args.capture };
+    try {
+      await step(sub);
+    } catch (cause) {
+      // One agent's malformed config must not stop the others or hide what it already reported.
+      if (!(cause instanceof InvalidSettingsError)) throw cause;
+      sub.out.push(`skipped: ${cause.message}`);
+      sub.code = exitCodeFor("USAGE_ERROR");
+    }
+    ctx.out.push(...sub.out.map((l) => `${id}: ${l}`));
+    if (sub.code !== exitCodeFor("SUCCESS")) ctx.code = sub.code;
+  };
+  const detected: string[] = [];
+  if ((await deps.claude.run(["--version"])) !== undefined) {
+    detected.push("claude-code");
+    await run("claude-code", (c) => runClaude(args.action, c));
+  }
+  for (const t of targets) {
+    if (!(await t.detect())) continue;
+    detected.push(t.id);
+    await run(t.id, (c) => runTarget(args.action, c, t));
+  }
+  if (detected.length === 0) ctx.out.push(`no supported agent found (looked for: ${ids.join(", ")})`);
+}
+
 export async function execute(args: InstallArgs, deps: InstallCommandDeps): Promise<CommandResult> {
   const targets = deps.targets ?? [];
   const ids = ["claude-code", ...targets.map((t) => t.id)];
@@ -237,33 +277,7 @@ export async function execute(args: InstallArgs, deps: InstallCommandDeps): Prom
   try {
     if (args.agent === "claude-code") await runClaude(args.action, ctx);
     else if (args.agent !== "all") await runTarget(args.action, ctx, targets.find((t) => t.id === args.agent) as AgentTarget);
-    else {
-      // "all": only agents that are present. Output lines are prefixed per agent; the exit code is the worst one.
-      const run = async (id: string, step: (c: Ctx) => Promise<void>): Promise<void> => {
-        const sub: Ctx = { deps, out: [], code: exitCodeFor("SUCCESS"), saveNudge: args.saveNudge, capture: args.capture };
-        try {
-          await step(sub);
-        } catch (cause) {
-          // One agent's malformed config must not stop the others or hide what it already reported.
-          if (!(cause instanceof InvalidSettingsError)) throw cause;
-          sub.out.push(`skipped: ${cause.message}`);
-          sub.code = exitCodeFor("USAGE_ERROR");
-        }
-        ctx.out.push(...sub.out.map((l) => `${id}: ${l}`));
-        if (sub.code !== exitCodeFor("SUCCESS")) ctx.code = sub.code;
-      };
-      const detected: string[] = [];
-      if ((await deps.claude.run(["--version"])) !== undefined) {
-        detected.push("claude-code");
-        await run("claude-code", (c) => runClaude(args.action, c));
-      }
-      for (const t of targets) {
-        if (!(await t.detect())) continue;
-        detected.push(t.id);
-        await run(t.id, (c) => runTarget(args.action, c, t));
-      }
-      if (detected.length === 0) ctx.out.push(`no supported agent found (looked for: ${ids.join(", ")})`);
-    }
+    else await runAll(args, ctx, targets, ids);
   } catch (cause) {
     // Steps that ran before the bad file (mcp, skill) are still reported, so a partial install is never silent.
     if (cause instanceof InvalidSettingsError) return { exitCode: exitCodeFor("USAGE_ERROR"), ...(ctx.out.length > 0 ? { stdout: ctx.out.join("\n") } : {}), stderr: `knowhow-axi: ${cause.message}` };

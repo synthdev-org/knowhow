@@ -9,14 +9,18 @@ import { isLoopbackHostname } from "../domain/config.js";
 export const MAX_SKILL_BYTES = 1024 * 1024;
 export const SKILL_PATH = "skills/knowhow/SKILL.md"; // relative: keeps a path prefix on the base URL
 
+// The text becomes agent instructions: plaintext only to loopback, like the credentialed transport.
+function isAllowedSkillUrl(target: URL): boolean {
+  return target.protocol === "https:" || (target.protocol === "http:" && isLoopbackHostname(target.hostname));
+}
+
 export function createSkillSource(opts: { file?: string; url?: string; timeoutMs?: number }): () => Promise<string | undefined> {
   return async () => {
     try {
       if (opts.file !== undefined) return readFileSync(opts.file, "utf8");
       if (opts.url === undefined) return undefined;
       const target = new URL(SKILL_PATH, opts.url.endsWith("/") ? opts.url : `${opts.url}/`);
-      // The text becomes agent instructions: plaintext only to loopback, like the credentialed transport.
-      if (target.protocol !== "https:" && !(target.protocol === "http:" && isLoopbackHostname(target.hostname))) return undefined;
+      if (!isAllowedSkillUrl(target)) return undefined;
       const res = await fetch(target, { redirect: "error", signal: AbortSignal.timeout(opts.timeoutMs ?? 5000) });
       return res.ok ? await readCapped(res) : undefined;
     } catch {
