@@ -82,6 +82,9 @@ export interface LmStudioConfig {
    * Defaults to 1 (the ADR 0008 gate); raise it only if the backend really
    * serves requests in parallel (e.g. LM Studio parallel slots, a hosted API). */
   maxConcurrency?: number;
+  /** Forwarded verbatim as the request's `chat_template_kwargs` when set (e.g. `{ enable_thinking: false }` to stop a
+   * reasoning model thinking before it answers). Omitted from the request when unset, so default behaviour is unchanged. */
+  chatTemplateKwargs?: Record<string, unknown>;
 }
 
 /** Default request timeout (ms) — comfortably above the ~110s observed
@@ -178,6 +181,7 @@ export class LmStudioChatModel implements RawChatModel {
           model: this.model,
           messages: [{ role: "user", content: prompt }],
           max_tokens: opts?.maxTokens,
+          ...(this.config.chatTemplateKwargs !== undefined ? { chat_template_kwargs: this.config.chatTemplateKwargs } : {}),
         }),
         signal: controller.signal,
       });

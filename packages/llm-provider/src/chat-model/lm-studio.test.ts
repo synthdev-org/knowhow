@@ -19,6 +19,19 @@ describe("LmStudioChatModel", () => {
     expect(model.provider).toBe("lm-studio");
   });
 
+  it("forwards chatTemplateKwargs as chat_template_kwargs when configured", async () => {
+    const fetchFn = vi.fn<FetchLike>().mockResolvedValue(fakeResponse({ choices: [{ message: { content: "{}" } }] }));
+    const model = new LmStudioChatModel(
+      { baseUrl: "http://localhost:1234/v1", model: "local-model", chatTemplateKwargs: { enable_thinking: false } },
+      fetchFn,
+    );
+
+    await model.generateRaw("hi");
+
+    const [, init] = fetchFn.mock.calls[0]!;
+    expect(JSON.parse(init.body as string).chat_template_kwargs).toEqual({ enable_thinking: false });
+  });
+
   it("posts an OpenAI-compatible chat-completions request and parses the response", async () => {
     const fetchFn = vi.fn<FetchLike>().mockResolvedValue(
       fakeResponse({

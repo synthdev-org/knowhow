@@ -4,7 +4,7 @@
 // three-case shape for the same convention.
 import { describe, expect, it } from "vitest";
 
-import { enabledUnlessLiterallyFalse } from "./eval-support.js";
+import { enabledUnlessLiterallyFalse, parseMaxConcurrency } from "./eval-support.js";
 
 describe("enabledUnlessLiterallyFalse", () => {
   it("disables only on the literal string 'false'", () => {
@@ -17,5 +17,20 @@ describe("enabledUnlessLiterallyFalse", () => {
 
   it("stays enabled for a typo'd value instead of silently disabling", () => {
     expect(enabledUnlessLiterallyFalse("flase")).toBe(true);
+  });
+});
+
+describe("parseMaxConcurrency", () => {
+  it("leaves the adapter default when unset or empty", () => {
+    expect(parseMaxConcurrency(undefined)).toBeUndefined();
+    expect(parseMaxConcurrency("")).toBeUndefined();
+  });
+
+  it("parses a positive integer", () => {
+    expect(parseMaxConcurrency("8")).toBe(8);
+  });
+
+  it.each(["0", "-1", "2.5", "abc", "08"])("rejects %s", (raw) => {
+    expect(() => parseMaxConcurrency(raw)).toThrow(/positive integer/);
   });
 });

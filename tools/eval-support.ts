@@ -59,5 +59,20 @@ export function buildRawChatModel(provider: "lm-studio" | "bedrock"): RawChatMod
 
   const baseUrl = process.env.LLM_BASE_URL ?? "http://localhost:1234/v1";
   const model = process.env.LLM_MODEL ?? "qwen/qwen3.6-27b";
-  return new LmStudioChatModel({ baseUrl, model });
+  const maxConcurrency = parseMaxConcurrency(process.env.LLM_MAX_CONCURRENCY);
+  // LLM_DISABLE_THINKING=true asks a reasoning model (e.g. Qwen served by seppia) not to think before answering.
+  const chatTemplateKwargs = process.env.LLM_DISABLE_THINKING === "true" ? { enable_thinking: false } : undefined;
+  return new LmStudioChatModel({
+    baseUrl,
+    model,
+    ...(maxConcurrency !== undefined ? { maxConcurrency } : {}),
+    ...(chatTemplateKwargs !== undefined ? { chatTemplateKwargs } : {}),
+  });
+}
+
+/** LLM_MAX_CONCURRENCY: unset keeps the adapter's default of 1; anything but a positive integer fails loudly. */
+export function parseMaxConcurrency(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  if (!/^[1-9]\d*$/.test(raw)) throw new Error(`LLM_MAX_CONCURRENCY must be a positive integer, got "${raw}"`);
+  return Number(raw);
 }
