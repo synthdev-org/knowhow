@@ -10,6 +10,12 @@ describe("MemoryCostingTtl", () => {
     expect(await bridge(14).defaultTtlDays("b")).toBeUndefined();
     expect(await bridge(null).defaultTtlDays("a")).toBeUndefined();
   });
+  it("captureAllowed maps the setting per tenant and fails closed when the resolver throws", async () => {
+    const r = new MemoryCostingTtl({ resolve: async (t) => ({ captureAllowed: t === "a" }) as never });
+    expect(await r.captureAllowed("a")).toBe(true);
+    expect(await r.captureAllowed("b")).toBe(false);
+    expect(await new MemoryCostingTtl({ resolve: async () => { throw new Error("db"); } }).captureAllowed("a")).toBe(false);
+  });
   it("propagates a resolver error (RememberNote guards it)", async () => {
     const b = new MemoryCostingTtl({ resolve: async () => { throw new Error("db"); } });
     await expect(b.defaultTtlDays("a")).rejects.toThrow("db");

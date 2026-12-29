@@ -115,6 +115,8 @@ export function failureFromNoteError(error: NoteError, key?: string): Failure {
     case "possible_secret":
       // Pattern NAME only, never the matched text (R20b).
       return { status: 422, code: "possible_secret", message: `${error.field} looks like it contains a secret (${error.pattern}); remove it and retry`, field: error.field, extra: { pattern: error.pattern }, reason: "possible_secret" };
+    case "capture_disabled":
+      return { status: 403, code: "capture_disabled", message: "capture notes (key prefix capture/) are turned off for this organisation by an admin", reason: "capture_disabled" };
     case "disputed_not_found":
       return { status: 422, code: "disputed_not_found", message: `disputed note ${error.ref} does not exist`, field: "disputes", reason: "disputed_not_found" };
     case "limit_reached":

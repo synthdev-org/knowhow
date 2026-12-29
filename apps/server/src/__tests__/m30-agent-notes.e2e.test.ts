@@ -433,6 +433,18 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     expect(await search("gharial snout ridge")).not.toContain("Gharial");
   }, 240_000);
 
+  it("capture kill switch (admin setting): off refuses capture/ keys with capture_disabled and leaves ordinary notes alone; on accepts them again", async () => {
+    const admin = { actingRole: "admin" as const, actingUserId: randomUUID(), tenantId: tenant };
+    const remember = (key: string) => runCli(["remember", key, "--title", key, "--body", "Capture switch probe body.", "--no-similar", "--json"], env(keyA, tenantTtlNotesUrl));
+    await costing.http.updateMemoryCosting.execute({ ...admin, patch: { captureAllowed: false } });
+    const refused = await remember("capture/switch-probe-0001");
+    expect(refused.status).not.toBe(0);
+    expect(`${refused.stdout}${refused.stderr}`).toContain("capture_disabled");
+    expect((await remember("switchprobe/ordinary")).status).toBe(0);
+    await costing.http.updateMemoryCosting.execute({ ...admin, patch: { captureAllowed: true } });
+    expect((await remember("capture/switch-probe-0001")).status).toBe(0);
+  }, 240_000);
+
   it("admin delete-by-ref: a member is refused and nothing changes; an admin removes another member's private note without reading it, and the note stops being found", async () => {
     const r = await runCli(["remember", "adm/private", "--title", "adm", "--body", "Axolotl regeneration secret stays private.", "--no-similar", "--json"], env(keyA, notesUrl));
     expect(r.status, r.stderr).toBe(0);

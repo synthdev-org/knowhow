@@ -7,7 +7,7 @@ import path from "node:path";
 
 import type { AgentFs } from "../adapters/agent-fs.js";
 import type { ClaudeCli } from "../adapters/claude-cli.js";
-import { addHook, hasHook, HOOK_COMMAND, InvalidSettingsError, PROMPT_HOOK_COMMAND, removeHook, STOP_HOOK_COMMAND, type HookEvent } from "../domain/agent-settings.js";
+import { addHook, CAPTURE_HOOK_COMMAND, hasHook, HOOK_COMMAND, InvalidSettingsError, PROMPT_HOOK_COMMAND, removeHook, STOP_HOOK_COMMAND, type HookEvent } from "../domain/agent-settings.js";
 import { InsecureTransportError, MissingCredentialError, MissingMcpUrlError, resolveConfig, type ConfigEnv, type ConfigFlags } from "../domain/config.js";
 import { exitCodeFor } from "../domain/exit-codes.js";
 import type { AgentTarget } from "./agents/port.js";
@@ -23,6 +23,8 @@ export interface InstallArgs {
   agent: string;
   /** `install claude-code --save-nudge`: also add the opt-in Stop hook. */
   saveNudge?: boolean;
+  /** `install claude-code --capture`: also add the opt-in capture Stop hook (proposals only; see plan-memory-auto-capture). */
+  capture?: boolean;
 }
 export interface InstallCommandDeps {
   home: string;
@@ -44,6 +46,7 @@ interface Ctx {
   out: string[];
   code: number;
   saveNudge?: boolean;
+  capture?: boolean;
 }
 
 const skillFile = (home: string): string => path.join(home, ".claude", "skills", "knowhow", "SKILL.md");
@@ -124,6 +127,7 @@ interface HookSpec {
 const SESSION_HOOK: HookSpec = { label: "hook", event: "SessionStart", command: HOOK_COMMAND };
 const PROMPT_HOOK: HookSpec = { label: "prompt-hook", event: "UserPromptSubmit", command: PROMPT_HOOK_COMMAND };
 const NUDGE_HOOK: HookSpec = { label: "save-nudge", event: "Stop", command: STOP_HOOK_COMMAND };
+const CAPTURE_HOOK: HookSpec = { label: "capture", event: "Stop", command: CAPTURE_HOOK_COMMAND };
 
 // One read, merge in memory, at most one write (so the one-time backup always holds the user's original file).
 function hooksInstall(ctx: Ctx, specs: HookSpec[]): void {
@@ -159,7 +163,7 @@ async function runInstall(ctx: Ctx): Promise<void> {
   if (url === undefined) return;
   await mcpInstall(ctx, url);
   await skillInstall(ctx);
-  hooksInstall(ctx, ctx.saveNudge ? [SESSION_HOOK, PROMPT_HOOK, NUDGE_HOOK] : [SESSION_HOOK, PROMPT_HOOK]);
+  hooksInstall(ctx, [SESSION_HOOK, PROMPT_HOOK, ...(ctx.saveNudge ? [NUDGE_HOOK] : []), ...(ctx.capture ? [CAPTURE_HOOK] : [])]);
 }
 
 async function runUninstall(ctx: Ctx): Promise<void> {
@@ -183,7 +187,7 @@ async function runUninstall(ctx: Ctx): Promise<void> {
   const file = settingsFile(home);
   let settings = readSettings(fs, file);
   const before = settings;
-  for (const h of [SESSION_HOOK, PROMPT_HOOK, NUDGE_HOOK]) {
+  for (const h of [SESSION_HOOK, PROMPT_HOOK, NUDGE_HOOK, CAPTURE_HOOK]) {
     if (!hasHook(settings, h.event, h.command)) ctx.out.push(`${h.label}: not installed`);
     else {
       settings = removeHook(settings, h.event, h.command);
@@ -200,7 +204,7 @@ async function runStatus(ctx: Ctx): Promise<void> {
   const text = fs.read(skillFile(home));
   ctx.out.push(`skill: ${text !== undefined && SKILL_NAME_LINE.test(text) ? "installed" : "missing"}`);
   const settings = readSettings(fs, settingsFile(home));
-  for (const h of [SESSION_HOOK, PROMPT_HOOK, NUDGE_HOOK]) ctx.out.push(`${h.label}: ${hasHook(settings, h.event, h.command) ? "installed" : "missing"}`);
+  for (const h of [SESSION_HOOK, PROMPT_HOOK, NUDGE_HOOK, CAPTURE_HOOK]) ctx.out.push(`${h.label}: ${hasHook(settings, h.event, h.command) ? "installed" : "missing"}`);
 }
 
 async function runClaude(action: InstallAction, ctx: Ctx): Promise<void> {
@@ -213,7 +217,7 @@ async function runTarget(action: InstallAction, ctx: Ctx, target: AgentTarget): 
   if (action === "install") {
     const url = resolveUrl(ctx);
     if (url === undefined) return;
-    const r = await target.install(url, { saveNudge: ctx.saveNudge });
+    const r = await target.install(url, { saveNudge: ctx.saveNudge, capture: ctx.capture });
     ctx.out.push(...r.lines);
     if (r.failed) ctx.code = exitCodeFor("INTERNAL_ERROR");
     return;
@@ -229,14 +233,14 @@ export async function execute(args: InstallArgs, deps: InstallCommandDeps): Prom
   if (args.agent !== "all" && !ids.includes(args.agent)) {
     return { exitCode: exitCodeFor("USAGE_ERROR"), stderr: `knowhow-axi: unsupported agent "${args.agent}" (supported: ${ids.join(", ")}, all)` };
   }
-  const ctx: Ctx = { deps, out: [], code: exitCodeFor("SUCCESS"), saveNudge: args.saveNudge };
+  const ctx: Ctx = { deps, out: [], code: exitCodeFor("SUCCESS"), saveNudge: args.saveNudge, capture: args.capture };
   try {
     if (args.agent === "claude-code") await runClaude(args.action, ctx);
     else if (args.agent !== "all") await runTarget(args.action, ctx, targets.find((t) => t.id === args.agent) as AgentTarget);
     else {
       // "all": only agents that are present. Output lines are prefixed per agent; the exit code is the worst one.
       const run = async (id: string, step: (c: Ctx) => Promise<void>): Promise<void> => {
-        const sub: Ctx = { deps, out: [], code: exitCodeFor("SUCCESS"), saveNudge: args.saveNudge };
+        const sub: Ctx = { deps, out: [], code: exitCodeFor("SUCCESS"), saveNudge: args.saveNudge, capture: args.capture };
         try {
           await step(sub);
         } catch (cause) {

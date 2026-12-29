@@ -81,6 +81,9 @@ export class InvalidNoteCursorError extends Error {
 export interface TenantNoteSettings {
   // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   defaultTtlDays(tenantId: string): Promise<number | undefined>;
+  /** Capture kill switch (plan-memory-auto-capture D5). Implementations fail closed (false) when the setting cannot be read. */
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
+  captureAllowed(tenantId: string): Promise<boolean>;
 }
 
 // ---------------------------------------------------------------------------

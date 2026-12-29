@@ -4,6 +4,7 @@
 export const HOOK_COMMAND = "knowhow-axi hook session-start";
 export const PROMPT_HOOK_COMMAND = "knowhow-axi hook user-prompt";
 export const STOP_HOOK_COMMAND = "knowhow-axi hook stop";
+export const CAPTURE_HOOK_COMMAND = "knowhow-axi hook capture-stop";
 export type HookEvent = "SessionStart" | "UserPromptSubmit" | "Stop";
 // Seconds. Claude Code kills the hook at this limit; the hook also enforces its own shorter deadline.
 export const HOOK_TIMEOUT_SECONDS = 5;

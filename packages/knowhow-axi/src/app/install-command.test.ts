@@ -167,7 +167,7 @@ describe("uninstall", () => {
   it("leaves a foreign SKILL.md alone and reports nothing installed on a clean machine", async () => {
     const w = world({ files: { [SKILL_FILE]: "# mine" } });
     const res = await execute({ action: "uninstall", agent: "claude-code" }, w.deps);
-    expect(res.stdout).toBe("mcp: not installed\nskill: left alone (not knowhow's SKILL.md)\nhook: not installed\nprompt-hook: not installed\nsave-nudge: not installed");
+    expect(res.stdout).toBe("mcp: not installed\nskill: left alone (not knowhow's SKILL.md)\nhook: not installed\nprompt-hook: not installed\nsave-nudge: not installed\ncapture: not installed");
     expect(w.files.get(SKILL_FILE)).toBe("# mine");
   });
 });
@@ -176,9 +176,9 @@ describe("status", () => {
   it("reports missing, then installed", async () => {
     const w = world();
     const args = { action: "status", agent: "claude-code" } as const;
-    expect((await execute(args, w.deps)).stdout).toBe("mcp: missing\nskill: missing\nhook: missing\nprompt-hook: missing\nsave-nudge: missing");
+    expect((await execute(args, w.deps)).stdout).toBe("mcp: missing\nskill: missing\nhook: missing\nprompt-hook: missing\nsave-nudge: missing\ncapture: missing");
     await execute(install, w.deps);
-    expect((await execute(args, w.deps)).stdout).toBe("mcp: installed\nskill: installed\nhook: installed\nprompt-hook: installed\nsave-nudge: missing");
+    expect((await execute(args, w.deps)).stdout).toBe("mcp: installed\nskill: installed\nhook: installed\nprompt-hook: installed\nsave-nudge: missing\ncapture: missing");
   });
 
   it("says unknown without claude", async () => {
@@ -201,5 +201,26 @@ describe("agent all: one malformed config does not stop the others", () => {
     expect(res.stderr).toBeUndefined();
     expect(res.stdout).toContain("claude-code: skipped: ");
     expect(res.stdout).toMatch(/cursor: mcp: (added|removed|installed)/);
+  });
+
+  it("--capture adds only the capture Stop hook, idempotently, and uninstall removes it", async () => {
+    const w = world();
+    const args = { ...install, capture: true };
+    const first = await execute(args, w.deps);
+    expect(first.stdout).toContain("capture: Stop added");
+    expect(first.stdout).not.toContain("save-nudge");
+    const stop = JSON.parse(w.files.get(SETTINGS)!).hooks.Stop;
+    expect(stop).toHaveLength(1);
+    expect(stop[0].hooks[0].command).toBe("knowhow-axi hook capture-stop");
+    expect((await execute(args, w.deps)).stdout).toContain("capture: unchanged");
+    expect((await execute({ action: "status", agent: "claude-code" }, w.deps)).stdout).toContain("capture: installed");
+    expect((await execute({ action: "uninstall", agent: "claude-code" }, w.deps)).stdout).toContain("capture: removed");
+    expect(JSON.parse(w.files.get(SETTINGS)!).hooks?.Stop ?? []).toEqual([]);
+  });
+
+  it("is off by default: a plain install writes no capture hook", async () => {
+    const w = world();
+    expect((await execute(install, w.deps)).stdout).not.toContain("capture:");
+    expect(w.files.get(SETTINGS)).not.toContain("capture-stop");
   });
 });

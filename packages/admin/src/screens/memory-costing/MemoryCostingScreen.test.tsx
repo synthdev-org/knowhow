@@ -12,6 +12,7 @@ const session = (role: "admin" | "member" = "admin") => ({ userId: "u1", tenantI
 function costing(overrides: Record<string, unknown> = {}) {
   return {
     observationsEnabled: false,
+    captureAllowed: true,
     spendLimitMicroUsd: 5_000_000,
     period: "monthly",
     perRunTokenCap: null,
@@ -127,6 +128,20 @@ describe("MemoryCostingScreen", () => {
 
     await waitFor(() => expect(putBodies(fetchImpl)).toHaveLength(1));
     expect(putBodies(fetchImpl)[0]).toEqual({ defaultTtlDays: null, observationsEnabled: true });
+  });
+
+  it("the capture switch shows the saved state and sends only captureAllowed when toggled off", async () => {
+    const fetchImpl = routed({ c: costing() });
+    const user = userEvent.setup();
+    render(<MemoryCostingScreen apiDeps={{ fetchImpl }} />);
+
+    const sw = await screen.findByRole("switch", { name: "Allow capture notes" });
+    expect(sw).toBeChecked();
+    await user.click(sw);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(putBodies(fetchImpl)).toHaveLength(1));
+    expect(putBodies(fetchImpl)[0]).toEqual({ captureAllowed: false });
   });
 
   it("shows the server's 400 and the TTL-rejection copy, without retrying", async () => {

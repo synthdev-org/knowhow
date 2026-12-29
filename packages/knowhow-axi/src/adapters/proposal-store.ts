@@ -5,7 +5,7 @@ import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readFileSync, ren
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { emptyQueue, MAX_FILE_BYTES, type Proposal, type ProposalStorePort, type QueueFile } from "../domain/proposal.js";
+import { emptyQueue, MAX_FILE_BYTES, sweepExpired, type Proposal, type ProposalStorePort, type QueueFile } from "../domain/proposal.js";
 
 export class ProposalStoreError extends Error {
   constructor(readonly code: "permissions" | "corrupt" | "too_large" | "locked", message: string) {
@@ -81,6 +81,15 @@ async function withLock<T>(lock: string, run: () => T): Promise<T> {
     return run();
   } finally {
     rmSync(lock, { force: true });
+  }
+}
+
+/** Unexpired items waiting, read-only (no dir, lock or write: session-start must leave nothing behind). 0 on any error or a missing file. */
+export function pendingCount(dir: string = defaultQueueDir(), now: number = Date.now()): number {
+  try {
+    return sweepExpired(readQueue(path.join(dir, "proposals.json")), now).items.length;
+  } catch {
+    return 0;
   }
 }
 

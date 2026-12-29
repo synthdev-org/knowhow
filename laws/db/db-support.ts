@@ -139,5 +139,5 @@ export async function ensureIndexingVisibilitySchema(db: Queryable): Promise<voi
   await db.query("CREATE EXTENSION IF NOT EXISTS vector");
   if (await missing(db, "public.documents")) for (const s of sqlFiles(dir)) await db.query(s);
   const { rows } = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'visibility'");
-  if (rows.length === 0) for (const s of sqlFiles(dir, ["0027_documents_visibility.sql", "0028_documents_expires_at.sql", "0029_create_memory_costing_settings.sql"])) await db.query(s);
+  if (rows.length === 0) for (const s of sqlFiles(dir, ["0027_documents_visibility.sql", "0028_documents_expires_at.sql", "0029_create_memory_costing_settings.sql", "0030_memory_costing_capture_allowed.sql"])) await db.query(s);
 }

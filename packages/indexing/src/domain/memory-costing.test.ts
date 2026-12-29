@@ -69,6 +69,13 @@ describe("validateMemoryCostingPatch", () => {
     expect(bad({ period: "weekly" })).toEqual([{ field: "period", reason: "invalid" }]);
   });
 
+  it("captureAllowed is a real boolean, not nullable, and defaults to allowed", () => {
+    expect(validateMemoryCostingPatch({ captureAllowed: false }).ok).toBe(true);
+    expect(bad({ captureAllowed: "false" })).toEqual([{ field: "captureAllowed", reason: "invalid" }]);
+    expect(bad({ captureAllowed: null })).toEqual([{ field: "captureAllowed", reason: "invalid" }]);
+    expect(DEFAULT_MEMORY_COSTING.captureAllowed).toBe(true);
+  });
+
   it("observationsEnabled must be a real boolean", () => {
     expect(bad({ observationsEnabled: "true" })).toEqual([{ field: "observationsEnabled", reason: "invalid" }]);
   });

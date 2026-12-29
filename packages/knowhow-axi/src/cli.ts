@@ -97,6 +97,7 @@ const INSTALL_OPTIONS = {
   "skills-url": { type: "string" },
   "skill-file": { type: "string" },
   "save-nudge": { type: "boolean" },
+  capture: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -105,6 +106,7 @@ export interface InstallFlags {
   skillsUrl?: string;
   skillFile?: string;
   saveNudge?: boolean;
+  capture?: boolean;
 }
 
 interface ParsedInstallCommand {
@@ -113,8 +115,8 @@ interface ParsedInstallCommand {
   flags: InstallFlags;
 }
 
-type HookEvent = "session-start" | "user-prompt" | "stop" | "cursor-session-start";
-const HOOK_EVENTS: readonly string[] = ["session-start", "user-prompt", "stop", "cursor-session-start"];
+type HookEvent = "session-start" | "user-prompt" | "stop" | "capture-stop" | "cursor-session-start";
+const HOOK_EVENTS: readonly string[] = ["session-start", "user-prompt", "stop", "capture-stop", "cursor-session-start"];
 
 interface ParsedHookCommand {
   subcommand: "hook";
@@ -166,7 +168,7 @@ function parseInstallCommand(subcommand: InstallAction, rest: string[]): ParseRe
     return { kind: "error", message: `knowhow-axi: "${subcommand}" requires an agent (claude-code, cursor, codex, opencode, all)` };
   }
   const v = parsed.values;
-  return { kind: "command", value: { subcommand, agent, flags: { mcpUrl: v["mcp-url"], skillsUrl: v["skills-url"], skillFile: v["skill-file"], saveNudge: v["save-nudge"] } } };
+  return { kind: "command", value: { subcommand, agent, flags: { mcpUrl: v["mcp-url"], skillsUrl: v["skills-url"], skillFile: v["skill-file"], saveNudge: v["save-nudge"], capture: v.capture } } };
 }
 
 function parseHookCommand(rest: string[]): ParseResult {
@@ -174,7 +176,7 @@ function parseHookCommand(rest: string[]): ParseResult {
     return { kind: "help", text: helpTextFor("hook") };
   }
   if (rest[0] === undefined || !HOOK_EVENTS.includes(rest[0])) {
-    return { kind: "error", message: 'knowhow-axi: "hook" requires an event (session-start, user-prompt, stop, cursor-session-start)' };
+    return { kind: "error", message: 'knowhow-axi: "hook" requires an event (session-start, user-prompt, stop, capture-stop, cursor-session-start)' };
   }
   return { kind: "command", value: { subcommand: "hook", event: rest[0] as HookEvent } };
 }
@@ -607,7 +609,7 @@ async function buildAgentCliDeps(): Promise<CliDeps> {
     agent: {
       install: (action, agent, flags) =>
         executeInstall(
-          { action, agent, saveNudge: flags.saveNudge },
+          { action, agent, saveNudge: flags.saveNudge, capture: flags.capture },
           {
             home: homedir(),
             fs: createAgentFs(),
@@ -624,6 +626,7 @@ async function buildAgentCliDeps(): Promise<CliDeps> {
             gitRemote,
             env,
             state: createHookState(),
+            proposalCount: async () => (await import("./adapters/proposal-store.js")).pendingCount(),
             mcpClient: (config) => ({
               callTool: async (name, args) => (await import("./adapters/mcp-client.js")).createMcpClient(config).callTool(name, args),
             }),

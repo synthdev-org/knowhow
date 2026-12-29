@@ -8,6 +8,7 @@ export interface TargetResult {
 /** Opt-in extras for install; a target ignores what it does not support. */
 export interface InstallOpts {
   saveNudge?: boolean;
+  capture?: boolean;
 }
 export interface AgentTarget {
   readonly id: string;

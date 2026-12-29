@@ -58,6 +58,7 @@ class SettingsFromDbLaw extends Law {
     await ensureSchemas(pool);
     const { rows } = await pool.query("SELECT to_regclass('public.memory_costing_settings') IS NULL AS missing");
     if (rows[0].missing) await pool.query(readFileSync(MIGRATION, "utf-8"));
+    await pool.query(readFileSync(MIGRATION.replace("0029_create_memory_costing_settings.sql", "0030_memory_costing_capture_allowed.sql"), "utf-8")); // idempotent
     this.tenant = randomUUID();
     await insertTenant(pool, this.tenant, "costing-db");
     this.store = new PgMemoryCostingStore({ default: pool }, new PgTenantResolver(pool));

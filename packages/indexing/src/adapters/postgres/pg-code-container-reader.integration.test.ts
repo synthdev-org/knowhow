@@ -41,7 +41,7 @@ const MIGRATIONS = [
   "0020_add_document_ingest_fingerprint",
   "0021_create_container_indexing_policy",
   "0022_create_tenant_indexing_default",
-  "0023_add_document_container_policy_stamp", "0027_documents_visibility", "0028_documents_expires_at", "0029_create_memory_costing_settings",
+  "0023_add_document_container_policy_stamp", "0027_documents_visibility", "0028_documents_expires_at", "0029_create_memory_costing_settings", "0030_memory_costing_capture_allowed",
 ].map((n) => path.join(DIR, "migrations", `${n}.sql`));
 const TABLES = "fact_supersessions, propositions, fact_context, embeddings, chunks, documents, container_indexing_policy, tenant_indexing_default, enrichment_layer_config";
 
