@@ -84,14 +84,23 @@ function resolveSigningConfig(
     return {
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- `rotate` is only resolved when `input.signingSecret !== undefined`.
       signingSecretCiphertext: signingSecretCipher.encrypt(input.signingSecret!),
-      signingHeaderName: input.signingHeaderName ?? null,
-      signingToleranceSeconds: input.signingToleranceSeconds ?? DEFAULT_SIGNING_TOLERANCE_SECONDS,
+      ...headerAndTolerance(input, null, DEFAULT_SIGNING_TOLERANCE_SECONDS),
     };
   }
   return {
     signingSecretCiphertext: current.signingSecretCiphertext,
-    signingHeaderName: input.signingHeaderName ?? current.signingHeaderName,
-    signingToleranceSeconds: input.signingToleranceSeconds ?? current.signingToleranceSeconds,
+    ...headerAndTolerance(input, current.signingHeaderName, current.signingToleranceSeconds),
+  };
+}
+
+function headerAndTolerance(
+  input: UpdateWebhookContainerInput,
+  headerFallback: string | null,
+  toleranceFallback: number,
+): { signingHeaderName: string | null; signingToleranceSeconds: number } {
+  return {
+    signingHeaderName: input.signingHeaderName ?? headerFallback,
+    signingToleranceSeconds: input.signingToleranceSeconds ?? toleranceFallback,
   };
 }
 
