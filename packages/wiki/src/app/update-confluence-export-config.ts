@@ -99,34 +99,18 @@ export class UpdateConfluenceExportConfig {
     // ordering the rest of this method already establishes.
     const destinationChanging = isDestinationChanging(current, input);
     if (destinationChanging) {
-      const clock = this.deps.clock ?? DEFAULT_CLOCK;
-      const leaseDurationMs = this.deps.leaseDurationMs ?? DEFAULT_EXPORT_LEASE_DURATION_MS;
-      const leaseActive = await this.deps.confluenceExportConfigStore.hasActiveLease(input.tenantId, clock.now().toISOString(), leaseDurationMs);
-      if (leaseActive) {
-        throw new ExportInProgressError(input.tenantId);
-      }
+      await this.assertNoActiveLease(input.tenantId);
     }
 
-    let status: ConfluenceExportConfigStatus;
-    if (clearing) {
-      status = "disabled";
-    } else if (rotating) {
-      status = "active";
-    } else {
-      status = current.status;
-    }
+    const status: ConfluenceExportConfigStatus = clearing ? "disabled" : rotating ? "active" : current.status;
 
-    let apiTokenCiphertext: Buffer | undefined;
-    if (rotating) {
-      // Encrypt the TRIMMED value, matching what `validateConfluenceExportConfigFields`
-      // actually length-checked — see create-confluence-export-config.ts's identical fix
-      // for the full reasoning (a copy-paste artifact with surrounding whitespace must
-      // not pass validation but get stored verbatim).
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- `rotating` is only true when `input.apiToken !== undefined`.
-      apiTokenCiphertext = this.deps.confluenceExportCredentialCipher.encrypt(input.apiToken!.trim());
-    } else {
-      apiTokenCiphertext = undefined; // "leave unchanged" (clearing or neither) — the store COALESCEs.
-    }
+    // Encrypt the TRIMMED value, matching what `validateConfluenceExportConfigFields`
+    // actually length-checked — see create-confluence-export-config.ts's identical fix.
+    // "Leave unchanged" (clearing or neither) is undefined — the store COALESCEs.
+    const apiTokenCiphertext =
+      rotating && input.apiToken !== undefined
+        ? this.deps.confluenceExportCredentialCipher.encrypt(input.apiToken.trim())
+        : undefined;
 
     const updated = await this.deps.confluenceExportConfigStore.update({
       tenantId: input.tenantId,
@@ -145,5 +129,14 @@ export class UpdateConfluenceExportConfig {
     }
 
     return updated;
+  }
+
+  private async assertNoActiveLease(tenantId: string): Promise<void> {
+    const clock = this.deps.clock ?? DEFAULT_CLOCK;
+    const leaseDurationMs = this.deps.leaseDurationMs ?? DEFAULT_EXPORT_LEASE_DURATION_MS;
+    const leaseActive = await this.deps.confluenceExportConfigStore.hasActiveLease(tenantId, clock.now().toISOString(), leaseDurationMs);
+    if (leaseActive) {
+      throw new ExportInProgressError(tenantId);
+    }
   }
 }
