@@ -68,6 +68,11 @@ function validateList(raw: unknown, field: string, max: number, item: (v: string
   return ok([...new Set(raw as string[])]);
 }
 
+function validateOptionalString(raw: unknown, field: string, re: RegExp, message: string): Result<string | undefined> {
+  if (raw === undefined) return ok(undefined);
+  return typeof raw === "string" && re.test(raw) ? ok(raw) : bad(field, message);
+}
+
 const pathOk = (p: string): boolean => {
   if (p.length > 300 || !PATH_RE.test(p)) return false;
   return !p.split("#")[0]!.split("/").some((seg) => seg === "." || seg === "..");
@@ -78,6 +83,37 @@ export const isDisputeRef = (ref: string): boolean => {
   const slash = ref.indexOf("/");
   return slash === 36 && UUID_RE.test(ref.slice(0, 36)) && isValidKey(ref.slice(37));
 };
+
+function parseDisputes(raw: unknown, authorUuid: string): Result<string[]> {
+  // eslint-disable-next-line xss/no-mixed-html -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
+  const disputes = validateList(raw, "disputes", MAX_DISPUTES, isDisputeRef, "<authorUuid>/<key> refs");
+  if (!disputes.ok) return disputes;
+  if (disputes.value.some((d) => d.startsWith(`${authorUuid}/`))) return bad("disputes", "a note cannot dispute your own note; use forget");
+
+  return disputes;
+}
+
+function parsePaths(raw: unknown, repo: string | undefined): Result<string[]> {
+  const paths = validateList(raw, "paths", MAX_PATHS, pathOk, "relative POSIX paths with an optional #symbol");
+  return paths.ok && paths.value.length > 0 && repo === undefined ? bad("paths", "paths requires repo") : paths;
+}
+
+type NoteContext = Pick<NoteFields, "tags" | "paths" | "disputes"> & { repo?: string; commit?: string };
+
+function parseNoteContext(obj: Record<string, unknown>, authorUuid: string): Result<NoteContext> {
+  const repo = validateOptionalString(obj.repo, "repo", REPO_RE, "repo must be a lowercase slug, optionally org/repo");
+  if (!repo.ok) return repo;
+  const tags = validateList(obj.tags, "tags", MAX_TAGS, (v) => TAG_RE.test(v), "lowercase tags");
+  if (!tags.ok) return tags;
+  const paths = parsePaths(obj.paths, repo.value);
+  if (!paths.ok) return paths;
+  const commit = validateOptionalString(obj.commit, "commit", COMMIT_RE, "commit must be 7-40 lowercase hex characters");
+  if (!commit.ok) return commit;
+  if (commit.value !== undefined && repo.value === undefined) return bad("commit", "commit requires repo");
+  const disputes = parseDisputes(obj.disputes, authorUuid);
+  if (!disputes.ok) return disputes;
+  return ok({ ...(repo.value !== undefined && { repo: repo.value }), tags: tags.value, paths: paths.value, ...(commit.value !== undefined && { commit: commit.value }), disputes: disputes.value });
+}
 
 /**
  * Validates a parsed JSON note body (R2, R3). `authorUuid` is needed only for the own-namespace dispute rule.
@@ -94,27 +130,7 @@ export function parseNoteFields(raw: unknown, authorUuid: string, caps: NoteCaps
   const body = validateBody(obj.body, caps);
   if (!body.ok) return body;
 
-  let repo: string | undefined;
-  if (obj.repo !== undefined) {
-    if (typeof obj.repo !== "string" || !REPO_RE.test(obj.repo)) return bad("repo", "repo must be a lowercase slug, optionally org/repo");
-    repo = obj.repo;
-  }
-  const tags = validateList(obj.tags, "tags", MAX_TAGS, (v) => TAG_RE.test(v), "lowercase tags");
-  if (!tags.ok) return tags;
-  const paths = validateList(obj.paths, "paths", MAX_PATHS, pathOk, "relative POSIX paths with an optional #symbol");
-  if (!paths.ok) return paths;
-  if (paths.value.length > 0 && repo === undefined) return bad("paths", "paths requires repo");
-
-  let commit: string | undefined;
-  if (obj.commit !== undefined) {
-    if (typeof obj.commit !== "string" || !COMMIT_RE.test(obj.commit)) return bad("commit", "commit must be 7-40 lowercase hex characters");
-    if (repo === undefined) return bad("commit", "commit requires repo");
-    commit = obj.commit;
-  }
-  // eslint-disable-next-line xss/no-mixed-html -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
-  const disputes = validateList(obj.disputes, "disputes", MAX_DISPUTES, isDisputeRef, "<authorUuid>/<key> refs");
-  if (!disputes.ok) return disputes;
-  if (disputes.value.some((d) => d.startsWith(`${authorUuid}/`))) return bad("disputes", "a note cannot dispute your own note; use forget");
-
-  return ok({ title: title.value, body: body.value, ...(repo !== undefined && { repo }), tags: tags.value, paths: paths.value, ...(commit !== undefined && { commit }), disputes: disputes.value });
+  const context = parseNoteContext(obj, authorUuid);
+  if (!context.ok) return context;
+  return ok({ title: title.value, body: body.value, ...context.value });
 }
