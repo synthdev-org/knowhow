@@ -60,7 +60,7 @@ import { assessEvidence } from "./annotate-evidence.js";
 import { annotateInjection, type InjectionDetector, type InjectionFlag } from "./annotate-injection.js";
 import { annotateScope, type ScopeAnnotationOutcome } from "./annotate-scope.js";
 import { resolveEvidenceMode, type EvidenceAssessment, type EvidenceMode } from "../domain/evidence.js";
-import { lookupSourceMarks, refMarkKey, type UnverifiedSourcePolicy } from "./source-marking.js";
+import { lookupSourceMarks, memorySources, refMarkKey, type UnverifiedSourcePolicy } from "./source-marking.js";
 import { lookupProfilePointers, type ProfilePointerFailure, type ProfilePointerLookupPort } from "./profile-pointers.js";
 import { callWithOneRetry } from "./retry.js";
 
@@ -350,6 +350,8 @@ export class Search {
     // comment for why the two fields resolve on different schedules.
     const effectiveSourceTypes = this.deps.sourceTypes ?? DEFAULT_SEARCH_SOURCE_TYPES;
     const strictScopes = this.resolveStrictScopes(queryContext);
+    // Reflect only (internal opt): the SQL restricts candidates to memory sources before the limit.
+    const sources = opts.memorySourcesOnly === true ? memorySources(this.deps.unverifiedSources) : undefined;
     // A12: set on the BASE context (decode runs before the includePastExpired
     // override, mint after it) and left undefined for the default set so
     // default-set cursors hash byte-identically.
@@ -420,6 +422,7 @@ export class Search {
           includeExpired: hardFilterContext.includeExpired,
           includePastExpired: hardFilterContext.includePastExpired,
           ...(strictScopes !== undefined ? { scopes: strictScopes, scopeMode: "strict" as const } : {}),
+          ...(sources !== undefined ? { sources } : {}),
           limit: overfetchLimit,
         }),
       ),

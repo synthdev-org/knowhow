@@ -26,6 +26,12 @@ export interface SearchOpts {
    * Additive, optional; default false.
    */
   noQueryRewrite?: boolean;
+  /**
+   * INTERNAL, set only by `SynthesizeAnswer`'s reflect path; no wire shape or handler maps it (pinned by a test). Restricts
+   * candidate retrieval to memory-origin document sources in the SQL, before the limit, so KB rows cannot crowd notes out.
+   * Only ever narrows: the access level and the viewer predicate are unchanged.
+   */
+  memorySourcesOnly?: boolean;
 }
 
 /**

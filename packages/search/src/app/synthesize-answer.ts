@@ -17,10 +17,10 @@ import type { EpistemicStatus } from "@knowhow/indexing";
 import { withTimeout } from "@knowhow/timeouts";
 
 import type { QueryContext } from "../domain/query-context.js";
-import type { Ref, ScoredResult } from "../domain/ranking-policy.js";
+import { compareScoredResults, type Ref, type ScoredResult } from "../domain/ranking-policy.js";
 import type { AnswerCitation, AnswerOutcome, AnswerSynthesisOutcome, SearchOpts, SynthesizeAnswerOptions } from "./dtos.js";
 import type { Search } from "./search.js";
-import type { HitSourceLookupPort, MarkableRef } from "./source-marking.js";
+import { MEMORY_ORIGINS, type HitSourceLookupPort, type MarkableRef } from "./source-marking.js";
 
 /** More generous than HyDE's 2000ms budget (hyde-timeout.ts's `HYDE_TIMEOUT_MS`)
  * since this call produces a full answer, not a hypothetical — but still
@@ -53,8 +53,7 @@ export const DEFAULT_MIN_ANSWER_SOURCES = 2;
  * `SynthesizeAnswerDeps.minScore`. */
 export const DEFAULT_MIN_ANSWER_SCORE = 0.3;
 
-/** Server-set `origin` labels of the memory sources (`agent-notes`, `agent-beliefs`); pinned against the composition root's label map by apps/server's search-result-source-observability test. */
-export const MEMORY_ORIGINS: ReadonlySet<string> = new Set(["agent_note", "agent_belief"]);
+export { MEMORY_ORIGINS };
 
 const isMemoryResult = (result: ScoredResult): boolean => result.origin !== undefined && MEMORY_ORIGINS.has(result.origin);
 
@@ -127,11 +126,10 @@ export class SynthesizeAnswer {
    * uses (search.ts:219-226).
    */
   async execute(query: string, queryContext: QueryContext, opts: SearchOpts = {}, options: SynthesizeAnswerOptions = {}): Promise<AnswerOutcome> {
-    const searchResult = await this.deps.search.execute(query, queryContext, opts);
     // Memory eligibility and scope exist only for reflect: the wiki's Ask can never reach a note, whatever it passes.
     const reflect = options.purpose === "reflect";
     const memoryEligible = reflect && options.memoryEligible === true;
-    const candidates = reflect && options.scope === "memory" ? searchResult.results.filter(isMemoryResult) : searchResult.results;
+    const candidates = reflect ? await this.retrieveForReflect(query, queryContext, opts, options.scope) : (await this.deps.search.execute(query, queryContext, opts)).results;
 
     if (candidates.length === 0) {
       this.deps.onOutcome?.("no_results");
@@ -235,6 +233,22 @@ export class SynthesizeAnswer {
     this.deps.onOutcome?.("answered");
     if (!reflect) return { status: "answered", answer: synthesisResult.answer, citations };
     return { status: "answered", answer: synthesisResult.answer, citations, containsRestricted: await this.containsRestricted(allowed, queryContext) };
+  }
+
+  /**
+   * Reflect retrieval (review 2026-12-29). Memory sources are selected IN the retrieval SQL (`memorySourcesOnly`), at a level of at
+   * least `internal` because notes carry `internal` while a member key is `public`; the viewer predicate (viewer, groups) is unchanged,
+   * and the memory-origin filter below stays as defence in depth. The knowledge base is only ever read for scope `all`, in a SEPARATE
+   * retrieval at the caller's own level, so widening the memory leg can never expose an internal KB row to a public key.
+   */
+  private async retrieveForReflect(query: string, queryContext: QueryContext, opts: SearchOpts, scope: "memory" | "all" | undefined): Promise<ScoredResult[]> {
+    const memoryContext = { ...queryContext, accessLevel: queryContext.accessLevel === "public" ? ("internal" as const) : queryContext.accessLevel };
+    const memory = (await this.deps.search.execute(query, memoryContext, { ...opts, memorySourcesOnly: true })).results.filter(isMemoryResult);
+    if (scope === "memory") return memory;
+    const kb = (await this.deps.search.execute(query, queryContext, { ...opts, memorySourcesOnly: false })).results;
+    const seen = new Set<string>();
+    const merged = [...kb, ...memory].filter((r) => !seen.has(toCitationKey(r.ref)) && seen.add(toCitationKey(r.ref)));
+    return merged.sort(compareScoredResults).slice(0, Math.max(kb.length, memory.length));
   }
 
   /**

@@ -43,9 +43,10 @@ export interface WireReflectOutput {
   suggested_next: { action: string; reason: string }[];
 }
 
-type ReflectDeps = Pick<McpServerDeps, "reflect" | "onReflectDenied" | "reflectLog" | "onViewerMissing" | "onVisibilityRead">;
+type ReflectDeps = Pick<McpServerDeps, "reflect" | "onReflectDenied" | "onReflectInvalid" | "reflectLog" | "onViewerMissing" | "onVisibilityRead">;
 
-const SEARCH_NEXT = { action: "knowhow_search", reason: "retrieve the matching notes directly instead" };
+// A member key is public-level: knowhow_search/fetch/related never return memories for it, so the only valid pointers are the memory tools.
+const LIST_NEXT = { action: "knowhow_my_memories", reason: "list your own memories directly instead" };
 
 function reflectDeniedError(reason: MemoryDeniedReason): McpToolError {
   return denied(reason);
@@ -53,32 +54,37 @@ function reflectDeniedError(reason: MemoryDeniedReason): McpToolError {
 
 export async function handleReflectTool(input: WireReflectInput, identity: ResolvedIdentityForQuery, deps: ReflectDeps): Promise<WireReflectOutput> {
   const port = deps.reflect;
-  if (port === undefined) throw reflectDeniedError("not_configured");
+  if (port === undefined) {
+    safe(() => deps.onReflectInvalid?.());
+    throw reflectDeniedError("not_configured");
+  }
   if (identity.memberId === undefined) {
     safe(() => deps.onReflectDenied?.());
     throw reflectDeniedError("no_member"); // reflect reads as a member: an organisation API key has no viewer to scope by
   }
   const query = input.query.trim();
-  if (query === "" || query.length > MAX_REFLECT_QUERY_LENGTH) throw invalidArgument(`query must be 1 to ${MAX_REFLECT_QUERY_LENGTH} characters`);
+  if (query === "" || query.length > MAX_REFLECT_QUERY_LENGTH) {
+    safe(() => deps.onReflectInvalid?.());
+    throw invalidArgument(`query must be 1 to ${MAX_REFLECT_QUERY_LENGTH} characters`);
+  }
   const scope = input.scope ?? "memory";
-  const base = buildObservedQueryContext("search", identity, undefined, true, { onViewerMissing: deps.onViewerMissing, onVisibilityRead: deps.onVisibilityRead });
-  // A note is stamped sensitivity `internal` but a member key resolves `public` (spec-shared-memory.md decision 5), so at the key's own level the
-  // viewer's notes would never be retrieved. Memory scope therefore reads at `internal`: any KB row that level lets through is dropped by the
-  // memory-origin post-filter before the prompt (RF-D6) and never shown. Scope `all` keeps the key's own level, so it never widens KB reads.
-  const queryContext = scope === "memory" && base.accessLevel === "public" ? { ...base, accessLevel: "internal" as const } : base;
+  const queryContext = buildObservedQueryContext("search", identity, undefined, true, { onViewerMissing: deps.onViewerMissing, onVisibilityRead: deps.onVisibilityRead });
+  // The level stays the key's own: search/app's reflect widens ONLY its memory-source retrieval (restricted in the SQL to memory sources),
+  // so the knowledge base is never read above the key's level (review 2026-12-29).
   let out: Awaited<ReturnType<typeof port.execute>>;
   try {
     out = await port.execute(query, scope, identity.memberId, queryContext);
   } catch (cause) {
     if (cause instanceof McpToolError) throw cause;
     // Constructor name only, never the message (a provider or database error can carry anything).
-    safe(() => deps.reflectLog?.("mcp.reflect_failed", { tenantId: identity.tenantId, memberId: identity.memberId, errorClass: cause instanceof Error ? cause.constructor.name : typeof cause }));
+    safe(() => deps.reflectLog?.("mcp.reflect_failed", { tenantId: identity.tenantId, memberId: identity.memberId, errorClass: cause instanceof Error ? cause.constructor.name : typeof cause }, "warn"));
     throw notesFailure("INVALID_ARGUMENT", "unavailable", "reflect is unavailable; retry shortly", { retry_after_s: 30 });
   }
-  const log = (fields: Record<string, unknown>): void => safe(() => deps.reflectLog?.("mcp.reflect_call", { tenantId: identity.tenantId, memberId: identity.memberId, queryLength: query.length, ...fields }));
+  const log = (fields: Record<string, unknown>): void =>
+    safe(() => deps.reflectLog?.("mcp.reflect_call", { tenantId: identity.tenantId, memberId: identity.memberId, queryLength: query.length, ...fields }, fields.reason === "budget_exhausted" ? "warn" : "info"));
   if (out.status === "denied") {
     log({ status: "abstained", reason: out.reason, citations: 0 });
-    return { status: "abstained", reason: out.reason, citations: [], contains_restricted: false, suggested_next: [SEARCH_NEXT] };
+    return { status: "abstained", reason: out.reason, citations: [], contains_restricted: false, suggested_next: [LIST_NEXT] };
   }
   if (out.status === "no_results") {
     log({ status: "no_results", citations: 0 });
@@ -86,7 +92,7 @@ export async function handleReflectTool(input: WireReflectInput, identity: Resol
   }
   if (out.status === "abstained") {
     log({ status: "abstained", reason: out.reason, citations: 0 });
-    return { status: "abstained", reason: out.reason, citations: [], contains_restricted: false, suggested_next: [SEARCH_NEXT] };
+    return { status: "abstained", reason: out.reason, citations: [], contains_restricted: false, suggested_next: [LIST_NEXT] };
   }
   log({ status: "answered", citations: out.citations.length, containsRestricted: out.containsRestricted !== false });
   return {
@@ -106,7 +112,7 @@ export async function handleReflectTool(input: WireReflectInput, identity: Resol
     // Absent means unknown: fail closed to restricted.
     contains_restricted: out.containsRestricted !== false,
     unverified: true,
-    suggested_next: [{ action: "knowhow_fetch", reason: "read a cited note in full: pass its ref" }],
+    suggested_next: [{ action: "knowhow_my_memories", reason: "list your own memories to check or remove a cited note" }],
   };
 }
 

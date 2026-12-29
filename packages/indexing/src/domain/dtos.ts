@@ -625,6 +625,13 @@ export interface SearchCandidatesRequest {
    */
   scopes?: string[];
   scopeMode?: "strict";
+  /**
+   * INTERNAL, never from any wire shape (plan-memory-reflect.md, review 2026-12-29): a document-source allowlist applied in the
+   * candidate SQL BEFORE the limit (`d.source = ANY`), so a reflect over memory sources is not crowded out by KB rows. Absent =
+   * no restriction; `[]` matches nothing (fails closed). Summaries (no source, no viewer predicate) are excluded when it is set.
+   * An additional narrowing only: the sensitivity and viewer predicates still apply.
+   */
+  sources?: readonly string[];
   limit: number; // the overfetched candidate budget
 }
 

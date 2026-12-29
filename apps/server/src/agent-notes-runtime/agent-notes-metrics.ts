@@ -289,8 +289,8 @@ export function createMemoryToolInstruments(meter: Meter): MemoryToolInstruments
     onDuration: (tool, seconds, outcome) => duration.record(seconds, { tool, outcome }),
   };
 }
-/** Closed outcome set of `memory_reflect_calls_total` (plan-memory-reflect.md Phase 3); mirrors search/'s `ReflectCallOutcome` plus `denied` (no member behind the credential). */
-export const REFLECT_OUTCOMES = ["answered", "abstained", "no_results", "denied", "rate_limited", "budget_exhausted", "disabled", "error"] as const;
+/** Closed outcome set of `memory_reflect_calls_total` (plan-memory-reflect.md Phase 3); mirrors search/'s `ReflectCallOutcome` plus `denied` (no member behind the credential) and `invalid` (bad query or not_configured), so the denominator is complete. */
+export const REFLECT_OUTCOMES = ["answered", "abstained", "no_results", "denied", "invalid", "rate_limited", "budget_exhausted", "disabled", "error"] as const;
 export type ReflectMetricOutcome = (typeof REFLECT_OUTCOMES)[number];
 
 export interface ReflectInstruments {
@@ -298,11 +298,19 @@ export interface ReflectInstruments {
   onSources(count: number): void;
   /** A denied call has no duration worth recording (it ended at the credential check). */
   onDenied(): void;
+  /** A bad query or not_configured call: counted `invalid`, no duration. */
+  onInvalid(): void;
+  /** `memory_reflect_abstained_total{reason}`: why an abstain happened (closed set). */
+  onAbstain(reason: ReflectAbstainReason): void;
 }
+
+/** Closed reason set of `memory_reflect_abstained_total`: `synthesis_unavailable` is a model outage, the other two a content gap. */
+export const REFLECT_ABSTAIN_REASONS = ["restricted_sources", "insufficient_sources", "synthesis_unavailable"] as const;
+export type ReflectAbstainReason = (typeof REFLECT_ABSTAIN_REASONS)[number];
 
 /** `memory_reflect_*`: one closed `outcome` label, no tenant, member, query or note label; every series seeded at 0. */
 export function createReflectInstruments(meter: Meter): ReflectInstruments {
-  const calls = meter.createCounter("memory_reflect_calls_total", { description: "knowhow_reflect calls by outcome (answered, abstained, no_results, denied, rate_limited, budget_exhausted, disabled, error)." });
+  const calls = meter.createCounter("memory_reflect_calls_total", { description: "knowhow_reflect calls by outcome (answered, abstained, no_results, denied, invalid, rate_limited, budget_exhausted, disabled, error)." });
   const duration = meter.createHistogram("memory_reflect_duration_seconds", {
     description: "Seconds per knowhow_reflect call that passed the policy gate (retrieval plus the model call), by outcome.",
     unit: "s",
@@ -312,7 +320,9 @@ export function createReflectInstruments(meter: Meter): ReflectInstruments {
     description: "Notes cited by an answered knowhow_reflect call.",
     advice: { explicitBucketBoundaries: [1, 2, 3, 5, 8, 13, 21] },
   });
+  const abstained = meter.createCounter("memory_reflect_abstained_total", { description: "knowhow_reflect abstains by reason (restricted_sources, insufficient_sources, synthesis_unavailable): a model outage reads apart from a content gap." });
   for (const outcome of REFLECT_OUTCOMES) calls.add(0, { outcome });
+  for (const reason of REFLECT_ABSTAIN_REASONS) abstained.add(0, { reason });
   return {
     onCall: (outcome, seconds) => {
       calls.add(1, { outcome });
@@ -320,6 +330,8 @@ export function createReflectInstruments(meter: Meter): ReflectInstruments {
     },
     onSources: (count) => { sources.record(count); },
     onDenied: () => { calls.add(1, { outcome: "denied" }); },
+    onInvalid: () => { calls.add(1, { outcome: "invalid" }); },
+    onAbstain: (reason) => { abstained.add(1, { reason }); },
   };
 }
 

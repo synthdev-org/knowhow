@@ -18,3 +18,6 @@ const GROUP_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 /** The bound `$n::uuid[]` value: no viewer means no groups; a malformed id is dropped (never cast-errors, never widens); sorted and deduplicated. */
 export const viewerGroupsParam = (viewer: string | null | undefined, groups: readonly string[]): string[] =>
   viewer == null ? [] : [...new Set(groups.filter((g) => GROUP_UUID.test(g)).map((g) => g.toLowerCase()))].sort();
+
+/** searchCandidates chunk/proposition arms: the optional INTERNAL document-source allowlist, bound as $15 (NULL = unrestricted). */
+export const SOURCE_FILTER_SQL = "($15::text[] IS NULL OR d.source = ANY($15::text[]))";

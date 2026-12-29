@@ -653,10 +653,29 @@ describe("createReflectInstruments (plan-memory-reflect.md Phase 3)", () => {
   it("seeds every outcome at 0, names the three instruments, and uses the outcome label only", () => {
     const r = recordingMeter();
     createReflectInstruments(r.meter);
-    expect(r.created).toEqual(["memory_reflect_calls_total", "memory_reflect_duration_seconds", "memory_reflect_sources_used"]);
-    expect(r.adds.every((a) => a.name === "memory_reflect_calls_total" && a.value === 0)).toBe(true);
-    expect(r.adds.map((a) => (a.attrs as { outcome: string }).outcome)).toEqual([...REFLECT_OUTCOMES]);
-    for (const a of r.adds) expect(Object.keys(a.attrs ?? {})).toEqual(["outcome"]);
+    expect(r.created).toEqual(["memory_reflect_calls_total", "memory_reflect_duration_seconds", "memory_reflect_sources_used", "memory_reflect_abstained_total"]);
+    expect(r.adds.every((a) => a.value === 0)).toBe(true);
+    const calls = r.adds.filter((a) => a.name === "memory_reflect_calls_total");
+    expect(calls.map((a) => (a.attrs as { outcome: string }).outcome)).toEqual([...REFLECT_OUTCOMES]);
+    expect(REFLECT_OUTCOMES).toContain("invalid");
+    for (const a of calls) expect(Object.keys(a.attrs ?? {})).toEqual(["outcome"]);
+    const abstained = r.adds.filter((a) => a.name === "memory_reflect_abstained_total");
+    expect(abstained.map((a) => (a.attrs as { reason: string }).reason)).toEqual(["restricted_sources", "insufficient_sources", "synthesis_unavailable"]);
+    for (const a of abstained) expect(Object.keys(a.attrs ?? {})).toEqual(["reason"]);
+  });
+
+  it("counts invalid calls and abstain reasons with closed single labels", () => {
+    const r = recordingMeter();
+    const i = createReflectInstruments(r.meter);
+    const seeded = r.adds.length;
+    i.onInvalid();
+    i.onAbstain("synthesis_unavailable");
+    i.onAbstain("insufficient_sources");
+    expect(r.adds.slice(seeded)).toEqual([
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "invalid" } },
+      { name: "memory_reflect_abstained_total", value: 1, attrs: { reason: "synthesis_unavailable" } },
+      { name: "memory_reflect_abstained_total", value: 1, attrs: { reason: "insufficient_sources" } },
+    ]);
   });
 
   it("increments the outcome counter, records duration only for outcomes that ran the gate, and sources for answers", () => {
@@ -685,7 +704,9 @@ describe("createReflectInstruments (plan-memory-reflect.md Phase 3)", () => {
     const i = createReflectInstruments(r.meter);
     for (const o of REFLECT_OUTCOMES) i.onCall(o, 0.1);
     i.onSources(1);
+    i.onInvalid();
+    i.onAbstain("restricted_sources");
     const attrs = [...r.adds, ...r.records].flatMap((x) => Object.keys((x.attrs ?? {}) as object));
-    expect([...new Set(attrs)]).toEqual(["outcome"]);
+    expect([...new Set(attrs)].sort()).toEqual(["outcome", "reason"]);
   });
 });

@@ -737,10 +737,29 @@ describe("PgIndexQuery.searchCandidates — strict scope mode (plan-rag-gaps-202
 
   it("binds the caller's tags as one text[] parameter and puts the predicate in each chunk and proposition arm, dense default", async () => {
     const [dense] = await run({}, { scopes: ["project:a", "x' OR 1=1 --", "%", "\\"], scopeMode: "strict" });
-    expect(dense!.params!.length).toBe(14);
+    expect(dense!.params!.length).toBe(15);
     expect(dense!.params![11]).toEqual(["project:a", "x' OR 1=1 --", "%", "\\"]);
     expect(predicateCount(dense!.sql)).toBe(3); // chunk + proposition filters, plus the summary arm's exclusion
     expect(dense!.sql).not.toContain("1=1");
+  });
+
+  it("binds the internal source allowlist as $15 (NULL when absent) and filters chunk and proposition arms, dense and lexical; summaries are excluded", async () => {
+    const restricted = await run({}, { scopes: undefined, sources: ["agent-notes", "x' OR 1=1 --"] });
+    for (const call of restricted) expect(call.params![14]).toEqual(["agent-notes", "x' OR 1=1 --"]);
+    const open = await run({}, {});
+    for (const call of open) expect(call.params![14]).toBeNull();
+    const sourceFilters = (sql: string) => sql.split("d.source = ANY($15::text[])").length - 1;
+    for (const call of restricted) {
+      expect(sourceFilters(call.sql)).toBe(2); // chunk + proposition
+      expect(call.sql).toContain("AND $15::text[] IS NULL"); // summary arm (dense only)
+      expect(call.sql).not.toContain("1=1");
+    }
+    expect(restricted.some((c) => c.sql === SEARCH_CANDIDATES_SQL)).toBe(true);
+  });
+
+  it("an empty source allowlist binds an empty array (matches nothing), never NULL", async () => {
+    const calls = await run({}, { sources: [] });
+    for (const call of calls) expect(call.params![14]).toEqual([]);
   });
 
   it("strict never uses the ANN-ordered statement under iterative scan (a selective filter would starve under hnsw.max_scan_tuples)", async () => {

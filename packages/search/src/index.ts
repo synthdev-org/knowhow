@@ -114,7 +114,7 @@ export {
   type SynthesizeAnswerDeps,
 } from "./app/synthesize-answer.js";
 // plan-memory-reflect.md Phase 2: reflect's policy gate over SynthesizeAnswer's reflect mode.
-export { Reflect, type ReflectCallOutcome, type ReflectDecision, type ReflectDeps, type ReflectDenyReason, type ReflectOutcome, type ReflectPolicyPort } from "./app/reflect.js";
+export { Reflect, type ReflectAbstainReason, type ReflectCallOutcome, type ReflectDecision, type ReflectDeps, type ReflectDenyReason, type ReflectOutcome, type ReflectPolicyPort } from "./app/reflect.js";
 
 // Inventory port (additive, freeze #6 — docs/plans/plan-phase-6.md "2.
 // search/ Inventory port (P4)"; spec-search.md "Inventory port"). Five thin

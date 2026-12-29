@@ -3283,6 +3283,9 @@ async function main(): Promise<void> {
     synthesizeAnswer: new SynthesizeAnswer({ search: searchUseCase, answerSynthesizer: enricher, visibilityLookup: unverifiedSources.lookup }),
     onCall: reflectInstruments.onCall,
     onSources: reflectInstruments.onSources,
+    onAbstain: reflectInstruments.onAbstain,
+    // eslint-disable-next-line no-console
+    onWarn: (event, fields) => console.warn(event, fields),
   });
 
   // docs/plans/plan-axi-mcp-adaptation.md Phase 2 ("Observability &
@@ -3380,8 +3383,9 @@ async function main(): Promise<void> {
           memoryWrite: createMemoryWritePort({ useCases: agentNotesUseCases, limiters: agentNotesLimiters, metrics: agentNotesTelemetry.metrics, logger: consoleNotesLogger, onVisibilityRead: onMemoryVisibilityRead }),
           reflect: reflectUseCase,
           onReflectDenied: reflectInstruments.onDenied,
+          onReflectInvalid: reflectInstruments.onInvalid,
           // eslint-disable-next-line no-console
-          reflectLog: (event: string, fields: Record<string, unknown>) => console.info(event, fields),
+          reflectLog: (event: string, fields: Record<string, unknown>, level?: "info" | "warn") => console[level ?? "info"](event, fields),
           onMemoryToolCall: memoryToolInstruments.onCall,
           onMemoryToolDuration: memoryToolInstruments.onDuration,
           // eslint-disable-next-line no-console

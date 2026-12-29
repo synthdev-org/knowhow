@@ -226,8 +226,10 @@ export interface McpServerDeps {
   reflect?: ReflectPort;
   /** Feeds `memory_reflect_calls_total{outcome="denied"}`: a reflect call with no member behind the credential. Every other outcome is counted inside `Reflect`. */
   onReflectDenied?: () => void;
-  /** Structured info sink: tenant and member ids, query LENGTH, status and counts. Never the query, the answer or any note text. */
-  reflectLog?: (event: string, fields: Record<string, unknown>) => void;
+  /** Feeds `memory_reflect_calls_total{outcome="invalid"}`: a bad query or a not-configured denial (keeps the outcome denominator complete). */
+  onReflectInvalid?: () => void;
+  /** Structured sink: tenant and member ids, query LENGTH, status and counts. Never the query, the answer or any note text. `warn` for a budget denial and failures, default info. */
+  reflectLog?: (event: string, fields: Record<string, unknown>, level?: "info" | "warn") => void;
   /** Phase 2: absent = the four memory tools are not registered. */
   memoryWrite?: MemoryWritePort;
   /** Feeds `mcp_memory_tool_calls_total{tool,outcome,denied_reason}`; one call per memory tool call. */
