@@ -107,9 +107,14 @@ describe("planSync per path (Gap 2 and 4)", () => {
     expect(plan.upserts.map((r) => [r.path, r.status])).toEqual([["docs/a.md", "stale"]]);
     expect(plan.upserts[0]!.statusBeforeStale).toBe("approved");
   });
-  it("a skipped file's rejected rows stay as they are, and its suspended rows go stale and return pending (a reinstate must not publish them)", () => {
+  it("a skipped file's rejected and suspended rows go stale and return pending (a reinstate, or a reopen then approve, must not publish them)", () => {
     const plan = run([at("docs/a.md", "Never import the adapters package.", "rejected"), at("docs/a.md", "Never import the domain package.", "suspended")], { complete: true, skippedPathKeys: [pathKeyOf("docs/a.md")] });
-    expect(plan.upserts.map((r) => [r.status, r.statusBeforeStale])).toEqual([["stale", null]]);
+    expect(plan.upserts.map((r) => [r.status, r.statusBeforeStale])).toEqual([["stale", null], ["stale", null]]);
+  });
+  it("regression (law seed 5161414134252763128): reject, file turns secret, reopen is refused because the row is stale, so nothing is publishable", () => {
+    const [row] = run([at("docs/a.md", "Never import the adapters package.", "rejected")], { complete: false, skippedPathKeys: [pathKeyOf("docs/a.md")] }).upserts;
+    expect(row!.status).toBe("stale");
+    expect(planDecision("stale", "reopen", "rejected")).toEqual({ kind: "conflict" });
   });
   it("on a complete read, a file not harvested in full keeps its rules while every other file's vanished rules go stale", () => {
     const plan = run([at("docs/a.md", "Never import the adapters package.", "approved"), at("docs/b.md", "Never import the domain package.", "approved")], { complete: true, unfinishedPaths: ["docs/a.md"] });
