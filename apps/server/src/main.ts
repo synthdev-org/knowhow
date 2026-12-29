@@ -649,67 +649,64 @@ const DEFAULT_ADMIN_HTTP_PORT = 3640;
  * sub-path mount). */
 const DEFAULT_CONNECTORS_WEBHOOK_HTTP_PORT = 3650;
 
+function buildBedrockModel(config: LlmProviderConfig): RawChatModel {
+  if (!config.bedrock.region) {
+    throw new Error("BEDROCK_REGION is required when LLM_PROVIDER=bedrock");
+  }
+  // config.bedrock.modelId always defined here — loadLlmProviderConfig
+  // falls back to the Claude Sonnet-class default (spec-indexing.md
+  // "Open decisions") when BEDROCK_MODEL_ID is unset.
+  return new BedrockChatModel({ region: config.bedrock.region, modelId: config.bedrock.modelId! });
+}
+
+function buildVertexModel(config: LlmProviderConfig): RawChatModel {
+  const { projectId, location, modelId } = config.vertex;
+  if (!projectId || !location || !modelId) {
+    throw new Error(
+      "VERTEX_PROJECT_ID, VERTEX_LOCATION, and VERTEX_MODEL_ID are all required when LLM_PROVIDER=vertex",
+    );
+  }
+  return new VertexChatModel({ projectId, location, modelId });
+}
+
+// docs/plans/plan-feihoa-indexing-provider.md Phase 4; ADR 0008. Works for
+// either selector (LLM_PROVIDER or INDEXING_LLM_PROVIDER): it only reads
+// `config.feihoa.*`, never `config.provider`.
+function buildFeihoaModel(config: LlmProviderConfig, meter?: Meter): RawChatModel {
+  if (!config.feihoa.apiKey) {
+    throw new Error("FEIHOA_API_KEY is required when LLM_PROVIDER=feihoa or INDEXING_LLM_PROVIDER=feihoa");
+  }
+  return new FeihoaChatModel(
+    {
+      apiKey: config.feihoa.apiKey,
+      baseUrl: config.feihoa.baseUrl,
+      model: config.feihoa.model,
+      maxQueueWaitMs: config.feihoa.maxQueueWaitMs,
+      requestTimeoutMs: config.feihoa.requestTimeoutMs,
+      chunkGapTimeoutMs: config.feihoa.chunkGapTimeoutMs,
+      maxConcurrency: config.feihoa.maxConcurrency,
+    },
+    undefined,
+    undefined,
+    meter,
+  );
+}
+
+function buildLmStudioModel(config: LlmProviderConfig): RawChatModel {
+  return new LmStudioChatModel({
+    baseUrl: config.lmStudio.baseUrl ?? DEFAULT_LM_STUDIO_BASE_URL,
+    model: config.lmStudio.model ?? DEFAULT_LM_STUDIO_MODEL,
+    timeoutMs: config.lmStudio.timeoutMs,
+    maxConcurrency: config.lmStudio.maxConcurrency,
+  });
+}
+
 export function selectRawChatModel(config: LlmProviderConfig, meter?: Meter): RawChatModel {
   const provider = config.provider ?? "lm-studio";
-
-  switch (provider) {
-    case "bedrock": {
-      if (!config.bedrock.region) {
-        throw new Error("BEDROCK_REGION is required when LLM_PROVIDER=bedrock");
-      }
-      // config.bedrock.modelId always defined here — loadLlmProviderConfig
-      // falls back to the Claude Sonnet-class default (spec-indexing.md
-      // "Open decisions") when BEDROCK_MODEL_ID is unset.
-      return new BedrockChatModel({ region: config.bedrock.region, modelId: config.bedrock.modelId! });
-    }
-    case "vertex": {
-      const { projectId, location, modelId } = config.vertex;
-      if (!projectId || !location || !modelId) {
-        throw new Error(
-          "VERTEX_PROJECT_ID, VERTEX_LOCATION, and VERTEX_MODEL_ID are all required when LLM_PROVIDER=vertex",
-        );
-      }
-      return new VertexChatModel({ projectId, location, modelId });
-    }
-    case "feihoa": {
-      // docs/plans/plan-feihoa-indexing-provider.md Phase 4; ADR 0008. This
-      // branch works correctly regardless of which selector routed here
-      // (the general `LLM_PROVIDER` or indexing's own
-      // `INDEXING_LLM_PROVIDER`, wired in Phase 5 by passing a config object
-      // with `provider` overridden) — it only ever reads `config.feihoa.*`,
-      // never `config.provider` again after the switch dispatched on it.
-      if (!config.feihoa.apiKey) {
-        throw new Error(
-          "FEIHOA_API_KEY is required when LLM_PROVIDER=feihoa or INDEXING_LLM_PROVIDER=feihoa",
-        );
-      }
-      return new FeihoaChatModel(
-        {
-          apiKey: config.feihoa.apiKey,
-          baseUrl: config.feihoa.baseUrl,
-          model: config.feihoa.model,
-          maxQueueWaitMs: config.feihoa.maxQueueWaitMs,
-          requestTimeoutMs: config.feihoa.requestTimeoutMs,
-          chunkGapTimeoutMs: config.feihoa.chunkGapTimeoutMs,
-          maxConcurrency: config.feihoa.maxConcurrency,
-        },
-        undefined,
-        undefined,
-        meter,
-      );
-    }
-    case "lm-studio":
-    default: {
-      const baseUrl = config.lmStudio.baseUrl ?? DEFAULT_LM_STUDIO_BASE_URL;
-      const model = config.lmStudio.model ?? DEFAULT_LM_STUDIO_MODEL;
-      return new LmStudioChatModel({
-        baseUrl,
-        model,
-        timeoutMs: config.lmStudio.timeoutMs,
-        maxConcurrency: config.lmStudio.maxConcurrency,
-      });
-    }
-  }
+  if (provider === "bedrock") return buildBedrockModel(config);
+  if (provider === "vertex") return buildVertexModel(config);
+  if (provider === "feihoa") return buildFeihoaModel(config, meter);
+  return buildLmStudioModel(config);
 }
 
 interface AccountsHttpWiringDeps {
