@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import type { GroupDto, GroupResponse, ListGroupsResponse, ListMembersResponse, MemberDto, SessionResponse } from "@knowhow/accounts/http-contract";
 
@@ -15,7 +15,7 @@ export interface Renaming {
 
 /** Group list state plus create / rename / delete; the members editor lives in useGroupMembers. */
 export function useGroupList(apiDeps: ApiClientDeps) {
-  const [session, setSession] = useState<SessionResponse | null>(null);
+  const [session, setSession] = useState<SessionResponse>();
   const [groups, setGroups] = useState<GroupDto[]>([]);
   const [members, setMembers] = useState<MemberDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,7 +81,7 @@ export function useGroupList(apiDeps: ApiClientDeps) {
   return {
     isAdmin: session?.role === "admin",
     groups,
-    setGroups: setGroups as Dispatch<SetStateAction<GroupDto[]>>,
+    setGroups,
     members,
     loading,
     loadError,

@@ -196,7 +196,7 @@ export interface SummaryDetail {
   content: string;
   // Visible member chunks only (A8): hard-filtered against the caller's
   // access level and capped; never a count of what was hidden.
-  memberRefs: Array<{ type: "chunk"; id: string }>;
+  memberRefs: { type: "chunk"; id: string }[];
   /** Same contract as `CandidateHit.llmEnrichment`. */
   llmEnrichment?: boolean;
 }
@@ -272,14 +272,14 @@ export interface RelatedEntitiesForRequest {
   viewer: string | null;
   /** plan-memory-groups.md D1: the viewer's live group ids (bound `uuid[]`), REQUIRED so a caller cannot forget it. `[]` = no groups; ignored when `viewer` is null. */
   viewerGroups: readonly string[];
-  refs: Array<{ type: "chunk" | "proposition"; id: string }>;
+  refs: { type: "chunk" | "proposition"; id: string }[];
   accessLevel: Sensitivity;
 }
 
 // Keyed by the input ref's id (spec-search.md's return shape).
 export type RelatedEntitiesForResult = Record<
   string,
-  Array<{ entity: { id: string; name: string; type: string }; rel: string }>
+  { entity: { id: string; name: string; type: string }; rel: string }[]
 >;
 
 // ---------------------------------------------------------------------------

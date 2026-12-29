@@ -44,7 +44,9 @@ export class GroupReconcileScheduler {
         else this.cursors.set(tenantId, out.cursor);
         return out;
       },
-      onOverlap: () => metrics.tick("skipped_overlap"),
+      onOverlap: () => {
+        metrics.tick("skipped_overlap");
+      },
       onListFailed: (error) => {
         options.onListError?.(error);
         metrics.tick("list_failed");

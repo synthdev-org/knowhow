@@ -53,12 +53,14 @@ function reflectDeniedError(reason: MemoryDeniedReason): McpToolError {
 }
 
 /** Preconditions: throws unless reflect is configured, the caller is a member, and the query is well formed; returns the trimmed query. */
-function checkReflectPreconditions(input: WireReflectInput, identity: ResolvedIdentityForQuery, deps: ReflectDeps): string {
-  if (deps.reflect === undefined) {
+function checkReflectPreconditions(input: WireReflectInput, identity: ResolvedIdentityForQuery, deps: ReflectDeps): { query: string; port: NonNullable<McpServerDeps["reflect"]>; memberId: string } {
+  const port = deps.reflect;
+  if (port === undefined) {
     safe(() => deps.onReflectInvalid?.());
     throw reflectDeniedError("not_configured");
   }
-  if (identity.memberId === undefined) {
+  const memberId = identity.memberId;
+  if (memberId === undefined) {
     safe(() => deps.onReflectDenied?.());
     throw reflectDeniedError("no_member"); // reflect reads as a member: an organisation API key has no viewer to scope by
   }
@@ -67,7 +69,7 @@ function checkReflectPreconditions(input: WireReflectInput, identity: ResolvedId
     safe(() => deps.onReflectInvalid?.());
     throw invalidArgument(`query must be 1 to ${MAX_REFLECT_QUERY_LENGTH} characters`);
   }
-  return query;
+  return { query, port, memberId };
 }
 
 type ReflectOut = Awaited<ReturnType<NonNullable<McpServerDeps["reflect"]>["execute"]>>;
@@ -101,9 +103,7 @@ function toWireReflectOutput(out: ReflectOut): WireReflectOutput {
 }
 
 export async function handleReflectTool(input: WireReflectInput, identity: ResolvedIdentityForQuery, deps: ReflectDeps): Promise<WireReflectOutput> {
-  const query = checkReflectPreconditions(input, identity, deps);
-  const port = deps.reflect as NonNullable<McpServerDeps["reflect"]>;
-  const memberId = identity.memberId as string;
+  const { query, port, memberId } = checkReflectPreconditions(input, identity, deps);
   const scope = input.scope ?? "memory";
   const queryContext = buildObservedQueryContext("search", identity, undefined, true, { onViewerMissing: deps.onViewerMissing, onVisibilityRead: deps.onVisibilityRead });
   // The level stays the key's own: search/app's reflect widens ONLY its memory-source retrieval (restricted in the SQL to memory sources),

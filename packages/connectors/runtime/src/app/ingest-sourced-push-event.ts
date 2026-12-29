@@ -39,12 +39,13 @@ export interface SourcedPushOptions {
 }
 
 /** Fail closed: no checker, a throwing checker or a false answer all reject (the owner is a validated `user:<uuid>` by now). */
-async function groupMembershipAllowed(tenantId: string, registered: SourcedPushSource, options?: SourcedPushOptions): Promise<boolean> {
-  try {
-    return registered.groupAllowed !== undefined && (await registered.groupAllowed(tenantId, options?.ownerSubject ?? "", options?.groupId ?? ""));
-  } catch {
-    return false;
-  }
+function groupMembershipAllowed(tenantId: string, registered: SourcedPushSource, options?: SourcedPushOptions): Promise<boolean> {
+  const check = registered.groupAllowed;
+  if (check === undefined) return Promise.resolve(false);
+  // `.then` also turns a synchronous throw into a rejection, so every failure lands in `.catch`.
+  return Promise.resolve()
+    .then(() => check(tenantId, options?.ownerSubject ?? "", options?.groupId ?? ""))
+    .catch(() => false);
 }
 
 /** The visibility the source gates, or a rejection. */

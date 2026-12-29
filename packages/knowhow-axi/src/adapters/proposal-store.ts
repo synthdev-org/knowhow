@@ -119,6 +119,10 @@ async function withLock<T>(lock: string, run: () => T): Promise<T> {
       await sleep(10 + (n % 5) * 5);
     }
   }
+  return runThenRelease(lock, token, run);
+}
+
+function runThenRelease<T>(lock: string, token: string, run: () => T): T {
   try {
     return run();
   } finally {

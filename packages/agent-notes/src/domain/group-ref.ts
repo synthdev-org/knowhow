@@ -7,6 +7,6 @@ export function resolveGroupRef(own: readonly { id: string; name: string }[], re
   if (wanted === "") return null;
   if (UUID.test(wanted.toLowerCase())) return own.find((g) => g.id === wanted.toLowerCase())?.id ?? null;
   const byName = own.filter((g) => g.name.toLowerCase() === wanted.toLowerCase());
-  const [only, ...rest] = byName;
-  return only !== undefined && rest.length === 0 ? only.id : null; // names are unique per tenant (case-insensitive), so >1 cannot happen; fail closed anyway
+  const ids = byName.map((g) => g.id);
+  return ids.length === 1 ? (ids[0] ?? null) : null; // names are unique per tenant (case-insensitive), so >1 cannot happen; fail closed anyway
 }

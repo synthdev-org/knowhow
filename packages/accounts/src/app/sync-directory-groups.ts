@@ -29,7 +29,10 @@ export interface SyncDirectoryGroupsDeps {
   warn?: (message: string, fields: Record<string, unknown>) => void;
 }
 
-type DirectoryGroup = { externalId: string; name: string };
+interface DirectoryGroup {
+  externalId: string;
+  name: string;
+}
 
 function parseName(rawName: unknown): string | null {
   if (typeof rawName !== "string") return null;

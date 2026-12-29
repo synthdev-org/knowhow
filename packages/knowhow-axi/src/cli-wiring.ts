@@ -192,7 +192,7 @@ export async function buildAgentCliDeps(): Promise<CliDeps> {
             home: homedir(),
             fs: createAgentFs(),
             claude: createClaudeCli(),
-            targets: buildTargets({ home: homedir(), fs: createAgentFs(), codex: createClaudeCli("codex"), opencode: createClaudeCli("opencode"), codexHome: process.env.CODEX_HOME || undefined }),
+            targets: buildTargets({ home: homedir(), fs: createAgentFs(), codex: createClaudeCli("codex"), opencode: createClaudeCli("opencode"), codexHome: process.env.CODEX_HOME === "" ? undefined : process.env.CODEX_HOME }),
             skill: createSkillSource({ file: flags.skillFile, url: flags.skillsUrl ?? env.KNOWHOW_SKILLS_URL }),
             config: { flags: { mcpUrl: flags.mcpUrl }, env },
           },

@@ -102,13 +102,33 @@ function GroupsHeader() {
   );
 }
 
+type GroupList = ReturnType<typeof useGroupList>;
+type GroupMembersState = ReturnType<typeof useGroupMembers>;
+
+function OpenGroupPanel({ list, m }: { list: GroupList; m: GroupMembersState }) {
+  const open = list.groups.find((g) => g.id === m.openGroupId);
+  if (!open || !list.isAdmin) return null;
+  const inGroup = m.groupMembers ?? [];
+  const addable = list.members.filter((u) => u.status === "active" && !inGroup.some((gm) => gm.userId === u.id));
+  return (
+    <GroupMembersPanel
+      group={open}
+      groupMembers={m.groupMembers}
+      membersError={m.membersError}
+      addable={addable}
+      pickUserId={m.pickUserId}
+      setPickUserId={m.setPickUserId}
+      addMember={m.addMember}
+      removeMemberAction={m.removeMemberAction}
+    />
+  );
+}
+
 export function GroupsScreen({ apiDeps = {} }: GroupsScreenProps) {
   const list = useGroupList(apiDeps);
   const { groups, isAdmin, loading, loadError, setNewName } = list;
   const m = useGroupMembers(apiDeps, list.setGroups);
   const ready = !loading && !loadError;
-  const open = groups.find((g) => g.id === m.openGroupId);
-  const addable = list.members.filter((u) => u.status === "active" && !(m.groupMembers ?? []).some((gm) => gm.userId === u.id));
 
   return (
     <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm">
@@ -139,18 +159,7 @@ export function GroupsScreen({ apiDeps = {} }: GroupsScreenProps) {
         />
       ) : null}
 
-      {open && isAdmin ? (
-        <GroupMembersPanel
-          group={open}
-          groupMembers={m.groupMembers}
-          membersError={m.membersError}
-          addable={addable}
-          pickUserId={m.pickUserId}
-          setPickUserId={m.setPickUserId}
-          addMember={m.addMember}
-          removeMemberAction={m.removeMemberAction}
-        />
-      ) : null}
+      <OpenGroupPanel list={list} m={m} />
     </Stack>
   );
 }

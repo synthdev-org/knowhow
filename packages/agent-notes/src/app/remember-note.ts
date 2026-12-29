@@ -189,8 +189,23 @@ export class RememberNote {
     const guarded = await this.checkWrite(tenantId, authorUuid, sourceId, fields.disputes);
     if (!guarded.ok) return guarded;
 
-    // A rewrite keeps the stored visibility (and group) when none is asked for, so nothing already stored widens by accident.
-    const existing = await this.lookupExisting(tenantId, authorUuid, sourceId);
+    const placed = await this.placeNote(input, sourceId);
+    if (!placed.ok) return placed;
+    const { stored, pending, audience, from, moving } = placed.value;
+    // Computed on every write, so a rewrite restarts the clock; with no ttl and no default the field is absent (the store keeps any stored expiry).
+    const expiresAt = this.expiryOf(ttl);
+    const pushed = await this.guarded(() => this.pushNote({ tenantId, authorUuid, key, sourceId, rendered, repo: fields.repo, audience, from, moving, expiresAt }));
+    if (!pushed.ok) {
+      this.logger.warn("agent_notes.push_failed", { tenantId, author: authorUuid, key, visibility: audience.visibility, errorClass: "push_failed" });
+      return pushed;
+    }
+    this.recordWrite({ tenantId, authorUuid, key, visibility: audience.visibility, direction: moving && from !== null ? shareDirection(from, audience) : null, expiresAt, ttlSrc: ttlSource(input.ttlDays, tenantTtl, ttl) });
+    return ok({ status: "accepted", key, visibility: audience.visibility, ...(audience.groupId !== undefined && { groupId: audience.groupId }), replaced: stored !== null || pending, ...(expiresAt !== undefined && { expiresAt }) });
+  }
+
+  /** A rewrite keeps the stored visibility (and group) when none is asked for, so nothing already stored widens by accident. */
+  private async placeNote(input: RememberInput, sourceId: string) {
+    const existing = await this.lookupExisting(input.tenantId, input.authorUuid, sourceId);
     if (!existing.ok) return existing;
     const { stored, pending } = existing.value;
     const target = await this.resolveTarget(input, stored);
@@ -199,15 +214,7 @@ export class RememberNote {
     const from = audienceOfStored(stored);
     // Only a real audience change is a share event; a private-to-org one stamps the sharer (ShareNote.publish).
     const moving = from !== null && audienceChanged(from, audience);
-    // Computed on every write, so a rewrite restarts the clock; with no ttl and no default the field is absent (the store keeps any stored expiry).
-    const expiresAt = this.expiryOf(ttl);
-    const pushed = await this.guarded(() => this.pushNote({ tenantId, authorUuid, key, sourceId, rendered, repo: fields.repo, audience, from, moving, expiresAt }));
-    if (!pushed.ok) {
-      this.logger.warn("agent_notes.push_failed", { tenantId, author: authorUuid, key, visibility: audience.visibility, errorClass: "push_failed" });
-      return pushed;
-    }
-    this.recordWrite({ tenantId, authorUuid, key, visibility: audience.visibility, direction: moving ? shareDirection(from, audience) : null, expiresAt, ttlSrc: ttlSource(input.ttlDays, tenantTtl, ttl) });
-    return ok({ status: "accepted", key, visibility: audience.visibility, ...(audience.groupId !== undefined && { groupId: audience.groupId }), replaced: stored !== null || pending, ...(expiresAt !== undefined && { expiresAt }) });
+    return ok({ stored, pending, audience, from, moving });
   }
 
   /**

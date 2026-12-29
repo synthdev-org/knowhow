@@ -9,6 +9,8 @@ export interface MemberGroupReads {
   existingGroupIds?: { execute(input: { tenantId: string; groupIds: readonly string[] }): Promise<readonly string[]> };
 }
 
+export interface MemberGroups extends MemberGroupLookup, GroupMembership, GroupDirectory {}
+
 /**
  * The composition-root bridge between accounts/'s live membership read and the consumers of a viewer's group set
  * (identity/'s AgentKeyResolver, agent-notes/'s catalog, push validator, share/remember and the group jobs). Groups are always on (owner decision
@@ -18,7 +20,7 @@ export interface MemberGroupReads {
 export function createMemberGroups(
   read: { execute(input: { tenantId: string; userId: string }): Promise<readonly string[]> },
   more: MemberGroupReads = {},
-): MemberGroupLookup & GroupMembership & GroupDirectory {
+): MemberGroups {
   return {
     groupIdsFor: async (tenantId, userId) => read.execute({ tenantId, userId }),
     isMember: async (tenantId, userId, groupId) => (await read.execute({ tenantId, userId })).includes(groupId),

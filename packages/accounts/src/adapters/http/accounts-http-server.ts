@@ -1436,17 +1436,16 @@ async function routeConventionRuleRoutes(req: IncomingMessage, res: ServerRespon
 }
 
 type GroupRouteHandler = (req: IncomingMessage, res: ServerResponse, ctx: GroupRouteContext, ids: string[]) => Promise<void>;
-const GROUPS = "/api/accounts/groups";
 // First match wins; a method/path pair matching no row falls through to 404.
 const GROUP_ROUTES: readonly (readonly [method: string, pattern: RegExp, handler: GroupRouteHandler])[] = [
-  ["GET", new RegExp(`^${GROUPS}$`), (req, res, ctx) => handleListGroups(req, res, ctx, false)],
-  ["POST", new RegExp(`^${GROUPS}$`), (req, res, ctx) => handleCreateGroup(req, res, ctx)],
-  ["GET", new RegExp(`^${GROUPS}/mine$`), (req, res, ctx) => handleListGroups(req, res, ctx, true)],
-  ["PATCH", new RegExp(`^${GROUPS}/([^/]+)$`), (req, res, ctx, [id]) => handleRenameGroup(req, res, ctx, id)],
-  ["DELETE", new RegExp(`^${GROUPS}/([^/]+)$`), (req, res, ctx, [id]) => handleDeleteGroup(req, res, ctx, id)],
-  ["GET", new RegExp(`^${GROUPS}/([^/]+)/members$`), (req, res, ctx, [id]) => handleListGroupMembers(req, res, ctx, id)],
-  ["POST", new RegExp(`^${GROUPS}/([^/]+)/members$`), (req, res, ctx, [id]) => handleAddGroupMember(req, res, ctx, id)],
-  ["DELETE", new RegExp(`^${GROUPS}/([^/]+)/members/([^/]+)$`), (req, res, ctx, [id, userId]) => handleRemoveGroupMember(req, res, ctx, id, userId)],
+  ["GET", /^\/api\/accounts\/groups$/, (req, res, ctx) => handleListGroups(req, res, ctx, false)],
+  ["POST", /^\/api\/accounts\/groups$/, (req, res, ctx) => handleCreateGroup(req, res, ctx)],
+  ["GET", /^\/api\/accounts\/groups\/mine$/, (req, res, ctx) => handleListGroups(req, res, ctx, true)],
+  ["PATCH", /^\/api\/accounts\/groups\/([^/]+)$/, (req, res, ctx, [id]) => handleRenameGroup(req, res, ctx, id)],
+  ["DELETE", /^\/api\/accounts\/groups\/([^/]+)$/, (req, res, ctx, [id]) => handleDeleteGroup(req, res, ctx, id)],
+  ["GET", /^\/api\/accounts\/groups\/([^/]+)\/members$/, (req, res, ctx, [id]) => handleListGroupMembers(req, res, ctx, id)],
+  ["POST", /^\/api\/accounts\/groups\/([^/]+)\/members$/, (req, res, ctx, [id]) => handleAddGroupMember(req, res, ctx, id)],
+  ["DELETE", /^\/api\/accounts\/groups\/([^/]+)\/members\/([^/]+)$/, (req, res, ctx, [id, userId]) => handleRemoveGroupMember(req, res, ctx, id, userId)],
 ];
 
 /** plan-memory-groups.md G1's group routes (unmatched method/path falls through to 404). */

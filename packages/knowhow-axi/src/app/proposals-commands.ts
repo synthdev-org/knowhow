@@ -54,12 +54,18 @@ const candidateOf = (args: ProposeArgs, k: Kept): Omit<Proposal, "id" | "created
 
 const tooLong = (title: string, body: string): boolean => [...title].length > MAX_TITLE_CHARS || [...body].length > MAX_BODY_CHARS;
 
+function invalidProposal(title: string, body: string, options: NotesRenderOptions): CommandResult | undefined {
+  if (title === "" || body === "") return fail("validation", "a proposal needs a non-empty --title and body", options);
+  if (tooLong(title, body)) return fail("too_long", `title is at most ${MAX_TITLE_CHARS} and body at most ${MAX_BODY_CHARS} characters`, options);
+  return undefined;
+}
+
 export async function executePropose(args: ProposeArgs, deps: ProposalsDeps, options: NotesRenderOptions = {}): Promise<CommandResult> {
   const text = args.body.kind === "inline" ? args.body.text : await deps.readStdin();
   const title = args.title.trim();
   const body = text.trim();
-  if (title === "" || body === "") return fail("validation", "a proposal needs a non-empty --title and body", options);
-  if (tooLong(title, body)) return fail("too_long", `title is at most ${MAX_TITLE_CHARS} and body at most ${MAX_BODY_CHARS} characters`, options);
+  const invalid = invalidProposal(title, body, options);
+  if (invalid) return invalid;
 
   const screened = screenCandidate(title, body);
   if (screened.kind === "drop") {

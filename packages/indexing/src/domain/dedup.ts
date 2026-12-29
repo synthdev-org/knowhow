@@ -18,9 +18,11 @@ function visibilityFingerprintFields(inputs: FingerprintInputs): string[] {
   return inputs.visibility === "group" ? ["group", owner, inputs.groupId ?? ""] : [];
 }
 
+const present = (v: string | null | undefined): boolean => (v ?? "") !== "";
+
 /** Appended only when stamped, so unshared documents keep their stamps; a re-share (new sharedAt) must write. */
 function shareStampFingerprintFields(inputs: FingerprintInputs): string[] {
-  return inputs.sharedBy || inputs.sharedAt ? ["shared", inputs.sharedBy ?? "", inputs.sharedAt ?? ""] : [];
+  return present(inputs.sharedBy) || present(inputs.sharedAt) ? ["shared", inputs.sharedBy ?? "", inputs.sharedAt ?? ""] : [];
 }
 
 /**

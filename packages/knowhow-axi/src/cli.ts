@@ -255,8 +255,12 @@ const SUBCOMMAND_PARSERS: Record<Subcommand, (rest: string[]) => ParseResult> = 
   fetch: (rest) => parseSearchOrFetchCommand("fetch", rest),
 };
 
+const PARSER_BY_NAME: ReadonlyMap<string, (rest: string[]) => ParseResult> = new Map(Object.entries(SUBCOMMAND_PARSERS));
+
 function parseKnownSubcommand(subcommand: Subcommand, rest: string[]): ParseResult {
-  return SUBCOMMAND_PARSERS[subcommand](rest);
+  const parser = PARSER_BY_NAME.get(subcommand);
+  if (parser === undefined) throw new Error(`unknown subcommand: ${subcommand}`);
+  return parser(rest);
 }
 
 /**
