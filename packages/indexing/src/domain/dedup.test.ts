@@ -77,6 +77,18 @@ describe("computeIngestFingerprint", () => {
     expect(fp({ layerConfig: { layer4Enabled: true, layer2Enabled: true } })).toBe(fp());
   });
 
+  it("a group row hashes its group id, so retargeting identical text to another group never dedup-skips; org/private stamps are unchanged", () => {
+    const G1 = "11111111-1111-1111-1111-111111111111";
+    const G2 = "22222222-2222-2222-2222-222222222222";
+    const group = (groupId: string) => fp({ visibility: "group", ownerSubject: "user:a", groupId });
+    expect(group(G1)).not.toBe(group(G2));
+    expect(group(G1)).toBe(group(G1));
+    expect(group(G1)).not.toBe(fp({ visibility: "private", ownerSubject: "user:a" }));
+    expect(group(G1)).not.toBe(fp({ visibility: "org" }));
+    expect(fp({ visibility: "org", groupId: undefined })).toBe(fp());
+    expect(fp({ visibility: "private", ownerSubject: "user:a" })).toBe(fp({ visibility: "private", ownerSubject: "user:a", groupId: undefined }));
+  });
+
   it("does not collide across adjacent-field boundaries (uniquely decodable)", () => {
     expect(fp({ chunkerId: "ab", salt: "c" })).not.toBe(fp({ chunkerId: "a", salt: "bc" }));
   });

@@ -36,7 +36,7 @@ describe("ExpireStaleNotes", () => {
     const { fake, uc, events } = mk();
     fake.seed(TENANT, `${ME}/future`, "t", "u", "org", "SECRET BODY", FUTURE);
     fake.seed(TENANT, `${ME}/forever`);
-    expect(await uc.execute({ tenantId: TENANT, now: NOW, batch: 10 })).toEqual({ outcome: "ok", expired: { private: 0, org: 0 }, failed: 0, deferred: false });
+    expect(await uc.execute({ tenantId: TENANT, now: NOW, batch: 10 })).toEqual({ outcome: "ok", expired: { private: 0, org: 0, group: 0 }, failed: 0, deferred: false });
     expect(fake.pushed).toEqual([]);
     expect(events).toEqual(["run:ok", "duration:0.5"]);
   });

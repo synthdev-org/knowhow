@@ -149,3 +149,65 @@ describe("AgentKeyResolver.resolve", () => {
     expect(logged).not.toContain(TOKEN);
   });
 });
+
+describe("AgentKeyResolver group set (plan-memory-groups.md D1/D2)", () => {
+  const G1 = "11111111-aaaa-1111-1111-111111111111";
+  const G2 = "22222222-bbbb-2222-2222-222222222222";
+  const build = (groupIdsFor: () => Promise<readonly string[]>, timeoutMs = 25) => {
+    const outcomes: string[] = [];
+    const store: AgentKeyStore = { findByKeyHash: async () => activeRecord, touchLastUsed: async () => {} };
+    const tenantResolver: TenantResolver = { resolve: async () => ({ ok: true, dbTarget: null }) };
+    const resolver = new AgentKeyResolver(store, tenantResolver, { add: () => {} }, () => NOW, undefined, { lookup: { groupIdsFor }, counter: { add: (_v, a) => outcomes.push(a!.outcome!) }, timeoutMs });
+    return { resolver, outcomes };
+  };
+  const groupsOf = async (r: AgentKeyResolver) => {
+    const res = await r.resolve({ kind: "agent_note_key", token: TOKEN });
+    return res.ok ? res.principal.groupIds : "unresolved";
+  };
+
+  it("sets the sorted, deduplicated live set on the principal and counts ok", async () => {
+    const lookup = vi.fn(async () => [G2, G1, G2]);
+    const { resolver, outcomes } = build(lookup);
+    expect(await groupsOf(resolver)).toEqual([G1, G2]);
+    expect(lookup).toHaveBeenCalledWith(TENANT_ID, USER_ID);
+    expect(outcomes).toEqual(["ok"]);
+  });
+
+  it("an empty set is counted empty", async () => {
+    const { resolver, outcomes } = build(async () => []);
+    expect(await groupsOf(resolver)).toEqual([]);
+    expect(outcomes).toEqual(["empty"]);
+  });
+
+  it.each([
+    ["a throwing lookup", async (): Promise<readonly string[]> => { throw new Error("db down"); }, "error"],
+    ["a hung lookup", () => new Promise<readonly string[]>(() => undefined), "timeout"],
+    ["a malformed id", async () => [G1, "not-a-uuid"], "error"],
+    ["an injection-shaped id", async () => [`${G1}'); DROP TABLE x; --`], "error"],
+    ["a non-array answer", async () => "all" as unknown as readonly string[], "error"],
+    ["more ids than the hard cap", async () => Array.from({ length: 201 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`), "error"],
+  ])("%s fails closed to an empty set and is counted", async (_l, lookup, outcome) => {
+    const { resolver, outcomes } = build(lookup);
+    expect(await groupsOf(resolver)).toEqual([]);
+    expect(outcomes).toEqual([outcome]);
+  });
+
+  it("still authenticates the key when the lookup fails (a groupless read, never a refusal)", async () => {
+    const { resolver } = build(async () => { throw new Error("x"); });
+    await expect(resolver.resolve({ kind: "agent_note_key", token: TOKEN })).resolves.toMatchObject({ ok: true, principal: { memberId: USER_ID } });
+  });
+
+  it("without a lookup configured the principal carries no group field at all", async () => {
+    const { resolver } = setup(activeRecord);
+    const res = await resolver.resolve({ kind: "agent_note_key", token: TOKEN });
+    expect(res.ok && "groupIds" in res.principal).toBe(false);
+  });
+
+  it("an unauthenticated key never reaches the lookup", async () => {
+    const lookup = vi.fn(async () => [G1]);
+    const store: AgentKeyStore = { findByKeyHash: async () => null, touchLastUsed: async () => {} };
+    const r = new AgentKeyResolver(store, { resolve: async () => ({ ok: true, dbTarget: null }) }, { add: () => {} }, () => NOW, undefined, { lookup: { groupIdsFor: lookup } });
+    await expect(r.resolve({ kind: "agent_note_key", token: TOKEN })).resolves.toMatchObject({ ok: false });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+});

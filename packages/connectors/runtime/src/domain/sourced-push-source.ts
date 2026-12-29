@@ -20,7 +20,10 @@ export interface SourcedPushSource {
   /** Validator for a pushed `(visibility, ownerSubject)`. Checked at ingest and again at delivery;
    *  when registered, an upsert failing it (or lacking visibility) is rejected / parked, never
    *  defaulted to org. Omitted = this source pushes no visibility (legacy, org). */
-  readonly visibilityAllowed?: (visibility: string, ownerSubject: string | null, sourceId: string, sharedBy?: string | null) => boolean;
+  readonly visibilityAllowed?: (visibility: string, ownerSubject: string | null, sourceId: string, sharedBy?: string | null, groupId?: string | null) => boolean;
+  /** plan-memory-groups.md D5: live check that the group exists and the owner is a current member. Called at ingest and again at
+   *  delivery for a `group` row. Must fail closed (any error is a rejection). Omitted on a source that pushes `group` = every group row parks. */
+  readonly groupAllowed?: (tenantId: string, ownerSubject: string, groupId: string) => Promise<boolean>;
   readonly drainCap?: number;
   readonly rowTimeoutMs?: number;
 }

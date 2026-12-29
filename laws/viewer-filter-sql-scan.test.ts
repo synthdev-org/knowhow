@@ -69,6 +69,13 @@ class ViewerFilterSqlScanLaw extends Law {
       c.verify(HAS_FILTER.test(src) || WRITER_ONLY.includes(f), `${f}: liveness, no viewer filter found at all`);
       for (const v of unfilteredStatements(src)) c.verify(false, `${f}: statement reads protected tables without the viewer filter: ${v}`);
     }
+    // plan-memory-groups.md G2: every viewer filter call carries the group parameter too (no two-argument call can compile or pass here),
+    // and a `$n` group set is never combined with IS NULL / COALESCE / IS NOT DISTINCT FROM in the predicate builder.
+    for (const f of READERS) for (const m of readFileSync(join(DIR, f), "utf8").matchAll(/viewerFilterSql\(([^)]*)\)/g)) c.verify(m[1]!.split(",").length === 3, `${f}: viewerFilterSql(${m[1]}) lacks the group parameter`);
+    const predicate = readFileSync(join(DIR, "viewer-filter.ts"), "utf8");
+    c.verify(/group_id = ANY\(\$\{groupsParam\}::uuid\[\]\)/.test(predicate), "viewer-filter.ts lost the bound uuid[] group arm");
+    for (const line of predicate.split("\n").filter((l) => /groupsParam|\.group_id|\.visibility/.test(l))) c.verify(!/IS\s+(NOT\s+)?NULL|COALESCE|IS NOT DISTINCT FROM/i.test(line), `viewer-filter.ts: group/visibility line widens on NULL: ${line.trim()}`);
+    c.verify(/COUNT_BY_VISIBILITY_SQL/.test(readFileSync(join(DIR, "pg-document-catalog.ts"), "utf8")), "liveness: the writer-side countByVisibility statement moved");
     const found = readdirSync(DIR).filter((f) => /\.ts$/.test(f) && !/\.(test|spec)\.ts$|\.d\.ts$/.test(f) && READS_PROTECTED.test(readFileSync(join(DIR, f), "utf8")));
     for (const f of found) c.verify((READERS as readonly string[]).includes(f) || f in NON_READERS, `${f}: reads a protected table but is neither a viewer-filtered reader nor a reviewed non-reader`);
     for (const f of Object.keys(NON_READERS)) c.verify(found.includes(f), `stale NON_READERS entry: ${f}`);

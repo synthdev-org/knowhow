@@ -17,7 +17,8 @@ function deps(over: Partial<AgentNotesComposeDeps> & { enabled?: boolean } = {})
   const docs = new Map<string, { title: string; updatedAt: string }>();
   const ingested: unknown[][] = [];
   const catalog: DocumentCatalog = {
-    count: async (_t, _s, _viewer, prefix) => [...docs.keys()].filter((k) => !prefix || k.startsWith(prefix)).length,
+    count: async (_t, _s, _viewer, _groups, prefix) => [...docs.keys()].filter((k) => !prefix || k.startsWith(prefix)).length,
+    countByVisibility: async () => ({ org: 0, private: 0, group: 0 }),
     countAll: async (_t, _s, prefix) => [...docs.keys()].filter((k) => !prefix || k.startsWith(prefix)).length,
     listExpired: async () => ({ items: [] }),
     exists: async (_t, _s, id) => docs.has(id),
@@ -30,6 +31,7 @@ function deps(over: Partial<AgentNotesComposeDeps> & { enabled?: boolean } = {})
     ingest: { execute: async (...args: unknown[]) => void ingested.push(args) } as never,
     inboxStatus: { pendingCount: async () => 0, statusOf: async () => ({ state: "none" as const }) },
     documentCatalog: catalog,
+    groupMembership: { groupIdsFor: async () => [], isMember: async () => false },
     agentKeyResolver: {
       resolve: async (c) =>
         c.kind === "agent_note_key" && c.token === "knk_ok"

@@ -289,6 +289,7 @@ function documentFields(document: Document, layerConfig: PipelinePolicy): Omit<D
     llmEnrichment: llmAllowed(layerConfig),
     visibility: document.visibility ?? "org",
     ownerSubject: document.ownerSubject ?? null,
+    groupId: document.groupId ?? null,
     sharedBy: document.sharedBy ?? null,
     sharedAt: document.sharedAt ?? null,
     ...(document.expiresAt !== undefined ? { expiresAt: document.expiresAt } : {}),

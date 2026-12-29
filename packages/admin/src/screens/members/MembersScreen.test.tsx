@@ -194,6 +194,19 @@ describe("MembersScreen", () => {
     await waitFor(() => expect(screen.queryByText("leaving@example.com")).not.toBeInTheDocument());
   });
 
+  it.each([[true, true], [false, false]])("the remove warning mentions the group effect only when groups are on (flag %s)", async (flag, mentioned) => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { ...ADMIN_SESSION, groupsEnabled: flag }))
+      .mockResolvedValueOnce(jsonResponse(200, { members: [member({ id: "m9", email: "leaving@example.com", role: "member" })] }));
+    const user = userEvent.setup();
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
+    await screen.findByText("leaving@example.com");
+    await user.click(screen.getByRole("button", { name: /^remove$/i }));
+    const text = screen.getByText(/ends their sessions/i);
+    expect(/removes them from every group/i.test(text.textContent ?? "")).toBe(mentioned);
+  });
+
   it.each([[true, true], [false, false]])("the remove warning mentions the private-note purge only when agent notes are on (flag %s)", async (flag, mentioned) => {
     const fetchImpl = vi
       .fn()

@@ -247,7 +247,7 @@ export class SynthesizeAnswer {
     const memoryShown = shown.some(isMemoryResult);
     if (this.deps.visibilityLookup === undefined) return memoryShown;
     try {
-      const found = await this.deps.visibilityLookup.lookup({ tenantId: queryContext.tenantId, viewer: queryContext.viewer ?? null, refs });
+      const found = await this.deps.visibilityLookup.lookup({ tenantId: queryContext.tenantId, viewer: queryContext.viewer ?? null, viewerGroups: queryContext.viewerGroups ?? [], refs });
       const byRef = new Map(found.map((row) => [toCitationKey(row.ref), row.visibility]));
       // A ref the lookup did not resolve is unknown, not org: treat it as private.
       return refs.some((ref) => byRef.get(toCitationKey(ref)) !== "org");

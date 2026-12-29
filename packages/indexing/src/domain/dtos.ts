@@ -23,7 +23,7 @@ export type DocumentFormat = "markdown" | "plaintext" | "html" | "code" | "threa
 // derivation directly, not the document itself) and minus `metadata`'s
 // unrelated ingest bookkeeping — kept close to the wire shape so the future
 // app-layer mapping function is a near-identity transform.
-export type DocumentVisibility = "org" | "private";
+export type DocumentVisibility = "org" | "private" | "group";
 
 export interface Document {
   tenantId: string;
@@ -41,6 +41,8 @@ export interface Document {
   visibility?: DocumentVisibility;
   /** Owning subject (`user:<uuid>`); required when visibility is private. */
   ownerSubject?: string | null;
+  /** plan-memory-groups.md: required when visibility is `group`, rejected otherwise. */
+  groupId?: string | null;
   /** Share stamp: the sharer (`user:<uuid>`) and ISO time; absent/null = never shared. */
   sharedBy?: string | null;
   sharedAt?: string | null;
@@ -80,6 +82,8 @@ export interface IndexDocumentInput {
   visibility?: DocumentVisibility;
   /** Owning subject (`user:<uuid>`); required when visibility is private. */
   ownerSubject?: string | null;
+  /** plan-memory-groups.md: required when visibility is `group`, rejected otherwise. */
+  groupId?: string | null;
   /** Share stamp: the sharer (`user:<uuid>`) and ISO time; absent/null = never shared. */
   sharedBy?: string | null;
   sharedAt?: string | null;
@@ -144,6 +148,8 @@ export interface DocumentWrite {
   visibility?: DocumentVisibility;
   /** Persisted to `documents.owner_subject`; absent writes NULL. */
   ownerSubject?: string | null;
+  /** plan-memory-groups.md: required when visibility is `group`, rejected otherwise. */
+  groupId?: string | null;
   /** Persisted to `documents.shared_by` / `shared_at`; absent writes NULL. */
   sharedBy?: string | null;
   sharedAt?: string | null;
@@ -238,6 +244,8 @@ export interface StoredDocument {
   /** `documents.visibility` / `owner_subject`, so ReindexDocument preserves them. */
   visibility?: DocumentVisibility;
   ownerSubject?: string | null;
+  /** plan-memory-groups.md: required when visibility is `group`, rejected otherwise. */
+  groupId?: string | null;
   sharedBy?: string | null;
   sharedAt?: string | null;
 }
@@ -591,6 +599,8 @@ export interface SearchCandidatesRequest {
    * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
    */
   viewer: string | null;
+  /** plan-memory-groups.md D1: the viewer's live group ids (bound `uuid[]`), REQUIRED so a caller cannot forget it. `[]` = no groups; ignored when `viewer` is null. */
+  viewerGroups: readonly string[];
   vector: number[];
   queryText: string; // for the lexical arm, if indexing fuses one (opaque — see pg-index-query.ts)
   sourceTypes: EmbeddableSourceType[];
@@ -627,6 +637,8 @@ export interface GetDetailRequest {
    * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
    */
   viewer: string | null;
+  /** plan-memory-groups.md D1: the viewer's live group ids (bound `uuid[]`), REQUIRED so a caller cannot forget it. `[]` = no groups; ignored when `viewer` is null. */
+  viewerGroups: readonly string[];
   ref: { type: DetailRefType; id: string };
   accessLevel: Sensitivity;
   asOf: string;
@@ -677,6 +689,8 @@ export interface GetAggregateDetailRequest {
    * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
    */
   viewer: string | null;
+  /** plan-memory-groups.md D1: the viewer's live group ids (bound `uuid[]`), REQUIRED so a caller cannot forget it. `[]` = no groups; ignored when `viewer` is null. */
+  viewerGroups: readonly string[];
   ref: { type: "summary"; id: string };
   accessLevel: Sensitivity;
 }
@@ -699,6 +713,8 @@ export interface ResolveEntityRequest {
    * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
    */
   viewer: string | null;
+  /** plan-memory-groups.md D1: the viewer's live group ids (bound `uuid[]`), REQUIRED so a caller cannot forget it. `[]` = no groups; ignored when `viewer` is null. */
+  viewerGroups: readonly string[];
   selector: { id: string } | { name: string; type?: string };
   // Added (docs/plans/plan-code-ast-analysis.md Phase 3, "Entity sensitivity
   // enforcement") — reuses the SAME accessLevel-shaped value every other
@@ -733,6 +749,8 @@ export interface NeighborsRequest {
    * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
    */
   viewer: string | null;
+  /** plan-memory-groups.md D1: the viewer's live group ids (bound `uuid[]`), REQUIRED so a caller cannot forget it. `[]` = no groups; ignored when `viewer` is null. */
+  viewerGroups: readonly string[];
   entityID: string;
   depth: number;
   relFilter?: string[];
@@ -757,6 +775,8 @@ export interface RelatedEntitiesForRequest {
    * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
    */
   viewer: string | null;
+  /** plan-memory-groups.md D1: the viewer's live group ids (bound `uuid[]`), REQUIRED so a caller cannot forget it. `[]` = no groups; ignored when `viewer` is null. */
+  viewerGroups: readonly string[];
   refs: Array<{ type: "chunk" | "proposition"; id: string }>;
   accessLevel: Sensitivity;
 }
@@ -781,6 +801,8 @@ export interface ListReq {
    * `null` = no resolvable viewer: only `org` rows are readable. A row is readable iff `visibility = 'org' OR owner_subject = viewer`.
    */
   viewer: string | null;
+  /** plan-memory-groups.md D1: the viewer's live group ids (bound `uuid[]`), REQUIRED so a caller cannot forget it. `[]` = no groups; ignored when `viewer` is null. */
+  viewerGroups: readonly string[];
   accessLevel: Sensitivity;
   asOf: string;
   updatedSince?: string;
@@ -875,6 +897,8 @@ export interface DedupIncoming {
   /** Effective visibility/owner of the delivery; the stored row must equal them to be skipped. */
   visibility?: DocumentVisibility;
   ownerSubject?: string | null;
+  /** plan-memory-groups.md: required when visibility is `group`, rejected otherwise. */
+  groupId?: string | null;
 }
 
 /** Plain-data lookup result (rule 10); `rowMatches` is computed inside Postgres (D11). */
@@ -900,6 +924,8 @@ export interface FingerprintInputs {
   /** Hashed only when private (old stamps stay valid); a flip or an owner change invalidates the stamp. */
   visibility?: DocumentVisibility;
   ownerSubject?: string | null;
+  /** plan-memory-groups.md: required when visibility is `group`, rejected otherwise. */
+  groupId?: string | null;
   /** Hashed only when set, so a (re-)share is never dedup-skipped. */
   sharedBy?: string | null;
   sharedAt?: string | null;

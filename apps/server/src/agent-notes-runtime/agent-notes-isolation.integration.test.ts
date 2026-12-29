@@ -56,7 +56,8 @@ describe("agent-notes listener with the real agent-key resolver", () => {
       config: { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true" }), port: 0 },
       ingest: { execute: async (...args: unknown[]) => void ingested.push(args), dropUpsertsForPrefix: async () => 0 } as never,
       inboxStatus: { pendingCount: async () => 0, statusOf: async () => ({ state: "none" as const }) },
-      documentCatalog: { countAll: async () => 0, listExpired: async () => ({ items: [] }), count: async () => 0, exists: async () => false, find: async () => null, findContent: async () => null, list: async (t: string) => { listedTenants.push(t); return { items: [{ sourceId: `agent-notes:${userId}/mine`, title: "T", visibility: "private" as const, updatedAt: "2026-01-01T00:00:00.000Z" }], hasMore: false }; } },
+      documentCatalog: { countAll: async () => 0, countByVisibility: async () => ({ org: 0, private: 0, group: 0 }), listExpired: async () => ({ items: [] }), count: async () => 0, exists: async () => false, find: async () => null, findContent: async () => null, list: async (t: string) => { listedTenants.push(t); return { items: [{ sourceId: `agent-notes:${userId}/mine`, title: "T", visibility: "private" as const, updatedAt: "2026-01-01T00:00:00.000Z" }], hasMore: false }; } },
+      groupMembership: { groupIdsFor: async () => [], isMember: async () => false },
       agentKeyResolver: new AgentKeyResolver(new PgAgentKeyStore(pool as never), usable, { add: () => undefined }),
       metrics: new Proxy({}, { get: () => () => undefined }) as never,
     })!;

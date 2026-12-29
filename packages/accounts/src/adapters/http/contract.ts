@@ -86,6 +86,8 @@ export interface SessionResponse {
   agentNotesEnabled?: boolean;
   /** `false` unless the memory-costing routes are wired (shared-memory observations on), so the admin nav can hide Memory costing. Absent from older servers. */
   observationsEnabled?: boolean;
+  /** `false` unless AGENT_NOTES_GROUPS_ENABLED is on (the group routes are wired), so the admin nav can hide Groups. Absent from older servers. */
+  groupsEnabled?: boolean;
 }
 
 // --- GET /api/accounts/csrf --------------------------------------------------
@@ -1407,3 +1409,37 @@ export interface ConventionRuleConflictResponse extends ErrorResponse {
   /** Why the decision did not apply: the status the rule actually has now (the UI reloads and shows it). */
   currentStatus: "pending" | "approved" | "rejected" | "suspended" | "stale";
 }
+
+// --- /api/accounts/groups* (docs/plans/plan-memory-groups.md G1, D8) -------------
+// Names are labels, never identities. Strict bodies: unknown keys (including a tenant id) are 400. Length and control-character
+// rules live once, in accounts/domain's `normalizeGroupName` (a 400 `validation_failed` with the field).
+
+export interface GroupDto {
+  id: string;
+  name: string;
+  source: "local" | "directory";
+  memberCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface ListGroupsResponse {
+  groups: GroupDto[];
+}
+export interface GroupResponse {
+  group: GroupDto;
+}
+export interface GroupMemberDto {
+  userId: string;
+  email: string;
+  source: "local" | "directory";
+  addedAt: string;
+}
+export interface ListGroupMembersResponse {
+  members: GroupMemberDto[];
+}
+export const createGroupRequestSchema = z.object({ name: z.string() }).strict();
+export type CreateGroupRequest = z.infer<typeof createGroupRequestSchema>;
+export const renameGroupRequestSchema = z.object({ name: z.string() }).strict();
+export type RenameGroupRequest = z.infer<typeof renameGroupRequestSchema>;
+export const addGroupMemberRequestSchema = z.object({ userId: z.uuid() }).strict();
+export type AddGroupMemberRequest = z.infer<typeof addGroupMemberRequestSchema>;

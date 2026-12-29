@@ -54,6 +54,7 @@ const SCOPES_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0011_push_inbox
 const VISIBILITY_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0012_push_inbox_visibility.sql");
 const SHARED_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0013_push_inbox_shared.sql");
 const EXPIRES_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0014_push_inbox_expires_at.sql");
+const GROUP_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0015_push_inbox_group_id.sql");
 
 const ROLE = "connector_push_inbox_rls_test_role";
 
@@ -108,6 +109,7 @@ describe("connectors/runtime adapters/postgres — connector_push_inbox, real Po
     await setupClient.query(readFileSync(VISIBILITY_MIGRATION_PATH, "utf-8"));
     await setupClient.query(readFileSync(SHARED_MIGRATION_PATH, "utf-8"));
     await setupClient.query(readFileSync(EXPIRES_MIGRATION_PATH, "utf-8"));
+    await setupClient.query(readFileSync(GROUP_MIGRATION_PATH, "utf-8"));
 
     // Disposable, NOLOGIN role for the RLS-enforcement section below —
     // reached only via SET LOCAL ROLE from this superuser connection, same

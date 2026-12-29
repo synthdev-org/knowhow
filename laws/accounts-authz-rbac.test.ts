@@ -18,6 +18,8 @@
 //    an admin and is ForbiddenError for a member, with nothing pushed.
 //  - MemoryCosting (plan-agent-memory.md Phase 4): UpdateMemoryCosting reaches the settings port exactly once for an
 //    admin and is ForbiddenError for a member with the port untouched.
+//  - Group (plan-memory-groups.md D8): CreateGroup reaches the repository exactly once for an admin and is ForbiddenError for
+//    a member with nothing written; ListGroups returns every group to an admin and exactly the actor's own to a member.
 // Limit: clock steps are even and the TTL odd, so "now == expiresAt" (valid in code) is never probed.
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
@@ -33,6 +35,7 @@ import { ResolveSession } from "../packages/accounts/src/app/resolve-session.ts"
 import { RevokeInvitation } from "../packages/accounts/src/app/revoke-invitation.ts";
 import { DeleteAgentNoteByRef } from "../packages/accounts/src/app/delete-agent-note-by-ref.ts";
 import { UpdateMemoryCosting } from "../packages/accounts/src/app/update-memory-costing.ts";
+import { CreateGroup, ListGroups } from "../packages/accounts/src/app/groups.ts";
 import { ListAgentKeys } from "../packages/accounts/src/app/list-agent-keys.ts";
 import { RevokeAgentKey } from "../packages/accounts/src/app/revoke-agent-key.ts";
 import { EmailAlreadyInUseError, ForbiddenError, LastAdminError, ValidationError } from "../packages/accounts/src/domain/errors.ts";
@@ -132,6 +135,16 @@ class AccountsAuthzRbacLaw extends Law {
   agentKeyLister = {
     list: async ({ userId }: { tenantId: string; userId?: string }) =>
       this.keys.filter((k) => userId === undefined || k.userId === userId).map((k) => ({ id: k.id, tenantId: TENANT, userId: k.userId, displayName: k.userId, status: k.revoked ? "revoked" : "active", createdAt: "", expiresAt: "", lastUsedAt: null })),
+  };
+  groupRows: Array<{ id: string; members: Set<string> }> = [];
+  groupRepo = {
+    create: async ({ name }: { name: string }) => {
+      const row = { id: `grp-${name}`, members: new Set<string>() };
+      this.groupRows.push(row);
+      return { id: row.id, tenantId: TENANT, name, source: "local", externalId: null, createdBy: null, createdAt: "", updatedAt: "" };
+    },
+    listAll: async () => this.groupRows.map((g) => ({ id: g.id, memberCount: g.members.size })),
+    listForUser: async (_t: string, userId: string) => this.groupRows.filter((g) => g.members.has(userId)).map((g) => ({ id: g.id, memberCount: g.members.size })),
   };
   costingWrites = 0;
   memoryCostingAdmin = {
@@ -354,6 +367,30 @@ class AccountsAuthzRbacLaw extends Law {
         const expected = res.role === "admin" ? "ok" : "ForbiddenError";
         if (got !== expected) this.violations.push(`updateMemoryCosting as ${res.role}: expected ${expected}, got ${got}`);
         if (this.costingWrites !== before + (expected === "ok" ? 1 : 0)) this.violations.push(`updateMemoryCosting as ${res.role}: wrong number of port writes`);
+      }),
+      action("createGroup", actor, async ({ a }) => {
+        const idx = a % this.m.length;
+        const res = await this.resolve(this.m[idx].token);
+        if (!res.ok) return;
+        const before = this.groupRows.length;
+        let got = "ok";
+        try {
+          await new CreateGroup({ groups: this.groupRepo as never }).execute({ actingRole: res.role, actingUserId: `u${idx}`, tenantId: TENANT, name: `g${this.seq++}` });
+        } catch (e) { got = (e as Error).name; }
+        const expected = res.role === "admin" ? "ok" : "ForbiddenError";
+        if (got !== expected) this.violations.push(`createGroup as ${res.role}: expected ${expected}, got ${got}`);
+        if (this.groupRows.length !== before + (expected === "ok" ? 1 : 0)) this.violations.push(`createGroup as ${res.role}: wrong number of repository writes`);
+      }),
+      action("seedGroupMember", { ...target }, ({ t }) => {
+        if (this.groupRows.length > 0) this.groupRows[0].members.add(`u${targetIdx(t)}`);
+      }).when(() => this.groupRows.length > 0),
+      action("listGroups", actor, async ({ a }) => {
+        const idx = a % this.m.length;
+        const res = await this.resolve(this.m[idx].token);
+        if (!res.ok) return;
+        const out = await new ListGroups({ groups: this.groupRepo as never }).execute({ actingRole: res.role, actingUserId: `u${idx}`, tenantId: TENANT });
+        const expected = this.groupRows.filter((g) => res.role === "admin" || g.members.has(`u${idx}`)).map((g) => g.id).sort();
+        if (JSON.stringify(out.map((g) => g.id).sort()) !== JSON.stringify(expected)) this.violations.push(`listGroups as ${res.role} u${idx}: got [${out.map((g) => g.id)}] expected [${expected}]`);
       }),
       action("advance", { ms: Gen.int(0, 1500) }, ({ ms }) => { this.now += ms * 2; }),
     ];

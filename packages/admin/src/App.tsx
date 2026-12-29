@@ -56,6 +56,7 @@ import { ConnectorsScreen } from "./screens/connectors/ConnectorsScreen";
 import { DashboardScreen } from "./screens/dashboard/DashboardScreen";
 import { IndexingPolicyScreen } from "./screens/indexing-policy/IndexingPolicyScreen";
 import { EnrichmentSettingsScreen } from "./screens/enrichment/EnrichmentSettingsScreen";
+import { GroupsScreen } from "./screens/groups/GroupsScreen";
 import { MemoryCostingScreen } from "./screens/memory-costing/MemoryCostingScreen";
 import { LlmUsageScreen } from "./screens/llm-usage/LlmUsageScreen";
 import { JoinScreen } from "./screens/join/JoinScreen";
@@ -84,6 +85,7 @@ const KNOWN_ROUTES = [
   "/admin/indexing",
   "/admin/indexing-policy",
   "/admin/memory-costing",
+  "/admin/groups",
 ] as const;
 type KnownRoute = (typeof KNOWN_ROUTES)[number];
 
@@ -140,6 +142,8 @@ export function App({ pathname = window.location.pathname }: AppProps) {
             return <IndexingPolicyScreen />;
           case "/admin/memory-costing":
             return <MemoryCostingScreen />;
+          case "/admin/groups":
+            return <GroupsScreen />;
           default:
             return <NotFoundPlaceholder />;
         }

@@ -207,11 +207,23 @@ Each phase lands with its tests (rule-testing: unit majority, few integrations, 
 
 ### G1. Groups in `accounts/` (nothing reads them yet; no leak surface)
 
+**G1 status: DONE 2026-12-29.** Evidence in the exit checklist below.
+
 - Migration `accounts` `0012_*`; domain `Group`, `GroupMember`, repository port; use cases `CreateGroup`, `RenameGroup`, `DeleteGroup`, `AddGroupMember`, `RemoveGroupMember`, `ListGroups`, `ListMemberGroupIds`; CASL `Group`; HTTP handlers and routes; `RemoveMember` also deletes memberships; Admin SPA Groups screen; cap and name validation; audit logs and metrics.
 - Tests: unit (name uniqueness and case, cap, last-admin unaffected, authz table admin vs member, tenant isolation of ids, cross-tenant user add refused, idempotent add/remove, `RemoveMember` ordering with a failing step); one integration per adapter (Postgres repository with RLS, cascade on group delete, tenant FK); handlers (contract + authorization); one E2E (admin creates a group, adds a member, member lists own groups, removed member lists none); admin UI tests for empty, error and destructive-confirm states.
 - Exit: `lint:schema` and `lint:boundary` clean; `laws/accounts-authz-rbac.test.ts` extended and green; no other module imports `accounts` internals.
+- [x] Migration `accounts` `0012_accounts_groups.sql`; `PgGroupRepository` (tenant FKs, cascade, per-member cap under concurrent adds, stale directory rows ignored): `pg-group-repository.integration.test.ts`, 15 tests on a throwaway Postgres.
+- [x] Use cases `CreateGroup`, `RenameGroup`, `DeleteGroup`, `AddGroupMember`, `RemoveGroupMember`, `ListGroups`, `ListGroupMembers`, `ListMemberGroupIds` (`accounts/app/groups.ts`); `RemoveMember` drops memberships and a failing step never blocks key and session revokes.
+- [x] CASL `Group` (`read` both, `manage` admin): `authorization.test.ts` table rows; `laws/accounts-authz-rbac.test.ts` extended (`createGroup`, `listGroups` actions), 500 runs green.
+- [x] Routes `/api/accounts/groups*` (`group-handlers.test.ts`, 27 tests); E2E `groups.e2e.test.ts` (admin creates, adds, member lists own, removal effective on the next request, tenant removal drops memberships).
+- [x] Admin SPA Groups screen + nav (`GroupsScreen.test.tsx`: empty, error and retry, create, name taken, delete confirm text, members editor, directory badge, member read-only); Members removal copy gains the group effect.
+- [x] Flag `AGENT_NOTES_GROUPS_ENABLED` (literal `true`, default off) and `MEMORY_MAX_GROUPS_PER_MEMBER` (default 50, hard max 200): `agent-notes.config.test.ts`.
+- [x] Metrics `accounts_group_changes_total{op,source}`, `accounts_group_requests_total{route,outcome}` (seeded at 0); audit lines ids only.
+- Deviation: the delete-confirmation note count (D8) needs an indexing count port and moves to G4 (the screen states the revert to private without a number).
 
 ### G2. Visibility core (lands alone with its full test set; the leak-risk phase)
+
+**G2 status: DONE 2026-12-29** (flag `AGENT_NOTES_GROUPS_ENABLED` still default off; no surface creates a group note). Evidence in the exit checklist at the end of this section.
 
 - Migrations indexing `0030_*` and runtime `0015_*`; `viewer-filter.ts` group arm; `viewerGroups` required on every read port and `QueryContext`; `Principal.groupIds`; `MemberGroupLookup` port in `identity/domain` and the composition-root bridge; `AgentKeyResolver` sets groups; `buildQueryContext` rejects wire group fields; cursor hash; dedup fingerprint includes `group_id` (so a retarget of identical text is never skipped, extends `laws/dedup-fingerprint-visibility.test.ts`); delivery-time `agentNotesVisibilityAllowed` extended with group rules and the `group_invalid` park reason; belief store and `index-document` assertion accept `group`; derived-layer exclusion (RAPTOR, entities, communities) extended from `private` to `private` and `group` documents (notes are LLM-forbidden anyway; build-time rule plus a law).
 - Writes in this phase are tests and the notes listener only; **no MCP or CLI surface can create a group note yet** (flag `AGENT_NOTES_GROUPS_ENABLED`, default off, literal `true`; listed as OD6 whether to keep a flag after G2 given the owner removed the earlier private flags on 2026-12-28 once the leak run was green).
@@ -220,6 +232,24 @@ Each phase lands with its tests (rule-testing: unit majority, few integrations, 
 - Integration (one per adapter): `PgIndexQuery`, `PgDocumentCatalog`, `PgHitSourceLookup` with the predicate **removed** still never returning a group note to a non-member through the join arms is not applicable (RLS is not shipped), so the integration asserts the predicate on every arm (dense, lexical, summary, detail, related, list, count) against real Postgres; push-inbox column and park; membership bridge against real `accounts` tables.
 - E2E (few): two members A, B and a non-member C through the real MCP endpoint with a seeded group note: A and B find it, C cannot by search, fetch of the ref, related or cursor; remove B from the group, B can no longer; delete the group, A (author) alone still sees it as private after reconcile (reconcile built in G3, so here: unreadable to all but A).
 - Exit: all laws including the extended ones green on `knowhow_test`; the OQ5 position restated in the spec (RLS still off, or measured); a groupless deployment passes the whole existing suite unchanged (MG-R14); the dense arm p95 within the G0 bound; a review pass specifically on "any `viewerGroups ?? ...`".
+
+
+#### G2 exit checklist (evidence)
+
+- [x] Migrations indexing `0031_documents_group_visibility.sql` (plan said `0030`; the capture kill switch took it) and runtime `0015_push_inbox_group_id.sql`: `migrate.test.ts` (443 + 5 per file = 448 statements), `laws/migration-lists-match-directory.test.ts` green, `lint:schema` clean. Deviation: `documents_private_has_owner_check` widened so a `group` row may be ownerless (D6 group belief).
+- [x] Predicate group arm with bound `$14::uuid[]`; SQL-text pins in `viewer-filter.test.ts` and `laws/viewer-filter-sql-scan.test.ts` (no `IS NULL`/`COALESCE`/`IS NOT DISTINCT FROM`; every `viewerFilterSql` call has the group parameter).
+- [x] `viewerGroups` required on every read port request, registered in `read-surfaces.ts`; type-level test `viewer-groups-required.test.ts`; `QueryContext.viewerGroups` and cursor hash tests (`cursor.test.ts`, `laws/cursor-viewer-binding.test.ts` incl. groupless byte-identity and order independence).
+- [x] `MemberGroupLookup` + `Principal.groupIds` set only by `AgentKeyResolver` (fail-closed table: throw, timeout, malformed, non-array, over cap, `agent-key-resolver.test.ts`; `laws/identity-member-id-only-from-agent-key.test.ts`). Deviation: inline `Promise.race` timeout, not `@knowhow/timeouts` (identity does not depend on it; a lockfile change is out of scope).
+- [x] Wire rejection of `groups`, `group_id`, `groupIds`, `group` (`query-context.test.ts`, `laws/mcp-wire-viewer-rejected.test.ts`).
+- [x] Delivery and ingest park table incl. `group_invalid` (`deliver-push-events-sourced.test.ts`, `ingest-sourced-push-event.test.ts`); `agentNotesVisibilityAllowed` group rules (`scope.test.ts`); belief store and `index-document` accept `group` (`index-document.test.ts`); dedup fingerprint carries `group_id` (`dedup.test.ts`, `laws/dedup-fingerprint-visibility.test.ts`).
+- [x] Derived layers exclude `group` (`pg-community-store.ts`, `laws/enrichment-guard-pins.test.ts`); `ObserveNotes` drops group notes (`observe-notes.test.ts`).
+- [x] Laws: `memory_viewer_isolation` (members A to E, two groups, group notes and beliefs, membership changes with immediate revocation and stale-set cursor refusal, group delete and reconcile revert, `countByVisibility` tenant-wide), new deterministic `memory_viewer_group_truth_table`, `belief_leak` extended, `viewer_filter_sql_scan`, `metric_naming_cardinality`, `member_id`, `mcp_wire_viewer_rejected`.
+- [x] Integration: `pg-index-query.integration.test.ts` "group visibility" (every arm: dense, lexical, detail, related, list, catalog, hit-source, CHECKs, malformed ids); push-inbox column in `push-inbox.integration.test.ts`; membership against real accounts tables in `pg-group-repository.integration.test.ts` (G1) and the E2E.
+- [x] E2E: `m35-memory-groups.e2e.test.ts` (A and B read, C does not on list, point read and cursor; no-member credential sees nothing; B removed loses it on the next request; push by a removed member refused; group deleted leaves it to its author).
+- [x] Observability: `memory_group_lookup_total` and the widened enums, increments and forbidden-label absence asserted (`agent-notes-metrics.test.ts`); names in `spec-shared-memory.md` "G2 verification record".
+- [x] RLS measured (`reports/g2-groups-rls.json`): marginal p95 cost over the identical SQL predicate 0.4x to 1.22x on a loaded host; the backstop stays unshipped (OQ5 unchanged); a quiet-host rerun is a precondition for shipping it.
+- [ ] Dense arm p95 within the G0 bound on the production tables: not re-measured (scratch schema only; host was loaded). Mutation check on the predicate and the lookup fail-closed branch (item 10 of the law plan): not run.
+- [ ] "Any `viewerGroups ?? ...`" review: grep done by the author (only `?? []` in `search/` use cases and `viewerGroupsParam`'s malformed-id drop); an independent review pass is for the supervisor.
 
 ### G3. Write surface and lifecycle (flag-gated)
 

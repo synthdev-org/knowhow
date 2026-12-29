@@ -99,7 +99,7 @@ describe("observations job over real use cases and real adapters (fake embedder,
     (await setup.query<{ id: string; source_id: string; content: string; visibility: string; owner_subject: string | null; llm_enrichment: boolean }>("SELECT id, source_id, content, visibility, owner_subject, llm_enrichment FROM documents WHERE tenant_id = $1 AND source = 'agent-beliefs' ORDER BY source_id", [tenantId])).rows;
   const noteIds = async (tenantId: string) => (await setup.query<{ source_id: string }>("SELECT source_id FROM documents WHERE tenant_id = $1 AND source = 'agent-notes'", [tenantId])).rows.map((r) => r.source_id.replace(/^agent-notes:/, ""));
   const evidenceOf = (content: string) => (/^Derived-From: (.*)$/m.exec(content)?.[1] ?? "").split(", ").filter((e) => e !== "").map((e) => e.replace(/^agent-notes:/, ""));
-  const readReq = (tenantId: string, viewer: string) => ({ tenantId, viewer: `user:${viewer}`, accessLevel: "confidential" as const, asOf: "2099-01-01T00:00:00Z", includeSuperseded: true, includeExpired: true });
+  const readReq = (tenantId: string, viewer: string) => ({ tenantId, viewer: `user:${viewer}`, viewerGroups: [], accessLevel: "confidential" as const, asOf: "2099-01-01T00:00:00Z", includeSuperseded: true, includeExpired: true });
   const detail = (tenantId: string, viewer: string, id: string) => indexQuery.getDetail({ ...readReq(tenantId, viewer), ref: { type: "document", id } });
 
   beforeAll(async () => {
@@ -142,7 +142,7 @@ describe("observations job over real use cases and real adapters (fake embedder,
     const ingest = new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] });
     const inboxStatus = new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock });
     const metrics = new Proxy({}, { get: () => () => undefined }) as never;
-    const useCases = composeAgentNotesUseCases({ config: notesConfig, ingest, inboxStatus, documentCatalog, metrics });
+    const useCases = composeAgentNotesUseCases({ config: notesConfig, ingest, inboxStatus, documentCatalog, groupMembership: { groupIdsFor: async () => [], isMember: async () => false }, metrics });
     remember = useCases.remember;
     memory = createMemoryWritePort({ useCases, metrics, logger: { info: () => undefined, warn: () => undefined } });
     costing = new PgMemoryCostingStore(pools, resolver);

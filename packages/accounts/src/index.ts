@@ -56,6 +56,9 @@ export {
   InstallUnavailableError,
   LastAdminError,
   ValidationError,
+  GroupConflictError,
+  GroupNotFoundError,
+  type GroupConflictReason,
 } from "./domain/errors.js";
 
 // --- domain/ — CASL authorization (design principle 3: pure logic, no
@@ -481,3 +484,10 @@ export { guardSso, countSsoUnavailable, type SsoRoute, DEFAULT_SSO_PROVIDER_TIME
 export { ResolveLoginMethod } from "./app/resolve-login-method.js";
 export { CompleteSsoLogin, type CompleteSsoLoginDeps, type CompleteSsoLoginInput, type CompleteSsoLoginResult } from "./app/complete-sso-login.js";
 export { ConfigureSso, DisableSso, GetSsoConfig, UpdateSsoConfig } from "./app/sso-config.js";
+
+// plan-memory-groups.md G1: member groups (accounts owns the tables; nothing reads them for visibility until G2).
+export { AddGroupMember, CreateGroup, DeleteGroup, ListGroupMembers, ListGroups, ListMemberGroupIds, RemoveGroupMember, RenameGroup, type GroupDeps, type GroupOp } from "./app/groups.js";
+export { DEFAULT_MAX_GROUPS_PER_MEMBER, HARD_MAX_GROUPS_PER_MEMBER, MAX_GROUP_NAME_LENGTH, normalizeGroupName, resolveMaxGroupsPerMember, type Group, type GroupMemberEntry, type GroupSource, type GroupSummary } from "./domain/group.js";
+export type { AddGroupMemberOutcome, GroupRepository } from "./domain/group-repository.js";
+export { PgGroupRepository } from "./adapters/postgres/pg-group-repository.js";
+export type { GroupHandlerDeps, GroupHttpMetrics, GroupOutcome, GroupRoute } from "./adapters/http/group-handlers.js";

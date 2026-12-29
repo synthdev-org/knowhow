@@ -878,3 +878,35 @@ describe("filterHash — viewer (spec-shared-memory.md R8)", () => {
     expect(reason(mint(null))).toBe("accepted");
   });
 });
+
+describe("computeFilterHash group set (plan-memory-groups.md D1)", () => {
+  const VIEWED: HardFilterContext = { ...BASE_CONTEXT, viewer: "user:a" };
+  const G1 = "11111111-1111-1111-1111-111111111111";
+  const G2 = "22222222-2222-2222-2222-222222222222";
+
+  it("a groupless context hashes byte-identically to the pre-groups hash (an empty or absent set adds nothing)", () => {
+    expect(computeFilterHash({ ...VIEWED, viewerGroups: [] })).toBe(computeFilterHash(VIEWED));
+    expect(computeFilterHash({ ...VIEWED, viewerGroups: undefined })).toBe(computeFilterHash(VIEWED));
+  });
+
+  it("differs per set, and is independent of order and duplicates", () => {
+    const one = computeFilterHash({ ...VIEWED, viewerGroups: [G1] });
+    const two = computeFilterHash({ ...VIEWED, viewerGroups: [G1, G2] });
+    expect(one).not.toBe(computeFilterHash(VIEWED));
+    expect(one).not.toBe(two);
+    expect(computeFilterHash({ ...VIEWED, viewerGroups: [G2, G1, G1] })).toBe(two);
+  });
+
+  it("a set with no viewer adds nothing (a group set cannot exist without a member)", () => {
+    expect(computeFilterHash({ ...BASE_CONTEXT, viewerGroups: [G1] })).toBe(computeFilterHash(BASE_CONTEXT));
+  });
+
+  it("a cursor minted under one group set is refused under another (membership change revokes pagination)", () => {
+    const mint = (ctx: HardFilterContext) =>
+      encodeCursor(fakeVector(1), computeFilterHash(ctx), { score: 0.5, ref: { type: "chunk", id: "c1" } });
+    const cursor = mint({ ...VIEWED, viewerGroups: [G1] });
+    expect(decodeCursorForContext(cursor, { ...VIEWED, viewerGroups: [G1] }).after.ref.id).toBe("c1");
+    expect(() => decodeCursorForContext(cursor, { ...VIEWED, viewerGroups: [G1, G2] })).toThrow();
+    expect(() => decodeCursorForContext(cursor, VIEWED)).toThrow();
+  });
+});

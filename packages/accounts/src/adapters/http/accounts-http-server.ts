@@ -32,6 +32,17 @@ import type { GetConfluencePageReport } from "../../app/get-confluence-page-repo
 import type { GetActivity } from "../../app/get-activity.js";
 import type { GetConnectorFailingDocuments } from "../../app/get-connector-failing-documents.js";
 import type { GetConnectorHealth } from "../../app/get-connector-health.js";
+import {
+  handleAddGroupMember,
+  handleCreateGroup,
+  handleDeleteGroup,
+  handleListGroupMembers,
+  handleListGroups,
+  handleRemoveGroupMember,
+  handleRenameGroup,
+  type GroupHandlerDeps,
+  type GroupRouteContext,
+} from "./group-handlers.js";
 import { handleGetMemoryCosting, handleGetMemoryCostingSpend, handleUpdateMemoryCosting, type MemoryCostingHandlerDeps, type MemoryCostingRouteContext } from "./memory-costing-handlers.js";
 import type { GetEnrichmentLayerConfig } from "../../app/get-enrichment-layer-config.js";
 import type { GetLlmTotalCost } from "../../app/get-llm-total-cost.js";
@@ -385,6 +396,9 @@ export interface AccountsServerDeps {
   /** docs/plans/plan-agent-memory.md Phase 4 - `/api/accounts/memory-costing*`. One optional group: the composition root wires it only when
    * shared-memory observations are enabled; absent => those routes 404 and `GET /session` reports `observationsEnabled: false`. */
   memoryCosting?: Omit<MemoryCostingHandlerDeps, "resolveSession">;
+  /** docs/plans/plan-memory-groups.md G1 - `/api/accounts/groups*`. One optional group: the composition root wires it only when AGENT_NOTES_GROUPS_ENABLED
+   * is on; absent => those routes 404 and `GET /session` reports `groupsEnabled: false`. */
+  groups?: Omit<GroupHandlerDeps, "resolveSession">;
   /** Reported on `GET /session` so the admin nav shows Agent keys only when the notes endpoint is on (AGENT_NOTES_ENABLED). Routes stay wired so keys remain revocable. */
   agentNotesEnabled?: boolean;
   /** docs/plans/plan-project-onboarding.md Phase 5 — `/api/accounts/projects*` and `/project-repo-candidates`.
@@ -598,7 +612,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
     },
   };
 
-  const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined, agentNotesEnabled: deps.agentNotesEnabled === true, observationsEnabled: deps.memoryCosting !== undefined }, rateLimiters: authRateLimiters, metrics: authMetrics };
+  const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined, agentNotesEnabled: deps.agentNotesEnabled === true, observationsEnabled: deps.memoryCosting !== undefined, groupsEnabled: deps.groups !== undefined }, rateLimiters: authRateLimiters, metrics: authMetrics };
   // The SAME rate-limit-rejections counter as authRouteContext's own
   // metrics (D13 — one counter, every 429 site increments it) and the SAME
   // authIp/authEmail bucket instances — only inviteTenant is member-
@@ -635,6 +649,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
     ? { deps: { ...deps.indexingPolicy, resolveSession: deps.resolveSession } }
     : undefined;
   const memoryCostingRouteContext: MemoryCostingRouteContext | undefined = deps.memoryCosting ? { deps: { ...deps.memoryCosting, resolveSession: deps.resolveSession } } : undefined;
+  const groupRouteContext: GroupRouteContext | undefined = deps.groups ? { deps: { ...deps.groups, resolveSession: deps.resolveSession } } : undefined;
   const conventionRuleRouteContext: ConventionRuleRouteContext | undefined = deps.conventionRules ? { deps: { ...deps.conventionRules, resolveSession: deps.resolveSession } } : undefined;
   const projectRouteContext: ProjectRouteContext | undefined = deps.projects
     ? {
@@ -716,6 +731,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
       projects: projectRouteContext,
       conventionRules: conventionRuleRouteContext,
       memoryCosting: memoryCostingRouteContext,
+      groups: groupRouteContext,
       connectorAction: connectorActionRouteContext,
       llmUsage: llmUsageRouteContext,
       wikiExport: wikiExportRouteContext,
@@ -762,6 +778,7 @@ interface RouteContexts {
   projects: ProjectRouteContext | undefined;
   conventionRules: ConventionRuleRouteContext | undefined;
   memoryCosting: MemoryCostingRouteContext | undefined;
+  groups: GroupRouteContext | undefined;
   connectorAction: ConnectorActionRouteContext;
   llmUsage: LlmUsageRouteContext;
   wikiExport: WikiExportRouteContext | undefined;
@@ -794,6 +811,7 @@ async function handleRequest(
     projects: projectRouteContext,
     conventionRules: conventionRuleRouteContext,
     memoryCosting: memoryCostingRouteContext,
+    groups: groupRouteContext,
     connectorAction: connectorActionRouteContext,
     llmUsage: llmUsageRouteContext,
     wikiExport: wikiExportRouteContext,
@@ -860,6 +878,9 @@ async function handleRequest(
     return;
   }
   if (memoryCostingRouteContext !== undefined && (await routeMemoryCostingRoutes(req, res, url, method, memoryCostingRouteContext))) {
+    return;
+  }
+  if (groupRouteContext !== undefined && (await routeGroupRoutes(req, res, url, method, groupRouteContext))) {
     return;
   }
   if (await routeWikiExportRoutes(req, res, url, method, wikiExportRouteContext)) {
@@ -1412,6 +1433,26 @@ async function routeConventionRuleRoutes(req: IncomingMessage, res: ServerRespon
     return true;
   }
   return false;
+}
+
+/** plan-memory-groups.md G1's group routes (unmatched method/path falls through to 404). */
+async function routeGroupRoutes(req: IncomingMessage, res: ServerResponse, url: URL, method: string, ctx: GroupRouteContext): Promise<boolean> {
+  const p = url.pathname;
+  if (p === "/api/accounts/groups" && method === "GET") await handleListGroups(req, res, ctx, false);
+  else if (p === "/api/accounts/groups" && method === "POST") await handleCreateGroup(req, res, ctx);
+  else if (p === "/api/accounts/groups/mine" && method === "GET") await handleListGroups(req, res, ctx, true);
+  else {
+    const one = /^\/api\/accounts\/groups\/([^/]+)$/.exec(p);
+    const members = /^\/api\/accounts\/groups\/([^/]+)\/members$/.exec(p);
+    const member = /^\/api\/accounts\/groups\/([^/]+)\/members\/([^/]+)$/.exec(p);
+    if (one && method === "PATCH") await handleRenameGroup(req, res, ctx, decodeURIComponent(one[1]!));
+    else if (one && method === "DELETE") await handleDeleteGroup(req, res, ctx, decodeURIComponent(one[1]!));
+    else if (members && method === "GET") await handleListGroupMembers(req, res, ctx, decodeURIComponent(members[1]!));
+    else if (members && method === "POST") await handleAddGroupMember(req, res, ctx, decodeURIComponent(members[1]!));
+    else if (member && method === "DELETE") await handleRemoveGroupMember(req, res, ctx, decodeURIComponent(member[1]!), decodeURIComponent(member[2]!));
+    else return false;
+  }
+  return true;
 }
 
 /** plan-agent-memory.md Phase 4's memory-costing routes (unmatched method/path falls through to 404). */

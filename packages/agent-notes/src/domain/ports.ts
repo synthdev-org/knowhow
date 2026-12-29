@@ -15,6 +15,8 @@ export type NoteSyncEvent =
       visibility: NoteVisibility;
       /** `user:<authorUuid>` from the authenticated caller, never the request body. */
       ownerSubject: string;
+      /** Target group of a `group` note (plan-memory-groups.md); absent otherwise. */
+      groupId?: string;
       /** Share stamp (`user:<uuid>` and ISO time); set only on a private-to-org transition, absent otherwise. */
       sharedBy?: string;
       sharedAt?: string;
@@ -174,4 +176,15 @@ export interface BudgetGate {
 /** Bridge of `MemoryCostingRunRecorder`. `stopReason` is a closed token: a budget stop reason, `completed` or `error`. */
 export interface RunRecorder {
   recordRun(tenantId: string, run: { at: Date; stopReason: string; notesProcessed: number }): Promise<void>;
+}
+
+/**
+ * plan-memory-groups.md D5 / G2: the caller's live group membership, resolved per call (never cached: a TTL would be a revocation delay).
+ * Bridged at the composition root to accounts' `ListMemberGroupIds`. Must fail closed: any error is `[]` / `false`.
+ */
+export interface GroupMembership {
+  /** The member's group ids right now; `[]` on any failure. Feeds the viewer predicate's group set for member-facing reads. */
+  groupIdsFor(tenantId: string, memberUuid: string): Promise<readonly string[]>;
+  /** True only if the group exists in the tenant and the member is currently in it. */
+  isMember(tenantId: string, memberUuid: string, groupId: string): Promise<boolean>;
 }

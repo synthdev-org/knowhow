@@ -66,6 +66,7 @@ export class GetRef {
             ref: aggregateRef,
             accessLevel: queryContext.accessLevel,
             viewer: queryContext.viewer ?? null,
+            viewerGroups: queryContext.viewerGroups ?? [],
           }),
         );
         return aggregate === null ? NOT_FOUND : this.annotateInjection(aggregate, "");
@@ -83,6 +84,7 @@ export class GetRef {
           ref: parsedRef,
           accessLevel: queryContext.accessLevel,
           viewer: queryContext.viewer ?? null,
+          viewerGroups: queryContext.viewerGroups ?? [],
           asOf: queryContext.asOf,
           includeSuperseded: queryContext.includeSuperseded,
           // GetRef never infers (Decision D3 is Search-only — there is no
@@ -110,7 +112,7 @@ export class GetRef {
       const mark = markFor(this.deps.unverifiedSources, detail.source);
       marked = mark === undefined ? detail : { ...detail, ...mark };
     } else {
-      const looked = await this.lookupSource(queryContext.tenantId, queryContext.viewer ?? null, detail.ref);
+      const looked = await this.lookupSource(queryContext.tenantId, queryContext.viewer ?? null, queryContext.viewerGroups ?? [], detail.ref);
       source = looked.sources.get(`${detail.ref.type}:${detail.ref.id}`) ?? "";
       const mark = looked.marks.get(`${detail.ref.type}:${detail.ref.id}`);
       marked = mark === undefined ? detail : { ...detail, ...mark };
@@ -122,10 +124,10 @@ export class GetRef {
    * Marking fails closed (an unmarked agent note must never be returned). When marking is off the lookup only feeds the injection
    * counter's source label, so a failure degrades that label to "" (counted), never the fetch (same posture as `Search.lookupSources`).
    */
-  private async lookupSource(tenantId: string, viewer: string | null, ref: Ref): ReturnType<typeof lookupSourceMarks> {
+  private async lookupSource(tenantId: string, viewer: string | null, viewerGroups: readonly string[], ref: Ref): ReturnType<typeof lookupSourceMarks> {
     const needSources = this.deps.injectionAnnotationEnabled === true && this.deps.onInjectionSuspected !== undefined;
     try {
-      return await lookupSourceMarks(this.deps.unverifiedSources, tenantId, viewer, [ref], needSources);
+      return await lookupSourceMarks(this.deps.unverifiedSources, tenantId, viewer, viewerGroups, [ref], needSources);
     } catch (error) {
       if (!needSources || (this.deps.unverifiedSources?.origins.size ?? 0) > 0) throw error;
       console.warn("search: source label lookup degraded to unknown", { annotation: "injection", surface: "fetch", error: error instanceof Error ? error.name : "unknown" });

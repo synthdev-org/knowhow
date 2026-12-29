@@ -20,6 +20,7 @@ const VICTIM = "99999999-9999-4999-8999-999999999999";
 const KEY_USER = "22222222-2222-4222-8222-222222222222";
 const tenants: TenantResolver = { resolve: async () => ({ ok: true, dbTarget: null }) };
 const noop = { add: () => {} };
+const GROUP = "33333333-3333-4333-8333-333333333333";
 
 interface Entry { credential: Credential; resolver: IdentityResolver; sets: boolean }
 
@@ -64,6 +65,9 @@ const KINDS: Record<Credential["kind"], () => Entry> = {
       },
       tenants,
       noop,
+      () => Date.now(),
+      undefined,
+      { lookup: { groupIdsFor: async () => [GROUP] } },
     ),
     sets: true,
   }),
@@ -89,9 +93,12 @@ class MemberIdLaw extends Law {
         const extras = "memoryWrite" in r.principal || "displayName" in r.principal;
         if (e.sets ? r.principal.memoryWrite !== true || r.principal.displayName !== "A" : extras) this.violations.push(`${kind}: memoryWrite/displayName=${String(r.principal.memoryWrite)}/${String(r.principal.displayName)}`);
         if (e.sets ? r.principal.memberId !== KEY_USER : has) this.violations.push(`${kind}: memberId=${String(r.principal.memberId)}`);
+        // plan-memory-groups.md G2: the group set is set by the same single setter (the lookup keyed by the key's own user), never by any other kind.
+        const groups = "groupIds" in r.principal ? JSON.stringify(r.principal.groupIds) : "absent";
+        if (e.sets ? groups !== JSON.stringify([GROUP]) : groups !== "absent") this.violations.push(`${kind}: groupIds=${groups}`);
         // The dispatcher must pass the principal through unchanged.
         const d = await new DispatchingIdentityResolver({ [kind]: e.resolver }).resolve(e.credential);
-        if (!d.ok || d.principal.memberId !== r.principal.memberId || d.principal.memoryWrite !== r.principal.memoryWrite) this.violations.push(`${kind}: dispatcher altered memberId`);
+        if (!d.ok || d.principal.memberId !== r.principal.memberId || d.principal.memoryWrite !== r.principal.memoryWrite || JSON.stringify(d.principal.groupIds) !== JSON.stringify(r.principal.groupIds)) this.violations.push(`${kind}: dispatcher altered memberId`);
       }),
     ];
   }

@@ -43,9 +43,10 @@ describe("read-surface registries are live against ports.ts", () => {
     expect(Object.values(BELIEF_DOCUMENT_LOOKUP_SURFACE)).toEqual(["W"]);
   });
 
-  it("only countAll and listExpired are writer-side", () => {
+  it("only countAll, countByVisibility and listExpired are writer-side", () => {
     expect(Object.entries(DOCUMENT_CATALOG_SURFACE).filter(([, c]) => c === "W")).toEqual([
       ["countAll", "W"],
+      ["countByVisibility", "W"],
       ["listExpired", "W"],
     ]);
     expect(Object.values(INDEX_QUERY_SURFACE)).not.toContain("W");

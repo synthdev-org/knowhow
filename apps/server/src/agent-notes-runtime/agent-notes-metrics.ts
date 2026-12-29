@@ -215,7 +215,24 @@ export function createAccountsMemberCounters(meter: Meter): { memberRemoved: Ote
   return { memberRemoved, notePurgeFailures, keyRevokeAllFailures, adminDeletes };
 }
 
-const VISIBILITIES = ["org", "private"] as const;
+export const GROUP_OPS = ["create", "rename", "delete", "member_add", "member_remove"] as const;
+export const GROUP_SOURCES = ["local", "directory"] as const;
+export const GROUP_HTTP_ROUTES = ["list", "mine", "create", "rename", "delete", "members", "member_add", "member_remove"] as const;
+export const GROUP_HTTP_OUTCOMES = ["ok", "validation", "forbidden", "not_found", "conflict", "unauthenticated", "unavailable"] as const;
+
+/**
+ * Group management instruments (plan-memory-groups.md "Observability"): `accounts_group_changes_total{op,source}` and
+ * `accounts_group_requests_total{route,outcome}`. Closed enums, seeded at 0; never a tenant, member, group id or name label.
+ */
+export function createGroupInstruments(meter: Meter): { changed(op: (typeof GROUP_OPS)[number], source: (typeof GROUP_SOURCES)[number]): void; request(route: (typeof GROUP_HTTP_ROUTES)[number], outcome: (typeof GROUP_HTTP_OUTCOMES)[number]): void } {
+  const changes = meter.createCounter("accounts_group_changes_total", { description: "Group management changes by operation and source (local, directory)." });
+  const requests = meter.createCounter("accounts_group_requests_total", { description: "Group management HTTP requests by route and outcome." });
+  for (const op of GROUP_OPS) for (const source of GROUP_SOURCES) changes.add(0, { op, source });
+  for (const route of GROUP_HTTP_ROUTES) for (const outcome of GROUP_HTTP_OUTCOMES) requests.add(0, { route, outcome });
+  return { changed: (op, source) => { changes.add(1, { op, source }); }, request: (route, outcome) => { requests.add(1, { route, outcome }); } };
+}
+
+const VISIBILITIES = ["org", "private", "group"] as const;
 const EXPIRY_SWEEP_OUTCOMES = ["ok", "partial", "error"] as const satisfies readonly ExpirySweepOutcome[];
 const FORGET_ALL_SOURCES = ["user", "member_removal"] as const satisfies readonly ForgetAllSource[];
 const TTL_SOURCES = ["explicit", "tenant", "default", "none"] as const satisfies readonly TtlSource[];
@@ -256,8 +273,17 @@ export function createMemoryToolInstruments(meter: Meter): MemoryToolInstruments
 }
 /** The eight read surfaces of `memory_visibility_reads_total` (spec-shared-memory.md finding 11). */
 export const MEMORY_SURFACES = ["search", "fetch", "related", "list", "count", "wiki", "export", "admin"] as const;
-export const MEMORY_VIEWER_KINDS = ["member", "none"] as const;
-export const VIEWER_MISSING_REASONS = ["member_credential_without_member_id", "wire_viewer_rejected"] as const;
+// `member` is the `list`/`count` surfaces' member read; search/fetch/related report `member_with_groups` / `member_no_groups` (plan-memory-groups.md G2).
+export const MEMORY_VIEWER_KINDS = ["member", "none", "member_with_groups", "member_no_groups"] as const;
+export const VIEWER_MISSING_REASONS = ["member_credential_without_member_id", "wire_viewer_rejected", "groups_without_member"] as const;
+export const GROUP_LOOKUP_OUTCOMES = ["ok", "empty", "error", "timeout"] as const;
+
+/** `memory_group_lookup_total{outcome}`: one per authenticated agent-key request that resolved a group set. No tenant, member or group label. */
+export function createGroupLookupCounter(meter: Meter): OtelCounter {
+  const c = meter.createCounter("memory_group_lookup_total", { description: "Per-request member group lookups at the agent-key resolver, by outcome (ok, empty, error, timeout)." });
+  for (const outcome of GROUP_LOOKUP_OUTCOMES) c.add(0, { outcome });
+  return c;
+}
 export const ENRICHMENT_BLOCKED_SOURCES = ["agent-notes", "agent-beliefs", "conventions"] as const;
 
 export interface MemoryVisibilityInstruments {
@@ -394,7 +420,7 @@ export function registerAgentNotesGauges(meter: Meter, sources: AgentNotesGaugeS
         sources.onSampleFailed?.("expired_backlog");
         return;
       }
-      const notes = { org: 0, private: 0 };
+      const notes = { org: 0, private: 0, group: 0 };
       let expiredCount = 0;
       let expiredAge = 0;
       let notesOk = false;
@@ -404,6 +430,7 @@ export function registerAgentNotesGauges(meter: Meter, sources: AgentNotesGaugeS
           const counts = await sources.noteCount(tenantId);
           notes.org += counts.org;
           notes.private += counts.private;
+          notes.group += counts.group;
           notesOk = true;
         } catch {
           sources.onSampleFailed?.("note_count");
@@ -421,6 +448,7 @@ export function registerAgentNotesGauges(meter: Meter, sources: AgentNotesGaugeS
       if (notesOk) {
         result.observe(count, notes.org, { visibility: "org" });
         result.observe(count, notes.private, { visibility: "private" });
+        result.observe(count, notes.group, { visibility: "group" });
       }
       if (expiredOk) {
         result.observe(expiredPending, expiredCount);

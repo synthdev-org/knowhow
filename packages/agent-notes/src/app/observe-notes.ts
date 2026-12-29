@@ -157,7 +157,9 @@ export class ObserveNotes {
   private async snapshot(tenantId: string, nowMs: number, ctx: { stage: ObservationStage }): Promise<Snapshot> {
     ctx.stage = "corpus";
     const all = await this.readCorpus(tenantId);
-    const notes = all.filter((n) => n.visibility !== "private" || n.ownerSubject === undefined || n.ownerSubject === `user:${ownerOfSourceId(n.sourceId)}`);
+    // plan-memory-groups.md G2: a `group` note never enters any belief (its audience cannot be an org or private belief); group beliefs are G3.
+    // A stored group belief therefore finds no live evidence and is deleted by the existing drop path.
+    const notes = all.filter((n) => n.visibility !== "group").filter((n) => n.visibility !== "private" || n.ownerSubject === undefined || n.ownerSubject === `user:${ownerOfSourceId(n.sourceId)}`);
     const byId = new Map(notes.map((n) => [n.sourceId, n]));
     const read = new Map<string, EvidenceNote>(notes.map((n) => [n.sourceId, { updatedAt: n.updatedAt, content: n.content, ...(n.expiresAt !== undefined && { expiresAt: n.expiresAt }) }]));
     const lives = new Map<string, Map<string, string>>();

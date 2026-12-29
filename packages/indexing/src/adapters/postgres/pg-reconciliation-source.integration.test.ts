@@ -109,7 +109,7 @@ const MIGRATIONS = [
   "migrations/0020_add_document_ingest_fingerprint.sql",
   "migrations/0021_create_container_indexing_policy.sql",
   "migrations/0022_create_tenant_indexing_default.sql",
-  "migrations/0023_add_document_container_policy_stamp.sql", "migrations/0027_documents_visibility.sql", "migrations/0028_documents_expires_at.sql", "migrations/0029_create_memory_costing_settings.sql", "migrations/0030_memory_costing_capture_allowed.sql",
+  "migrations/0023_add_document_container_policy_stamp.sql", "migrations/0027_documents_visibility.sql", "migrations/0028_documents_expires_at.sql", "migrations/0029_create_memory_costing_settings.sql", "migrations/0030_memory_costing_capture_allowed.sql", "migrations/0031_documents_group_visibility.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
 const ROLE = "indexing_reconciliation_rls_test_role";
@@ -529,7 +529,7 @@ describe("indexing/adapters/postgres — PgReconciliationSource against real Pos
       // the narrowing), and its factContext reflects the NEW, narrower
       // scopes.
       const narrowedDetail = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId: tenantID,
         ref: { type: "chunk", id: chunkAId },
         accessLevel: "confidential",
@@ -546,7 +546,7 @@ describe("indexing/adapters/postgres — PgReconciliationSource against real Pos
       // carrying its OWN original scopes (proves the narrowing didn't leak
       // onto the wrong fact).
       const peerDetail = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId: tenantID,
         ref: { type: "chunk", id: chunkBId },
         accessLevel: "confidential",

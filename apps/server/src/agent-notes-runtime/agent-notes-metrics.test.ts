@@ -15,7 +15,7 @@ import {
   createObservationInstruments,
   observationsSchedulerState,
   createMemoryToolInstruments,
-  createMemoryVisibilityInstruments,
+  createGroupLookupCounter, createMemoryVisibilityInstruments,
   MAX_SAMPLED_TENANTS,
   registerAgentNotesConfigInfo,
   registerAgentNotesGauges,
@@ -97,8 +97,8 @@ describe("agent-notes counters", () => {
     const r = recordingMeter();
     createAgentNotesTelemetry(r.meter);
     const zeros = (name: string) => r.adds.filter((a) => a.name === name && a.value === 0).map((a) => (a.attrs as { visibility: string }).visibility).sort();
-    expect(zeros("agent_notes_accepted_total")).toEqual(["org", "private"]);
-    expect(zeros("agent_notes_forgotten_total")).toEqual(["org", "private", "unknown"]);
+    expect(zeros("agent_notes_accepted_total")).toEqual(["group", "org", "private"]);
+    expect(zeros("agent_notes_forgotten_total")).toEqual(["group", "org", "private", "unknown"]);
   });
 
   it.each([
@@ -147,7 +147,7 @@ describe("agent-notes counters", () => {
     const r = recordingMeter();
     createAgentNotesTelemetry(r.meter);
     const zeros = (name: string, key: string) => r.adds.filter((a) => a.name === name && a.value === 0).map((a) => (a.attrs as Record<string, string>)[key]).sort();
-    expect(zeros("agent_notes_expired_total", "visibility")).toEqual(["org", "private"]);
+    expect(zeros("agent_notes_expired_total", "visibility")).toEqual(["group", "org", "private"]);
     expect(zeros("agent_notes_expiry_sweep_total", "outcome")).toEqual(["error", "ok", "partial"]);
     expect(zeros("agent_notes_forget_all_total", "outcome")).toEqual(["denied", "denied", "error", "error", "ok", "ok", "partial", "partial"]);
     expect(zeros("agent_notes_forget_all_total", "source")).toEqual(["member_removal", "member_removal", "member_removal", "member_removal", "user", "user", "user", "user"]);
@@ -243,11 +243,21 @@ describe("phase 1 visibility metrics", () => {
     expect(r.adds.every((a) => a.value === 0)).toBe(true);
     const reads = r.adds.filter((a) => a.name === "memory_visibility_reads_total");
     const missing = r.adds.filter((a) => a.name === "memory_viewer_missing_total");
-    expect(reads).toHaveLength(16); // 8 surfaces x 2 viewer kinds
-    expect(missing).toHaveLength(16); // 8 surfaces x 2 reasons
-    expect(new Set(reads.map((a) => a.attrs!.viewer_kind))).toEqual(new Set(["member", "none"]));
-    expect(new Set(missing.map((a) => a.attrs!.reason))).toEqual(new Set(["member_credential_without_member_id", "wire_viewer_rejected"]));
+    expect(reads).toHaveLength(32); // 8 surfaces x 4 viewer kinds
+    expect(missing).toHaveLength(24); // 8 surfaces x 3 reasons
+    expect(new Set(reads.map((a) => a.attrs!.viewer_kind))).toEqual(new Set(["member", "none", "member_with_groups", "member_no_groups"]));
+    expect(new Set(missing.map((a) => a.attrs!.reason))).toEqual(new Set(["member_credential_without_member_id", "wire_viewer_rejected", "groups_without_member"]));
     expect(new Set(reads.map((a) => a.attrs!.surface))).toEqual(new Set(["search", "fetch", "related", "list", "count", "wiki", "export", "admin"]));
+  });
+
+  it("memory_group_lookup_total seeds its four outcomes at 0 and carries no tenant, member or group label", () => {
+    const r = recordingMeter();
+    const c = createGroupLookupCounter(r.meter);
+    const seeded = r.adds.filter((a) => a.name === "memory_group_lookup_total");
+    expect(seeded.map((a) => a.attrs)).toEqual([{ outcome: "ok" }, { outcome: "empty" }, { outcome: "error" }, { outcome: "timeout" }]);
+    expect(seeded.every((a) => a.value === 0)).toBe(true);
+    c.add(1, { outcome: "ok" });
+    expect(r.adds.at(-1)).toMatchObject({ name: "memory_group_lookup_total", value: 1, attrs: { outcome: "ok" } });
   });
 
   it("no new metric carries a per-member, owner, ref, key or source_id label, and no fetch/related denial counter exists", () => {
@@ -344,7 +354,7 @@ describe("mcp memory tool instruments", () => {
 });
 
 describe("agent-notes gauges", () => {
-  const none = { sampleInbox: async () => [], listTenantIds: async () => [] as string[], expiredBacklog: async () => ({ count: 0, oldestAgeSeconds: 0 }), noteCount: async () => ({ org: 0, private: 0 }) };
+  const none = { sampleInbox: async () => [], listTenantIds: async () => [] as string[], expiredBacklog: async () => ({ count: 0, oldestAgeSeconds: 0 }), noteCount: async () => ({ org: 0, private: 0, group: 0 }) };
 
   it("inbox gauges are fleet aggregates (sum pending, max oldest age) with no tenant label", async () => {
     const r = recordingMeter();
@@ -375,7 +385,7 @@ describe("agent-notes gauges", () => {
       listTenantIds: async () => ["a", "b", "bad"],
       noteCount: async (t) => {
         if (t === "bad") throw new Error("db");
-        return { org: 12, private: 3 };
+        return { org: 12, private: 3, group: 0 };
       },
       onSampleFailed: (g) => failed.push(g),
     });
@@ -383,6 +393,7 @@ describe("agent-notes gauges", () => {
     expect(r.observations.filter((o) => o.gauge === "agent_notes_note_count")).toEqual([
       { gauge: "agent_notes_note_count", value: 24, attrs: { visibility: "org" } },
       { gauge: "agent_notes_note_count", value: 6, attrs: { visibility: "private" } },
+      { gauge: "agent_notes_note_count", value: 0, attrs: { visibility: "group" } },
     ]);
     expect(failed).toEqual(["note_count"]);
   });
@@ -427,7 +438,7 @@ describe("expiry lifecycle observability", () => {
     registerAgentNotesGauges(r.meter, {
       sampleInbox: async () => [],
       listTenantIds: async () => ["ok", "ok2", "bad"],
-      noteCount: async () => ({ org: 0, private: 0 }),
+      noteCount: async () => ({ org: 0, private: 0, group: 0 }),
       expiredBacklog: async (t) => {
         if (t === "bad") throw new Error("db");
         return t === "ok" ? { count: 7, oldestAgeSeconds: 90 } : { count: 2, oldestAgeSeconds: 300 };

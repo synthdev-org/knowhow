@@ -213,7 +213,7 @@ export function MembersScreen({ apiDeps = {} }: MembersScreenProps) {
                 <ConfirmActionCell action={removeAction} id={member.id} activeLabel="Remove" confirmLabel="Confirm remove" disabled={!isAdmin} />
                 {removeAction.confirmingId === member.id ? (
                   <Text size="xs" tone="muted">
-                    This ends their sessions{session?.agentNotesEnabled === true ? " and deletes their private agent notes (notes shared with the organisation stay)" : ""}. If they joined with the invite link, replace the link too, or they can join again.
+                    This ends their sessions{session?.groupsEnabled === true ? ", removes them from every group (notes they shared with a group stay there)" : ""}{session?.agentNotesEnabled === true ? " and deletes their private agent notes (notes shared with the organisation stay)" : ""}. If they joined with the invite link, replace the link too, or they can join again.
                   </Text>
                 ) : null}
               </TableCell>

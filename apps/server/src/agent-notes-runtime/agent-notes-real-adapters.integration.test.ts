@@ -168,12 +168,12 @@ describe("agent-notes over real use cases and real adapters (fake embedder only)
     const inboxStatus = new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock });
     const metrics = new Proxy({}, { get: () => () => undefined }) as never;
     // One set of use cases shared by the listener and the memory port, as at the composition root (R19).
-    const useCases = composeAgentNotesUseCases({ config: notesConfig, ingest, inboxStatus, documentCatalog, metrics });
+    const useCases = composeAgentNotesUseCases({ config: notesConfig, ingest, inboxStatus, documentCatalog, groupMembership: { groupIdsFor: async () => [], isMember: async () => false }, metrics });
     rememberTtl = useCases.remember;
     // The same use cases plus the per-tenant default-TTL seam over the real settings store (plan-agent-memory.md Phase 4); env default stays unset.
     costingStore = new PgMemoryCostingStore(pools, tenantResolver);
-    rememberTenantTtl = composeAgentNotesUseCases({ config: notesConfig, ingest, inboxStatus, documentCatalog, metrics, tenantSettings: new MemoryCostingTtl(costingStore) }).remember;
-    expire = new ExpireStaleNotes({ pusher: new RuntimeNotePusher(ingest, () => new Date()), catalog: new IndexingNoteCatalog(documentCatalog), inbox: new RuntimeNoteInboxStatus(inboxStatus) });
+    rememberTenantTtl = composeAgentNotesUseCases({ config: notesConfig, ingest, inboxStatus, documentCatalog, groupMembership: { groupIdsFor: async () => [], isMember: async () => false }, metrics, tenantSettings: new MemoryCostingTtl(costingStore) }).remember;
+    expire = new ExpireStaleNotes({ pusher: new RuntimeNotePusher(ingest, () => new Date()), catalog: new IndexingNoteCatalog(documentCatalog, { groupIdsFor: async () => [], isMember: async () => false }), inbox: new RuntimeNoteInboxStatus(inboxStatus) });
     indexQuery = new PgIndexQuery(pools, tenantResolver, { upsertEntities: async () => undefined, detectCommunities: async () => undefined, traverse: async () => [] } as never);
     memory = createMemoryWritePort({ useCases, metrics, logger: { info: () => undefined, warn: () => undefined } });
     const composed = composeAgentNotesServer({
@@ -181,6 +181,7 @@ describe("agent-notes over real use cases and real adapters (fake embedder only)
       ingest,
       inboxStatus,
       documentCatalog,
+      groupMembership: { groupIdsFor: async () => [], isMember: async () => false },
       useCases,
       agentKeyResolver: new AgentKeyResolver(new PgAgentKeyStore(pool as never), tenantResolver, { add: () => undefined }),
       metrics,
@@ -391,7 +392,7 @@ describe("agent-notes over real use cases and real adapters (fake embedder only)
     doc: (await setup.query<{ id: string }>("SELECT id FROM documents WHERE tenant_id = $1 AND source_id = $2", [tenantId, `agent-notes:${memberId}/${key}`])).rows[0]!.id,
     chunks: (await setup.query<{ id: string }>("SELECT c.id FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.tenant_id = $1 AND d.source_id = $2", [tenantId, `agent-notes:${memberId}/${key}`])).rows.map((r) => r.id),
   });
-  const readReq = (tenantId: string, viewer: string) => ({ tenantId, viewer: `user:${viewer}`, accessLevel: "confidential" as const, asOf: "2026-12-27T00:00:00Z", includeSuperseded: true, includeExpired: true });
+  const readReq = (tenantId: string, viewer: string) => ({ tenantId, viewer: `user:${viewer}`, viewerGroups: [], accessLevel: "confidential" as const, asOf: "2026-12-27T00:00:00Z", includeSuperseded: true, includeExpired: true });
   /** Retrieval view: search (dense), fetch (document and chunk) and the inventory listing, all as the owner. */
   const visible = async (tenantId: string, viewer: string, refs: { doc: string; chunks: string[] }) => {
     const hits = await indexQuery.searchCandidates({ ...readReq(tenantId, viewer), vector: Array.from({ length: 384 }, (_, i) => i / 1000), queryText: "lifecycle", sourceTypes: ["chunk"], limit: 200 });

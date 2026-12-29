@@ -1,7 +1,7 @@
 // Barrel (architecture rule 14): the module's importable surface is exactly these names.
 
 export { AGENT_BELIEF_ORIGIN, AGENT_BELIEFS_CONTAINER_REF, AGENT_BELIEFS_SOURCE, AGENT_NOTES_CONTAINER_REF, AGENT_NOTES_SOURCE, agentNotesContextDefaults, agentNotesScopesAllowed, agentNotesVisibilityAllowed, noteScopesFor } from "./domain/scope.js";
-export { InvalidNoteCursorError, type NoteCatalog, type NoteCatalogItem, type NoteInboxStatus, type NotePendingUpserts, type NotePusher, type NoteSyncEvent, type TenantNoteSettings } from "./domain/ports.js";
+export { InvalidNoteCursorError, type GroupMembership, type NoteCatalog, type NoteCatalogItem, type NoteInboxStatus, type NotePendingUpserts, type NotePusher, type NoteSyncEvent, type TenantNoteSettings } from "./domain/ports.js";
 export type { NoteError, NoteFields, NoteVisibility, Result } from "./domain/types.js";
 export { partitionGroups, ownerOfSourceId, type BeliefGroupCandidate, type BeliefNote } from "./domain/belief-groups.js";
 export { beliefSourceId, evidenceFilter, evidenceHash, parseDisputes, type EvidenceDropReason, type EvidenceNote, type EvidenceResult } from "./domain/belief-evidence.js";
@@ -19,7 +19,7 @@ export { GetNote, type NoteState } from "./app/get-note.js";
 export { ListNotes, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, type ListNotesInput, type NoteListItem, type NoteListing } from "./app/list-notes.js";
 
 // Adapters and the listener (Phase 3).
-export { agentNotesSourcedPushSource, RuntimeNoteInboxStatus, RuntimeNotePusher } from "./adapters/runtime/runtime-adapters.js";
+export { agentNotesSourcedPushSource, agentNotesSourcedPushSourceWith, RuntimeNoteInboxStatus, RuntimeNotePusher } from "./adapters/runtime/runtime-adapters.js";
 export { ExpiryScheduler, nodeExpiryIntervalTick, type ExpiryScheduleOptions, type ScheduleExpiryTick, type ScheduledExpiryTick } from "./adapters/scheduler/expiry-scheduler.js";
 export { ObservationsScheduler, nodeObservationsIntervalTick, type ObservationsScheduleOptions, type ObservationsTickMetrics, type ScheduleObservationsTick, type ScheduledObservationsTick } from "./adapters/scheduler/observations-scheduler.js";
 export { IndexingNoteCatalog } from "./adapters/indexing/indexing-note-catalog.js";

@@ -74,7 +74,7 @@ const MIGRATIONS = [
   "0020_add_document_ingest_fingerprint.sql",
   "0021_create_container_indexing_policy.sql",
   "0022_create_tenant_indexing_default.sql",
-  "0023_add_document_container_policy_stamp.sql", "0027_documents_visibility.sql", "0028_documents_expires_at.sql", "0029_create_memory_costing_settings.sql", "0030_memory_costing_capture_allowed.sql",
+  "0023_add_document_container_policy_stamp.sql", "0027_documents_visibility.sql", "0028_documents_expires_at.sql", "0029_create_memory_costing_settings.sql", "0030_memory_costing_capture_allowed.sql", "0031_documents_group_visibility.sql",
   "0024_create_entity_document_provenance.sql",
 ].map((f) => path.join(CURRENT_DIR, "../adapters/postgres/migrations", f));
 

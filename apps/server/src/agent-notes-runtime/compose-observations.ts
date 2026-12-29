@@ -176,7 +176,7 @@ export class IndexingNoteCorpus implements NoteCorpus {
 }
 
 /** Reads a stored belief's header (the evidence list and hash are written by `renderBelief` from validated fields only). A belief that does not parse gets no evidence, so the next run deletes it. */
-export function parseBelief(sourceId: string, visibility: "private" | "org", content: string): StoredBelief {
+export function parseBelief(sourceId: string, visibility: "private" | "org" | "group", content: string): StoredBelief {
   const header = content.split(HEADER_SPLIT, 1)[0] ?? "";
   const field = (name: string): string | undefined => header.split("\n").find((l) => l.startsWith(`${name}: `))?.slice(name.length + 2);
   const refs = (field("Derived-From") ?? "").split(", ").filter((e) => e.startsWith(NOTES_PREFIX)).map((e) => e.slice(NOTES_PREFIX.length));

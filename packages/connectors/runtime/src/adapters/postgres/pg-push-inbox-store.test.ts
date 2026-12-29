@@ -118,9 +118,9 @@ describe("PgPushInboxStore.enqueue", () => {
 
     const { sql, params } = mainQuery(queries);
     expect(sql).toContain("INSERT INTO connector_push_inbox");
-    expect(params).toEqual([TENANT_ID, "webhook", "container-a", JSON.stringify(SAMPLE_EVENT), null, null, null, null, null, null]);
+    expect(params).toEqual([TENANT_ID, "webhook", "container-a", JSON.stringify(SAMPLE_EVENT), null, null, null, null, null, null, null]);
     expect(sql).toContain("visibility, owner_subject");
-    expect(sql).toContain("$10");
+    expect(sql).toContain("$11");
   });
 
   it("passes the scopes array as the fifth param when given", async () => {
