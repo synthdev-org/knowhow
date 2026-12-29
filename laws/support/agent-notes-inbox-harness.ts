@@ -15,7 +15,7 @@ import {
   type PushInboxStore,
 } from "../../packages/connectors/runtime/src/domain/push-inbox-store.ts";
 import type { SyncEvent } from "../../packages/connectors/runtime/src/domain/spi.ts";
-import { AGENT_NOTES_CONTAINER_REF, AGENT_NOTES_SOURCE, RuntimeNotePusher, agentNotesSourcedPushSource } from "../../packages/agent-notes/src/index.ts";
+import { AGENT_NOTES_CONTAINER_REF, AGENT_NOTES_SOURCE, RuntimeNotePusher, agentNotesSourcedPushSource, agentNotesSourcedPushSourceWith } from "../../packages/agent-notes/src/index.ts";
 import { withAgentNotesContextDefaults } from "../../apps/server/src/agent-notes-runtime/context-defaults.ts";
 
 export { AGENT_NOTES_CONTAINER_REF, AGENT_NOTES_SOURCE, PARKED_PUSH_RETENTION_MS, PARKED_NEXT_ATTEMPT_AT };
@@ -32,6 +32,7 @@ export interface Applied {
   readonly scopes: readonly string[];
   readonly visibility?: string;
   readonly ownerSubject?: string | null;
+  readonly groupId?: string | null;
 }
 
 export class AgentNotesHarness {
@@ -54,9 +55,12 @@ export class AgentNotesHarness {
   private readonly deliver: DeliverPushEvents;
 
   /** `withVisibility` registers a visibilityAllowed validator (org|private, non-empty owner), as the notes source will; off keeps the legacy source (the real source's validator stripped, so pre-visibility laws push without it). */
-  constructor(withVisibility = false) {
+  constructor(withVisibility = false, withGroups = false) {
     const self = this;
-    const source = withVisibility
+    // `withGroups`: the REAL registration (org|private|group validator, owner prefix, group id shape, delivery-time group check) with every owner a member of every group.
+    const source = withGroups
+      ? agentNotesSourcedPushSourceWith({ isMember: async () => true })
+      : withVisibility
       ? { ...agentNotesSourcedPushSource, visibilityAllowed: (v: string, o: string | null) => (v === "org" || v === "private") && !!o }
       : (({ visibilityAllowed: _legacy, ...legacy }) => legacy)(agentNotesSourcedPushSource);
     const isParked = (r: PushInboxRow) => r.nextAttemptAt === PARKED_NEXT_ATTEMPT_AT;
@@ -77,6 +81,9 @@ export class AgentNotesHarness {
           scopes: input.scopes ?? null,
           visibility: input.visibility ?? null,
           ownerSubject: input.ownerSubject ?? null,
+          groupId: input.groupId ?? null,
+          sharedBy: input.sharedBy ?? null,
+          sharedAt: input.sharedAt ?? null,
         });
       },
       async claimDue(tenantId, containerRef, asOf, options) {
@@ -163,7 +170,7 @@ export class AgentNotesHarness {
     this.store = store;
 
     const documentIngest = {
-      async indexDocument(input: { containerKey: string; sourceID: string; content: string; contextDefaults: { scopes: readonly string[] }; visibility?: string; ownerSubject?: string | null }) {
+      async indexDocument(input: { containerKey: string; sourceID: string; content: string; contextDefaults: { scopes: readonly string[] }; visibility?: string; ownerSubject?: string | null; groupId?: string | null }) {
         if (self.failing.has(input.sourceID)) throw new Error(`index failed for ${input.sourceID}`);
         self.docs.set(input.sourceID, input.content);
         self.applied.push({
@@ -171,7 +178,7 @@ export class AgentNotesHarness {
           sourceId: input.sourceID.slice(input.containerKey.length + 1),
           tag: input.content,
           scopes: [...input.contextDefaults.scopes],
-          ...(input.visibility !== undefined ? { visibility: input.visibility, ownerSubject: input.ownerSubject ?? null } : {}),
+          ...(input.visibility !== undefined ? { visibility: input.visibility, ownerSubject: input.ownerSubject ?? null, ...(input.groupId != null ? { groupId: input.groupId } : {}) } : {}),
         });
         return { documentId: input.sourceID, chunksIndexed: 1 };
       },
@@ -216,7 +223,7 @@ export class AgentNotesHarness {
     const self = this;
     const REF = AGENT_NOTES_CONTAINER_REF;
     const pusher = new RuntimeNotePusher(this.ingestSourced, () => new Date(this.nowMs));
-    const visibility = (key: string): "org" | "private" => ([...self.applied].reverse().find((a) => a.containerRef === REF && a.sourceId === key)?.visibility as "org" | "private" | undefined) ?? "org";
+    const visibility = (key: string): "org" | "private" | "group" => ([...self.applied].reverse().find((a) => a.containerRef === REF && a.sourceId === key)?.visibility as "org" | "private" | "group" | undefined) ?? "org";
     const indexed = (): string[] => [...self.docs.keys()].filter((q) => q.startsWith(`${REF}:`)).map((q) => q.slice(REF.length + 1));
     const inbox = {
       pendingCount: async (_t: string, prefix?: string) => self.rowsFor(REF).filter((r) => !self.isParked(r) && (prefix === undefined || pushRowSourceId(r).startsWith(prefix))).length,

@@ -131,7 +131,7 @@ export class MemoryViewerWorld {
   private queue = new Set<string>();
   private del!: DeleteDocument;
   /** Liveness: notes deleted per path, and no-op (unconfirmed / replayed) calls that were checked. */
-  readonly deleted = { expire: 0, forgetAll: 0, removal: 0, noops: 0 };
+  readonly deleted = { expire: 0, forgetAll: 0, removal: 0, noops: 0, groupNotes: 0 };
   private summaries = { clean: "", tainted: "" };
   private entities: string[] = [];
   private n = 0;
@@ -428,6 +428,28 @@ export class MemoryViewerWorld {
     this.summaries = { clean: "", tainted: "" };
   }
 
+  /**
+   * Share-to-group / unshare / retarget, as ShareNote does for a group target: `documents` only (visibility + group_id, no chunk rewrite).
+   * A note moves into a group only while its owner is a live member of it (ShareNote resolves the group against the caller's own groups);
+   * leaving a group (to private or org) clears group_id. The model follows, and the next read by every viewer must obey at once: a
+   * note unshared from a group is unreadable by the group's other members, a note moved to group Y by non-members of Y.
+   */
+  async flipGroup(index: number, group: GroupKey, to: "group" | "private" | "org"): Promise<boolean> {
+    const doc = this.docs[index % Math.max(this.docs.length, 1)];
+    if (!doc) return false;
+    if (to === "group" && (!this.mem[doc.owner].has(group) || this.deletedGroups.has(group))) return false;
+    const before = `${doc.visibility}/${doc.groupKey ?? ""}`;
+    doc.visibility = to;
+    if (to === "group") doc.groupKey = group; else delete doc.groupKey;
+    if (before === `${doc.visibility}/${doc.groupKey ?? ""}`) return false;
+    await this.pool.query("UPDATE documents SET visibility = $2, group_id = $3 WHERE id = $1", [doc.docId, to, to === "group" ? this.gid[group] : null]);
+    await this.pool.query("DELETE FROM embeddings WHERE tenant_id = $1 AND source_type = 'summary'", [this.tenant]);
+    await this.pool.query("DELETE FROM summaries WHERE tenant_id = $1", [this.tenant]);
+    this.summaries = { clean: "", tainted: "" };
+    this.hit("flipGroup");
+    return true;
+  }
+
   /** One org-only summary and one deliberately TAINTED one whose members include every private chunk (aggregate-member probe). */
   async seedSummaries(): Promise<void> {
     const all = this.docs.flatMap((d) => d.chunks);
@@ -491,6 +513,7 @@ export class MemoryViewerWorld {
     this.docs = this.docs.filter((d) => !dead.includes(d));
     this.gone.push(...dead);
     this.deleted[path] += dead.length;
+    this.deleted.groupNotes += dead.filter((d) => d.visibility === "group").length;
     // Notes never feed RAPTOR in production (enrichment-forbidden law), so the artificial summaries and entity links are rebuilt like flip().
     await this.pool.query("DELETE FROM embeddings WHERE tenant_id = $1 AND source_type = 'summary'", [this.tenant]);
     await this.pool.query("DELETE FROM summaries WHERE tenant_id = $1", [this.tenant]);
