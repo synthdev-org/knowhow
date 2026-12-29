@@ -35,7 +35,7 @@ import { describeSearchSourceTypes, recordQueryOutcomeCount, recordResultSourceT
 // stage. Not reimplemented here, only invoked. (It applies the
 // platform-bootstrap extension DDL itself, ahead of every module's own
 // migrations — seam K — so this file does not call that separately.)
-import { runMigrations } from "./bootstrap/migrate.js";
+import { type ExtraMigrationModule, runMigrations } from "./bootstrap/migrate.js";
 import { loadSsoPlugin } from "./bootstrap/sso-plugin.js";
 import { makePluginCounter, registerSsoPluginInfo } from "./bootstrap/sso-plugin-metrics.js";
 import { startSsoAttemptPurge } from "./bootstrap/sso-purge.js";
@@ -1350,6 +1350,45 @@ function buildSsoPluginDeps(defaultPool: TenantPoolMap["default"], allowPrivateN
   /* eslint-enable no-console */
 }
 
+function logDedupMode(indexingConfig: ReturnType<typeof loadIndexingConfig>): void {
+  if (indexingConfig.skipUnchanged !== undefined && indexingConfig.skipUnchanged !== "off") {
+    // eslint-disable-next-line no-console
+    console.log(`indexing: ingest dedup ${indexingConfig.skipUnchanged} mode configured`, {
+      saltId: dedupSaltId(indexingConfig.dedupSalt ?? ""),
+    });
+  }
+}
+
+function warnSsoConfig(ssoPluginConfig: ReturnType<typeof loadSsoPluginConfig>): void {
+  const legacySsoEnv = legacySsoEnvNames();
+  if (legacySsoEnv.length > 0 && ssoPluginConfig.pluginName === null) {
+    // eslint-disable-next-line no-console
+    console.warn(`sso: ${legacySsoEnv.join(", ")} no longer have any effect and no KNOWHOW_SSO_PLUGIN is set: every tenant signs in with a password, including tenants that enforced SSO`);
+  }
+  if (ssoPluginConfig.pluginName !== null && ssoPluginConfig.allowPrivateNetwork) {
+    // eslint-disable-next-line no-console
+    console.warn("sso: KNOWHOW_SSO_ALLOW_PRIVATE_NETWORK is on: any tenant admin can make this server call internal hosts");
+  }
+}
+
+async function migrateWithSso(defaultDbUrl: string | undefined, ssoMigrations: ExtraMigrationModule["migrations"]): Promise<void> {
+  const migrationPool = new Pool({
+    connectionString: defaultDbUrl,
+    connectionTimeoutMillis: 5_000,
+  });
+  try {
+    // One dedicated connection: BEGIN/DDL/COMMIT must all run on the same session, which a bare Pool does not guarantee.
+    const migrationClient = await migrationPool.connect();
+    try {
+      await runMigrations(migrationClient, ssoMigrations.length > 0 ? [{ module: "enterprise-sso", migrations: ssoMigrations }] : []);
+    } finally {
+      migrationClient.release();
+    }
+  } finally {
+    await migrationPool.end();
+  }
+}
+
 async function main(): Promise<void> {
   // a. OTel SDK bootstrap — first.
   initOtel();
@@ -1373,12 +1412,7 @@ async function main(): Promise<void> {
   const indexingConfig = loadIndexingConfig();
   // plan-workstream-7 D6 (Phase 3, inert): log the observable dedup identity once. The
   // salt string and fingerprint are never logged, only the first 8 hex of sha256(salt).
-  if (indexingConfig.skipUnchanged !== undefined && indexingConfig.skipUnchanged !== "off") {
-    // eslint-disable-next-line no-console
-    console.log(`indexing: ingest dedup ${indexingConfig.skipUnchanged} mode configured`, {
-      saltId: dedupSaltId(indexingConfig.dedupSalt ?? ""),
-    });
-  }
+  logDedupMode(indexingConfig);
   const codeAnalysisConfig = loadCodeAnalysisConfig();
   const connectorsConfig = loadConnectorsConfig();
   // projects/ Phase 2: fail fast on a bad or cross-tenant-overlapping CONNECTORS_CODE_ROOTS (S3). Wired into the code
@@ -1441,31 +1475,9 @@ async function main(): Promise<void> {
   const ssoPluginConfig = loadSsoPluginConfig();
   // The built-in OIDC SSO is gone: an upgrade that still carries its settings would silently fall back to password
   // login for every tenant, including ones that enforced SSO. Say so at boot.
-  const legacySsoEnv = legacySsoEnvNames();
-  if (legacySsoEnv.length > 0 && ssoPluginConfig.pluginName === null) {
-    // eslint-disable-next-line no-console
-    console.warn(`sso: ${legacySsoEnv.join(", ")} no longer have any effect and no KNOWHOW_SSO_PLUGIN is set: every tenant signs in with a password, including tenants that enforced SSO`);
-  }
-  if (ssoPluginConfig.pluginName !== null && ssoPluginConfig.allowPrivateNetwork) {
-    // eslint-disable-next-line no-console
-    console.warn("sso: KNOWHOW_SSO_ALLOW_PRIVATE_NETWORK is on: any tenant admin can make this server call internal hosts");
-  }
+  warnSsoConfig(ssoPluginConfig);
   const ssoLoaded = await loadSsoPlugin(ssoPluginConfig, buildSsoPluginDeps(pools.default, ssoPluginConfig.allowPrivateNetwork));
-  const migrationPool = new Pool({
-    connectionString: tenancyConfig.defaultDbUrl,
-    connectionTimeoutMillis: 5_000,
-  });
-  try {
-    // One dedicated connection: BEGIN/DDL/COMMIT must all run on the same session, which a bare Pool does not guarantee.
-    const migrationClient = await migrationPool.connect();
-    try {
-      await runMigrations(migrationClient, ssoLoaded.migrations.length > 0 ? [{ module: "enterprise-sso", migrations: ssoLoaded.migrations }] : []);
-    } finally {
-      migrationClient.release();
-    }
-  } finally {
-    await migrationPool.end();
-  }
+  await migrateWithSso(tenancyConfig.defaultDbUrl, ssoLoaded.migrations);
 
   // d. Phase 1 wiring — tenancy -> llm-usage -> llm-provider -> identity ->
   // embedding -> enrichment (spec-modules.md's dependency order), followed
