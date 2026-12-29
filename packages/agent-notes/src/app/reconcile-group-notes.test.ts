@@ -23,9 +23,12 @@ function setup(inboxMax = DEFAULT_NOTES_LIMITS.inboxMax) {
   groups.add(TENANT, LIVE, "live", [ME]);
   const runs: string[] = [];
   let reverted = 0;
-  const metrics: GroupReconcileMetrics = { run: (o) => void runs.push(o), reverted: (n) => void (reverted += n), tick: () => undefined };
-  const uc = new ReconcileGroupNotes({ pusher: fake, catalog: fake, inbox: fake, groups, limits: { ...DEFAULT_NOTES_LIMITS, inboxMax }, metrics });
-  return { fake, groups, uc, runs, count: () => reverted };
+  const pending: number[] = [];
+  const warns: { event: string; fields: Record<string, unknown> }[] = [];
+  const metrics: GroupReconcileMetrics = { run: (o) => void runs.push(o), reverted: (n) => void (reverted += n), tick: () => undefined, lastTick: () => undefined, orphansPending: (_t, n) => void pending.push(n) };
+  const logger = { info: () => undefined, warn: (event: string, fields: Record<string, unknown>) => void warns.push({ event, fields }) };
+  const uc = new ReconcileGroupNotes({ pusher: fake, catalog: fake, inbox: fake, groups, limits: { ...DEFAULT_NOTES_LIMITS, inboxMax }, metrics, logger });
+  return { fake, groups, uc, runs, pending, warns, count: () => reverted };
 }
 const seedGroup = (fake: FakeNotes, id: string, group: string, author = ME) => fake.seed(TENANT, `${author}/${id}`, id, "2026-01-01T00:00:00Z", "group", content, undefined, group);
 
@@ -110,10 +113,25 @@ describe("ReconcileGroupNotes", () => {
   });
 
   it("a push failure counts as failed (error when nothing reverted) and the note stays group, unreadable to non-members", async () => {
-    const { fake, uc } = setup();
+    const { fake, uc, warns, pending } = setup();
     seedGroup(fake, "gone", DEAD);
     fake.failPush = true;
     expect(await uc.execute({ tenantId: TENANT, batch: 50 })).toMatchObject({ outcome: "error", reverted: 0, failed: 1 });
+    expect(warns.map((w) => w.event)).toEqual(["agent_notes.group_reconcile_revert_failed", "agent_notes.group_reconcile_failed_notes"]);
+    expect(warns[1]!.fields).toEqual({ tenantId: TENANT, failed: 1, scanned: 1 });
+    expect(JSON.stringify(warns)).not.toContain(DEAD);
+    expect(pending).toEqual([]); // an errored run keeps the last good reading
+  });
+
+  it("reports the orphans left unreverted: none after a full revert, the unreached ones after a partial run", async () => {
+    const full = setup();
+    seedGroup(full.fake, "a", DEAD);
+    await full.uc.execute({ tenantId: TENANT, batch: 50 });
+    expect(full.pending).toEqual([0]);
+    const part = setup();
+    for (const id of ["a", "b", "c"]) seedGroup(part.fake, id, DEAD);
+    await part.uc.execute({ tenantId: TENANT, batch: 1 });
+    expect(part.pending).toEqual([2]);
   });
 
   it("only looks at group notes of the tenant asked about", async () => {

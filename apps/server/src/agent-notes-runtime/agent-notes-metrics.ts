@@ -229,10 +229,17 @@ export function createGroupReconcileInstruments(meter: Meter): GroupReconcileMet
   const runs = meter.createCounter("agent_notes_group_reconcile_total", { description: "Orphaned-group-note hygiene runs (one per tenant), by outcome (ok, partial, error)." });
   const ticks = meter.createCounter("agent_notes_group_reconcile_ticks_total", { description: "Group-reconcile scheduler ticks, by outcome (ok, list_failed, skipped_overlap)." });
   const reverted = meter.createCounter("memory_group_notes_reverted_total", { description: "Group notes rewritten to private because their group was deleted (a count of notes, never per group)." });
+  const lastTick = createLastSeenGauge(meter, "agent_notes_group_reconcile_last_tick_timestamp_seconds", "Unix time the group-reconcile scheduler last finished a tick (absent until the first in this process); a stale value means a wedged scheduler.");
+  const pendingByTenant = new Map<string, number>(); // keyed in memory only; the gauge exports the sum, never the tenant
+  meter.createObservableGauge("agent_notes_group_orphans_pending", { description: "Orphaned group notes seen by each tenant's latest reconcile run and not yet reverted to private, summed over tenants (a lower bound while a pass is partial)." }).addCallback((r) => {
+    let total = 0;
+    for (const n of pendingByTenant.values()) total += n;
+    r.observe(total);
+  });
   for (const outcome of GROUP_RECONCILE_OUTCOMES) runs.add(0, { outcome });
   for (const outcome of EXPIRY_TICK_OUTCOMES) ticks.add(0, { outcome });
   reverted.add(0);
-  return { run: (outcome) => { runs.add(1, { outcome }); }, reverted: (count) => { reverted.add(count); }, tick: (outcome) => { ticks.add(1, { outcome }); } };
+  return { run: (outcome) => { runs.add(1, { outcome }); }, reverted: (count) => { reverted.add(count); }, tick: (outcome) => { ticks.add(1, { outcome }); }, lastTick, orphansPending: (tenantId, count) => { pendingByTenant.set(tenantId, count); } };
 }
 
 export const GROUP_OPS = ["create", "rename", "delete", "member_add", "member_remove"] as const;
@@ -432,6 +439,12 @@ export function schedulerInfoState(config: { enabled: boolean; expiryEnabled: bo
 
 export function registerAgentNotesSchedulerInfo(meter: Meter, state: SchedulerInfoState): void {
   meter.createObservableGauge("agent_notes_expiry_scheduler_info", { description: "Constant 1; the state label says whether the expiry scheduler is running or idle because the listener or expiry flag is off." }).addCallback((r) => r.observe(1, { state }));
+}
+
+/** `agent_notes_group_reconcile_scheduler_info{state}` = 1: `running`, or `idle_listener_off` (the reconcile job starts with the listener flag), so a dashboard can tell an idle job from a dead one. */
+export function registerGroupReconcileSchedulerInfo(meter: Meter, config: { enabled: boolean }): void {
+  const state = config.enabled ? "running" : "idle_listener_off";
+  meter.createObservableGauge("agent_notes_group_reconcile_scheduler_info", { description: "Constant 1; the state label says whether the group-reconcile scheduler is running or idle because the listener flag is off." }).addCallback((r) => r.observe(1, { state }));
 }
 
 export interface AgentNotesGaugeSources {

@@ -8,6 +8,7 @@ const out = (over: Partial<ReconcileOutcome> = {}): ReconcileOutcome => ({ outco
 function harness(execute: (i: ReconcileInput) => Promise<ReconcileOutcome>, ids: () => Promise<string[]> = async () => ["a", "b"]) {
   const inputs: ReconcileInput[] = [];
   const ticks: string[] = [];
+  const lastTicks: number[] = [];
   const logs: Record<string, unknown>[] = [];
   const onTenantError = vi.fn();
   const s = new GroupReconcileScheduler({
@@ -15,12 +16,13 @@ function harness(execute: (i: ReconcileInput) => Promise<ReconcileOutcome>, ids:
     batch: 7,
     listActiveTenantIds: ids,
     reconcile: { execute: async (i) => (inputs.push(i), execute(i)) },
-    metrics: { tick: (o) => void ticks.push(o) },
+    metrics: { tick: (o) => void ticks.push(o), lastTick: (s) => void lastTicks.push(s) },
+    now: () => new Date(5_000),
     logger: { info: (_e, f) => void logs.push(f), warn: () => undefined },
     scheduleTick: vi.fn<ScheduleReconcileTick>(() => ({ cancel: () => undefined })),
     onTenantError,
   });
-  return { s, inputs, ticks, logs, onTenantError };
+  return { s, inputs, ticks, lastTicks, logs, onTenantError };
 }
 
 describe("GroupReconcileScheduler", () => {
@@ -29,6 +31,7 @@ describe("GroupReconcileScheduler", () => {
     await h.s.tick();
     expect(h.inputs).toEqual([{ tenantId: "a", batch: 7 }, { tenantId: "b", batch: 7 }]);
     expect(h.ticks).toEqual(["ok"]);
+    expect(h.lastTicks).toEqual([5]);
   });
 
   it("carries a tenant's cursor to its next tick and forgets it when the pass completes", async () => {
@@ -52,6 +55,7 @@ describe("GroupReconcileScheduler", () => {
     const h = harness(async () => out(), async () => { throw new Error("db"); });
     await h.s.tick();
     expect(h.ticks).toEqual(["list_failed"]);
+    expect(h.lastTicks).toEqual([5]);
     expect(h.inputs).toEqual([]);
   });
 });

@@ -157,4 +157,14 @@ describe("group routes", () => {
     await dispatch(deps, { url: "/api/accounts/groups", method: "POST", body: {} });
     expect(request.mock.calls).toEqual([["list", "ok"], ["create", "validation"]]);
   });
+
+  it("counts the 204 routes (delete, member_remove) as ok and a missing group as not_found", async () => {
+    const request = vi.fn();
+    const g = groups({ metrics: { request }, deleteGroup: { execute: vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new GroupNotFoundError()) } });
+    const deps = buildDeps({ resolveSession: session("admin"), groups: g });
+    await dispatch(deps, { url: `/api/accounts/groups/${G}`, method: "DELETE" });
+    await dispatch(deps, { url: `/api/accounts/groups/${G}`, method: "DELETE" });
+    await dispatch(deps, { url: `/api/accounts/groups/${G}/members/${U}`, method: "DELETE" });
+    expect(request.mock.calls).toEqual([["delete", "ok"], ["delete", "not_found"], ["member_remove", "ok"]]);
+  });
 });

@@ -16,7 +16,7 @@ import {
   observationsSchedulerState,
   createMemoryToolInstruments,
   createGroupLookupCounter,
-  createGroupLookupDuration, createMemoryVisibilityInstruments, createGroupReconcileInstruments,
+  createGroupLookupDuration, registerGroupReconcileSchedulerInfo, createMemoryVisibilityInstruments, createGroupReconcileInstruments,
   createReflectInstruments,
   REFLECT_OUTCOMES,
   MAX_SAMPLED_TENANTS,
@@ -572,6 +572,11 @@ describe("createObservationInstruments", () => {
     expect(labels("memory_observations_stage_errors_total", "stage")).toEqual(["beliefs_list", "corpus", "delete", "grouping", "recorder", "settings", "upsert"]);
     for (const a of r.adds) expect(Object.keys(a.attrs ?? {}).filter((k) => /tenant|owner|ref|note|member/.test(k))).toEqual([]);
   });
+  it("evidenceDropped adds its count to the reason label, owner_gone included", () => {
+    const r = recordingMeter();
+    createObservationInstruments(r.meter).evidenceDropped("owner_gone", 2);
+    expect(r.adds.filter((a) => a.value > 0)).toEqual([{ name: "memory_observations_evidence_dropped_total", value: 2, attrs: { reason: "owner_gone" } }]);
+  });
   it("hooks add with closed labels and map the run outcome names", () => {
     const r = recordingMeter();
     const m = createObservationInstruments(r.meter);
@@ -656,6 +661,28 @@ describe("createGroupReconcileInstruments", () => {
       { name: "agent_notes_group_reconcile_ticks_total", value: 1, attrs: { outcome: "ok" } },
     ]);
     for (const a of r.adds) for (const k of Object.keys(a.attrs ?? {})) expect(["outcome"]).toContain(k);
+  });
+
+  it("exports the last-tick gauge and a tenant-free orphan gauge that sums the tenants' latest readings", async () => {
+    const r = recordingMeter();
+    const m = createGroupReconcileInstruments(r.meter);
+    expect(r.gauges.has("agent_notes_group_reconcile_last_tick_timestamp_seconds")).toBe(true);
+    m.orphansPending("t1", 2);
+    m.orphansPending("t2", 3);
+    m.orphansPending("t1", 1);
+    const obs: unknown[] = [];
+    await r.gauges.get("agent_notes_group_orphans_pending")!.callbacks[0]!({ observe: (v: number, a?: unknown) => obs.push([v, a]) });
+    expect(obs).toEqual([[4, undefined]]);
+  });
+});
+
+describe("agent_notes_group_reconcile_scheduler_info", () => {
+  it.each([[true, "running"], [false, "idle_listener_off"]] as const)("enabled=%s observes 1 with only state=%s", async (enabled, state) => {
+    const r = recordingMeter();
+    registerGroupReconcileSchedulerInfo(r.meter, { enabled });
+    const obs: unknown[] = [];
+    await r.gauges.get("agent_notes_group_reconcile_scheduler_info")!.callbacks[0]!({ observe: (v: number, a: unknown) => obs.push([v, a]) });
+    expect(obs).toEqual([[1, { state }]]);
   });
 });
 
