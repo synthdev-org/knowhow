@@ -15,13 +15,15 @@ export function parsePurgeArgs(argv: readonly string[]): PurgeProfilesInput | { 
   let dryRun = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? "";
-    if (arg === "--dry-run") dryRun = true;
-    else if (VALUE_FLAGS.has(arg)) {
-      const v = argv[++i];
-      if (v === undefined || v.startsWith("--")) return { error: `${arg} needs a value` };
-      if (arg === "--tenant") tenantIds.push(v);
-      else single.set(arg, v);
-    } else return { error: `unknown argument ${arg}` };
+    if (arg === "--dry-run") {
+      dryRun = true;
+      continue;
+    }
+    if (!VALUE_FLAGS.has(arg)) return { error: `unknown argument ${arg}` };
+    const v = argv[++i];
+    if (v === undefined || v.startsWith("--")) return { error: `${arg} needs a value` };
+    if (arg === "--tenant") tenantIds.push(v);
+    else single.set(arg, v);
   }
   return buildPurgeInput(tenantIds, single.get("--repo"), single.get("--branch"), dryRun);
 }

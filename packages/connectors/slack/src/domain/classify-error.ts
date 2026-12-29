@@ -59,6 +59,10 @@ export function classifySlackApiError(
   if (body?.error !== undefined) {
     return classifyNamedCode(body.error, httpStatus, body);
   }
+  return classifyHttpStatus(httpStatus, body);
+}
+
+function classifyHttpStatus(httpStatus: number, body?: SlackApiErrorBody): ConnectorError {
   if (httpStatus >= 500 || httpStatus === 408) {
     return new ConnectorError("transient", `Slack API transient failure (HTTP ${httpStatus})`, { cause: body });
   }
