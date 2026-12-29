@@ -179,6 +179,7 @@ const INSTALL_FLAGS_BLOCK =
   "  --skills-url <url>    Base URL of the server's skills listener (or KNOWHOW_SKILLS_URL env var)\n" +
   "  --skill-file <path>   Install the skill from a local SKILL.md instead of --skills-url\n" +
   "  --save-nudge          (install claude-code) also add the opt-in Stop hook that asks the agent to save learnings\n" +
+  "  --capture             (install claude-code, codex) also add the opt-in Stop hook that asks the agent to queue learnings for YOUR review (nothing leaves this machine until you accept)\n" +
   "  --help, -h            Show this help";
 
 const AGENT_NOTE = "Agents: claude-code (MCP, skill, SessionStart + UserPromptSubmit hooks, opt-in Stop save nudge), codex (MCP, hooks, AGENTS.md block), cursor (MCP, sessionStart hook), opencode (MCP, AGENTS.md block, first-prompt recall plugin), or all (every agent found on this machine). Edits are idempotent, back up each edited file as <file>.knowhow-backup, and touch only knowhow's own entries.";
@@ -189,6 +190,7 @@ export const INSTALL_HELP =
   "Registers the knowhow MCP server (via `claude mcp add --scope user`; the header references $KNOWHOW_API_KEY, the key itself is never stored),\n" +
   "installs the skill into ~/.claude/skills/knowhow, and adds SessionStart and UserPromptSubmit hooks to ~/.claude/settings.json.\n" +
   "--save-nudge also adds a Stop hook that, once per session in a non-trivial session, asks the agent to save durable learnings with 'remember' (off by default).\n" +
+  "--capture adds a Stop hook that asks the agent to queue up to 3 learnings with 'propose' (a local 0600 queue; only a person at a terminal can accept one; KNOWHOW_CAPTURE=0 disables it; off by default).\n" +
   "Transcripts are never retained; use 'knowhow-axi remember' for deliberate notes.\n" +
   `${AGENT_NOTE}\n\n` +
   "Examples:\n" +

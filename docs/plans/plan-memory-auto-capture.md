@@ -1,6 +1,6 @@
 # Plan: automatic capture of agent memory (Hindsight "retain from hooks")
 
-Status: 2026-12-29. Phases 0 and 1 built (local queue, redaction, `propose`/`proposals`); Phases 2-3 not built. Owner decisions D1-D9 settled as recommended. Closes shared-memory OQ6 and amends its
+Status: 2026-12-29. Phases 0-2 built (local queue, redaction, `propose`/`proposals`, opt-in capture hook); Phase 3 see its exit. Owner decisions D1-D9 settled as recommended. Closes shared-memory OQ6 and amends its
 non-goal (`docs/specs/spec-shared-memory.md` lines 49-50 and OQ6). Format follows `docs/plans/plan-agent-memory.md`.
 Binding rules: `docs/rules/architecture.md`, `docs/rules/rule-testing.md`.
 
@@ -119,7 +119,7 @@ thing; E2E only on the public CLI path.
   - [x] spec text merged: `spec-shared-memory.md` non-goal line amended, OQ6 DECIDED, new section "Capture proposals", decision-log row 2026-12-29; `spec-agent-notes.md` (two lines), `spec-knowhow-axi.md`, `agent-install.md`, `documentation_index.md`.
   - [x] owner answers D1-D9 recorded (decision-log row; settled as recommended in section 5).
   - [x] import path confirmed (CAP-0.2): `knowhow-axi` already imports `@knowhow/secret-shapes` (`hook-command.ts`); `@knowhow/injection-shapes` added as a devDependency (same bundled-leaf pattern, `pnpm-lock.yaml` updated); `pnpm lint:boundary` "no dependency violations found (2000 modules, 7629 dependencies cruised)" (note: `knowhow-axi` is not in `tools/module-graph.json`); esbuild bundles `proposals-commands.ts` and `proposal-store.ts` with both leaves inlined. The full SEA build (`build:binary`) was not run.
-  - [ ] CAP-0.3 live Stop-hook stdin capture NOT done (no live Claude Code/Codex run). From the existing code only: `hook-command.ts` reads `session_id` and `stop_hook_active`; nothing in `packages/knowhow-axi/src` reads `transcript_path` (grep), so the design needs none. To be confirmed live before Phase 2.
+  - [x] CAP-0.3 (Claude Code, 2026-12-29): a real Stop payload was captured from `claude -p` 2.1.352 with a temp `--settings` hook (`cat > file`). Keys: `session_id`, `transcript_path`, `cwd`, `prompt_id`, `permission_mode`, `effort`, `model`, `context_window`, `hook_event_name`, `stop_hook_active`, `last_assistant_message`, `background_tasks`, `session_crons`. The payload DOES carry `transcript_path` and `last_assistant_message`; the hook ignores both (law in `capture-laws.test.ts`). Codex Stop payload NOT captured live (assumed same shape, as the nudge). Earlier note: From the existing code only: `hook-command.ts` reads `session_id` and `stop_hook_active`; nothing in `packages/knowhow-axi/src` reads `transcript_path` (grep), so the design needs none. To be confirmed live before Phase 2.
 
 ### Phase 1: local proposal queue + redaction (M)
 Files (new, `packages/knowhow-axi/src/`, as built): `domain/proposal.ts` (type, caps, TTL, id, `captureKey`),
@@ -168,8 +168,9 @@ uninstall), `domain/save-guidance.ts` (capture wording).
 - Tests: unit (hook state machine: once per session, <3 prompts silent, `stop_hook_active`, disabled by
   env, never blocks twice); install idempotency and backup (extend `install-command.test.ts`,
   `install.integration.test.ts`); law for CAP-2.4 and for "no network call in `propose`".
-- Exit: manual live run in Claude Code and Codex recorded honestly in the doc (the repo has no such live
-  run for any hook yet; say so if not done).
+- Exit:
+  - [x] built: `hook capture-stop`, `install --capture` (claude-code, codex), status/uninstall, `session-start` count line, `KNOWHOW_CAPTURE=0`; unit tests in `hook-command.test.ts`, `install-command.test.ts`, `agents/agents.test.ts`; law `capture-laws.test.ts` (no `transcript_path`/`last_assistant_message`/`tool_*` reads, parser field allowlist, no accept hint). "No network call in `propose`" is the existing `proposals-commands.test.ts` (`notes` factory never built).
+  - [ ] NOT done: a live end-to-end run (agent really calls `propose` after the hook fires) in Claude Code or Codex. Only the Stop payload shape was captured live (CAP-0.3).
 
 ### Phase 3: server kill switch and acceptance metrics (S)
 Files: `packages/agent-notes/src/domain/notes-metrics.ts` (closed-enum label `origin_hint=capture` on

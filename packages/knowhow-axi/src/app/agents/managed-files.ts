@@ -3,7 +3,7 @@
 // domain/agent-settings.ts / cursor-hooks.ts); every write goes through AgentFs (atomic, backup once).
 import type { AgentFs } from "../../adapters/agent-fs.js";
 import { AGENT_INSTRUCTIONS } from "../../domain/agent-instructions.js";
-import { addHook, hasHook, HOOK_COMMAND, InvalidSettingsError, PROMPT_HOOK_COMMAND, removeHook, STOP_HOOK_COMMAND } from "../../domain/agent-settings.js";
+import { addHook, CAPTURE_HOOK_COMMAND, hasHook, HOOK_COMMAND, InvalidSettingsError, PROMPT_HOOK_COMMAND, removeHook, STOP_HOOK_COMMAND } from "../../domain/agent-settings.js";
 import { addCursorHook, hasCursorHook, removeCursorHook } from "../../domain/cursor-hooks.js";
 import { OPENCODE_PLUGIN, OPENCODE_PLUGIN_MARKER } from "../../domain/opencode-plugin.js";
 import { hasBlock, InvalidBlockError, removeBlock, upsertBlock } from "../../domain/managed-block.js";
@@ -57,7 +57,8 @@ export function instructionBlock(fs: AgentFs, file: string, overrideFile?: strin
 const CODEX_HOOKS = [
   { label: "hook", event: "SessionStart", command: HOOK_COMMAND },
   { label: "prompt-hook", event: "UserPromptSubmit", command: PROMPT_HOOK_COMMAND },
-  { label: "save-nudge", event: "Stop", command: STOP_HOOK_COMMAND, optIn: true },
+  { label: "save-nudge", event: "Stop", command: STOP_HOOK_COMMAND, optIn: "saveNudge" },
+  { label: "capture", event: "Stop", command: CAPTURE_HOOK_COMMAND, optIn: "capture" },
 ] as const;
 const TRUST_NOTE = "hooks: Codex skips hooks until you trust them: start codex and run /hooks to review and trust (install cannot do this for you)";
 
@@ -70,7 +71,7 @@ export function codexHooks(fs: AgentFs, file: string): Piece {
       let cur = original;
       const lines: string[] = [];
       for (const h of CODEX_HOOKS) {
-        if ("optIn" in h && !opts?.saveNudge) continue;
+        if ("optIn" in h && !opts?.[h.optIn]) continue;
         if (hasHook(cur, h.event, h.command)) lines.push(`${h.label}: unchanged`);
         else {
           cur = addHook(cur, h.event, h.command);

@@ -41,9 +41,9 @@ agent (Claude Code, Cursor, Codex, opencode) to your knowhow server. Spec:
 
 | Agent | MCP server entry | Skill | Session hook |
 |---|---|---|---|
-| `claude-code` | yes (`claude mcp add --scope user`) | yes, `~/.claude/skills/knowhow` | yes, SessionStart and UserPromptSubmit in `~/.claude/settings.json`; Stop with `--save-nudge` |
+| `claude-code` | yes (`claude mcp add --scope user`) | yes, `~/.claude/skills/knowhow` | yes, SessionStart and UserPromptSubmit in `~/.claude/settings.json`; Stop with `--save-nudge` or `--capture` |
 | `cursor` | yes, `~/.cursor/mcp.json` | no | yes, `sessionStart` in `~/.cursor/hooks.json` (repo recall at session start only) |
-| `codex` | yes (`codex mcp add`) | no | yes, SessionStart and UserPromptSubmit in `$CODEX_HOME/hooks.json` (default `~/.codex`); Stop with `--save-nudge`; instruction block in `~/.codex/AGENTS.md` |
+| `codex` | yes (`codex mcp add`) | no | yes, SessionStart and UserPromptSubmit in `$CODEX_HOME/hooks.json` (default `~/.codex`); Stop with `--save-nudge` or `--capture`; instruction block in `~/.codex/AGENTS.md` |
 | `opencode` | yes, `~/.config/opencode/opencode.json` | no | yes, a plugin `~/.config/opencode/plugins/knowhow-axi.js` (first-prompt recall, opencode 2.x); instruction block in `~/.config/opencode/AGENTS.md` |
 
 A step is skipped, with a printed manual command, if the agent's program or the skill source is
@@ -108,6 +108,10 @@ learning (`decision: block` with a reason, the documented Claude Code Stop contr
 adds the same Stop hook to Codex (same contract, seen on codex-cli 0.180.0). It does nothing
 when `stop_hook_active` is true, so it cannot loop. Cursor gets no Stop nudge: its stop hook auto-submits a follow-up message. `uninstall` removes it.
 
+`install claude-code --capture` (also `codex`; off by default) adds a different Stop hook, `knowhow-axi hook capture-stop`, with the same
+guards (once per session, 3 prompts, `stop_hook_active`, notes configured, shares the nudge's once-per-session flag so both never fire).
+Its message asks the agent to run `knowhow-axi propose` for at most 3 learnings. Accepting stays yours: `knowhow-axi proposals accept <id>` in a terminal.
+
 ## What a hook sends, and what it never sends
 
 - Sent to your knowhow server: for session start, a search for notes scoped to the repository name
@@ -117,8 +121,11 @@ when `stop_hook_active` is true, so it cannot loop. Cursor gets no Stop nudge: i
   assistant's replies, transcripts, file contents, or your keys. Nothing is uploaded when a session ends.
 - Capture proposals (`knowhow-axi propose`): nothing is sent until you run `knowhow-axi proposals accept <id>` in a terminal (you type the id to confirm; an agent cannot) for that one
   proposal. Candidates wait in a private file on your machine (`~/.local/state/knowhow-axi/proposals.json`, mode 0600) for up to
-  14 days. Text that looks like a secret or like an instruction to an AI agent is dropped before it is written. No hook creates
-  proposals yet (planned, opt-in).
+  14 days. Text that looks like a secret or like an instruction to an AI agent is dropped before it is written. Only the opt-in
+  `knowhow-axi install claude-code --capture` (or `codex --capture`) hook creates proposals: at the end of a session of 3 or more prompts it
+  asks the agent, once, to queue up to 3 learnings with `knowhow-axi propose`. The hook never reads the transcript or the agent's reply
+  text; the agent writes the candidates itself. At session start, when proposals wait, one line gives the count (never their text).
+  Turn it off with `KNOWHOW_CAPTURE=0` or `knowhow-axi uninstall`.
 - Kept on your machine: a counters-only state file in a per-user temp directory (no text).
 - Every hook gives up after 3 seconds and exits 0 with no error output.
 - Private or org-only notes do not exist yet: anything you save with `remember` is visible to the
