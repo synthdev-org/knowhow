@@ -4,7 +4,7 @@
 import type { MeasuredItem } from "../dtos.js";
 import { INNER_ROLES, LAYER_RANK, MVC_ROLES, OUTER_ROLES, ROLE_VOCABULARY } from "./catalogues/roles.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { byString, item } from "./shared.js";
+import { byString, getOrSet, item } from "./shared.js";
 
 const MIN_PACKAGES_PER_ROLE = 3;
 const MIN_INWARD_EDGES = 5;
@@ -19,25 +19,26 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     const pkg = ctx.view.unitOf(f.path);
     if (pkg === null) continue;
     ownedFiles++;
-    const seen = rolesOf.get(pkg) ?? rolesOf.set(pkg, new Set()).get(pkg)!;
+    const seen = getOrSet(rolesOf, pkg, () => new Set<string>());
     const role = ctx.view.roleOf(f.path);
     if (role === null) continue;
     if (ROLE_VOCABULARY.has(role)) seen.add(role);
-    if (MVC_ROLES.includes(role)) (filesIn.get(role) ?? filesIn.set(role, []).get(role)!).push(f.path);
+    if (MVC_ROLES.includes(role)) getOrSet(filesIn, role, () => []).push(f.path);
   }
+  const roleSet = (p: string): ReadonlySet<string> => rolesOf.get(p) ?? new Set<string>();
   const packages = [...rolesOf.keys()].sort(byString);
   const m = packages.length;
 
   if (m > 0) {
     for (const role of [...ROLE_VOCABULARY].sort(byString)) {
-      const having = packages.filter((p) => rolesOf.get(p)!.has(role));
+      const having = packages.filter((p) => roleSet(p).has(role));
       if (having.length >= MIN_PACKAGES_PER_ROLE) out.push(item(`roles:packages-with-role:${role}`, `packages with a '${role}' directory`, having.length, m, having));
     }
-    const both = packages.filter((p) => INNER_ROLES.some((r) => rolesOf.get(p)!.has(r)) && OUTER_ROLES.some((r) => rolesOf.get(p)!.has(r)));
+    const both = packages.filter((p) => INNER_ROLES.some((r) => roleSet(p).has(r)) && OUTER_ROLES.some((r) => roleSet(p).has(r)));
     out.push(item("roles:packages-with-inner-and-outer-roles", "packages with an inner-layer and an outer-layer directory", both.length, m, packages.filter((p) => !both.includes(p))));
 
-    const setKey = (p: string): string => [...rolesOf.get(p)!].sort(byString).join(",");
-    const layered = packages.filter((p) => rolesOf.get(p)!.size >= 2);
+    const setKey = (p: string): string => [...roleSet(p)].sort(byString).join(",");
+    const layered = packages.filter((p) => roleSet(p).size >= 2);
     if (layered.length > 0) {
       const counts = new Map<string, number>();
       for (const p of layered) counts.set(setKey(p), (counts.get(setKey(p)) ?? 0) + 1);

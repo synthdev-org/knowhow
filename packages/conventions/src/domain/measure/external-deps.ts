@@ -8,7 +8,7 @@ import { MAX_STRING_CHARS } from "../caps.js";
 import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { resolveSpecifier, specifierContext } from "../workspace-packages.js";
 import type { MeasureContext, MeasureModule } from "./module.js";
-import { byString, discoverable, isArchitecturalRole, isTestSupportPath, item, roleCountsFor, rolesByPackage } from "./shared.js";
+import { byString, discoverable, getOrSet, isArchitecturalRole, isTestSupportPath, item, roleCountsFor, rolesByPackage } from "./shared.js";
 
 const WITHOUT = "deps:role-files-without-external-imports:";
 const OTHER_PACKAGES = "deps:role-files-importing-other-packages:";
@@ -64,7 +64,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
 
   const byPackage = rolesByPackage(rows.map((r) => r.file), view);
   const byRole = new Map<string, Analysed[]>();
-  for (const r of rows) if (r.role !== "." && r.role.length <= MAX_ROLE_CHARS && roleCountsFor(r.role, r.pkg, byPackage)) (byRole.get(r.role) ?? byRole.set(r.role, []).get(r.role)!).push(r);
+  for (const r of rows) if (r.role !== "." && r.role.length <= MAX_ROLE_CHARS && roleCountsFor(r.role, r.pkg, byPackage)) getOrSet(byRole, r.role, () => []).push(r);
   const roles = [...byRole]
     .filter(([role, rs]) => rs.length >= MIN_ROLE_FILES && isArchitecturalRole(role, new Set(rs.map((r) => r.pkg)).size))
     .sort((a, b) => b[1].length - a[1].length || byString(a[0], b[0]))
@@ -95,16 +95,16 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   const files = new Map<string, Set<string>>();
   for (const r of rows) {
     for (const m of r.externals) {
-      (roleSets.get(m) ?? roleSets.set(m, new Set()).get(m)!).add(r.role);
-      (files.get(m) ?? files.set(m, new Set()).get(m)!).add(r.file.path);
+      getOrSet(roleSets, m, () => new Set<string>()).add(r.role);
+      getOrSet(files, m, () => new Set<string>()).add(r.file.path);
     }
   }
   const declared = new Set(ctx.workspacePackages.flatMap((p) => p.dependencies));
   // P6: the sentence says "third-party modules", so a built-in is not in the population (the purity items above name both and keep them).
   const popular = [...files].filter(([m, f]) => f.size >= MIN_MODULE_IMPORTERS && !isBuiltin(m, declared)).map(([m]) => m).sort(byString);
-  const confined = popular.filter((m) => roleSets.get(m)!.size === 1);
-  const spread = popular.filter((m) => roleSets.get(m)!.size > 1);
-  out.push(item(CONFINED, "third-party modules imported by at least 3 source files that are imported from a single directory role", confined.length, popular.length, spread.map((m) => `${m} -> ${names([...roleSets.get(m)!].sort(byString))}`)));
+  const confined = popular.filter((m) => (roleSets.get(m) ?? new Set<string>()).size === 1);
+  const spread = popular.filter((m) => (roleSets.get(m) ?? new Set<string>()).size > 1);
+  out.push(item(CONFINED, "third-party modules imported by at least 3 source files that are imported from a single directory role", confined.length, popular.length, spread.map((m) => `${m} -> ${names([...(roleSets.get(m) ?? new Set<string>())].sort(byString))}`)));
   return out.filter((i) => i.denominator > 0);
 }
 
