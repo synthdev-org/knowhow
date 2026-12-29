@@ -168,27 +168,30 @@ function localMovingPhase(
   }
   const communityTotalDegree = new Map<string, number>(nodeIds.map((id) => [id, degree.get(id) ?? 0]));
 
+  const moveNode = (node: string): boolean => {
+    const currentComm = community.get(node)!;
+    const nodeDegree = degree.get(node) ?? 0;
+
+    // Provisionally remove `node` from its current community so its own
+    // membership doesn't bias the gain computation for staying put.
+    communityTotalDegree.set(currentComm, (communityTotalDegree.get(currentComm) ?? 0) - nodeDegree);
+
+    const neighborCommWeight = computeNeighborCommunityWeights(node, adjacency, community);
+    const bestComm = pickBestCommunity(currentComm, nodeDegree, neighborCommWeight, communityTotalDegree, m);
+
+    communityTotalDegree.set(bestComm, (communityTotalDegree.get(bestComm) ?? 0) + nodeDegree);
+    if (bestComm === currentComm) {
+      return false;
+    }
+    community.set(node, bestComm);
+    return true;
+  };
+
   for (let iteration = 0; iteration < maxIterations; iteration++) {
     let changed = false;
-
     for (const node of nodeIds) {
-      const currentComm = community.get(node)!;
-      const nodeDegree = degree.get(node) ?? 0;
-
-      // Provisionally remove `node` from its current community so its own
-      // membership doesn't bias the gain computation for staying put.
-      communityTotalDegree.set(currentComm, (communityTotalDegree.get(currentComm) ?? 0) - nodeDegree);
-
-      const neighborCommWeight = computeNeighborCommunityWeights(node, adjacency, community);
-      const bestComm = pickBestCommunity(currentComm, nodeDegree, neighborCommWeight, communityTotalDegree, m);
-
-      communityTotalDegree.set(bestComm, (communityTotalDegree.get(bestComm) ?? 0) + nodeDegree);
-      if (bestComm !== currentComm) {
-        community.set(node, bestComm);
-        changed = true;
-      }
+      changed = moveNode(node) || changed;
     }
-
     if (!changed) {
       break;
     }
@@ -227,6 +230,18 @@ function assignSuperNodeIds(level0Groups: readonly string[][]): {
   return { superNodeIds, superNodeMembers, communityIndexOf };
 }
 
+function addSelfLoops(superAdjacency: Adjacency, selfLoopWeight: Map<string, number>): void {
+  for (const [superId, internalWeight] of selfLoopWeight) {
+    if (internalWeight > 0) {
+      addWeight(superAdjacency, superId, superId, 2 * internalWeight);
+    }
+  }
+}
+
+function sumWeights(neighbors: Map<string, number> | undefined): number {
+  return [...(neighbors?.values() ?? [])].reduce((sum, w) => sum + w, 0);
+}
+
 /** Aggregates the original edge list into the super-node graph: inter-
  * community edges sum their weight, intra-community edges become a
  * self-loop weighted at `2 * internalWeight` (the standard Louvain
@@ -240,12 +255,9 @@ function buildSuperNodeGraph(
   const selfLoopWeight = new Map<string, number>(superNodeIds.map((id) => [id, 0]));
 
   for (const edge of edges) {
-    if (edge.from === edge.to || edge.weight <= 0) {
-      continue;
-    }
     const fromComm = communityIndexOf.get(edge.from);
     const toComm = communityIndexOf.get(edge.to);
-    if (fromComm === undefined || toComm === undefined) {
+    if (edge.from === edge.to || edge.weight <= 0 || fromComm === undefined || toComm === undefined) {
       continue;
     }
     if (fromComm === toComm) {
@@ -255,15 +267,9 @@ function buildSuperNodeGraph(
       addWeight(superAdjacency, String(toComm), String(fromComm), edge.weight);
     }
   }
-  for (const [superId, internalWeight] of selfLoopWeight) {
-    if (internalWeight > 0) {
-      addWeight(superAdjacency, superId, superId, 2 * internalWeight);
-    }
-  }
+  addSelfLoops(superAdjacency, selfLoopWeight);
 
-  const superDegree = new Map<string, number>(
-    superNodeIds.map((id) => [id, [...(superAdjacency.get(id)?.values() ?? [])].reduce((s, w) => s + w, 0)]),
-  );
+  const superDegree = new Map<string, number>(superNodeIds.map((id) => [id, sumWeights(superAdjacency.get(id))]));
 
   return { superAdjacency, superDegree };
 }
