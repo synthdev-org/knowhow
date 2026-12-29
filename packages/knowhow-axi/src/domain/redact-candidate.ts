@@ -12,7 +12,7 @@ export type Screened =
   | { kind: "keep"; title: string; body: string; warning?: string };
 
 const isKeyword = (k: string): boolean => k.startsWith("keyword-");
-const KEYWORD_SHAPES = [...SECRET_SHAPES.filter((s) => isKeyword(s.kind)).map((s) => new RegExp(s.re.source, `${s.re.flags}g`))];
+const KEYWORD_SHAPES = SECRET_SHAPES.filter((s) => isKeyword(s.kind)).map((s) => s.re);
 const B64_RUN = /[A-Za-z0-9+/_-]{24,2000}={0,2}/g;
 
 /** Every view of the text a secret could hide in: as-is, lines re-joined (split keys), and decoded base64 runs. */
@@ -30,7 +30,18 @@ function views(text: string): string[] {
   return out;
 }
 
-const scrub = (text: string): string => KEYWORD_SHAPES.reduce((t, re) => t.replace(re, REDACTED), text);
+/** Replace every match of a (non-global) shape: re-scan the remainder after each hit, so no `new RegExp` from a variable is needed. */
+function redactAll(text: string, re: RegExp): string {
+  let out = "";
+  let rest = text;
+  for (let m = re.exec(rest); m !== null && m[0] !== ""; m = re.exec(rest)) {
+    out += rest.slice(0, m.index) + REDACTED;
+    rest = rest.slice(m.index + m[0].length);
+  }
+  return out + rest;
+}
+
+const scrub = (text: string): string => KEYWORD_SHAPES.reduce(redactAll, text);
 
 export function screenCandidate(title: string, body: string): Screened {
   const t = stripInvisible(title);

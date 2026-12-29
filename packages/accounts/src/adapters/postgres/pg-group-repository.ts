@@ -7,6 +7,7 @@ import { GroupConflictError, GroupNotFoundError } from "../../domain/errors.js";
 import type { Group, GroupMemberEntry, GroupSource, GroupSummary } from "../../domain/group.js";
 import type { AddGroupMemberOutcome, DirectorySnapshotResult, GroupRepository } from "../../domain/group-repository.js";
 import type { PgPool } from "./pg-pool.js";
+import type { PgPoolClient } from "./pg-pool.js";
 import { isUniqueViolationError, withManagementConnection } from "./tenant-scoped.js";
 
 interface GroupRow {
@@ -28,6 +29,34 @@ const toSummary = (r: GroupRow): GroupSummary => ({ ...toGroup(r), memberCount: 
 
 const COLS = "g.id, g.tenant_id, g.name::text AS name, g.source, g.external_id, g.created_by, g.created_at, g.updated_at";
 const SUMMARY_SQL = `SELECT ${COLS}, (SELECT count(*) FROM accounts.group_member m WHERE m.tenant_id = g.tenant_id AND m.group_id = g.id) AS member_count FROM accounts."group" g`;
+
+type SnapshotCounter = "added" | "refreshed" | "ignored" | "kept";
+
+/** Upserts one directory group and this user's membership in it; reports which counter moved (refreshed also covers a local row left alone). */
+async function applyDirectoryGroup(c: PgPoolClient, tenantId: string, userId: string, g: { externalId: string; name: string }, maxGroupsPerMember: number): Promise<{ groupId?: string; counter: SnapshotCounter }> {
+  // No unique constraint on (tenant, external_id): serialise creators of the same directory group instead.
+  await c.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${tenantId}:${g.externalId}`]);
+  await c.query(
+    `INSERT INTO accounts."group" (tenant_id, name, source, external_id)
+     SELECT $1, $2, 'directory', $3 WHERE NOT EXISTS (SELECT 1 FROM accounts."group" WHERE tenant_id = $1 AND source = 'directory' AND external_id = $3)
+     ON CONFLICT DO NOTHING`,
+    [tenantId, g.name, g.externalId],
+  );
+  const found = await c.query<{ id: string }>(`SELECT id FROM accounts."group" WHERE tenant_id = $1 AND source = 'directory' AND external_id = $2`, [tenantId, g.externalId]);
+  const groupId = found.rows.at(0)?.id;
+  if (groupId === undefined) return { counter: "ignored" };
+  const held = await c.query<{ source: GroupSource }>(`SELECT source FROM accounts.group_member WHERE group_id = $1 AND user_id = $2`, [groupId, userId]);
+  const heldRow = held.rows.at(0);
+  if (heldRow === undefined) {
+    const n = await c.query<{ n: string }>(`SELECT count(*) AS n FROM accounts.group_member WHERE tenant_id = $1 AND user_id = $2`, [tenantId, userId]);
+    if (Number(n.rows[0]?.n ?? 0) >= maxGroupsPerMember) return { counter: "ignored" };
+    await c.query(`INSERT INTO accounts.group_member (group_id, tenant_id, user_id, source, synced_at) VALUES ($1, $2, $3, 'directory', now())`, [groupId, tenantId, userId]);
+    return { groupId, counter: "added" };
+  }
+  if (heldRow.source !== "directory") return { groupId, counter: "kept" };
+  await c.query(`UPDATE accounts.group_member SET synced_at = now() WHERE group_id = $1 AND user_id = $2 AND source = 'directory'`, [groupId, userId]);
+  return { groupId, counter: "refreshed" };
+}
 
 export class PgGroupRepository implements GroupRepository {
   constructor(private readonly pool: PgPool) {}
@@ -173,34 +202,9 @@ export class PgGroupRepository implements GroupRepository {
       if (!user.rows[0]) return result;
       const keep: string[] = [];
       for (const g of input.groups) {
-        // No unique constraint on (tenant, external_id): serialise creators of the same directory group instead.
-        await c.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${tenantId}:${g.externalId}`]);
-        await c.query(
-          `INSERT INTO accounts."group" (tenant_id, name, source, external_id)
-           SELECT $1, $2, 'directory', $3 WHERE NOT EXISTS (SELECT 1 FROM accounts."group" WHERE tenant_id = $1 AND source = 'directory' AND external_id = $3)
-           ON CONFLICT DO NOTHING`,
-          [tenantId, g.name, g.externalId],
-        );
-        const found = await c.query<{ id: string }>(`SELECT id FROM accounts."group" WHERE tenant_id = $1 AND source = 'directory' AND external_id = $2`, [tenantId, g.externalId]);
-        const groupId = found.rows[0]?.id;
-        if (groupId === undefined) {
-          result.ignored += 1;
-          continue;
-        }
-        const held = await c.query<{ source: GroupSource }>(`SELECT source FROM accounts.group_member WHERE group_id = $1 AND user_id = $2`, [groupId, userId]);
-        if (held.rows[0] === undefined) {
-          const n = await c.query<{ n: string }>(`SELECT count(*) AS n FROM accounts.group_member WHERE tenant_id = $1 AND user_id = $2`, [tenantId, userId]);
-          if (Number(n.rows[0]?.n ?? 0) >= input.maxGroupsPerMember) {
-            result.ignored += 1;
-            continue;
-          }
-          await c.query(`INSERT INTO accounts.group_member (group_id, tenant_id, user_id, source, synced_at) VALUES ($1, $2, $3, 'directory', now())`, [groupId, tenantId, userId]);
-          result.added += 1;
-        } else if (held.rows[0].source === "directory") {
-          await c.query(`UPDATE accounts.group_member SET synced_at = now() WHERE group_id = $1 AND user_id = $2 AND source = 'directory'`, [groupId, userId]);
-          result.refreshed += 1;
-        }
-        keep.push(groupId);
+        const applied = await applyDirectoryGroup(c, tenantId, userId, g, input.maxGroupsPerMember);
+        if (applied.groupId !== undefined) keep.push(applied.groupId);
+        if (applied.counter !== "kept") result[applied.counter] += 1;
       }
       const gone = await c.query(`DELETE FROM accounts.group_member WHERE tenant_id = $1 AND user_id = $2 AND source = 'directory' AND group_id <> ALL($3::uuid[]) RETURNING 1`, [tenantId, userId, keep]);
       result.removed = gone.rows.length;

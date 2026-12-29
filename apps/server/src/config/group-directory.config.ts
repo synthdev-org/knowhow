@@ -14,7 +14,7 @@ export interface GroupDirectoryConfig {
 
 export function loadGroupDirectoryConfig(env: Readonly<Record<string, string | undefined>> = process.env): GroupDirectoryConfig {
   const name = "KNOWHOW_GROUP_DIRECTORY_MAX_STALENESS_HOURS";
-  const hours = parseOptionalNonNegativeInteger(name, env[name]) ?? DEFAULT_GROUP_DIRECTORY_MAX_STALENESS_HOURS;
+  const hours = parseOptionalNonNegativeInteger(name, new Map(Object.entries(env)).get(name)) ?? DEFAULT_GROUP_DIRECTORY_MAX_STALENESS_HOURS;
   if (hours > MAX_GROUP_DIRECTORY_MAX_STALENESS_HOURS) throw new Error(`${name} must be at most ${MAX_GROUP_DIRECTORY_MAX_STALENESS_HOURS}, got "${hours}"`);
   return { maxStalenessMs: hours * 60 * 60 * 1000 };
 }

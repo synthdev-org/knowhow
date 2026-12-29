@@ -25,18 +25,24 @@ export const audienceOf = (a: { ownerUuid?: string | undefined; groupId?: string
 const UUID_PREFIX = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/./;
 export const ownerOfSourceId = (sourceId: string): string | null => UUID_PREFIX.exec(sourceId)?.[1] ?? null;
 
+const bySourceId = (a: BeliefNote, b: BeliefNote): number => (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0);
+const byKey = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Groups the notes by a key; a null key drops the note. */
+function bucket(notes: readonly BeliefNote[], keyOf: (n: BeliefNote) => string | null): Map<string, BeliefNote[]> {
+  const out = new Map<string, BeliefNote[]>();
+  for (const n of notes) {
+    const key = keyOf(n);
+    if (key !== null) out.set(key, [...(out.get(key) ?? []), n]);
+  }
+  return out;
+}
+
 /** Notes with a malformed source id are dropped (a private note without a known owner can never be grouped). Output order is deterministic. */
 export function partitionGroups(notes: readonly BeliefNote[]): BeliefGroupCandidate[] {
-  const bySourceId = (a: BeliefNote, b: BeliefNote): number => (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0);
   const org = notes.filter((n) => n.visibility === "org" && ownerOfSourceId(n.sourceId) !== null).sort(bySourceId);
-  const priv = new Map<string, BeliefNote[]>();
-  for (const n of notes) {
-    const owner = n.visibility === "private" ? ownerOfSourceId(n.sourceId) : null;
-    if (owner !== null) priv.set(owner, [...(priv.get(owner) ?? []), n]);
-  }
-  const grp = new Map<string, BeliefNote[]>();
-  for (const n of notes) if (n.visibility === "group" && n.groupId !== undefined && ownerOfSourceId(n.sourceId) !== null) grp.set(n.groupId, [...(grp.get(n.groupId) ?? []), n]);
-  const byKey = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : a > b ? 1 : 0);
+  const priv = bucket(notes, (n) => (n.visibility === "private" ? ownerOfSourceId(n.sourceId) : null));
+  const grp = bucket(notes, (n) => (n.visibility === "group" && ownerOfSourceId(n.sourceId) !== null ? (n.groupId ?? null) : null));
   const out: BeliefGroupCandidate[] = org.length > 0 ? [{ visibility: "org", notes: org }] : [];
   for (const [owner, own] of [...priv.entries()].sort(byKey)) out.push({ visibility: "private", ownerUuid: owner, notes: [...own, ...org].sort(bySourceId) });
   for (const [groupId, own] of [...grp.entries()].sort(byKey)) out.push({ visibility: "group", groupId, notes: [...own, ...org].sort(bySourceId) });

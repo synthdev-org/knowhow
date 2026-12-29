@@ -1435,24 +1435,30 @@ async function routeConventionRuleRoutes(req: IncomingMessage, res: ServerRespon
   return false;
 }
 
+type GroupRouteHandler = (req: IncomingMessage, res: ServerResponse, ctx: GroupRouteContext, ids: string[]) => Promise<void>;
+const GROUPS = "/api/accounts/groups";
+// First match wins; a method/path pair matching no row falls through to 404.
+const GROUP_ROUTES: readonly (readonly [method: string, pattern: RegExp, handler: GroupRouteHandler])[] = [
+  ["GET", new RegExp(`^${GROUPS}$`), (req, res, ctx) => handleListGroups(req, res, ctx, false)],
+  ["POST", new RegExp(`^${GROUPS}$`), (req, res, ctx) => handleCreateGroup(req, res, ctx)],
+  ["GET", new RegExp(`^${GROUPS}/mine$`), (req, res, ctx) => handleListGroups(req, res, ctx, true)],
+  ["PATCH", new RegExp(`^${GROUPS}/([^/]+)$`), (req, res, ctx, [id]) => handleRenameGroup(req, res, ctx, id)],
+  ["DELETE", new RegExp(`^${GROUPS}/([^/]+)$`), (req, res, ctx, [id]) => handleDeleteGroup(req, res, ctx, id)],
+  ["GET", new RegExp(`^${GROUPS}/([^/]+)/members$`), (req, res, ctx, [id]) => handleListGroupMembers(req, res, ctx, id)],
+  ["POST", new RegExp(`^${GROUPS}/([^/]+)/members$`), (req, res, ctx, [id]) => handleAddGroupMember(req, res, ctx, id)],
+  ["DELETE", new RegExp(`^${GROUPS}/([^/]+)/members/([^/]+)$`), (req, res, ctx, [id, userId]) => handleRemoveGroupMember(req, res, ctx, id, userId)],
+];
+
 /** plan-memory-groups.md G1's group routes (unmatched method/path falls through to 404). */
 async function routeGroupRoutes(req: IncomingMessage, res: ServerResponse, url: URL, method: string, ctx: GroupRouteContext): Promise<boolean> {
-  const p = url.pathname;
-  if (p === "/api/accounts/groups" && method === "GET") await handleListGroups(req, res, ctx, false);
-  else if (p === "/api/accounts/groups" && method === "POST") await handleCreateGroup(req, res, ctx);
-  else if (p === "/api/accounts/groups/mine" && method === "GET") await handleListGroups(req, res, ctx, true);
-  else {
-    const one = /^\/api\/accounts\/groups\/([^/]+)$/.exec(p);
-    const members = /^\/api\/accounts\/groups\/([^/]+)\/members$/.exec(p);
-    const member = /^\/api\/accounts\/groups\/([^/]+)\/members\/([^/]+)$/.exec(p);
-    if (one && method === "PATCH") await handleRenameGroup(req, res, ctx, decodeURIComponent(one[1]!));
-    else if (one && method === "DELETE") await handleDeleteGroup(req, res, ctx, decodeURIComponent(one[1]!));
-    else if (members && method === "GET") await handleListGroupMembers(req, res, ctx, decodeURIComponent(members[1]!));
-    else if (members && method === "POST") await handleAddGroupMember(req, res, ctx, decodeURIComponent(members[1]!));
-    else if (member && method === "DELETE") await handleRemoveGroupMember(req, res, ctx, decodeURIComponent(member[1]!), decodeURIComponent(member[2]!));
-    else return false;
+  for (const [routeMethod, pattern, handler] of GROUP_ROUTES) {
+    const hit = routeMethod === method ? pattern.exec(url.pathname) : null;
+    if (hit) {
+      await handler(req, res, ctx, hit.slice(1).map((part) => decodeURIComponent(part)));
+      return true;
+    }
   }
-  return true;
+  return false;
 }
 
 /** plan-agent-memory.md Phase 4's memory-costing routes (unmatched method/path falls through to 404). */

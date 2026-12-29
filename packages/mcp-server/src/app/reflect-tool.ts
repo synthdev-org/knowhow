@@ -52,9 +52,9 @@ function reflectDeniedError(reason: MemoryDeniedReason): McpToolError {
   return denied(reason);
 }
 
-export async function handleReflectTool(input: WireReflectInput, identity: ResolvedIdentityForQuery, deps: ReflectDeps): Promise<WireReflectOutput> {
-  const port = deps.reflect;
-  if (port === undefined) {
+/** Preconditions: throws unless reflect is configured, the caller is a member, and the query is well formed; returns the trimmed query. */
+function checkReflectPreconditions(input: WireReflectInput, identity: ResolvedIdentityForQuery, deps: ReflectDeps): string {
+  if (deps.reflect === undefined) {
     safe(() => deps.onReflectInvalid?.());
     throw reflectDeniedError("not_configured");
   }
@@ -67,34 +67,18 @@ export async function handleReflectTool(input: WireReflectInput, identity: Resol
     safe(() => deps.onReflectInvalid?.());
     throw invalidArgument(`query must be 1 to ${MAX_REFLECT_QUERY_LENGTH} characters`);
   }
-  const scope = input.scope ?? "memory";
-  const queryContext = buildObservedQueryContext("search", identity, undefined, true, { onViewerMissing: deps.onViewerMissing, onVisibilityRead: deps.onVisibilityRead });
-  // The level stays the key's own: search/app's reflect widens ONLY its memory-source retrieval (restricted in the SQL to memory sources),
-  // so the knowledge base is never read above the key's level (review 2026-12-29).
-  let out: Awaited<ReturnType<typeof port.execute>>;
-  try {
-    out = await port.execute(query, scope, identity.memberId, queryContext);
-  } catch (cause) {
-    if (cause instanceof McpToolError) throw cause;
-    // Constructor name only, never the message (a provider or database error can carry anything).
-    safe(() => deps.reflectLog?.("mcp.reflect_failed", { tenantId: identity.tenantId, memberId: identity.memberId, errorClass: cause instanceof Error ? cause.constructor.name : typeof cause }, "warn"));
-    throw notesFailure("INVALID_ARGUMENT", "unavailable", "reflect is unavailable; retry shortly", { retry_after_s: 30 });
-  }
-  const log = (fields: Record<string, unknown>): void =>
-    safe(() => deps.reflectLog?.("mcp.reflect_call", { tenantId: identity.tenantId, memberId: identity.memberId, queryLength: query.length, ...fields }, fields.reason === "budget_exhausted" ? "warn" : "info"));
-  if (out.status === "denied") {
-    log({ status: "abstained", reason: out.reason, citations: 0 });
+  return query;
+}
+
+type ReflectOut = Awaited<ReturnType<NonNullable<McpServerDeps["reflect"]>["execute"]>>;
+
+function toWireReflectOutput(out: ReflectOut): WireReflectOutput {
+  if (out.status === "denied" || out.status === "abstained") {
     return { status: "abstained", reason: out.reason, citations: [], contains_restricted: false, suggested_next: [LIST_NEXT] };
   }
   if (out.status === "no_results") {
-    log({ status: "no_results", citations: 0 });
     return { status: "no_results", citations: [], contains_restricted: false, suggested_next: [{ action: "knowhow_remember", reason: "no matching memory: save one if it is worth keeping" }] };
   }
-  if (out.status === "abstained") {
-    log({ status: "abstained", reason: out.reason, citations: 0 });
-    return { status: "abstained", reason: out.reason, citations: [], contains_restricted: false, suggested_next: [LIST_NEXT] };
-  }
-  log({ status: "answered", citations: out.citations.length, containsRestricted: out.containsRestricted !== false });
   return {
     status: "answered",
     answer: out.answer,
@@ -114,6 +98,29 @@ export async function handleReflectTool(input: WireReflectInput, identity: Resol
     unverified: true,
     suggested_next: [{ action: "knowhow_my_memories", reason: "list your own memories to check or remove a cited note" }],
   };
+}
+
+export async function handleReflectTool(input: WireReflectInput, identity: ResolvedIdentityForQuery, deps: ReflectDeps): Promise<WireReflectOutput> {
+  const query = checkReflectPreconditions(input, identity, deps);
+  const port = deps.reflect as NonNullable<McpServerDeps["reflect"]>;
+  const memberId = identity.memberId as string;
+  const scope = input.scope ?? "memory";
+  const queryContext = buildObservedQueryContext("search", identity, undefined, true, { onViewerMissing: deps.onViewerMissing, onVisibilityRead: deps.onVisibilityRead });
+  // The level stays the key's own: search/app's reflect widens ONLY its memory-source retrieval (restricted in the SQL to memory sources),
+  // so the knowledge base is never read above the key's level (review 2026-12-29).
+  let out: ReflectOut;
+  try {
+    out = await port.execute(query, scope, memberId, queryContext);
+  } catch (cause) {
+    if (cause instanceof McpToolError) throw cause;
+    // Constructor name only, never the message (a provider or database error can carry anything).
+    safe(() => deps.reflectLog?.("mcp.reflect_failed", { tenantId: identity.tenantId, memberId, errorClass: cause instanceof Error ? cause.constructor.name : typeof cause }, "warn"));
+    throw notesFailure("INVALID_ARGUMENT", "unavailable", "reflect is unavailable; retry shortly", { retry_after_s: 30 });
+  }
+  const wire = toWireReflectOutput(out);
+  const fields = wire.status === "answered" ? { status: "answered", citations: out.status === "answered" ? out.citations.length : 0, containsRestricted: wire.contains_restricted } : { status: wire.status, ...(wire.status === "abstained" && { reason: wire.reason }), citations: 0 };
+  safe(() => deps.reflectLog?.("mcp.reflect_call", { tenantId: identity.tenantId, memberId, queryLength: query.length, ...fields }, "reason" in fields && fields.reason === "budget_exhausted" ? "warn" : "info"));
+  return wire;
 }
 
 function safe(fn: () => void): void {

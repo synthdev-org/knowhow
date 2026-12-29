@@ -1,4 +1,4 @@
-/* eslint-disable no-unused-vars, security/detect-non-literal-fs-filename -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // The composition root (docs/plans/plan-deliver-axi-cli.md Phase 1 step 14,
 // architecture rule 5) — the ONE file in this package allowed to call
 // `process.exit`/write to the real `process.stdout`/`stderr`. Uses Node's
@@ -26,8 +26,6 @@
 // process that imports this file, calls `installFatalErrorHandlers()`, and
 // deliberately schedules an unhandled rejection/exception outside any
 // awaited call chain (`setImmediate`).
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { parseArgs } from "node:util";
 
 // Every command module below is imported type-only at the top level —
@@ -51,6 +49,7 @@ import { parseNotesCommand, type NotesFlags, type ParsedNotesCommand } from "./a
 import { parseProposalsCommand, type ParsedProposalsCommand } from "./app/proposals-args.js";
 import type { ProposalsArgs, ProposeArgs } from "./app/proposals-commands.js";
 import type { ForgetArgs, NotesArgs, NotesCommandDeps, NotesRenderOptions, RememberArgs } from "./app/notes-commands.js";
+import { buildAgentCliDeps, buildNotesCliDeps, buildProposalsCliDeps, buildQueryCliDeps, buildSetupOnlyCliDeps } from "./cli-wiring.js";
 import { noteScopeFor } from "./domain/note-scope.js";
 import type { NotesConfigEnv, ResolvedNotesConfig } from "./domain/notes-config.js";
 import { exitCodeFor } from "./domain/exit-codes.js";
@@ -240,26 +239,24 @@ function parseSearchOrFetchCommand(subcommand: "search" | "fetch", rest: string[
   return { kind: "command", value: { subcommand, positional, flags, renderOptions: renderOptionsFrom(parsed.values), repo } };
 }
 
+const SUBCOMMAND_PARSERS: Record<Subcommand, (rest: string[]) => ParseResult> = {
+  setup: parseSetupCommand,
+  install: (rest) => parseInstallCommand("install", rest),
+  uninstall: (rest) => parseInstallCommand("uninstall", rest),
+  status: (rest) => parseInstallCommand("status", rest),
+  hook: parseHookCommand,
+  related: parseRelatedCommand,
+  remember: (rest) => parseNotesCommand("remember", rest),
+  forget: (rest) => parseNotesCommand("forget", rest),
+  notes: (rest) => parseNotesCommand("notes", rest),
+  propose: (rest) => parseProposalsCommand("propose", rest),
+  proposals: (rest) => parseProposalsCommand("proposals", rest),
+  search: (rest) => parseSearchOrFetchCommand("search", rest),
+  fetch: (rest) => parseSearchOrFetchCommand("fetch", rest),
+};
+
 function parseKnownSubcommand(subcommand: Subcommand, rest: string[]): ParseResult {
-  if (subcommand === "setup") {
-    return parseSetupCommand(rest);
-  }
-  if (subcommand === "install" || subcommand === "uninstall" || subcommand === "status") {
-    return parseInstallCommand(subcommand, rest);
-  }
-  if (subcommand === "hook") {
-    return parseHookCommand(rest);
-  }
-  if (subcommand === "related") {
-    return parseRelatedCommand(rest);
-  }
-  if (subcommand === "remember" || subcommand === "forget" || subcommand === "notes") {
-    return parseNotesCommand(subcommand, rest);
-  }
-  if (subcommand === "propose" || subcommand === "proposals") {
-    return parseProposalsCommand(subcommand, rest);
-  }
-  return parseSearchOrFetchCommand(subcommand, rest);
+  return SUBCOMMAND_PARSERS[subcommand](rest);
 }
 
 /**
@@ -433,212 +430,6 @@ export function installFatalErrorHandlers(): void {
   process.on("unhandledRejection", handleFatalError);
 }
 
-function readEnv(): ConfigEnv & NotesConfigEnv {
-  return {
-    KNOWHOW_MCP_URL: process.env.KNOWHOW_MCP_URL,
-    KNOWHOW_AXI_TIMEOUT_MS: process.env.KNOWHOW_AXI_TIMEOUT_MS,
-    KNOWHOW_API_KEY: process.env.KNOWHOW_API_KEY,
-    KNOWHOW_SKILLS_URL: process.env.KNOWHOW_SKILLS_URL,
-    KNOWHOW_NOTES_URL: process.env.KNOWHOW_NOTES_URL,
-    KNOWHOW_NOTES_KEY: process.env.KNOWHOW_NOTES_KEY,
-  };
-}
-
-function unreachableCommand(name: string): () => Promise<CliCommandResult> {
-  return () => Promise.reject(new Error(`knowhow-axi: internal error — ${name} is unreachable from a "setup" invocation`));
-}
-
-const UNREACHABLE_NOTES: CliDeps["notes"] = {
-  remember: unreachableCommand("remember"),
-  forget: unreachableCommand("forget"),
-  notes: unreachableCommand("notes"),
-  runtime: {
-    notesClient: () => {
-      throw new Error("knowhow-axi: internal error — notesClient is unreachable from this invocation");
-    },
-    readStdin: () => Promise.reject(new Error("knowhow-axi: internal error — readStdin is unreachable")),
-    readFile: () => {
-      throw new Error("knowhow-axi: internal error — readFile is unreachable from this invocation");
-    },
-    gitHead: () => Promise.reject(new Error("knowhow-axi: internal error — gitHead is unreachable")),
-  },
-};
-
-/**
- * `setup` never talks to `mcp-server/` at all (see `setup-command.ts`'s own
- * header comment) — dynamically importing only `setup-command.js` here, and
- * never search/fetch/related-command.ts or adapters/mcp-client.ts, avoids
- * pulling `@modelcontextprotocol/sdk`/`@toon-format/toon` into a `setup`
- * invocation's module graph at all. The other three `commands` slots are
- * genuinely unreachable — `runCommand` only ever calls the slot matching the
- * parsed subcommand, and `parseCliArgs` can only produce `subcommand:
- * "setup"` here — so they're thin throwing stubs, not real wiring.
- */
-async function buildSetupOnlyCliDeps(): Promise<CliDeps> {
-  const { execute: executeSetup } = await import("./app/setup-command.js");
-  return {
-    commands: { search: unreachableCommand("search"), fetch: unreachableCommand("fetch"), related: unreachableCommand("related"), setup: executeSetup },
-    mcpClient: () => {
-      throw new Error('knowhow-axi: internal error — mcpClient is unreachable from a "setup" invocation');
-    },
-    notes: UNREACHABLE_NOTES,
-    env: readEnv(),
-  };
-}
-
-async function buildQueryCliDeps(): Promise<CliDeps> {
-  const [{ execute: executeSearch }, { execute: executeFetch }, { execute: executeRelated }, { execute: executeSetup }, { createMcpClient }] =
-    await Promise.all([
-      import("./app/search-command.js"),
-      import("./app/fetch-command.js"),
-      import("./app/related-command.js"),
-      import("./app/setup-command.js"),
-      import("./adapters/mcp-client.js"),
-    ]);
-  return {
-    commands: { search: executeSearch, fetch: executeFetch, related: executeRelated, setup: executeSetup },
-    mcpClient: createMcpClient,
-    notes: UNREACHABLE_NOTES,
-    env: readEnv(),
-  };
-}
-
-async function readStdin(): Promise<string> {
-  // No prompts (AXI): an interactive terminal is treated as empty input rather than waiting on the user.
-  if (process.stdin.isTTY) return "";
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
-}
-
-/**
- * remember/forget/notes load neither the MCP SDK nor the search/fetch/related commands. The MCP client is
- * only imported if `remember` actually runs its similar-note check (R27).
- */
-async function buildNotesCliDeps(): Promise<CliDeps> {
-  const [{ executeRemember, executeForget, executeNotes }, { createNotesClient }, { gitHead }] = await Promise.all([
-    import("./app/notes-commands.js"),
-    import("./adapters/notes-client.js"),
-    import("./adapters/git-head.js"),
-  ]);
-  return {
-    commands: { search: unreachableCommand("search"), fetch: unreachableCommand("fetch"), related: unreachableCommand("related"), setup: unreachableCommand("setup") },
-    mcpClient: (config) => ({
-      callTool: async (name, args) => (await import("./adapters/mcp-client.js")).createMcpClient(config).callTool(name, args),
-    }),
-    notes: {
-      remember: executeRemember,
-      forget: executeForget,
-      notes: executeNotes,
-      runtime: {
-        notesClient: (config: ResolvedNotesConfig): NotesClientPort => createNotesClient(config),
-        readStdin,
-        readFile: (path) => readFileSync(path, "utf8"),
-        gitHead: () => gitHead(),
-      },
-    },
-    env: readEnv(),
-  };
-}
-
-/** propose/proposals: the local queue only; the notes client and MCP client load lazily and only after a human confirms `accept`. */
-async function buildProposalsCliDeps(): Promise<CliDeps> {
-  const [{ executePropose, executeProposals }, { createProposalStore }, { createNotesClient }, { gitHead }, { randomBytes }] = await Promise.all([
-    import("./app/proposals-commands.js"),
-    import("./adapters/proposal-store.js"),
-    import("./adapters/notes-client.js"),
-    import("./adapters/git-head.js"),
-    import("node:crypto"),
-  ]);
-  const env = readEnv();
-  const human = {
-    interactive: (): boolean => process.stdin.isTTY === true && process.stdout.isTTY === true,
-    ask: async (prompt: string): Promise<string> => {
-      const rl = (await import("node:readline/promises")).createInterface({ input: process.stdin, output: process.stdout });
-      try {
-        return await rl.question(prompt);
-      } finally {
-        rl.close();
-      }
-    },
-  };
-  const base = { human, store: createProposalStore(), now: Date.now, newId: () => randomBytes(4).toString("hex"), readStdin };
-  const notesFor = (flags: NotesFlags) => (): NotesCommandDeps => ({
-    notesClient: (config: ResolvedNotesConfig): NotesClientPort => createNotesClient(config),
-    readStdin,
-    readFile: (path) => readFileSync(path, "utf8"),
-    gitHead: () => gitHead(),
-    mcpClient: (config) => ({ callTool: async (name, args) => (await import("./adapters/mcp-client.js")).createMcpClient(config).callTool(name, args) }),
-    config: { flags, env },
-  });
-  return {
-    commands: { search: unreachableCommand("search"), fetch: unreachableCommand("fetch"), related: unreachableCommand("related"), setup: unreachableCommand("setup") },
-    mcpClient: () => {
-      throw new Error("knowhow-axi: internal error — mcpClient is unreachable from this invocation");
-    },
-    notes: UNREACHABLE_NOTES,
-    proposals: {
-      propose: (args, options) => executePropose(args, { ...base, notes: notesFor({}) }, options),
-      proposals: (args, flags, options) => executeProposals(args, { ...base, notes: notesFor(flags) }, options),
-    },
-    env,
-  };
-}
-
-/**
- * install/uninstall/status/hook never need the MCP SDK except the hook's own search, which is imported only when
- * the hook actually reaches it (cold start: most SessionStart runs have no repo and exit before any network).
- */
-async function buildAgentCliDeps(): Promise<CliDeps> {
-  const env = readEnv();
-  const [{ execute: executeInstall }, { execute: executeHook }, { createHookState }, { buildTargets }, { createAgentFs }, { createClaudeCli }, { createSkillSource }, { gitRemote }] = await Promise.all([
-    import("./app/install-command.js"),
-    import("./app/hook-command.js"),
-    import("./adapters/hook-state.js"),
-    import("./app/agents/index.js"),
-    import("./adapters/agent-fs.js"),
-    import("./adapters/claude-cli.js"),
-    import("./adapters/skill-source.js"),
-    import("./adapters/git-remote.js"),
-  ]);
-  return {
-    commands: { search: unreachableCommand("search"), fetch: unreachableCommand("fetch"), related: unreachableCommand("related"), setup: unreachableCommand("setup") },
-    mcpClient: () => {
-      throw new Error("knowhow-axi: internal error — mcpClient is unreachable from this invocation");
-    },
-    agent: {
-      install: (action, agent, flags) =>
-        executeInstall(
-          { action, agent, saveNudge: flags.saveNudge, capture: flags.capture },
-          {
-            home: homedir(),
-            fs: createAgentFs(),
-            claude: createClaudeCli(),
-            targets: buildTargets({ home: homedir(), fs: createAgentFs(), codex: createClaudeCli("codex"), opencode: createClaudeCli("opencode"), codexHome: process.env.CODEX_HOME || undefined }),
-            skill: createSkillSource({ file: flags.skillFile, url: flags.skillsUrl ?? env.KNOWHOW_SKILLS_URL }),
-            config: { flags: { mcpUrl: flags.mcpUrl }, env },
-          },
-        ),
-      hook: (event) =>
-        executeHook(
-          {
-            readStdin,
-            gitRemote,
-            env,
-            state: createHookState(),
-            proposalCount: async () => (await import("./adapters/proposal-store.js")).pendingCount(),
-            mcpClient: (config) => ({
-              callTool: async (name, args) => (await import("./adapters/mcp-client.js")).createMcpClient(config).callTool(name, args),
-            }),
-          },
-          event,
-        ),
-    },
-    notes: UNREACHABLE_NOTES,
-    env,
-  };
-}
-
 /**
  * `subcommandHint` is `argv[0]` — not yet validated/parsed (that's
  * `parseCliArgs`'s job, run later by `dispatch`), just enough to decide
@@ -648,12 +439,15 @@ async function buildAgentCliDeps(): Promise<CliDeps> {
  * still does the real validation and never calls a command function for an
  * invalid invocation.
  */
+const DEPS_BUILDERS = new Map<string, () => Promise<CliDeps>>([
+  ["setup", buildSetupOnlyCliDeps],
+  ...["install", "uninstall", "status", "hook"].map((n): [string, () => Promise<CliDeps>] => [n, buildAgentCliDeps]),
+  ...["propose", "proposals"].map((n): [string, () => Promise<CliDeps>] => [n, buildProposalsCliDeps]),
+  ...["remember", "forget", "notes"].map((n): [string, () => Promise<CliDeps>] => [n, buildNotesCliDeps]),
+]);
+
 function buildCliDeps(subcommandHint: string | undefined): Promise<CliDeps> {
-  if (subcommandHint === "setup") return buildSetupOnlyCliDeps();
-  if (subcommandHint === "install" || subcommandHint === "uninstall" || subcommandHint === "status" || subcommandHint === "hook") return buildAgentCliDeps();
-  if (subcommandHint === "propose" || subcommandHint === "proposals") return buildProposalsCliDeps();
-  if (subcommandHint === "remember" || subcommandHint === "forget" || subcommandHint === "notes") return buildNotesCliDeps();
-  return buildQueryCliDeps();
+  return (DEPS_BUILDERS.get(subcommandHint ?? "") ?? buildQueryCliDeps)();
 }
 
 /**

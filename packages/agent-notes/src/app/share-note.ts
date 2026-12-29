@@ -55,6 +55,11 @@ export interface ShareNoteDeps {
 const BAD = (message: string): Result<never> => fail({ kind: "validation", field: "body", message });
 
 /** `rest` must be exactly one whole fence: opening backticks, a newline, the body, then the same closing fence. */
+function initialDirection(target: ShareInput["target"]): ShareDirection {
+  if (target === "org") return "share";
+  return target === "private" ? "unshare" : "share_group";
+}
+
 function fenceIntact(rest: string): boolean {
   const fence = /^`{3,}/.exec(rest)?.[0];
   if (!fence || !rest.slice(fence.length).startsWith("\n") || !rest.endsWith(`\n${fence}\n`)) return false;
@@ -91,7 +96,7 @@ export class ShareNote {
     const key = validateKey(input.key);
     if (!key.ok) return key;
     const sourceId = noteSourceId(input.authorUuid, key.value);
-    let direction: ShareDirection = input.target === "org" ? "share" : input.target === "private" ? "unshare" : "share_group";
+    let direction = initialDirection(input.target);
     const done = <T>(result: Parameters<NotesMetrics["shared"]>[1], r: Result<T>): Result<T> => {
       this.metrics.shared(direction, result);
       return r;
@@ -105,7 +110,7 @@ export class ShareNote {
       }
       const stored = await this.deps.catalog.readBody(input.tenantId, sourceId, input.authorUuid);
       if (!stored) return done("not_found", fail({ kind: "not_found" }));
-      const from: Audience = { visibility: stored.visibility, ...(stored.groupId !== undefined && { groupId: stored.groupId }) };
+      const from: Audience = outcomeOf(stored);
       direction = shareDirection(from, to);
       if (sameAudience(from, to)) return done("noop", ok({ status: "noop", key: key.value, ...outcomeOf(to) }));
       const refused = this.refusal(input, key.value, stored, broadens(from, to));

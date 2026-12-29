@@ -75,7 +75,7 @@ async function requireSession(req: IncomingMessage, res: ServerResponse, ctx: Gr
   }
 }
 
-async function readBody(req: IncomingMessage, res: ServerResponse, ctx: GroupRouteContext, route: GroupRoute): Promise<unknown | undefined> {
+async function readBody(req: IncomingMessage, res: ServerResponse, ctx: GroupRouteContext, route: GroupRoute): Promise<unknown> {
   try {
     return await readBoundedJsonBody(req);
   } catch (error) {
@@ -107,7 +107,10 @@ export async function handleCreateGroup(req: IncomingMessage, res: ServerRespons
   const raw = await readBody(req, res, ctx, "create");
   if (raw === undefined) return;
   const parsed = createGroupRequestSchema.safeParse(raw);
-  if (!parsed.success) return respond(ctx, "create", res, "validation", 400, { error: "invalid_argument" } satisfies ErrorResponse);
+  if (!parsed.success) {
+    respond(ctx, "create", res, "validation", 400, { error: "invalid_argument" } satisfies ErrorResponse);
+    return;
+  }
   try {
     const group = await ctx.deps.createGroup.execute({ actingRole: session.role, actingUserId: session.userId, tenantId: session.tenantId, name: parsed.data.name });
     respond(ctx, "create", res, "ok", 201, { group: toDto(group) } satisfies GroupResponse);
@@ -122,8 +125,14 @@ export async function handleRenameGroup(req: IncomingMessage, res: ServerRespons
   const raw = await readBody(req, res, ctx, "rename");
   if (raw === undefined) return;
   const parsed = renameGroupRequestSchema.safeParse(raw);
-  if (!parsed.success) return respond(ctx, "rename", res, "validation", 400, { error: "invalid_argument" } satisfies ErrorResponse);
-  if (!UUID.test(groupId)) return absent(ctx, "rename", res);
+  if (!parsed.success) {
+    respond(ctx, "rename", res, "validation", 400, { error: "invalid_argument" } satisfies ErrorResponse);
+    return;
+  }
+  if (!UUID.test(groupId)) {
+    absent(ctx, "rename", res);
+    return;
+  }
   try {
     const group = await ctx.deps.renameGroup.execute({ actingRole: session.role, actingUserId: session.userId, tenantId: session.tenantId, groupId, name: parsed.data.name });
     respond(ctx, "rename", res, "ok", 200, { group: toDto(group) } satisfies GroupResponse);
@@ -135,7 +144,10 @@ export async function handleRenameGroup(req: IncomingMessage, res: ServerRespons
 export async function handleDeleteGroup(req: IncomingMessage, res: ServerResponse, ctx: GroupRouteContext, groupId: string): Promise<void> {
   const session = await requireSession(req, res, ctx, "delete");
   if (session === undefined) return;
-  if (!UUID.test(groupId)) return absent(ctx, "delete", res);
+  if (!UUID.test(groupId)) {
+    absent(ctx, "delete", res);
+    return;
+  }
   try {
     await ctx.deps.deleteGroup.execute({ actingRole: session.role, actingUserId: session.userId, tenantId: session.tenantId, groupId });
     ctx.deps.metrics?.request("delete", "ok");
@@ -149,7 +161,10 @@ export async function handleDeleteGroup(req: IncomingMessage, res: ServerRespons
 export async function handleListGroupMembers(req: IncomingMessage, res: ServerResponse, ctx: GroupRouteContext, groupId: string): Promise<void> {
   const session = await requireSession(req, res, ctx, "members");
   if (session === undefined) return;
-  if (!UUID.test(groupId)) return absent(ctx, "members", res);
+  if (!UUID.test(groupId)) {
+    absent(ctx, "members", res);
+    return;
+  }
   try {
     const members = await ctx.deps.listGroupMembers.execute({ actingRole: session.role, tenantId: session.tenantId, groupId });
     respond(ctx, "members", res, "ok", 200, { members: members.map((m) => ({ userId: m.userId, email: m.email, source: m.source, addedAt: m.addedAt })) } satisfies ListGroupMembersResponse);
@@ -164,8 +179,14 @@ export async function handleAddGroupMember(req: IncomingMessage, res: ServerResp
   const raw = await readBody(req, res, ctx, "member_add");
   if (raw === undefined) return;
   const parsed = addGroupMemberRequestSchema.safeParse(raw);
-  if (!parsed.success) return respond(ctx, "member_add", res, "validation", 400, { error: "invalid_argument" } satisfies ErrorResponse);
-  if (!UUID.test(groupId)) return absent(ctx, "member_add", res);
+  if (!parsed.success) {
+    respond(ctx, "member_add", res, "validation", 400, { error: "invalid_argument" } satisfies ErrorResponse);
+    return;
+  }
+  if (!UUID.test(groupId)) {
+    absent(ctx, "member_add", res);
+    return;
+  }
   try {
     const outcome = await ctx.deps.addGroupMember.execute({ actingRole: session.role, actingUserId: session.userId, tenantId: session.tenantId, groupId, userId: parsed.data.userId });
     respond(ctx, "member_add", res, "ok", outcome === "added" ? 201 : 200, { outcome });
@@ -177,7 +198,10 @@ export async function handleAddGroupMember(req: IncomingMessage, res: ServerResp
 export async function handleRemoveGroupMember(req: IncomingMessage, res: ServerResponse, ctx: GroupRouteContext, groupId: string, userId: string): Promise<void> {
   const session = await requireSession(req, res, ctx, "member_remove");
   if (session === undefined) return;
-  if (!UUID.test(groupId) || !UUID.test(userId)) return absent(ctx, "member_remove", res);
+  if (!UUID.test(groupId) || !UUID.test(userId)) {
+    absent(ctx, "member_remove", res);
+    return;
+  }
   try {
     await ctx.deps.removeGroupMember.execute({ actingRole: session.role, actingUserId: session.userId, tenantId: session.tenantId, groupId, userId });
     ctx.deps.metrics?.request("member_remove", "ok");

@@ -11,6 +11,18 @@ export function contentSha256(content: string): string {
   return createHash("sha256").update(content, "utf8").digest("hex");
 }
 
+/** Appended only when private, or only for a group row, so org/absent documents keep their existing stamps; a share/unshare, owner change or retarget (identical text) must not dedup-skip. */
+function visibilityFingerprintFields(inputs: FingerprintInputs): string[] {
+  const owner = inputs.ownerSubject ?? "";
+  if (inputs.visibility === "private") return ["private", owner];
+  return inputs.visibility === "group" ? ["group", owner, inputs.groupId ?? ""] : [];
+}
+
+/** Appended only when stamped, so unshared documents keep their stamps; a re-share (new sharedAt) must write. */
+function shareStampFingerprintFields(inputs: FingerprintInputs): string[] {
+  return inputs.sharedBy || inputs.sharedAt ? ["shared", inputs.sharedBy ?? "", inputs.sharedAt ?? ""] : [];
+}
+
 /**
  * sha256 over `JSON.stringify` of an array of strings (uniquely decodable, A2).
  * The layer config is hashed whole (sorted entries), so a field added later flows in.
@@ -34,12 +46,7 @@ export function computeIngestFingerprint(inputs: FingerprintInputs): string {
   // Appended only when non-empty after trim (same normalisation as storage/policy), so key-less documents keep their existing stamps.
   const containerKey = normalizeContainerKey(inputs.containerKey);
   if (containerKey !== undefined) fields.push(containerKey);
-  // Appended only when private, so org/absent documents keep their existing stamps; a share/unshare or owner change must not dedup-skip.
-  if (inputs.visibility === "private") fields.push("private", inputs.ownerSubject ?? "");
-  // Appended only for a group row, so every existing stamp stays valid; a retarget to another group (identical text) must write, never dedup-skip.
-  if (inputs.visibility === "group") fields.push("group", inputs.ownerSubject ?? "", inputs.groupId ?? "");
-  // Appended only when stamped, so unshared documents keep their stamps; a re-share (new sharedAt) must write.
-  if (inputs.sharedBy || inputs.sharedAt) fields.push("shared", inputs.sharedBy ?? "", inputs.sharedAt ?? "");
+  fields.push(...visibilityFingerprintFields(inputs), ...shareStampFingerprintFields(inputs));
   return createHash("sha256").update(JSON.stringify(fields), "utf8").digest("hex");
 }
 

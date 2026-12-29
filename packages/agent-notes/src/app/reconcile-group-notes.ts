@@ -84,20 +84,10 @@ export class ReconcileGroupNotes {
       let cursor = input.cursor;
       for (;;) {
         const page = await this.deps.catalog.listGroupNotes(input.tenantId, { limit: PAGE, ...(cursor !== undefined && { cursor }) });
-        // The directory is asked AFTER the page is read, for exactly these ids: a group created meanwhile cannot make its fresh notes look orphaned.
-        const live = await this.deps.groups.existing(input.tenantId, [...new Set(page.items.map((i) => i.groupId))]);
-        const orphans = page.items.filter((i) => !live.has(i.groupId));
-        result.scanned += page.items.length;
-        result.orphans = (result.orphans ?? 0) + orphans.length;
-        for (const o of orphans) {
-          if (result.reverted + result.failed >= budget) {
-            // Out of room or batch: stop here and resume at the start of this page (reverted rows may still show until the inbox drains; pending ones are skipped).
-            result.outcome = "partial";
-            return this.finish(input, result, cursor);
-          }
-          const r = await this.revert(input.tenantId, o.sourceId);
-          if (r === "reverted") result.reverted++;
-          else if (r === "failed") result.failed++;
+        if (!(await this.revertOrphans(input.tenantId, page.items, result, budget))) {
+          // Out of room or batch: stop here and resume at the start of this page (reverted rows may still show until the inbox drains; pending ones are skipped).
+          result.outcome = "partial";
+          return this.finish(input, result, cursor);
         }
         cursor = page.cursor;
         if (!page.hasMore || cursor === undefined) break;
@@ -110,6 +100,22 @@ export class ReconcileGroupNotes {
       this.logger.warn("agent_notes.group_reconcile_failed", { tenantId: input.tenantId, error_kind: error instanceof Error ? error.name : "unknown" });
       return this.finish(input, result, input.cursor);
     }
+  }
+
+  /** Reverts the page's orphaned notes; false when the budget ran out first. */
+  private async revertOrphans(tenantId: string, items: readonly { groupId: string; sourceId: string }[], result: ReconcileOutcome, budget: number): Promise<boolean> {
+    // The directory is asked AFTER the page is read, for exactly these ids: a group created meanwhile cannot make its fresh notes look orphaned.
+    const live = await this.deps.groups.existing(tenantId, [...new Set(items.map((i) => i.groupId))]);
+    const orphans = items.filter((i) => !live.has(i.groupId));
+    result.scanned += items.length;
+    result.orphans = (result.orphans ?? 0) + orphans.length;
+    for (const o of orphans) {
+      if (result.reverted + result.failed >= budget) return false;
+      const r = await this.revert(tenantId, o.sourceId);
+      if (r === "reverted") result.reverted++;
+      else if (r === "failed") result.failed++;
+    }
+    return true;
   }
 
   private finish(input: ReconcileInput, result: ReconcileOutcome, cursor: string | undefined): ReconcileOutcome {

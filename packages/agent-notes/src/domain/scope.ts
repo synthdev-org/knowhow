@@ -30,8 +30,14 @@ export const agentNotesVisibilityAllowed = (visibility: string, ownerSubject: st
   ownerSubject !== null &&
   OWNER_RE.test(ownerSubject) &&
   sourceId.startsWith(`${ownerSubject.slice("user:".length)}/`) &&
-  (sharedBy === undefined || sharedBy === null || (sharedBy === ownerSubject && visibility === "org")) &&
-  (visibility === "group" ? typeof groupId === "string" && GROUP_ID_RE.test(groupId) : groupId === undefined || groupId === null);
+  shareStampAllowed(visibility, ownerSubject, sharedBy) &&
+  groupIdAllowed(visibility, groupId);
+
+const shareStampAllowed = (visibility: string, ownerSubject: string, sharedBy: string | null | undefined): boolean =>
+  sharedBy === undefined || sharedBy === null || (sharedBy === ownerSubject && visibility === "org");
+
+const groupIdAllowed = (visibility: string, groupId: string | null | undefined): boolean =>
+  visibility === "group" ? typeof groupId === "string" && GROUP_ID_RE.test(groupId) : groupId === undefined || groupId === null;
 
 /** The scope tag the module computes from a validated repo (R12). */
 export const noteScopesFor = (repo: string | undefined): string[] => [`note:${repo ?? "_"}`];

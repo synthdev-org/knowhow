@@ -72,18 +72,33 @@ function validTtl(n: number): boolean {
   return Number.isInteger(n) && n >= 1 && n <= MAX_TTL_DAYS;
 }
 
-function validateHead(input: RememberInput): Result<{ key: string; display: string }> {
-  const key = validateKey(input.key);
-  if (!key.ok) return key;
-  const display = validateTitle(input.authorDisplayName, "author_display_name");
-  if (!display.ok) return display;
+/** The optional fields, untrusted from the REST body: a failure, or null when all are fine. */
+function validateOptionals(input: RememberInput): Result<never> | null {
   // Untrusted from the REST body (the MCP schema already pins these): anything but the three visibilities, or a non-string group, never reaches the audience logic.
   if (input.visibility !== undefined && !VISIBILITIES.has(input.visibility)) return fail({ kind: "validation", field: "visibility", message: "visibility must be private, org or group" });
   if (input.group !== undefined && (typeof input.group !== "string" || input.group.trim() === "" || input.group.length > 200)) return fail({ kind: "validation", field: "group", message: "group must be a non-empty string of at most 200 characters" });
   if (input.ttlDays !== undefined && !validTtl(input.ttlDays)) {
     return fail({ kind: "validation", field: "ttlDays", message: `ttlDays must be an integer from 1 to ${MAX_TTL_DAYS}` });
   }
+  return null;
+}
+
+function validateHead(input: RememberInput): Result<{ key: string; display: string }> {
+  const key = validateKey(input.key);
+  if (!key.ok) return key;
+  const display = validateTitle(input.authorDisplayName, "author_display_name");
+  if (!display.ok) return display;
+  const bad = validateOptionals(input);
+  if (bad !== null) return bad;
   return ok({ key: key.value, display: display.value });
+}
+
+function audienceOfStored(stored: { visibility: NoteVisibility; groupId?: string } | null): Audience | null {
+  return stored ? { visibility: stored.visibility, ...(stored.groupId !== undefined && { groupId: stored.groupId }) } : null;
+}
+
+function audienceChanged(from: Audience, to: Audience): boolean {
+  return from.visibility !== to.visibility || (from.groupId ?? null) !== (to.groupId ?? null);
 }
 
 function ttlSource(explicit: number | undefined, tenant: number | undefined, effective: number | undefined): "explicit" | "tenant" | "default" | "none" {
@@ -121,22 +136,38 @@ export class RememberNote {
       this.logger.warn("agent_notes.capture_disabled", { tenantId, author: authorUuid });
       return fail({ kind: "capture_disabled" });
     }
-    const tenantTtl = input.ttlDays === undefined ? await this.tenantTtl(tenantId) : undefined;
-    const ttl = input.ttlDays ?? tenantTtl ?? this.limits.defaultTtlDays;
+    const { ttl, tenantTtl } = await this.resolveTtl(input);
     const parsed = parseNoteFields(input.payload, authorUuid, this.limits.caps);
     if (!parsed.ok) return parsed;
     const fields = parsed.value;
+    const secret = this.checkSecrets(tenantId, authorUuid, key, fields);
+    if (!secret.ok) return secret;
+    const rendered = renderNote({ key, authorUuid, authorDisplayName: display, fields });
+    const tooLarge = this.checkSingleChunk(rendered.content);
+    if (!tooLarge.ok) return tooLarge;
+    return ok({ key, fields, rendered, ttl, tenantTtl });
+  }
+
+  private async resolveTtl(input: RememberInput): Promise<{ ttl: number | undefined; tenantTtl: number | undefined }> {
+    const tenantTtl = input.ttlDays === undefined ? await this.tenantTtl(input.tenantId) : undefined;
+    return { tenantTtl, ttl: input.ttlDays ?? tenantTtl ?? this.limits.defaultTtlDays };
+  }
+
+  /** R20a: a note that would not render to one chunk is refused, never split (the fence must stay whole). */
+  private checkSingleChunk(content: string): Result<null> {
+    if (estimateTokens(content) > this.limits.chunkTokenBudget) {
+      return fail({ kind: "too_large", field: "body", message: "note is too large to index as a single chunk; shorten the body, paths or disputes" });
+    }
+    return ok(null);
+  }
+
+  private checkSecrets(tenantId: string, authorUuid: string, key: string, fields: Prepared["fields"]): Result<null> {
     const secret = checkNoSecrets({ ...fields, key });
     if (!secret.ok) {
       this.logger.warn("agent_notes.secret_rejected", { tenantId, author: authorUuid, field: secret.error.kind === "possible_secret" ? secret.error.field : undefined });
       return secret;
     }
-    const rendered = renderNote({ key, authorUuid, authorDisplayName: display, fields });
-    // R20a: a note that would not render to one chunk is refused, never split (the fence must stay whole).
-    if (estimateTokens(rendered.content) > this.limits.chunkTokenBudget) {
-      return fail({ kind: "too_large", field: "body", message: "note is too large to index as a single chunk; shorten the body, paths or disputes" });
-    }
-    return ok({ key, fields, rendered, ttl, tenantTtl });
+    return ok(null);
   }
 
   /** Disputed refs must exist and the volume caps must hold. */
@@ -165,9 +196,9 @@ export class RememberNote {
     const target = await this.resolveTarget(input, stored);
     if (!target.ok) return target;
     const audience = target.value;
-    const from: Audience | null = stored ? { visibility: stored.visibility, ...(stored.groupId !== undefined && { groupId: stored.groupId }) } : null;
+    const from = audienceOfStored(stored);
     // Only a real audience change is a share event; a private-to-org one stamps the sharer (ShareNote.publish).
-    const moving = from !== null && (from.visibility !== audience.visibility || (from.groupId ?? null) !== (audience.groupId ?? null));
+    const moving = from !== null && audienceChanged(from, audience);
     // Computed on every write, so a rewrite restarts the clock; with no ttl and no default the field is absent (the store keeps any stored expiry).
     const expiresAt = this.expiryOf(ttl);
     const pushed = await this.guarded(() => this.pushNote({ tenantId, authorUuid, key, sourceId, rendered, repo: fields.repo, audience, from, moving, expiresAt }));
@@ -175,7 +206,7 @@ export class RememberNote {
       this.logger.warn("agent_notes.push_failed", { tenantId, author: authorUuid, key, visibility: audience.visibility, errorClass: "push_failed" });
       return pushed;
     }
-    this.recordWrite({ tenantId, authorUuid, key, visibility: audience.visibility, direction: moving && from !== null ? shareDirection(from, audience) : null, expiresAt, ttlSrc: ttlSource(input.ttlDays, tenantTtl, ttl) });
+    this.recordWrite({ tenantId, authorUuid, key, visibility: audience.visibility, direction: moving ? shareDirection(from, audience) : null, expiresAt, ttlSrc: ttlSource(input.ttlDays, tenantTtl, ttl) });
     return ok({ status: "accepted", key, visibility: audience.visibility, ...(audience.groupId !== undefined && { groupId: audience.groupId }), replaced: stored !== null || pending, ...(expiresAt !== undefined && { expiresAt }) });
   }
 
@@ -190,7 +221,10 @@ export class RememberNote {
       if (input.group !== undefined) return fail({ kind: "validation", field: "group", message: "group is only valid with visibility: group" });
       return ok({ visibility });
     }
-    const ref = input.group ?? (input.visibility === undefined ? stored?.groupId : undefined);
+    return this.resolveGroupTarget(input, input.group ?? (input.visibility === undefined ? stored?.groupId : undefined));
+  }
+
+  private async resolveGroupTarget(input: RememberInput, ref: string | undefined): Promise<Result<Audience>> {
     if (ref === undefined) return fail({ kind: "validation", field: "group", message: "visibility group needs a group (an id or the name of one of your groups)" });
     const own = await this.guarded(async () => ok(this.deps.groups ? await this.deps.groups.groupsOf(input.tenantId, input.authorUuid) : []));
     if (!own.ok) return own;

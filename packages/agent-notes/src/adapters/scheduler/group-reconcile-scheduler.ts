@@ -50,7 +50,9 @@ export class GroupReconcileScheduler {
         metrics.tick("list_failed");
         metrics.lastTick(nowSeconds());
       },
-      onTenantFailed: (tenantId, error) => options.onTenantError?.(tenantId, error),
+      onTenantFailed: (tenantId, error) => {
+        options.onTenantError?.(tenantId, error);
+      },
       onDone: (results, tenants, durationMs) => {
         metrics.tick("ok");
         metrics.lastTick(nowSeconds());

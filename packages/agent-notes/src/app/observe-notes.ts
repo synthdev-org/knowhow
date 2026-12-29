@@ -80,6 +80,10 @@ interface Cluster {
   refs: string[];
 }
 
+function clocksOf(deps: ObserveNotesDeps): { now: () => Date; clock: () => number } {
+  return { now: deps.now ?? (() => new Date()), clock: deps.clock ?? Date.now };
+}
+
 export class ObserveNotes {
   private readonly metrics: ObservationMetrics;
   private readonly logger: NotesLogger;
@@ -89,8 +93,7 @@ export class ObserveNotes {
   constructor(private readonly deps: ObserveNotesDeps) {
     this.metrics = deps.metrics ?? noopObservationMetrics;
     this.logger = deps.logger ?? noopLogger;
-    this.now = deps.now ?? (() => new Date());
-    this.clock = deps.clock ?? Date.now;
+    ({ now: this.now, clock: this.clock } = clocksOf(deps));
     this.caps = deps.caps ?? DEFAULT_NOTE_CAPS;
   }
 
@@ -273,15 +276,17 @@ export class ObserveNotes {
 
   /** The belief's evidence is all live (for its audience), in the right visibility class, and a private belief still rests on a private note of its owner (not merely any note the owner has: a belief whose own private notes were all shared has nothing private left). A group belief needs its group alive and at least one note still in it. */
   private isValid(b: StoredBelief, snap: Snapshot): boolean {
-    if (b.visibility === "group" && (b.groupId === undefined || !snap.liveGroups.has(b.groupId))) return false;
+    if (this.groupGone(b, snap)) return false;
     const live = snap.live(audienceOf(b));
     if (b.evidenceRefs.length === 0 || !b.evidenceRefs.every((r) => live.has(r))) return false;
     if (b.evidenceRefs.some((r) => this.visibilityChanged(b, must(snap.byId, r), r))) return false;
-    if (b.visibility === "private") {
-      if (b.ownerUuid === undefined || !this.privateEvidence(b, snap)) return false;
-    }
-    if (b.visibility === "group" && !this.groupEvidence(b, snap)) return false;
-    return true;
+    if (b.visibility === "private") return b.ownerUuid !== undefined && this.privateEvidence(b, snap);
+    return b.visibility !== "group" || this.groupEvidence(b, snap);
+  }
+
+  /** A group belief whose group no longer exists. */
+  private groupGone(b: StoredBelief, snap: Snapshot): boolean {
+    return b.visibility === "group" && (b.groupId === undefined || !snap.liveGroups.has(b.groupId));
   }
 
   /** An evidence note that is still a private note of the belief's owner (a missing note is not). */
@@ -315,7 +320,7 @@ export class ObserveNotes {
 
   /** One count per (belief, evidence note) at the moment the belief is removed, so the counter answers how many beliefs lost evidence. */
   private countDrops(b: StoredBelief, snap: Snapshot, nowMs: number): void {
-    if (b.visibility === "group" && (b.groupId === undefined || !snap.liveGroups.has(b.groupId))) {
+    if (this.groupGone(b, snap)) {
       this.metrics.evidenceDropped("group_gone", 1); // one count: its notes are absent because the group is, not individually forgotten
       return;
     }
@@ -324,6 +329,11 @@ export class ObserveNotes {
     for (const [reason, count] of Object.entries(r.dropped)) if (count > 0) this.metrics.evidenceDropped(reason as "forgotten", count);
     const changed = b.evidenceRefs.filter((ref) => live.has(ref) && this.visibilityChanged(b, must(snap.byId, ref), ref)).length;
     if (changed > 0) this.metrics.evidenceDropped("visibility_changed", changed);
+    this.countAudienceLoss(b, snap);
+  }
+
+  /** The belief's own audience (its private owner, its group) no longer has any evidence note. */
+  private countAudienceLoss(b: StoredBelief, snap: Snapshot): void {
     if (b.visibility === "private" && !this.privateEvidence(b, snap)) this.metrics.evidenceDropped("owner_gone", 1);
     if (b.visibility === "group" && !this.groupEvidence(b, snap)) this.metrics.evidenceDropped("group_gone", 1);
   }
@@ -367,21 +377,28 @@ export class ObserveNotes {
     const cap = Math.min(s.clusterSizeCap, MAX_BELIEF_EVIDENCE);
     const clusters: Cluster[] = [];
     for (const refs of parsed) {
-      const cut = refs.slice(0, cap);
-      if (cut.length < refs.length) this.metrics.group("truncated");
-      if (cut.length < 2) {
-        this.metrics.group("discarded");
-        continue;
-      }
-      if (batch.visibility !== "org" && !cut.some((r) => ownIds.has(r))) {
-        // The model broke the visibility partition: a model-misbehaviour or bug signal.
-        this.metrics.group("refused_visibility");
-        this.logger.warn("observations.group_refused", { tenantId, visibility: batch.visibility, groupSize: cut.length });
-        continue;
-      }
+      const cut = this.acceptRefs(tenantId, batch, refs, ownIds, cap);
+      if (cut === null) continue;
       clusters.push({ visibility: batch.visibility, ...(batch.ownerUuid !== undefined && { ownerUuid: batch.ownerUuid }), ...(batch.visibility === "group" && { groupId: batch.groupId }), refs: cut.sort() });
     }
     return clusters;
+  }
+
+  /** The capped refs of one proposed cluster, or null when it is too small or breaks the visibility partition. */
+  private acceptRefs(tenantId: string, batch: BeliefGroupCandidate, refs: string[], ownIds: Set<string>, cap: number): string[] | null {
+    const cut = refs.slice(0, cap);
+    if (cut.length < refs.length) this.metrics.group("truncated");
+    if (cut.length < 2) {
+      this.metrics.group("discarded");
+      return null;
+    }
+    if (batch.visibility !== "org" && !cut.some((r) => ownIds.has(r))) {
+      // The model broke the visibility partition: a model-misbehaviour or bug signal.
+      this.metrics.group("refused_visibility");
+      this.logger.warn("observations.group_refused", { tenantId, visibility: batch.visibility, groupSize: cut.length });
+      return null;
+    }
+    return cut;
   }
 
   private async write(tenantId: string, gate: GateRun, c: Cluster, sourceId: string, hash: string, byId: Map<string, CorpusNote>, out: ObserveOutcome): Promise<boolean> {

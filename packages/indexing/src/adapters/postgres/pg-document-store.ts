@@ -383,19 +383,21 @@ async function insertFactContextRow(
     factContext.scopes,
     factContext.scopeSource,
     factContext.assertedAt,
-    factContext.effectiveFrom ?? null,
-    factContext.effectiveUntil ?? null,
-    factContext.recurrence ?? null,
+    orNull(factContext.effectiveFrom),
+    orNull(factContext.effectiveUntil),
+    orNull(factContext.recurrence),
     factContext.trustTier,
     factContext.sensitivity,
     factContext.epistemicStatus,
-    factContext.environment ?? null,
-    factContext.region ?? null,
+    orNull(factContext.environment),
+    orNull(factContext.region),
     JSON.stringify(factContext.recurrenceHint ? { recurrence_hint: factContext.recurrenceHint } : {}),
     factContext.components,
   ]);
   return rows[0]!.id;
 }
+
+const orNull = <T>(v: T | undefined): T | null => v ?? null;
 
 function documentParams(tenantID: string, doc: DocumentWrite): unknown[] {
   return [
@@ -406,16 +408,16 @@ function documentParams(tenantID: string, doc: DocumentWrite): unknown[] {
     doc.title,
     doc.content,
     JSON.stringify(doc.metadata),
-    doc.ingestFingerprint ?? null,
-    doc.containerKey ?? null,
+    orNull(doc.ingestFingerprint),
+    orNull(doc.containerKey),
     doc.llmEnrichment ?? true,
     doc.keepStoredStamp ?? false,
     doc.visibility ?? "org",
-    doc.ownerSubject ?? null,
-    doc.sharedBy ?? null,
-    doc.sharedAt ?? null,
-    doc.expiresAt ?? null,
-    doc.groupId ?? null,
+    orNull(doc.ownerSubject),
+    orNull(doc.sharedBy),
+    orNull(doc.sharedAt),
+    orNull(doc.expiresAt),
+    orNull(doc.groupId),
   ];
 }
 

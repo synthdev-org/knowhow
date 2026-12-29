@@ -37,6 +37,11 @@ export interface AgentKeyGroupOptions {
 
 const WARN_EVERY_MS = 60_000;
 
+/** An array within the cap whose every entry is a uuid string; anything else is untrusted and rejected. */
+function wellFormedGroupIds(raced: unknown): raced is readonly string[] {
+  return Array.isArray(raced) && raced.length <= MEMBER_GROUP_LOOKUP_CAP && raced.every((id) => typeof id === "string" && GROUP_ID.test(id));
+}
+
 export class AgentKeyResolver implements IdentityResolver {
   constructor(
     private readonly store: AgentKeyStore,
@@ -78,14 +83,16 @@ export class AgentKeyResolver implements IdentityResolver {
       const raced = await Promise.race([
         lookup.groupIdsFor(tenantId, userId),
         new Promise<typeof timedOut>((resolve) => {
-          timer = setTimeout(() => resolve(timedOut), timeoutMs);
+          timer = setTimeout(() => {
+            resolve(timedOut);
+          }, timeoutMs);
         }),
       ]);
       if (raced === timedOut) {
         count("timeout", "timeout");
         return [];
       }
-      if (!Array.isArray(raced) || raced.length > MEMBER_GROUP_LOOKUP_CAP || raced.some((id) => typeof id !== "string" || !GROUP_ID.test(id))) {
+      if (!wellFormedGroupIds(raced)) {
         count("invalid", "invalid");
         return [];
       }

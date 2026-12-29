@@ -86,6 +86,19 @@ export interface MemoryReadHooks {
   onVisibilityRead?: (surface: MemorySurface, viewerKind: "member_with_groups" | "member_no_groups" | "none") => void;
 }
 
+function bestEffort(fn: () => void): void {
+  try {
+    fn();
+  } catch {
+    // telemetry is best-effort
+  }
+}
+
+function viewerKindOf(ctx: QueryContext): "member_with_groups" | "member_no_groups" | "none" {
+  if (ctx.viewer == null) return "none";
+  return (ctx.viewerGroups?.length ?? 0) > 0 ? "member_with_groups" : "member_no_groups";
+}
+
 /** `buildQueryContext` plus the memory metrics; a rejected wire viewer is counted, then rethrown. */
 export function buildObservedQueryContext(
   surface: MemorySurface,
@@ -98,22 +111,14 @@ export function buildObservedQueryContext(
   try {
     ctx = buildQueryContext(identity, wire, forSearch);
   } catch (cause) {
-    if (FORBIDDEN_WIRE_KEYS.some((k) => wire?.[k] !== undefined)) {
-      try {
-        hooks.onViewerMissing?.(surface, "wire_viewer_rejected");
-      } catch {
-        // telemetry is best-effort
-      }
-    }
+    if (FORBIDDEN_WIRE_KEYS.some((k) => wire?.[k] !== undefined)) bestEffort(() => hooks.onViewerMissing?.(surface, "wire_viewer_rejected"));
     throw cause;
   }
-  try {
-    hooks.onVisibilityRead?.(surface, ctx.viewer == null ? "none" : (ctx.viewerGroups?.length ?? 0) > 0 ? "member_with_groups" : "member_no_groups");
+  bestEffort(() => {
+    hooks.onVisibilityRead?.(surface, viewerKindOf(ctx));
     // A group set with no member behind it is dropped by buildQueryContext; count the anomaly (it cannot arise from AgentKeyResolver).
     if (ctx.viewer == null && (identity.groupIds?.length ?? 0) > 0) hooks.onViewerMissing?.(surface, "groups_without_member");
-  } catch {
-    // telemetry is best-effort
-  }
+  });
   return ctx;
 }
 

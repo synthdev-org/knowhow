@@ -43,12 +43,23 @@ const fail = (code: string, message: string, o: NotesRenderOptions, exitKind: "I
 const age = (p: Proposal, now: number): number => Math.floor((now - p.createdAt) / 86_400_000);
 const preview = (p: Proposal): string => `${p.title} :: ${p.body}`.replace(/\s+/g, " ").slice(0, PREVIEW_CHARS);
 
+type Kept = Extract<ReturnType<typeof screenCandidate>, { kind: "keep" }>;
+const candidateOf = (args: ProposeArgs, k: Kept): Omit<Proposal, "id" | "createdAt"> => ({
+  title: k.title,
+  body: k.body,
+  ...(args.repo && { repo: args.repo }),
+  ...(args.session && { session: args.session }),
+  ...(k.warning && { warning: k.warning }),
+});
+
+const tooLong = (title: string, body: string): boolean => [...title].length > MAX_TITLE_CHARS || [...body].length > MAX_BODY_CHARS;
+
 export async function executePropose(args: ProposeArgs, deps: ProposalsDeps, options: NotesRenderOptions = {}): Promise<CommandResult> {
   const text = args.body.kind === "inline" ? args.body.text : await deps.readStdin();
   const title = args.title.trim();
   const body = text.trim();
   if (title === "" || body === "") return fail("validation", "a proposal needs a non-empty --title and body", options);
-  if ([...title].length > MAX_TITLE_CHARS || [...body].length > MAX_BODY_CHARS) return fail("too_long", `title is at most ${MAX_TITLE_CHARS} and body at most ${MAX_BODY_CHARS} characters`, options);
+  if (tooLong(title, body)) return fail("too_long", `title is at most ${MAX_TITLE_CHARS} and body at most ${MAX_BODY_CHARS} characters`, options);
 
   const screened = screenCandidate(title, body);
   if (screened.kind === "drop") {
@@ -56,8 +67,9 @@ export async function executePropose(args: ProposeArgs, deps: ProposalsDeps, opt
     return out({ status: "dropped", reason: screened.reason, kinds: screened.detail, suggested_next: ["rewrite the learning without the flagged content and propose again"] }, options, exitCodeFor("INVALID_ARGUMENT"));
   }
   const now = deps.now();
+  const candidate = candidateOf(args, screened);
   const outcome = await deps.store.update((q) => {
-    const r = admit(q, { title: screened.title, body: screened.body, ...(args.repo && { repo: args.repo }), ...(args.session && { session: args.session }), ...(screened.warning && { warning: screened.warning }) }, now, deps.newId);
+    const r = admit(q, candidate, now, deps.newId);
     return { queue: r.queue, result: r.outcome };
   });
   if (outcome.status === "session_cap" || outcome.status === "day_cap") {
@@ -92,28 +104,39 @@ function shown(p: Proposal, now: number): Record<string, unknown> {
   };
 }
 
-// #lizard forgives
-export async function executeProposals(args: ProposalsArgs, deps: ProposalsDeps, options: NotesRenderOptions = {}): Promise<CommandResult> {
-  if (args.action === "list") {
-    const { items, now } = await sweepAnd(deps, (q, n) => ({ queue: q, result: { items: q.items, now: n } }));
-    return out({
-      count: items.length,
-      ...(items.length > 0 && { items_untrusted: fenceUntrusted(items.map((p) => JSON.stringify({ id: p.id, ...(p.repo && { repo: p.repo }), age_days: age(p, now), ...(p.warning && { warning: true }), preview: preview(p) }))) }),
-      suggested_next: items.length > 0 ? [`knowhow-axi proposals show ${items[0]!.id}`] : [],
-    }, options);
+async function listProposals(deps: ProposalsDeps, options: NotesRenderOptions): Promise<CommandResult> {
+  const { items, now } = await sweepAnd(deps, (q, n) => ({ queue: q, result: { items: q.items, now: n } }));
+  return out({
+    count: items.length,
+    ...(items.length > 0 && { items_untrusted: fenceUntrusted(items.map((p) => JSON.stringify({ id: p.id, ...(p.repo && { repo: p.repo }), age_days: age(p, now), ...(p.warning && { warning: true }), preview: preview(p) }))) }),
+    suggested_next: items.length > 0 ? [`knowhow-axi proposals show ${items[0]?.id ?? ""}`] : [],
+  }, options);
+}
+
+async function rejectProposal(id: string, deps: ProposalsDeps, options: NotesRenderOptions): Promise<CommandResult> {
+  const found = await sweepAnd(deps, (q) => ({ queue: { ...q, items: q.items.filter((p) => p.id !== id) }, result: itemOf(q, id) !== undefined }));
+  return found ? out({ status: "rejected", id, suggested_next: ["knowhow-axi proposals"] }, options) : missing(id, options);
+}
+
+async function showProposal(id: string, deps: ProposalsDeps, options: NotesRenderOptions): Promise<CommandResult> {
+  const r = await sweepAnd(deps, (q, now) => ({ queue: q, result: { p: itemOf(q, id), now } }));
+  if (r.p === undefined) return missing(id, options);
+  return out({ ...shown(r.p, r.now), suggested_next: ["tell the member this is waiting for their review in a terminal (`knowhow-axi proposals`)", `knowhow-axi proposals edit ${r.p.id} --body <text>`, `knowhow-axi proposals reject ${r.p.id}`] }, options);
+}
+
+export function executeProposals(args: ProposalsArgs, deps: ProposalsDeps, options: NotesRenderOptions = {}): Promise<CommandResult> {
+  switch (args.action) {
+    case "list":
+      return listProposals(deps, options);
+    case "reject":
+      return rejectProposal(args.id, deps, options);
+    case "show":
+      return showProposal(args.id, deps, options);
+    case "edit":
+      return editProposal(args, deps, options);
+    case "accept":
+      return acceptProposal(args, deps, options);
   }
-  if (args.action === "reject") {
-    const found = await sweepAnd(deps, (q) => ({ queue: { ...q, items: q.items.filter((p) => p.id !== args.id) }, result: itemOf(q, args.id) !== undefined }));
-    return found ? out({ status: "rejected", id: args.id, suggested_next: ["knowhow-axi proposals"] }, options) : missing(args.id, options);
-  }
-  if (args.action === "show") {
-    const r = await sweepAnd(deps, (q, now) => ({ queue: q, result: { p: itemOf(q, args.id), now } }));
-    if (r.p === undefined) return missing(args.id, options);
-    return out({ ...shown(r.p, r.now), suggested_next: ["tell the member this is waiting for their review in a terminal (`knowhow-axi proposals`)", `knowhow-axi proposals edit ${r.p.id} --body <text>`, `knowhow-axi proposals reject ${r.p.id}`] }, options);
-  }
-  if (args.action === "edit") return editProposal(args, deps, options);
-  if (args.action === "accept") return acceptProposal(args, deps, options);
-  return fail("validation", "unknown action", options);
 }
 
 async function editProposal(args: Extract<ProposalsArgs, { action: "edit" }>, deps: ProposalsDeps, options: NotesRenderOptions): Promise<CommandResult> {
@@ -124,7 +147,7 @@ async function editProposal(args: Extract<ProposalsArgs, { action: "edit" }>, de
     if (cur === undefined) return { queue: q, result: { kind: "missing" } };
     const title = (args.title ?? cur.title).trim();
     const body = (args.body ?? cur.body).trim();
-    if (title === "" || body === "" || [...title].length > MAX_TITLE_CHARS || [...body].length > MAX_BODY_CHARS) return { queue: q, result: { kind: "bad", message: "empty or too long" } };
+    if (title === "" || body === "" || tooLong(title, body)) return { queue: q, result: { kind: "bad", message: "empty or too long" } };
     const s = screenCandidate(title, body); // edits are re-screened exactly like a new candidate
     if (s.kind === "drop") return { queue: q, result: { kind: "dropped", reason: s.reason, detail: s.detail } };
     const { warning: _old, ...rest } = cur;

@@ -1180,5 +1180,5 @@ export interface HitSourceLookupRef {
 
 export interface HitSourceLookup {
   /** `visibility` (additive, plan-memory-reflect.md D7): the parent document's visibility, so a caller can tell a private source from an org one. */
-  lookup(request: { tenantId: string; viewer: string | null; viewerGroups: readonly string[]; refs: readonly HitSourceLookupRef[] }): Promise<Array<{ ref: HitSourceLookupRef; source: string; visibility?: "private" | "org" | "group"; groupId?: string }>>;
+  lookup(request: { tenantId: string; viewer: string | null; viewerGroups: readonly string[]; refs: readonly HitSourceLookupRef[] }): Promise<{ ref: HitSourceLookupRef; source: string; visibility?: "private" | "org" | "group"; groupId?: string }[]>;
 }

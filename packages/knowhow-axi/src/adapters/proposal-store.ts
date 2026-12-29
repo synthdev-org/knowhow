@@ -1,11 +1,11 @@
 // The local capture-proposal queue: ONE file (0600) in a per-user state dir (0700), atomic write, exclusive lock file,
 // size cap. Refuses to read a file that is group/world-accessible, a symlink, or oversized (a planted or tampered
 // queue must never be trusted). Holds only already-screened candidate text (domain/redact-candidate.ts runs first).
-import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
 
+import { chmodSync, closeSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "./queue-fs.js";
 import { emptyQueue, MAX_FILE_BYTES, sweepExpired, type Proposal, type ProposalStorePort, type QueueFile } from "../domain/proposal.js";
 
 export class ProposalStoreError extends Error {
@@ -25,6 +25,25 @@ export function defaultQueueDir(env: NodeJS.ProcessEnv = process.env, home: stri
 
 const str = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length <= max ? v : undefined);
 
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+function parseItem(i: unknown): Proposal | undefined {
+  if (!isRecord(i)) return undefined;
+  const id = str(i.id, 8);
+  const title = str(i.title, 400);
+  const body = str(i.body, 8000);
+  if (id === undefined || title === undefined || body === undefined || typeof i.createdAt !== "number" || !Number.isFinite(i.createdAt)) return undefined;
+  const repo = str(i.repo, 200);
+  const session = str(i.session, 200);
+  const warning = str(i.warning, 300);
+  return { id, title, body, createdAt: i.createdAt, ...(repo && { repo }), ...(session && { session }), ...(warning && { warning }) };
+}
+
+function parseDaily(d: unknown): QueueFile["daily"] {
+  const o = isRecord(d) ? d : {};
+  return { day: typeof o.day === "string" ? o.day.slice(0, 10) : "", count: typeof o.count === "number" && o.count >= 0 ? o.count : 0 };
+}
+
 function parseQueue(text: string): QueueFile {
   let raw: unknown;
   try {
@@ -32,21 +51,9 @@ function parseQueue(text: string): QueueFile {
   } catch {
     throw new ProposalStoreError("corrupt", "the proposal queue is not valid JSON");
   }
-  const o = raw as { version?: unknown; items?: unknown; daily?: unknown };
-  if (o === null || typeof o !== "object" || o.version !== 1 || !Array.isArray(o.items)) throw new ProposalStoreError("corrupt", "the proposal queue has an unknown shape");
-  const items: Proposal[] = [];
-  for (const i of o.items as Array<Record<string, unknown>>) {
-    const id = str(i?.id, 8);
-    const title = str(i?.title, 400);
-    const body = str(i?.body, 8000);
-    if (id === undefined || title === undefined || body === undefined || typeof i.createdAt !== "number" || !Number.isFinite(i.createdAt)) continue;
-    const repo = str(i.repo, 200);
-    const session = str(i.session, 200);
-    const warning = str(i.warning, 300);
-    items.push({ id, title, body, createdAt: i.createdAt, ...(repo && { repo }), ...(session && { session }), ...(warning && { warning }) });
-  }
-  const d = o.daily as { day?: unknown; count?: unknown } | undefined;
-  return { version: 1, items, daily: { day: typeof d?.day === "string" ? d.day.slice(0, 10) : "", count: typeof d?.count === "number" && d.count >= 0 ? d.count : 0 } };
+  if (!isRecord(raw) || raw.version !== 1 || !Array.isArray(raw.items)) throw new ProposalStoreError("corrupt", "the proposal queue has an unknown shape");
+  const items = (raw.items as unknown[]).map(parseItem).filter((p): p is Proposal => p !== undefined);
+  return { version: 1, items, daily: parseDaily(raw.daily) };
 }
 
 function readQueue(file: string): QueueFile {
@@ -91,6 +98,8 @@ function reapIfStale(lock: string): void {
   }
 }
 
+const sameToken = (a: string, b: string): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
 async function withLock<T>(lock: string, run: () => T): Promise<T> {
   const token = randomBytes(8).toString("hex");
   for (let n = 0; ; n++) {
@@ -114,7 +123,7 @@ async function withLock<T>(lock: string, run: () => T): Promise<T> {
     return run();
   } finally {
     try {
-      if (readFileSync(lock, "utf8") === token) rmSync(lock, { force: true }); // never delete a lock another process now owns
+      if (sameToken(readFileSync(lock, "utf8"), token)) rmSync(lock, { force: true }); // never delete a lock another process now owns
     } catch {
       /* already gone */
     }

@@ -41,26 +41,38 @@ function parsePropose(rest: string[]): ProposalsParseResult {
   };
 }
 
-// #lizard forgives
+type ProposalsValues = ReturnType<typeof parseArgs<{ options: typeof PROPOSALS_OPTIONS; allowPositionals: true; strict: true }>>["values"];
+
+function parseAcceptArgs(id: string, v: ProposalsValues): ProposalsArgs | string {
+  const raw = v["ttl-days"];
+  const ttlDays = raw === undefined ? undefined : Number(raw);
+  if (ttlDays !== undefined && !(Number.isInteger(ttlDays) && ttlDays >= 1)) return `"--ttl-days" must be a whole number of days, at least 1, got "${String(raw)}"`;
+  return { action: "accept", id, noSimilar: v["no-similar"] ?? false, ...(ttlDays !== undefined && { ttlDays }) };
+}
+
+const isIdAction = (a: string): a is "show" | "edit" | "reject" | "accept" => ["show", "edit", "reject", "accept"].includes(a);
+
+/** The action + id (+ flags) as `ProposalsArgs`, or an error message. */
+function proposalsArgsFrom(action: string, id: string | undefined, v: ProposalsValues): ProposalsArgs | string {
+  if (action === "list") return id === undefined ? { action: "list" } : '"proposals list" takes no id';
+  if (!isIdAction(action)) return `unknown proposals action "${action}" (list, show, edit, reject, accept)`;
+  if (id === undefined || !PROPOSAL_ID.test(id)) return `"proposals ${action}" requires exactly one proposal id (8 hex characters); there is no bulk form`;
+  if (action === "edit") return { action, id, title: v.title, body: v.body };
+  if (action === "accept") return parseAcceptArgs(id, v);
+  return { action, id };
+}
+
 function parseProposals(rest: string[]): ProposalsParseResult {
   const { values: v, positionals } = parseArgs({ args: rest, options: PROPOSALS_OPTIONS, allowPositionals: true, strict: true });
   if (v.help) return { kind: "help", text: helpTextFor("proposals") };
   const [action = "list", id, ...extra] = positionals;
-  const command = (args: ProposalsArgs): ProposalsParseResult => ({
+  if (extra.length > 0) return err('"proposals" takes at most an action and one id');
+  const args = proposalsArgsFrom(action, id, v);
+  if (typeof args === "string") return err(args);
+  return {
     kind: "command",
     value: { subcommand: "proposals", args, options: { json: v.json }, flags: { notesUrl: v["notes-url"], timeoutMs: v["timeout-ms"], mcpUrl: v["mcp-url"] } },
-  });
-  if (extra.length > 0) return err('"proposals" takes at most an action and one id');
-  if (action === "list") return id === undefined ? command({ action: "list" }) : err('"proposals list" takes no id');
-  if (action !== "show" && action !== "edit" && action !== "reject" && action !== "accept") return err(`unknown proposals action "${action}" (list, show, edit, reject, accept)`);
-  if (id === undefined || !PROPOSAL_ID.test(id)) return err(`"proposals ${action}" requires exactly one proposal id (8 hex characters); there is no bulk form`);
-  if (action === "edit") return command({ action, id, title: v.title, body: v.body });
-  if (action === "accept") {
-    const ttlDays = v["ttl-days"] === undefined ? undefined : Number(v["ttl-days"]);
-    if (ttlDays !== undefined && !(Number.isInteger(ttlDays) && ttlDays >= 1)) return err(`"--ttl-days" must be a whole number of days, at least 1, got "${v["ttl-days"]}"`);
-    return command({ action, id, noSimilar: v["no-similar"] ?? false, ...(ttlDays !== undefined && { ttlDays }) });
-  }
-  return command({ action, id });
+  };
 }
 
 export function parseProposalsCommand(subcommand: "propose" | "proposals", rest: string[]): ProposalsParseResult {

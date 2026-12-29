@@ -38,25 +38,31 @@ export interface SourcedPushOptions {
   expiresAt?: string | null;
 }
 
+/** Fail closed: no checker, a throwing checker or a false answer all reject (the owner is a validated `user:<uuid>` by now). */
+async function groupMembershipAllowed(tenantId: string, registered: SourcedPushSource, options?: SourcedPushOptions): Promise<boolean> {
+  try {
+    return registered.groupAllowed !== undefined && (await registered.groupAllowed(tenantId, options?.ownerSubject ?? "", options?.groupId ?? ""));
+  } catch {
+    return false;
+  }
+}
+
+/** The visibility the source gates, or a rejection. */
+function requireVisibility(allowed: NonNullable<SourcedPushSource["visibilityAllowed"]>, sourceId: string, options: SourcedPushOptions = {}): PushVisibility {
+  const { visibility = null, ownerSubject = null, sharedBy = null, groupId = null } = options;
+  if (visibility === null || !allowed(visibility, ownerSubject, sourceId, sharedBy, groupId)) {
+    throw new SourcedPushRejectedError("visibility_missing");
+  }
+  return visibility;
+}
+
 /** An upsert must carry allowed scopes and (when the source gates it) an allowed visibility; a delete needs neither. */
 async function assertUpsertAllowed(tenantId: string, registered: SourcedPushSource, event: SyncEvent, scopes: readonly string[] | null, options?: SourcedPushOptions): Promise<void> {
   if (event.type !== "upsert") return;
   if (scopes === null || !registered.scopesAllowed(scopes)) throw new SourcedPushRejectedError("scopes_rejected");
   if (!registered.visibilityAllowed) return;
-  const visibility = options?.visibility ?? null;
-  if (visibility === null || !registered.visibilityAllowed(visibility, options?.ownerSubject ?? null, event.document.sourceId, options?.sharedBy ?? null, options?.groupId ?? null)) {
-    throw new SourcedPushRejectedError("visibility_missing");
-  }
-  if (visibility === "group") {
-    // Fail closed: no checker, a throwing checker or a false answer all reject (the owner is a validated `user:<uuid>` by now).
-    let allowed = false;
-    try {
-      allowed = registered.groupAllowed !== undefined && (await registered.groupAllowed(tenantId, options?.ownerSubject ?? "", options?.groupId ?? ""));
-    } catch {
-      allowed = false;
-    }
-    if (!allowed) throw new SourcedPushRejectedError("group_invalid");
-  }
+  const visibility = requireVisibility((...args) => registered.visibilityAllowed?.(...args) ?? false, event.document.sourceId, options);
+  if (visibility === "group" && !(await groupMembershipAllowed(tenantId, registered, options))) throw new SourcedPushRejectedError("group_invalid");
 }
 
 function upsertExtras(event: SyncEvent, options?: SourcedPushOptions): Record<string, unknown> {

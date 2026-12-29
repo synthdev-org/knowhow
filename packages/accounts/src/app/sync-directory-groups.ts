@@ -29,22 +29,37 @@ export interface SyncDirectoryGroupsDeps {
   warn?: (message: string, fields: Record<string, unknown>) => void;
 }
 
+type DirectoryGroup = { externalId: string; name: string };
+
+function parseName(rawName: unknown): string | null {
+  if (typeof rawName !== "string") return null;
+  const name = rawName.trim();
+  return name.length < 1 || name.length > MAX_GROUP_NAME_LENGTH || CONTROL.test(name) ? null : name;
+}
+
+function parseEntry(g: unknown): DirectoryGroup | null {
+  if (g === null || typeof g !== "object") return null;
+  const id: unknown = Reflect.get(g, "externalId");
+  const name = parseName(Reflect.get(g, "name"));
+  if (typeof id !== "string" || id.length < 1 || id.length > MAX_EXTERNAL_ID_LENGTH || name === null) return null;
+  return { externalId: id, name };
+}
+
 /** A strict validator: any bad entry rejects the WHOLE snapshot (a half-trusted answer must not add or remove anything). */
-function validate(raw: unknown): { externalId: string; name: string }[] | null {
+function validate(raw: unknown): DirectoryGroup[] | null {
   if (raw === null || typeof raw !== "object" || Reflect.get(raw, "ok") !== true) return null;
   const groups: unknown = Reflect.get(raw, "groups");
   if (!Array.isArray(groups) || groups.length > MAX_DIRECTORY_GROUPS) return null;
   const byId = new Map<string, string>();
   for (const g of groups as unknown[]) {
-    const id: unknown = g !== null && typeof g === "object" ? Reflect.get(g, "externalId") : undefined;
-    const rawName: unknown = g !== null && typeof g === "object" ? Reflect.get(g, "name") : undefined;
-    if (typeof id !== "string" || id.length < 1 || id.length > MAX_EXTERNAL_ID_LENGTH || typeof rawName !== "string") return null;
-    const name = rawName.trim();
-    if (name.length < 1 || name.length > MAX_GROUP_NAME_LENGTH || CONTROL.test(name)) return null;
-    if (!byId.has(id)) byId.set(id, name);
+    const entry = parseEntry(g);
+    if (entry === null) return null;
+    if (!byId.has(entry.externalId)) byId.set(entry.externalId, entry.name);
   }
   return [...byId].map(([externalId, name]) => ({ externalId, name }));
 }
+
+const isNotOk = (answer: unknown): boolean => answer !== null && typeof answer === "object" && Reflect.get(answer, "ok") === false;
 
 export class SyncDirectoryGroups {
   constructor(private readonly deps: SyncDirectoryGroupsDeps) {}
@@ -55,27 +70,35 @@ export class SyncDirectoryGroups {
     return outcome;
   }
 
+  private notify(op: "member_add" | "member_remove", count: number): void {
+    for (let i = 0; i < count; i++) this.deps.changed?.(op);
+  }
+
+  /** The plugin's answer, or "timeout" if it does not answer in time. */
+  private async ask(input: { tenantId: string; userId: string }, email: string): Promise<unknown> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => { resolve("timeout"); }, this.deps.timeoutMs ?? DEFAULT_DIRECTORY_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([Promise.resolve().then(() => this.deps.directory.listUserGroups({ tenantId: input.tenantId, userId: input.userId, email })), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private async run(input: { tenantId: string; userId: string }): Promise<DirectorySyncOutcome> {
     try {
       const user = await this.deps.userRepository.findById(input.tenantId, input.userId);
       if (user === null || user.status !== "active" || user.tenantId !== input.tenantId) return "skipped_inactive";
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<"timeout">((resolve) => {
-        timer = setTimeout(() => { resolve("timeout"); }, this.deps.timeoutMs ?? DEFAULT_DIRECTORY_TIMEOUT_MS);
-      });
-      let answer: unknown;
-      try {
-        answer = await Promise.race([Promise.resolve().then(() => this.deps.directory.listUserGroups({ tenantId: input.tenantId, userId: input.userId, email: user.email })), timeout]);
-      } finally {
-        clearTimeout(timer);
-      }
+      const answer = await this.ask(input, user.email);
       if (answer === "timeout") return "timeout";
-      if (answer !== null && typeof answer === "object" && Reflect.get(answer, "ok") === false) return "unavailable";
+      if (isNotOk(answer)) return "unavailable";
       const groups = validate(answer);
       if (groups === null) return "malformed";
       const r = await this.deps.groups.applyDirectorySnapshot({ tenantId: input.tenantId, userId: input.userId, groups, maxGroupsPerMember: resolveMaxGroupsPerMember(this.deps.maxGroupsPerMember) });
-      for (let i = 0; i < r.added; i++) this.deps.changed?.("member_add");
-      for (let i = 0; i < r.removed; i++) this.deps.changed?.("member_remove");
+      this.notify("member_add", r.added);
+      this.notify("member_remove", r.removed);
       return "synced";
     } catch (error) {
       this.deps.warn?.("accounts: directory group sync failed", { error: error instanceof Error ? error.message : String(error) });
