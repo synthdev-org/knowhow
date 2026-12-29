@@ -195,6 +195,16 @@ Each phase lands with its tests (rule-testing: unit majority, few integrations, 
 - Trace every place a group set could widen: default parameters, `viewerGroups ?? ...`, the viewer-less DocumentStore path, cursor decode without the field, `HitSourceLookup`, belief builders, wiki ingress. Output into the spec amendments (below).
 - Exit: spec amendments merged; measurement numbers recorded; decision D2 confirmed or the denormalised fallback chosen.
 
+**G0 status: DONE 2026-12-29** (branch `worktree-agent-a67cd78b56b89a979`; evidence in `docs/specs/spec-shared-memory.md` "Phase G decisions" and "G0 verification record").
+
+- [x] Read-surface registries re-read and the V/D list recorded (spec-shared-memory.md "Viewer-sensitive read surface").
+- [x] D2.7 measured: `tools/dense-arm-scale-check.ts --visibility --groups 0,1,10,50` (new `--groups`/`--group-pct` flags, unit-tested), real Postgres 16 + pgvector 0.8.6 in a throwaway container on database `knowhow_test_g0`; raw numbers `reports/g0-groups-visibility.json`. Worst p95 1.30x vs budget 1.5x at 50k and 200k, ef 40 and 100, 0/1/10/50 ids. Lookup latency 0.21 to 0.33 ms p50, under 0.5 ms p95 at 0/1/10/50 memberships.
+- [x] Widening trace written (10 places, spec "Widening trace").
+- [x] Spec amendments written: `spec-shared-memory.md` (non-goals, R15, D1, phasing, OQ3, OQ7, OQ5 correction, "Phase G decisions", decision log), `spec-accounts.md`, `spec-identity.md`, `spec-search.md`, `spec-indexing.md`, `spec-mcp-server.md`, `spec-agent-notes.md`, `spec-tier1-sso-extraction-port.md`, ADR 0009, `spec-modules.md`, `documentation_index.md`. Not amended (belong to G4, no behaviour exists yet): `docs/ops/hosting.md`, `docs/tenant-guides/agent-notes.md`; `tools/module-graph.json` unchanged (no import edge).
+- [x] Decision D2 confirmed (bound `uuid[]`, join form); the denormalised fallback is not needed.
+- Assumptions found wrong: (a) production does **not** denormalise `visibility`/`owner_subject` onto `chunks`/`embeddings` (spec said so; only `documents` has them), so the join form is the baseline; (b) `QueryContext.viewer` is optional today, so "required on every read" applies to the indexing port requests, with one `[]` default at the mapping point.
+- Not verified: measurement used a scratch schema shaped like `embeddings`/`documents`, not `PgIndexQuery` on the production tables; no RLS; no test suite run beyond the tool's unit test.
+
 ### G1. Groups in `accounts/` (nothing reads them yet; no leak surface)
 
 - Migration `accounts` `0012_*`; domain `Group`, `GroupMember`, repository port; use cases `CreateGroup`, `RenameGroup`, `DeleteGroup`, `AddGroupMember`, `RemoveGroupMember`, `ListGroups`, `ListMemberGroupIds`; CASL `Group`; HTTP handlers and routes; `RemoveMember` also deletes memberships; Admin SPA Groups screen; cap and name validation; audit logs and metrics.

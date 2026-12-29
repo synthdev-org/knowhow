@@ -69,3 +69,7 @@ npm package that lives in a separate repository. This repo must not know its cod
   runtime or from a registry.
 - The old `accounts.oidc_*` tables and migrations 0005-0009 stay in this repo, unused. Dropping them is a separate
   owner-approved contract-step migration (they hold a non-cascading foreign key to `tenancy.tenant`).
+
+## Amendment 2026-12-29: optional directory port (memory groups G0; proposed, not built)
+
+The loaded plugin may expose an optional `directory` port and SSO login may return `groups`; `checkPlugin` validates the methods only when present and `SSO_PLUGIN_API_VERSION` stays 1. See `spec-tier1-sso-extraction-port.md` and `docs/plans/plan-memory-groups.md` D9.

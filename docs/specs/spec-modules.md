@@ -972,3 +972,7 @@ the composition root bridges them to `indexing/` (`DocumentIngest`, `BeliefDocum
 `MemoryCostingRunRecorder`) and `llm-usage/` (`BudgetGuard`, `InstrumentedChatModel`), so `agent-notes/` imports neither `llm-usage/` nor
 `llm-provider/`. It may import the leaf `@knowhow/injection-shapes` and `@knowhow/secret-shapes`, which are not in
 `tools/module-graph.json`. Metrics use the `observations_*` prefix.
+
+## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
+
+Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. A new accounts-to-identity bridge for `MemberGroupLookup` exists at the composition root only (no module import edge; `tools/module-graph.json` changes only if a lint demands an edge). `agent-notes/domain` gains a `GroupMembership.isMember` port bridged to `accounts` the same way. Not built.

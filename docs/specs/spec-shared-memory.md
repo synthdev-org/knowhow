@@ -1,6 +1,6 @@
 # Shared Memory — Technical PRD
 
-**Status: proposed (2026-12-25), not decided.** Phase 1 (visibility core) is built and always on (the `AGENT_NOTES_PRIVATE_ENABLED` flag was removed 2026-12-28, see the decision log); nothing else here is built. It amends `spec-agent-notes.md`,
+**Status: proposed (2026-12-25), not decided.** Memory groups (a `group` visibility, Phase 5 below) had their G0 decisions recorded 2026-12-29: see "Phase G decisions"; nothing about groups is built. Phase 1 (visibility core) is built and always on (the `AGENT_NOTES_PRIVATE_ENABLED` flag was removed 2026-12-28, see the decision log); nothing else here is built. It amends `spec-agent-notes.md`,
 which is built but switched off (`AGENT_NOTES_ENABLED`, default false, enabled on no instance), so no
 live data has to change. Open questions at the end need owner answers before any phase starts.
 
@@ -49,14 +49,14 @@ ranking, attribution and safety controls knowhow already has.
 - Transcript capture, and hooks that save sessions without an explicit call. **Transcript capture stays a
   non-goal permanently** (amended 2026-12-29). Local "capture proposals" are allowed under "Capture
   proposals" below: they stay on the member's machine and each one needs an explicit accept (OQ6).
-- Groups or teams smaller than the whole tenant (Phase 5, OQ3). v1 has two audiences: the author
-  and the tenant.
+- Groups or teams smaller than the whole tenant. v1 has two audiences: the author
+  and the tenant. **Amended 2026-12-29 (G0):** groups are now planned (`docs/plans/plan-memory-groups.md`, "Phase G decisions" below); still out: nested groups, group-of-groups, per-group admins, multi-group notes, cross-tenant groups, admin read of group content, join-date visibility, group-scoped quotas.
 - Letting an admin read another person's private note. Admins can delete, not read (D6).
 - LLM extraction when a note is written (rejected in agent-notes D17 and unchanged: irreversible,
   unrecorded merges).
 - Hosting a shared multi-tenant service. This spec is about visibility *inside* one tenant.
 - Cross-tenant sharing of any kind.
-- SSO or directory-based group mapping. That is an enterprise-plugin concern.
+- SSO or directory-based group mapping. That is an enterprise-plugin concern (**2026-12-29:** the open repo carries only the port and the loader; the directory plugin lives in `knowhow-enterprise`).
 
 ## Why MCP
 
@@ -127,7 +127,9 @@ write capability in D5, and the CLI stays for scripts.
 - R15. When a member is removed, their **private notes are deleted** with their agent keys;
   their `org` notes stay (agent-notes OQ7 default, narrowed to org only). The deletion is a use
   case on the removal path, tested for ordering and for partial failure, in the same way
-  `RemoveMember` already orders key revocation.
+  `RemoveMember` already orders key revocation. **Amended 2026-12-29 (G0):** a removed member's
+  `group` notes stay in their group, like `org` notes, and the member's group memberships are deleted in
+  the same use case (decision G-D3).
 
 **Surface**
 - R16. MCP tools (new, write capability required): `knowhow_remember`, `knowhow_share`,
@@ -152,6 +154,7 @@ write capability in D5, and the CLI stays for scripts.
 - D1. **Two visibilities in v1: `private` and `org`.** Smaller groups need a group concept that
   `accounts/` does not have (it has users and an admin/member role only). Deferring them keeps the
   first change small and testable; the column is an enum so adding `group` later is additive.
+  **Amended 2026-12-29 (G0):** the additive `group` visibility is decided (G-D1 to G-D10); v1 above stays the shipped state.
 - D2. **Private by default** (owner decision, 2026-12-25). Safe for the person, and it removes the
   main reason not to let the agent save things. The cost is that a memory nobody shares helps no
   one; `remember --visibility org` and the agent description make sharing one step.
@@ -257,7 +260,7 @@ rules: validation, quotas and the tripwire stay in `agent-notes`.
 3. **Clients and docs.** TypeScript and Python clients, CLI, tenant guide, tool descriptions.
 4. **Derived observations (opt-in, LLM cost).** Owner decision first (OQ4).
 5. **Groups.** A group concept in `accounts/`, a `group` visibility, and optional directory
-   mapping as an enterprise plugin.
+   mapping as an enterprise plugin. **Decided 2026-12-29 (G0); sequenced as plan G1 to G5 in `docs/plans/plan-memory-groups.md`; not built.**
 
 ## Verification status
 
@@ -578,6 +581,9 @@ the only spellings; a grep of `docs/` must find them identically.
    OQ5 (P1-01): `visibility`/`owner_subject` are denormalised onto `chunks` and `embeddings`; the RLS
    backstop is not shipped unless an operator reruns the measurement with a non-superuser read role
    (`agent_notes_config_info{rls_backstop}` is `off` until then).
+   **Correction 2026-12-29 (G0):** the denormalisation was NOT built. Migration `0027` touches `documents` only, and every read
+   adapter composes `viewerFilterSql("d", ...)` over a join to `documents d` (the `sql-join` form). The shipped baseline for any
+   new predicate is therefore the join form.
 
 ## Phase 2 decisions (P2-01, 2026-12-27)
 
@@ -1007,7 +1013,7 @@ Sequenced by `docs/plans/plan-memory-auto-capture.md`. Closes OQ6.
   a separate write-only key that `/mcp` accepts for the memory tools only, which keeps a read-only
   credential incapable of writing if compromised. The cost accepted is the loss of agent-notes'
   rule that a notes key cannot read the knowledge base.
-- **OQ3. What is a team?** Applied: the whole tenant in v1. Alternatives: map to `projects/`
+- **OQ3. What is a team? DECIDED 2026-12-29:** a new `accounts/` group concept (G-D1); `projects/` rejected (no member list). Original text: Applied: the whole tenant in v1. Alternatives: map to `projects/`
   (but `projects/` has no member list), or a new `accounts/` group concept (Phase 5).
 - **OQ4. LLM consolidation. DECIDED 2026-12-27:** opt-in per tenant with a budget set in the admin panel (P4-D1 to P4-D10). Original question: Phase 4 spends LLM tokens per tenant. Opt-in per tenant with a
   budget, or not built at all?
@@ -1017,7 +1023,7 @@ Sequenced by `docs/plans/plan-memory-auto-capture.md`. Closes OQ6.
   `proposed` queue is deferred (D2 of `docs/plans/plan-memory-auto-capture.md`). Original wording:
   Applied: not in scope. If wanted, it needs a spec with a review queue (captured items are private
   and unreviewed until the owner shares them).
-- **OQ7. Licensing.** Applied: visibility, consolidation and the write tools are in the open
+- **OQ7. Licensing. SPLIT RECORDED 2026-12-29:** groups, manual membership and the `group` visibility are open; only the directory, SSO-claim and SCIM mapping are plugin-delivered (G-D10). Original text: Applied: visibility, consolidation and the write tools are in the open
   repo. Retention policy, audit export and directory-group mapping are enterprise candidates.
 - **OQ8. Admin override.** Applied: delete without read (D6). Alternative: admin may read private
   notes for compliance. That would need a loud audit trail and probably an enterprise licence.
@@ -1027,6 +1033,7 @@ Sequenced by `docs/plans/plan-memory-auto-capture.md`. Closes OQ6.
 | Date | Decision |
 |---|---|
 | 2026-12-29 | **Capture proposals decided (OQ6) and Phase 1 built.** Owner decisions D1-D9 of `plan-memory-auto-capture.md` settled as recommended: proposals only, never transcripts; local 0600 queue, no server `proposed` state; the session's own agent distils; opt-in per member; accepted notes get key prefix `capture/`; git seeding dropped; no bulk accept; queue capped (20/5 per session/10 per day); unreviewed items expire after 14 days. Non-goal line and OQ6 amended. Built: `knowhow-axi propose` and `proposals list|show|edit|reject|accept` (`packages/knowhow-axi`), redaction and injection screening before write. Not built: the Stop hook, `install --capture`, the server kill switch. |
+| 2026-12-29 | **Phase G0 (memory groups) decisions recorded** (G-D1 to G-D11, owner accepted the plan's recommended answers OD1 to OD10): `group` visibility with one group per note, groups in `accounts/`, group delete reverts to `private`, leaving authors' notes stay, joiners read history, admin-only management, default-off `AGENT_NOTES_GROUPS_ENABLED` through G3, 24 h directory staleness, no lookup cache, 50 groups/member (200 hard max), directory-only enterprise split. Measured: `= ANY($14::uuid[])` with 0/1/10/50 ids at 50k and 200k chunks is within 1.30x p95 of the current predicate (budget 1.5x); lookup under 0.5 ms p95; denormalised fallback not needed. Correction: `visibility` was never denormalised onto chunks/embeddings. Nothing built. |
 | 2026-12-28 | **Owner decision: remove the flags `AGENT_NOTES_PRIVATE_ENABLED`, `OBSERVATIONS_ADMIN_ENABLED` and `OBSERVATIONS_JOB_ENABLED`; those features are always on.** No replacement flag and no hardcoded toggle (if flags are wanted later they go through LaunchDarkly). Effects: new notes always default to `private` (explicit `org` honoured, unshare allowed); the costing routes, admin screen and session field `observationsEnabled` are always composed; the beliefs scheduler is built whenever `AGENT_NOTES_ENABLED` is on, and each tenant's `observationsEnabled` (default off, set in the admin panel, plus its spend and token guards) is the opt-in. The config checks tying `AGENT_NOTES_MCP_WRITE_ENABLED` to the private flag and the job flag to the admin flag were deleted with the flags; `agent_notes_config_info` lost its `private_enabled` label and `memory_observations_scheduler_info{state}` lost `idle_job_off` and `idle_admin_off`. The P2-12 gate (private notes stay off until the leak run is green) was checked: the `/mcp` private-until-shared e2e in `m30-agent-notes.e2e.test.ts`, `laws/db/observations-belief-leak.test.ts` and `lifecycle_no_leak` pass on `knowhow_test`. Still unmeasured: belief quality and real model cost. |
 | 2026-12-27 | Phase 5 built (P5-13): beliefs job shipped OFF (`OBSERVATIONS_JOB_ENABLED`, plus `OBSERVATIONS_JOB_INTERVAL_MS`); metrics built under the `memory_observations_*` names (supersede the `observations_job_*` names written in P5-1); measurement tools are `tools/agent-notes-noise-check.ts` and `tools/agent-notes-quality-eval.ts`; `agent-beliefs` also excluded from the container re-stamp; no real-model measurement was made, so enabling stays the owner's call. |
 | 2026-12-27 | Phase 5 decisions recorded (P5-1): beliefs are documents in the new source `agent-beliefs` (origin `agent_belief`, unverified, LLM-forbidden) written through `DocumentIngest`, not notes; `sourceId` `org/<hash>` or `<ownerUuid>/<hash>`; evidence hash in the header, read by `BeliefDocumentLookup`, no migration; flag `OBSERVATIONS_JOB_ENABLED` (needs `OBSERVATIONS_ADMIN_ENABLED` and `AGENT_NOTES_ENABLED`), default off; model output untrusted; Step A measurement before enabling is the owner's call. D8 reworded. |
@@ -1036,3 +1043,68 @@ Sequenced by `docs/plans/plan-memory-auto-capture.md`. Closes OQ6.
 | 2026-12-27 | Phase 2 decisions recorded (P2-01): tools registered on flag and capability-checked in the handler, `CAPABILITY_REQUIRED`, `Principal.memoryWrite`, key-addressed share/forget, flag `AGENT_NOTES_MCP_WRITE_ENABLED`. |
 | 2026-12-25 | OQ2 decided: capability on the member key (convenience over a separate write-only key). |
 | 2026-12-25 | Spec proposed from the owner's direction: act as an individual memory bank shared with the team; private by default. Reverses agent-notes' "no private notes" and "no MCP write tool" defaults; keeps zero-LLM write, caps, tripwire, disputes. |
+
+## Phase G decisions (G0, 2026-12-29)
+
+Normative for memory groups. Sequenced by `docs/plans/plan-memory-groups.md` (phases G1 to G5). Phase G0 changed no product code;
+nothing here is built. Owner decisions are the plan's recommended answers (OD1 to OD10), recorded as follows.
+
+- **G-D1. One group per note; groups live in `accounts/`.** A note has `visibility` in `private | org | group` and, for `group`, exactly one
+  `group_id`. No multi-group notes. Tables `accounts."group"` and `accounts.group_member` (plan D1). `projects/` rejected (no member list).
+- **G-D2. Group delete reverts notes to `private`** (the author keeps them). Never deleted, never widened to `org`. Revocation is the membership
+  delete (immediate); the rewrite is a hygiene job.
+- **G-D3. A leaving author's notes stay in the group** (also on tenant removal), like `org` notes. The author keeps `unshare` and `forget` while a member.
+- **G-D4. Joiners read history.** A new member sees existing group notes; no join-date predicate.
+- **G-D5. Group management is admin-only** (CASL `manage Group`); members read only their own groups. Per-group managers are out of scope.
+- **G-D6. Flag:** default-off `AGENT_NOTES_GROUPS_ENABLED`, literal `true`, through G3 only (the surface that can create group notes); removed after the
+  extended leak law and the e2e are green and the owner confirms, as for the 2026-12-28 flag removals.
+- **G-D7. Directory staleness 24 h** (`KNOWHOW_GROUP_DIRECTORY_MAX_STALENESS_HOURS`, 0 disables expiry); stale directory memberships are ignored by the lookup (fail closed).
+- **G-D8. No lookup cache in v1.** `MemberGroupLookup` runs once per authenticated request. A cache needs a membership-version bump on every group write and its own law.
+- **G-D9. Cap:** 50 groups per member by default (`MEMORY_MAX_GROUPS_PER_MEMBER`), 200 hard maximum, refused at write time; the lookup never truncates.
+- **G-D10. Open-core split:** directory only. Group visibility is query-time authorization and stays free; no licence check in open code.
+- **G-D11. Viewer group set reaches SQL as one bound `uuid[]` parameter, resolved per request (plan D2 option A).** Predicate (still one function, `viewer-filter.ts`):
+  `(d.visibility = 'org' OR d.owner_subject = $13::text OR (d.visibility = 'group' AND d.group_id = ANY($14::uuid[]))) AND <expiry>`; no `IS NULL`, `COALESCE`, or
+  `IS NOT DISTINCT FROM`. `Principal.groupIds` comes only from `AgentKeyResolver`. `viewerGroups` is required (never optional) on every V and D read request.
+  Cursor filter hash appends the sorted group set only when non-empty. Derived documents take the intersection audience (plan D6). RLS stays unshipped (OQ5 unchanged).
+
+### G0 verification record
+
+**Measurement (D2.7).** Real Postgres 16 with pgvector 0.8.6 in a throwaway container (`knowhow-postgres:latest`, database `knowhow_test_g0`, loopback port 55432, removed afterwards),
+`tools/dense-arm-scale-check.ts --visibility --sizes 50000,200000 --reps 40 --queries 20 --ef-search 40,100 --groups 0,1,10,50` (scratch schema `oq5_scale`, dropped by the tool).
+5 tenants, 20 % private docs over 20 owners, 20 % `group` docs over a 200-group pool, 50 chunks per doc, 384 dims, HNSW m=16 ef_construction=64, limit 50, viewer `owner-0` in the first N groups.
+Raw numbers: `reports/g0-groups-visibility.json`. The shipped form is the join to `documents` (`sql-join`; see the correction in finding 8 above). p50 / p95 ms, mean rows returned of 50:
+
+| chunks | ef | current (`sql-join`) | + group arm, 0 ids | 1 id | 10 ids | 50 ids | worst p95 vs current |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 50k | 40 | 1.02 / 1.45, 6.0 rows | 0.91 / 1.18 | 1.00 / 1.43 | 0.93 / 1.14 | 1.02 / 1.59, 6.8 rows | 1.10x |
+| 50k | 100 | 1.76 / 1.97, 14.3 rows | 1.73 / 2.52 | 1.81 / 2.12 | 2.00 / 2.57 | 1.76 / 2.37, 16.1 rows | 1.30x |
+| 200k | 40 | 2.19 / 2.76, 5.3 rows | 1.79 / 2.46 | 1.56 / 1.93 | 1.93 / 2.42 | 1.79 / 2.60, 6.0 rows | 0.94x |
+| 200k | 100 | 3.65 / 4.67, 13.7 rows | 4.08 / 4.99 | 3.44 / 4.33 | 3.26 / 4.61 | 3.59 / 4.92, 15.4 rows | 1.07x |
+
+The denormalised variant (`grp-denorm`) is within noise of the join form at every point, so the denormalised fallback is **not** needed. Budget: p95 within 1.5x of the current predicate; worst measured 1.30x
+(50k, ef 100, 10 ids; the 0-id arm, which cannot cost more than 10 ids, reads 1.28x there, and the absolute gap is 0.6 ms at n=40: noise; the 50-id arm is 1.20x). **Decision D2 (bound `uuid[]`, join form) is confirmed.** Rows returned rise slightly with groups (more rows pass the filter);
+the short return (about 6 of 50 at ef 40) is the existing HNSW filter-after-scan effect of the tenant filter, unchanged. Limits: synthetic random vectors, one machine, 5 tenants, a `docs_group` partial index `(tenant_id, group_id)` added in the scratch schema as D1 proposes; a real `documents` table with the production `fact_context`/supersession joins was not measured (the same limit as the OQ5 run).
+
+**`MemberGroupLookup` latency (per-request query).** Scratch tables shaped like D1 (2,000 groups, 5,000 members, 200 timed runs each): 0 memberships p50 0.21 / p95 0.43 ms; 1: 0.33 / 0.48; 10: 0.24 / 0.33; 50: 0.24 / 0.41. Under 0.5 ms p95 with an index on `(tenant_id, user_id)`, so G-D8 (no cache) stands. This excludes the network round trip and the `@knowhow/timeouts` wrapper.
+
+**Viewer-sensitive read surface (every method that must carry `viewerGroups`).** From `packages/indexing/src/domain/read-surfaces.ts` and the viewer-bearing request types in `dtos.ts`:
+`IndexQuery` V: `searchCandidates`, `getDetail`, `getAggregateDetail`, `relatedEntitiesFor`, `listDocuments`; D: `resolveEntity`, `neighbors`, `listEntities`, `listSummaries`, `listCommunities`, `listLinks`;
+`DocumentCatalog` V: `count`, `exists`, `find`, `findContent`, `list` (W, never member-facing: `countAll`, `listExpired`); `HitSourceLookup.lookup` (V); `NoteCorpusReader.listCorpus` and `BeliefDocumentLookup.listBeliefs` are W and take
+no group set (the belief builder splits by audience instead, plan D6). Upstream: `search` `QueryContext`, `search` use cases (`search`, `get-ref`, `get-related`, `list-*`, `source-marking`), `mcp-server` `query-context`/`tool-registrations`,
+`agent-notes` `NoteCatalog` (`IndexingNoteCatalog`), wiki `edge.ts` (no viewer, so no groups).
+
+**Widening trace (every place a group set could widen; each needs a closed rule).**
+1. `search/domain/query-context.ts` has `viewer?: string | null` (optional) and `cursor.ts` appends the viewer to the filter hash only when non-null. The group set must follow the same shape on the search side, but the single mapping to the indexing request type may default only to `[]`, never to a non-empty set; the cursor appends the sorted set only when non-empty so groupless hashes stay byte-identical.
+2. Wiki ingress (`wiki/adapters/http/edge.ts`) deliberately sets no viewer (`laws/wiki-export-no-viewer.test.ts`): it must also set no groups; `group` rows are then unreadable there (reads as unreadable, never as `org`).
+3. `mcp-server/domain/query-context.ts` `FORBIDDEN_WIRE_KEYS = ["viewer", "owner", "visibility"]`: add every group wire key (`groups`, `group_id`, `groupIds`, `group` as a read filter) so each is rejected and counted as `wire_viewer_rejected`.
+4. Viewer-less and group-less principals (public keys, plain `api_key`, webhook tokens, wiki): `Principal.groupIds` is absent, the lookup is not called, and `viewerGroups` is `[]`; a request with `viewer: null` and a non-empty set is a bug and is dropped to `[]` and counted (`groups_without_member`).
+5. The viewer-less `DocumentStore` writer path and the W-class ports take no group set and are never member-facing; `listCorpus` returns group rows for the belief builder only (writer-side), so the builder, not the predicate, enforces the audience (plan D6).
+6. Cursor decode: an old cursor without the group field decodes as groupless and still verifies for a groupless viewer; for a viewer with groups the hash differs, so it fails `filter_hash` (stale access cannot be carried across a membership change).
+7. `HitSourceLookup` uses `viewerFilterSql("d", "$4")` for its two arms: it gains the group parameter through the same function; the SQL-text pin (`laws/viewer-filter-sql-scan.test.ts`) must extend to the new parameter.
+8. Belief builders (`belief-groups.ts`, `observations-belief-leak` law): group evidence yields group beliefs; a private belief never sees group text; mixed groups split.
+9. Derived layers (RAPTOR summaries, entities, communities) already exclude `private` documents; they must exclude `group` documents as well (notes are LLM-forbidden, so a build-time rule plus a law).
+10. Dedup fingerprint must include `group_id` (extends `laws/dedup-fingerprint-visibility.test.ts`) so a retarget of identical text is never skipped.
+
+**Plan assumptions found wrong or stale (record, do not redesign).** (a) D2.7 says the earlier run used the denormalised form; production uses the join form (correction in finding 8). (b) The plan says `viewerGroups` is required on `QueryContext`; today `QueryContext.viewer` is optional (see widening 1), so the requirement applies to the indexing read-port requests, and `QueryContext.viewerGroups` stays optional with the `[]` default at one mapping point.
+
+**Not verified in G0.** No test or build was run beyond the tool's unit test; the dense-arm statement was measured in a scratch schema, not through `PgIndexQuery` on the production tables; RLS remains unmeasured; directory behaviour, the identity bridge's added per-request latency, and the migration numbers (`accounts 0012`, `indexing 0030`, `runtime 0015`) are proposals confirmed free only at the time of writing.

@@ -914,3 +914,7 @@ review references still resolve.)
   `agent_belief`, unverified, LLM-forbidden) through `DocumentIngest`, never the push inbox. It is excluded from `tenantCap`,
   `authorCap`, `ListNotes`, `my_memories` and forget-all by construction (another source). Dispute drop-out parses the stored `Disputes:`
   header line as untrusted text (P5-D5). Flag `OBSERVATIONS_JOB_ENABLED` (P5-D7) removed 2026-12-28: the job follows `AGENT_NOTES_ENABLED`, gated per tenant by `observationsEnabled`.
+
+## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
+
+Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. The note `visibility` set gains `group` (spec-shared-memory.md G-D1). A `group:` **scope** tag stays disallowed in the `scopes` allow-list (`scope.ts`): the `group` visibility is a different concept from a scope tag and never appears in `scopes`. Quotas count group notes against the author in both caps. A member's removal leaves their group notes in place (G-D3). Not built.

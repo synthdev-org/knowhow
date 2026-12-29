@@ -767,3 +767,7 @@ concern. It is delivered by the optional enterprise plugin behind `SsoLoginPort`
   `QueryContext.viewer` and the notes listener.
 - Metric `memory_viewer_missing_total{surface,reason}`: `expected_no_member` for these principals,
   `member_credential_without_member_id` is an identity bug.
+
+## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
+
+Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. `Principal.groupIds?: string[]` is set only by `AgentKeyResolver`, like `memberId`, never from `subject` and never from the wire. `identity/domain` owns a narrow port `MemberGroupLookup.groupIdsFor(tenantId, userId)` bridged to `accounts/` at the composition root (identity cannot import accounts). Fail-closed table: any throw, timeout (`@knowhow/timeouts`) or malformed id yields `[]`, narrowing to org plus own, counted in `memory_group_lookup_total{outcome=ok|empty|error|timeout}`; the result is per request and never cached (G-D8); the set is deduplicated and sorted; directory-sourced memberships older than the staleness limit (default 24 h) are excluded. Principals without a member (public keys, plain `api_key`, webhook tokens, wiki) carry no groups.
