@@ -32,11 +32,11 @@ export function membershipToClusters(membership: number[][], threshold: number):
     let assignedAny = false;
     let bestCluster = 0;
     for (let c = 0; c < k; c++) {
-      if (row[c]! >= threshold) {
-        clusters[c]!.push(i);
+      if ((row[c] ?? 0) >= threshold) {
+        clusters[c]?.push(i);
         assignedAny = true;
       }
-      if (row[c]! > row[bestCluster]!) {
+      if ((row[c] ?? 0) > (row[bestCluster] ?? 0)) {
         bestCluster = c;
       }
     }

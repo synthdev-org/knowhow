@@ -136,4 +136,4 @@ export function evaluatePatterns(signatures: readonly PatternSignature[], ctx: P
 
 /** `{pattern, disposition}` per outcome for `conventions_pattern_labels_total` (a bounded label set). */
 export const patternDispositions = (outcomes: readonly PatternOutcome[]): { pattern: string; disposition: "published" | SuppressionReason }[] =>
-  outcomes.map((o) => ({ pattern: o.pattern.id, disposition: o.status === "published" ? "published" : o.reason! }));
+  outcomes.map((o) => ({ pattern: o.pattern.id, disposition: o.status === "published" ? "published" : (o.reason ?? "published") }));

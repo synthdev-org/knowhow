@@ -205,7 +205,9 @@ function directionText(scope: LayeringScope, pair: LayeringPair): { text: string
 export function renderDirectionClaim(scope: LayeringScope, x: string, y: string, result: LayeringResult): RenderedClaim {
   const [a, b] = x < y ? [x, y] : [y, x];
   const pair = result.pairs.find((p) => p.a === a && p.b === b) ?? { a, b, aToB: 0, bToA: 0, relation: "one-way" as const, violations: 0, examples: [] };
-  return renderClaim({ kind: "direction", scope, pair })!;
+  const claim = renderClaim({ kind: "direction", scope, pair });
+  if (claim === undefined) throw new Error("direction template is not registered");
+  return claim;
 }
 
 const REGISTRY_TEMPLATES: readonly ClaimTemplate[] = registryTemplates();

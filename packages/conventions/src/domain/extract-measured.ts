@@ -55,7 +55,7 @@ export function measureDataOwnership(files: readonly RepoFile[], roots: Readonly
     if (pkg === null) continue;
     for (const text of sqlTexts(f)) {
       // Each alternative of the pattern has its own capture group; exactly one is set per match.
-      const tableOf = (m: RegExpMatchArray): string => m.slice(1).find((g) => g !== undefined)!.toLowerCase();
+      const tableOf = (m: RegExpMatchArray): string => m.slice(1).find((g) => g !== undefined)?.toLowerCase() ?? "";
       for (const m of text.matchAll(re)) {
         const t = tableOf(m);
         if (!creators.get(t)?.has(pkg)) note(referencedBy, t, pkg); // the creating package's own use is ownership, not leakage
@@ -116,9 +116,9 @@ export function measureConfigNamespacing(files: readonly RepoFile[], roots: Read
     for (const pkg of readers.get(v)!) set.add(pkg);
   }
   const exclusive = vars.filter((v) => prefixOf(v) !== "" && prefixReaders.get(prefixOf(v))!.size === 1);
-  const shared = vars.filter((v) => readers.get(v)!.size > 1);
+  const shared = vars.filter((v) => (readers.get(v)?.size ?? 0) > 1);
   out.push(
-    item("env:vars-read-by-one-package", "environment variable names read by exactly one package", vars.length - shared.length, vars.length, shared.map((v) => `${v} (${readers.get(v)!.size} packages)`)),
+    item("env:vars-read-by-one-package", "environment variable names read by exactly one package", vars.length - shared.length, vars.length, shared.map((v) => `${v} (${readers.get(v)?.size ?? 0} packages)`)),
     item("env:vars-with-package-exclusive-prefix", "environment variable names whose leading PREFIX_ segment is read by one package only", exclusive.length, vars.length, vars.filter((v) => !exclusive.includes(v))),
   );
   return out.sort((x, y) => byString(x.id, y.id));
@@ -249,7 +249,7 @@ export function measureFileConventions(files: readonly RepoFile[], roots: Readon
   const out: MeasuredItem[] = [];
   const pkgNames = [...packages.keys()].sort(byString);
   const pkgItem = (id: string, label: string, pick: (h: Has) => boolean): void => {
-    const missing = pkgNames.filter((n) => !pick(packages.get(n)!));
+    const missing = pkgNames.filter((n) => !pick(packages.get(n) as Has));
     out.push(item(id, label, pkgNames.length - missing.length, pkgNames.length, missing));
   };
   if (pkgNames.length > 0) {

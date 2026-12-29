@@ -102,8 +102,9 @@ function skipNonElementNoise(s: string, c: Cursor): void {
 function readName(s: string, c: Cursor): string | undefined {
   const match = NAME_PATTERN.exec(s.slice(c.pos));
   if (!match) return undefined;
-  c.pos += match[0]!.length;
-  return match[0];
+  const name = match[0];
+  c.pos += name.length;
+  return name;
 }
 
 function parseAttributes(s: string, c: Cursor): Record<string, string> {

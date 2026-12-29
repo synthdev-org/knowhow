@@ -38,9 +38,11 @@ export const START_DEDUP_MS = 10_000;
 function claimStart(deps: HookCommandDeps, slug: string, sessionId?: string): boolean {
   const key = `session-start:${sessionId ?? slug}`;
   const at = (deps.now ?? Date.now)();
-  const prev = deps.state!.load(key).at;
+  const state = deps.state;
+  if (state === undefined) return true;
+  const prev = state.load(key).at;
   if (prev !== undefined && at - prev >= 0 && at - prev < START_DEDUP_MS) return false;
-  deps.state!.save(key, { prompts: 0, recalled: false, nudged: false, at });
+  state.save(key, { prompts: 0, recalled: false, nudged: false, at });
   return true;
 }
 

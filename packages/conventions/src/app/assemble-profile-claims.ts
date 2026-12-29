@@ -99,7 +99,7 @@ export function assembleProfileClaims(evidence: ClaimEvidence & { frameworks?: r
   const factOf = (c: RenderedClaim): string | undefined => sameFactOf(c.evidenceItemId, templates);
   for (const c of rendered) {
     const k = factOf(c);
-    if (k !== undefined && (!winner.has(k) || (registered(winner.get(k)!) && !registered(c)))) winner.set(k, c);
+    if (k !== undefined && (!winner.has(k) || (registered(winner.get(k) as RenderedClaim) && !registered(c)))) winner.set(k, c);
   }
   const unique = rendered.filter((c) => factOf(c) === undefined || winner.get(factOf(c)!) === c);
   for (const c of rendered) if (!unique.includes(c)) suppressed.push({ id: c.evidenceItemId, reason: "duplicate_fact" });
