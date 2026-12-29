@@ -73,6 +73,74 @@ interface Line {
 const UNSAFE_OUTCOMES: ReadonlySet<string> = new Set(["failed", "timed_out"]);
 const NOTHING_RAN = (r: Line): boolean => r.outcome === "skipped_disabled" || r.outcome === "skipped_not_allowlisted" || (r.outcome === "skipped" && ["disabled", "not_allowlisted", "lease_held"].includes(r.detail ?? ""));
 
+function createPool(): Pool {
+  const url = process.env.TENANCY_DEFAULT_DB_URL ?? process.env.DATABASE_URL;
+  return new Pool(url ? { connectionString: url } : { host: process.env.POSTGRES_HOST, port: Number(process.env.POSTGRES_PORT ?? 5432), database: process.env.POSTGRES_DB, user: process.env.POSTGRES_USER, password: process.env.POSTGRES_PASSWORD });
+}
+
+async function buildIngest(pools: TenantPoolMap, tenantResolver: PgTenantResolver): Promise<DocumentIngestService> {
+  const embeddingConfig = loadEmbeddingConfig();
+  const indexingConfig = loadIndexingConfig();
+  const embedder = new XenovaEmbedder(embeddingConfig.model);
+  const tokenCounter = await XenovaTokenCounter.create(indexingConfig.tokenizerModel ?? embeddingConfig.model);
+  return new DocumentIngestService({
+    chunker: new DefaultChunker(new EmbeddingTokenizer(tokenCounter), buildChunkerOverrides(indexingConfig)),
+    enricher: NO_LLM_ENRICHER,
+    embedder,
+    tenantResolver,
+    documentStore: new PgDocumentStore(pools as never, tenantResolver),
+    graphStore: new AgeGraphStore(pools as never, tenantResolver),
+    containerIndexingPolicyResolver: new PgContainerIndexingPolicyStore(pools as never, tenantResolver),
+  });
+}
+
+async function buildResolvers(workerRunner: CodeAnalysisWorkerThreadRunner): Promise<ReturnType<typeof makeResolvers>> {
+  const codeParser = new TreeSitterCodeParser({ guards: loadCodeAnalysisConfig().guards });
+  await Promise.all(SUPPORTED_LANGUAGE_FAMILIES.map((family) => codeParser.preloadLanguage(family)));
+  const resolvers = makeResolvers(codeParser, workerRunner);
+  await Promise.all(resolvers.map((r) => r.preload()));
+  return resolvers;
+}
+
+function makeResolvers(codeParser: TreeSitterCodeParser, workerRunner: CodeAnalysisWorkerThreadRunner) {
+  return [
+    new TypeScriptCrossFileResolver({ codeParser }),
+    new PhpCrossFileResolver({ codeParser }),
+    new GoCrossFileResolver({ codeParser }),
+    new PythonCrossFileResolver({ codeParser, manifestExtractionRunner: workerRunner }),
+    new JavaCrossFileResolver({ codeParser }),
+    new KotlinCrossFileResolver({ codeParser }),
+  ];
+}
+
+/** Prints the total line and maps the outcomes to the documented exit code. */
+function summarise(all: Line[], tenantCount: number, dryRun: boolean): number {
+  const count = (outcome: string): number => all.filter((r) => r.outcome === outcome).length;
+  console.log("conventions-run:", JSON.stringify({ tenants: tenantCount, containers: all.length, published: count("published"), dryRun, skipped: all.filter(NOTHING_RAN).length, unsafeOrFailed: all.filter((r) => UNSAFE_OUTCOMES.has(r.outcome)).length }));
+  if (all.some((r) => UNSAFE_OUTCOMES.has(r.outcome))) return 2;
+  return all.length > 0 && all.every(NOTHING_RAN) ? 3 : 0;
+}
+
+async function runTenants(
+  tenantIds: readonly string[],
+  args: Exclude<ReturnType<typeof parseRunArgs>, { error: string }>,
+  preview: GenerateProfile,
+  runner: RunConventions,
+): Promise<Line[]> {
+  const all: Line[] = [];
+  for (const tenantId of tenantIds) {
+    const input = { ...(args.container && { container: args.container }), excludePathRegexes: args.excludePathRegexes };
+    const results: Line[] = args.dryRun ? await preview.execute({ tenantId, ...input }) : await runner.runManual(tenantId, input);
+    for (const r of results) {
+      const { profile, ...line } = r;
+      console.log("conventions-run:", JSON.stringify({ tenantId, ...line }));
+      if (profile) console.log(profile.content);
+    }
+    all.push(...results);
+  }
+  return all;
+}
+
 async function main(): Promise<number> {
   const args = parseRunArgs(process.argv.slice(2));
   if ("error" in args) {
@@ -80,39 +148,15 @@ async function main(): Promise<number> {
     return 1;
   }
   const config = loadConventionsConfig();
-  const url = process.env.TENANCY_DEFAULT_DB_URL ?? process.env.DATABASE_URL;
-  const pool = new Pool(url ? { connectionString: url } : { host: process.env.POSTGRES_HOST, port: Number(process.env.POSTGRES_PORT ?? 5432), database: process.env.POSTGRES_DB, user: process.env.POSTGRES_USER, password: process.env.POSTGRES_PASSWORD });
+  const pool = createPool();
   const workerRunner = new CodeAnalysisWorkerThreadRunner({});
   try {
     const log = new ConsoleStructuredLog();
     log.event("conventions.run_cli_start", { enabled: config.enabled, llm: "not-implemented", allowlistedTenants: config.tenantIds.length, dryRun: args.dryRun });
     const pools = { default: pool } as unknown as TenantPoolMap;
     const tenantResolver = new PgTenantResolver(pool);
-    const embeddingConfig = loadEmbeddingConfig();
-    const indexingConfig = loadIndexingConfig();
-    const embedder = new XenovaEmbedder(embeddingConfig.model);
-    const tokenCounter = await XenovaTokenCounter.create(indexingConfig.tokenizerModel ?? embeddingConfig.model);
-    const ingest = new DocumentIngestService({
-      chunker: new DefaultChunker(new EmbeddingTokenizer(tokenCounter), buildChunkerOverrides(indexingConfig)),
-      enricher: NO_LLM_ENRICHER,
-      embedder,
-      tenantResolver,
-      documentStore: new PgDocumentStore(pools as never, tenantResolver),
-      graphStore: new AgeGraphStore(pools as never, tenantResolver),
-      containerIndexingPolicyResolver: new PgContainerIndexingPolicyStore(pools as never, tenantResolver),
-    });
-
-    const codeParser = new TreeSitterCodeParser({ guards: loadCodeAnalysisConfig().guards });
-    await Promise.all(SUPPORTED_LANGUAGE_FAMILIES.map((family) => codeParser.preloadLanguage(family)));
-    const resolvers = [
-      new TypeScriptCrossFileResolver({ codeParser }),
-      new PhpCrossFileResolver({ codeParser }),
-      new GoCrossFileResolver({ codeParser }),
-      new PythonCrossFileResolver({ codeParser, manifestExtractionRunner: workerRunner }),
-      new JavaCrossFileResolver({ codeParser }),
-      new KotlinCrossFileResolver({ codeParser }),
-    ];
-    await Promise.all(resolvers.map((r) => r.preload()));
+    const ingest = await buildIngest(pools, tenantResolver);
+    const resolvers = await buildResolvers(workerRunner);
 
     const reader = new PgCodeContainerReader(pools as never, tenantResolver);
     const evidence = new BuildDeterministicEvidence({ reader, parser: new ParseCodeFilesOffLoop({ workerRunner }), resolvers, log, disabledItems: config.disabledItems, includeExperimental: args.includeExperimental, rules: { enabled: config.rulesEnabled, includeExperimental: args.includeExperimental, disabledClasses: config.rulesDisabledClasses } });
@@ -132,21 +176,8 @@ async function main(): Promise<number> {
     });
 
     const tenantIds = args.all ? config.tenantIds : args.tenantIds;
-    const all: Line[] = [];
-    for (const tenantId of tenantIds) {
-      const input = { ...(args.container && { container: args.container }), excludePathRegexes: args.excludePathRegexes };
-      const results: Line[] = args.dryRun ? await preview.execute({ tenantId, ...input }) : await runner.runManual(tenantId, input);
-      for (const r of results) {
-        const { profile, ...line } = r;
-        console.log("conventions-run:", JSON.stringify({ tenantId, ...line }));
-        if (profile) console.log(profile.content);
-      }
-      all.push(...results);
-    }
-    const count = (outcome: string): number => all.filter((r) => r.outcome === outcome).length;
-    console.log("conventions-run:", JSON.stringify({ tenants: tenantIds.length, containers: all.length, published: count("published"), dryRun: args.dryRun, skipped: all.filter(NOTHING_RAN).length, unsafeOrFailed: all.filter((r) => UNSAFE_OUTCOMES.has(r.outcome)).length }));
-    if (all.some((r) => UNSAFE_OUTCOMES.has(r.outcome))) return 2;
-    return all.length > 0 && all.every(NOTHING_RAN) ? 3 : 0;
+    const all = await runTenants(tenantIds, args, preview, runner);
+    return summarise(all, tenantIds.length, args.dryRun);
   } finally {
     await pool.end();
   }
