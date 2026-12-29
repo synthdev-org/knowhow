@@ -79,7 +79,7 @@ find it later.
   members.
 - G4. Volume stays bounded: size caps, rate limits, per-tenant and per-author note caps, a
   bounded inbox backlog, kill switch. Enforced by tests listed under "Test strategy".
-- G5. Zero LLM cost for notes.
+- G5. Zero LLM cost for notes. **Amended 2026-12-29 (`spec-shared-memory.md` "Reflect decisions"):** the write path, enrichment, RAPTOR, entities and reconciliation still never call a model on a note, and notes stay stamped `llm_enrichment=false`. The one exception is query-time `knowhow_reflect` (`SynthesizeAnswer` with `purpose: "reflect"`): a note the viewer can already read may reach the model only under the tenant's explicit per-call consent (`memoryEligible`).
 - G6. Repeating a `remember` or `forget` is safe and exits 0. It is *not* free: a repeat
   re-embeds and refreshes freshness (D6, OQ1); the per-credential bucket (R18) bounds the cost.
 - G7. A reader can judge whether a note still holds: it names the code it is about (R25), a

@@ -103,6 +103,11 @@ reflect instance is a second `SynthesizeAnswer` with different deps, not a mutat
 Amend the specs listed under "Required spec amendments".
 Exit: amendments written; findings recorded in `spec-shared-memory.md` as "Reflect Phase 0 findings"; each of (a)-(e) answered.
 
+**Phase 0 status (2026-12-29): DONE.**
+- [x] Amendments written: `spec-shared-memory.md` ("Reflect decisions", visibility-law lines, decision log), `spec-search.md`, `spec-agent-notes.md` (G5), `spec-llm-observability.md`, `spec-wiki.md`, plus planned-notes in `spec-mcp-server.md`, `spec-axi.md`, `spec-accounts.md`; index row added. Not yet amended: `docs/ops/hosting.md` (Phase 4), `spec-modules.md` (no edge change).
+- [x] Findings recorded in `spec-shared-memory.md` "Reflect Phase 0 findings", (a)-(e) each answered. **Two plan assumptions were wrong:** (b) search has NO source filter (`sourceTypes` is chunk/proposition/summary; strict scope is by tag), so `scope=memory` is a post-retrieval filter, not a retrieval filter (RF-D6); (a) origin labels confirmed, but `SEARCH_UNVERIFIED_SOURCES=""` removes the notes mark (reflect then sees no notes, fail closed).
+- Owner decisions applied: private notes reflect-eligible, per-tenant consent separate from `observationsEnabled`, **no env kill switch** (D10/O1 superseded), default scope `memory`, answers never persisted.
+
 ### Phase 1: eligibility, purpose and the use case (size M)
 
 - R-RF2, R-RF3, R-RF4, R-RF5, R-RF6, R-RF8, R-RF9.
@@ -127,6 +132,13 @@ Exit: amendments written; findings recorded in `spec-shared-memory.md` as "Refle
   (`laws/db` style, as `observations-belief-leak.test.ts`). E2E: none yet.
 - Exit: unit and one integration green; the existing stamp-law and `strict-scope` tests unchanged and green; no
   production caller can reach `memoryEligible: true` yet.
+
+**Phase 1 status (2026-12-29): DONE.**
+- [x] Unit green: `pnpm test:unit` 877 files / 13155 tests passed (new: `packages/search/src/app/synthesize-answer-reflect.test.ts` 39 tests incl. the eligibility truth table and the two-member leak law with null/absent viewer; enrichment prompt and call-site tests; pg-hit-source-lookup visibility; MEMORY_ORIGINS pin; wiki no-options pin).
+- [x] One integration green on a throwaway `knowhow-postgres` container (never a shared DB): `apps/server/src/__tests__/reflect-eligibility.integration.test.ts` 5 tests (real `PgIndexQuery`, `PgHitSourceLookup`, real ingest and real stored stamp: owner sees own private note, other member and null viewer do not, stamp stays `false`, wiki call reaches no note). Also green on the same DB: `pg-document-catalog.integration`, `search-injection-annotation.integration`, `m30-agent-notes.e2e`.
+- [x] Stamp laws and strict-scope unchanged and green: `pnpm test:laws` 128 laws, 128 passed (enrichment-guard-pins, viewer_filter_sql_scan, policy laws included); `pnpm typecheck` and `pnpm lint:boundary` clean.
+- [x] No production caller reaches `memoryEligible: true`: the only callers of `SynthesizeAnswer.execute` are the wiki's (3 args; pinned) and tests.
+- Deviations: no second `reflectUseCase` instance in `main.ts` (options are per call; the second instance carries only its own `onOutcome` metric and lands with its first consumer in Phase 3); `containsPrivate` computed through an optional `visibilityLookup` dep and an additive `HitSourceLookup.visibility` field (indexing port and SQL), not from the `ScoredResult`; `scope=memory` is a post-filter (see Phase 0); the `memory_reflect` call site also touched accounts `CallSiteDto`, its parity test, the policy-guard test and the regenerated golden-corpus fixture (`tools/fixtures/golden-set-corpus.json`, a tree snapshot).
 
 ### Phase 2: settings, budget and rate limit (size M)
 

@@ -244,6 +244,9 @@ export interface AnswerSynthesisSource {
 export interface AnswerSynthesisInput {
   query: string;
   sources: AnswerSynthesisSource[];
+  // docs/plans/plan-memory-reflect.md D4: "reflect" selects the memory prompt variant and the `memory_reflect` ledger
+  // call site; absent/"answer" is the unchanged wiki Ask behaviour.
+  purpose?: "answer" | "reflect";
 }
 
 // Discriminated union, not a throw-on-failure shape (docs/plans/

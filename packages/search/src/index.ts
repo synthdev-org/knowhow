@@ -85,6 +85,7 @@ export type {
   RerankOutcome,
   SearchOpts,
   SearchResult,
+  SynthesizeAnswerOptions,
 } from "./app/dtos.js";
 export {
   DEFAULT_RERANK_TIMEOUT_MS,
@@ -108,6 +109,7 @@ export {
   ANSWER_SYNTHESIS_TIMEOUT_MS,
   DEFAULT_MIN_ANSWER_SCORE,
   DEFAULT_MIN_ANSWER_SOURCES,
+  MEMORY_ORIGINS,
   SynthesizeAnswer,
   type SynthesizeAnswerDeps,
 } from "./app/synthesize-answer.js";

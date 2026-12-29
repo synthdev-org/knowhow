@@ -488,7 +488,8 @@ export type CallSiteDto =
   | "conventions_naming"
   | "conventions_discovery"
   | "observations_grouping"
-  | "observations_belief";
+  | "observations_belief"
+  | "memory_reflect";
 
 export type LlmUsageGroupByDto = "provider" | "model" | "call_site" | "day";
 export type LlmUsageStatusDto = "success" | "error";

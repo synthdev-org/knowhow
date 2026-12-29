@@ -1229,3 +1229,9 @@ secret field `token`); no audit line holds a value. Probe failures return a gene
   from the session, never the body. Routes `GET`/`PUT /api/accounts/memory-costing`, always mounted by `apps/server` (the `OBSERVATIONS_ADMIN_ENABLED` flag was removed 2026-12-28; the `memoryCosting` group stays optional at the package level, and absent it the routes 404); the session payload gains `observationsEnabled`.
 - Validation at the wrapper: closed model-tier enum, integer micro-USD, `daily|monthly`, `alertPercent` 1-99, and
   a TTL is rejected while the expiry sweep is off (P4-D6). A change logs `memory_costing.settings_changed` (P4-D9).
+
+## Planned 2026-12-29 (`plan-memory-reflect.md` Phase 2, not built)
+
+`memory_costing_settings` gains `reflectEnabled` (default off, the per-tenant consent for sending notes to the model for `knowhow_reflect`),
+a reflect spend limit and a per-member rate; the memory-costing use cases, routes and admin screen carry them and read reflect spend
+(call site `memory_reflect`) separately from observations. Enabling needs a spend limit or token cap (the P4-D1 rule). CASL `MemoryCosting` unchanged.

@@ -44,7 +44,8 @@ export type CallSite =
   | "conventions_naming" // enrichment's ConventionAnalyst arm (Phase 3) — docs/specs/spec-codebase-conventions.md
   | "conventions_discovery"
   | "observations_grouping" // Phase 5 observations job (spec-shared-memory.md): grouping step
-  | "observations_belief"; // same job: belief-writing step
+  | "observations_belief" // same job: belief-writing step
+  | "memory_reflect"; // enrichment's AnswerSynthesizer arm, purpose "reflect" — docs/plans/plan-memory-reflect.md
 
 /** Value-level mirror of `CallSite`, exported so consumers that need to
  * enumerate/validate the closed union (e.g. accounts/adapters/http's
@@ -66,4 +67,5 @@ export const CALL_SITES: readonly CallSite[] = [
   "conventions_discovery",
   "observations_grouping",
   "observations_belief",
+  "memory_reflect",
 ];

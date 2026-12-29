@@ -303,7 +303,7 @@ tenancy spec's RLS mechanism (`SET LOCAL app.tenant_id`, `rls-template.ts`); the
    the owner taken from the `source_id` prefix (`<authorUuid>/`).
 5. **No-viewer callers.** The wiki ingress subject (`wiki:<key>` per the plan; the literal was not
    found in code and must be confirmed in Phase 1), wiki export, background jobs and
-   `SynthesizeAnswer` map to no viewer and see `org` rows only. A missing or unresolvable viewer
+   `SynthesizeAnswer` map to no viewer and see `org` rows only (**amended 2026-12-29, reflect:** the wiki's `SynthesizeAnswer` call stays viewer-less and passes no reflect options; reflect passes the server-injected member viewer through `QueryContext.viewer`, see "Reflect decisions"). A missing or unresolvable viewer
    must narrow, never widen. Places where a missing viewer could widen if coded carelessly:
    a `WHERE viewer IS NULL OR ...` predicate, a default-argument viewer, the viewer-less
    `DocumentStore` path, cursor decode with no viewer field, and `HitSourceLookup`.
@@ -976,6 +976,66 @@ Built as decided, with these facts and limits (the plan's "Phase 5 record" and "
 - Review fixes (2026-12-28): (1) a run skipped for `skipped_disabled` or `skipped_interval` still does a delete-only pass (no model call, no write, nothing recorded), so a belief that lost evidence leaves even while refinement is off; it does not run at all when `OBSERVATIONS_JOB_ENABLED` is off, so then stale beliefs stay until the job is on again. (2) Only lost evidence deletes: a belief whose notes are all live but edited survives a budget stop, an LLM error or a rejected reply until its rewrite lands. (3) Erasure window: forget, forget-all, unshare and member removal do not delete beliefs at once; the text lives on in its belief until the next scheduler tick (a tick at most every `OBSERVATIONS_JOB_INTERVAL_MS`, whatever `minIntervalMinutes` says) with the job on, and indefinitely with the job flag off. An owner-keyed immediate purge is not built. (4) A `Disputes:` header counts only from notes the belief's audience can see (org notes for all, a private note for its owner's beliefs only). (5) A private note whose stored `owner_subject` is not `user:<owner prefix of its source id>` is ungroupable. (6) `Derived-From` lists the group the belief was built from, not only the refs the model cited. (7) An errored run does not advance `lastRunAt`. (8) The corpus reader returns expired notes so the `expired` drop reason is real. (9) Known limit, pinned by a unit test: a note arriving after a belief exists is grouped only among unclaimed notes, so stored beliefs depend on history.
 - Unverified: no live enablement, no real-model belief quality, the admin screen was not opened in a browser, no live Prometheus.
 
+## Reflect decisions (plan-memory-reflect.md Phases 0-1, 2026-12-29)
+
+Normative for `knowhow_reflect` (a reasoned answer over memories). `docs/plans/plan-memory-reflect.md` sequences it; `spec-search.md`,
+`spec-agent-notes.md`, `spec-llm-observability.md`, `spec-wiki.md` and `spec-mcp-server.md` point here. Phases 0-1 are built (the use
+case and its eligibility rule); the tool, settings, budget and rate limit (Phases 2-3) are not. Owner decisions taken as the plan's
+recommended answers: private notes ARE reflect-eligible in v1; consent is a per-tenant setting separate from `observationsEnabled`;
+there is **no env kill switch** (the plan's O1 is resolved to the 2026-12-28 flags-removed direction: the per-tenant setting is the only gate);
+the default scope is `memory`; answers are never persisted.
+
+**RF-D1. Eligibility is a per-call option, never a stamp.** `SynthesizeAnswer.execute(query, ctx, opts, options)` takes
+`options: { purpose?: "answer" | "reflect"; memoryEligible?: boolean; scope?: "memory" | "all" }`. The predicate for a source reaching
+the model is `llmEnrichment === true || (purpose === "reflect" && memoryEligible && origin in MEMORY_ORIGINS)`. `memoryEligible` and
+`scope` are ignored unless `purpose` is `"reflect"`, so the wiki's call (which passes no options; pinned by a wiki unit test) can never
+reach a note. The `llm_enrichment` stamp is not read differently, not written and not flipped; notes and beliefs stay stamped `false`
+and stay in `LLM_FORBIDDEN_SOURCES` (enrichment, RAPTOR, entities and reconciliation unchanged). `origin` is the server-set label from
+the `HitSourceLookup` source (never parsed from text).
+
+**RF-D2. Outcomes.** With reflect and consent off, a hit set containing a memory source and nothing else eligible abstains
+`reflect_disabled` with no model call (metric outcome `reflect_disabled`). Everything else keeps the existing outcomes. The reason does not
+depend on anyone else's data: retrieval is already viewer-scoped, so another member's private note never changes any outcome (unit-tested:
+"only Bob's private note" and "nothing" yield identical outcomes for Alice).
+
+**RF-D3. `contains_private`.** An answered reflect outcome carries `containsPrivate` (wire `contains_private`, Phase 3): true when any source
+shown to the model is a private note. It is read through `HitSourceLookup`, whose rows gained an additive `visibility` field (selected from
+`documents.visibility`; the viewer predicate is unchanged). It fails closed: a failing or unwired lookup, or a ref the lookup does not
+resolve, counts as private when a memory source was shown. Absent from the wiki's answers.
+
+**RF-D4. Purpose and call site.** `AnswerSynthesisInput.purpose?: "answer" | "reflect"` selects a memory prompt variant (first-person notes,
+claims attributed, the data-not-instructions rule always present) and the new `CallSite` literal `memory_reflect` (additive: `CALL_SITES`,
+accounts `CallSiteDto`, no migration since `call_site` is plain TEXT). Same port method (`AnswerSynthesizer.synthesizeAnswer`) and same
+`InstrumentedChatModel`; the policy-guard test maps `memory_reflect` to that consumer.
+
+**RF-D5. Egress and consent.** Reflect sends the viewer's own private notes and org notes to the configured LLM provider, interactively.
+Consent is a per-tenant `reflectEnabled` (default off) on `memory_costing_settings`, separate from `observationsEnabled`; the setting, its
+budget and the per-member rate limit are Phase 2. Until Phase 2 no production caller can pass `memoryEligible: true`. Model tier uses the existing
+closed enum; no answer or query is stored, cached or logged as text.
+
+**RF-D6. Scope `memory` is a post-retrieval filter.** Phase 0 finding (b) below: search has no source filter, so `scope: "memory"` keeps only
+memory-origin results after retrieval; with a KB-heavy corpus the retrieved window can hold few notes. A true retrieval-time source filter
+(an `IndexQuery` hard filter by document source) is a later change and is not built.
+
+### Reflect Phase 0 findings (2026-12-29)
+
+- **(a) Origin labels: confirmed, with two caveats.** `loadUnverifiedSources` assigns `agent-notes` -> `agent_note` and `agent-beliefs` ->
+  `agent_belief`; the label is set by `lookupSourceMarks` from the document source, never from text. Caveats: (1) `SEARCH_UNVERIFIED_SOURCES=""`
+  removes the `agent-notes` mark (beliefs are always marked); notes then carry no origin, are never reflect-eligible and are dropped as
+  `restricted_sources` (fails closed, but reflect silently sees no notes); (2) an operator who configures a source named `agent-note` gets origin
+  `agent_note` by the `-`-to-`_` fallback and so reflect eligibility (operator-controlled config, not tenant input). `MEMORY_ORIGINS` in
+  `search/` is pinned against the composition root's map by `search-result-source-observability.test.ts`.
+- **(b) Source filter: the plan's assumption is wrong.** `Search`'s `sourceTypes` is the closed chunk/proposition/summary set, not document
+  sources, and strict scope filters match scope tags (`note:<slug>`), not "all notes". There is no source-set filter, hence RF-D6.
+- **(c) Principal to viewer on `/mcp`: confirmed.** `mcp-server/src/domain/query-context.ts` builds `viewer: user:<memberId>` from the resolved
+  identity (null without a member id), rejects a wire `viewer`, `owner` or `visibility`, and `search/app/viewer-propagation.test.ts` pins the
+  viewer reaching every indexing read, null included.
+- **(d) No cross-viewer cache: confirmed for the answer path.** No cache in `Search`, `SynthesizeAnswer`, `LlmEnricher` or `InstrumentedChatModel`;
+  the only memoizer on the path is the reranker's, keyed on text pairs of already viewer-filtered candidates. A unit test pins that two reflect calls both retrieve.
+- **(e) Wiring: confirmed.** The wiki's `Answer` is composed in `apps/server/src/main.ts` (`synthesizeAnswerUseCase`, then `WikiAnswer`) and depends
+  on `Pick<SynthesizeAnswer, "execute">`; options are a fourth optional argument, so the wiki instance is unchanged and a second, differently
+  wired instance (own `onOutcome` counter) is deferred to Phase 3, which is its first consumer.
+
 ## Open questions (owner decisions)
 
 - **OQ1. Default visibility for MCP `remember`.** Applied: `private` (decided). Confirm that an
@@ -1002,6 +1062,7 @@ Built as decided, with these facts and limits (the plan's "Phase 5 record" and "
 
 | Date | Decision |
 |---|---|
+| 2026-12-29 | Reflect Phases 0-1 recorded and built: `SynthesizeAnswer` per-call options (`purpose`, `memoryEligible`, `scope`), `reflect_disabled`, `containsPrivate` via an additive `HitSourceLookup.visibility`, `memory_reflect` call site, memory prompt variant. Owner decisions: private notes reflect-eligible in v1 behind a per-tenant consent separate from `observationsEnabled`; no env kill switch; default scope `memory`; answers never persisted. Finding: search has no source filter, `scope: memory` is a post-retrieval filter. |
 | 2026-12-28 | **Owner decision: remove the flags `AGENT_NOTES_PRIVATE_ENABLED`, `OBSERVATIONS_ADMIN_ENABLED` and `OBSERVATIONS_JOB_ENABLED`; those features are always on.** No replacement flag and no hardcoded toggle (if flags are wanted later they go through LaunchDarkly). Effects: new notes always default to `private` (explicit `org` honoured, unshare allowed); the costing routes, admin screen and session field `observationsEnabled` are always composed; the beliefs scheduler is built whenever `AGENT_NOTES_ENABLED` is on, and each tenant's `observationsEnabled` (default off, set in the admin panel, plus its spend and token guards) is the opt-in. The config checks tying `AGENT_NOTES_MCP_WRITE_ENABLED` to the private flag and the job flag to the admin flag were deleted with the flags; `agent_notes_config_info` lost its `private_enabled` label and `memory_observations_scheduler_info{state}` lost `idle_job_off` and `idle_admin_off`. The P2-12 gate (private notes stay off until the leak run is green) was checked: the `/mcp` private-until-shared e2e in `m30-agent-notes.e2e.test.ts`, `laws/db/observations-belief-leak.test.ts` and `lifecycle_no_leak` pass on `knowhow_test`. Still unmeasured: belief quality and real model cost. |
 | 2026-12-27 | Phase 5 built (P5-13): beliefs job shipped OFF (`OBSERVATIONS_JOB_ENABLED`, plus `OBSERVATIONS_JOB_INTERVAL_MS`); metrics built under the `memory_observations_*` names (supersede the `observations_job_*` names written in P5-1); measurement tools are `tools/agent-notes-noise-check.ts` and `tools/agent-notes-quality-eval.ts`; `agent-beliefs` also excluded from the container re-stamp; no real-model measurement was made, so enabling stays the owner's call. |
 | 2026-12-27 | Phase 5 decisions recorded (P5-1): beliefs are documents in the new source `agent-beliefs` (origin `agent_belief`, unverified, LLM-forbidden) written through `DocumentIngest`, not notes; `sourceId` `org/<hash>` or `<ownerUuid>/<hash>`; evidence hash in the header, read by `BeliefDocumentLookup`, no migration; flag `OBSERVATIONS_JOB_ENABLED` (needs `OBSERVATIONS_ADMIN_ENABLED` and `AGENT_NOTES_ENABLED`), default off; model output untrusted; Step A measurement before enabling is the owner's call. D8 reworded. |

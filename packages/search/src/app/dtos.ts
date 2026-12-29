@@ -306,7 +306,9 @@ export interface AnswerCitation {
  *     actually used back to its `{ citationKey, ref, title }`.
  */
 export type AnswerOutcome =
-  | { status: "answered"; answer: string; citations: AnswerCitation[] }
+  // `containsPrivate` is set only for `purpose: "reflect"` (plan-memory-reflect.md D7): true when any shown source is a
+  // private note, or when that could not be determined (fail closed). Absent for the wiki's answers.
+  | { status: "answered"; answer: string; citations: AnswerCitation[]; containsPrivate?: boolean }
   | { status: "abstained"; reason: string }
   | { status: "no_results" };
 
@@ -322,4 +324,14 @@ export type AnswerOutcome =
  * abstain rate (a `plan-review` finding on the first draft, which had
  * collapsed the two).
  */
-export type AnswerSynthesisOutcome = "answered" | "abstained" | "no_results" | "synthesis_failed" | "excluded_by_policy";
+export type AnswerSynthesisOutcome = "answered" | "abstained" | "no_results" | "synthesis_failed" | "excluded_by_policy" | "reflect_disabled";
+
+/** Per-call options of `SynthesizeAnswer.execute` (plan-memory-reflect.md D3). Absent = the wiki's unchanged behaviour. */
+export interface SynthesizeAnswerOptions {
+  /** `"reflect"` selects the memory prompt and ledger call site; memory eligibility and scope are honoured only for it. */
+  purpose?: "answer" | "reflect";
+  /** The tenant's reflect consent, resolved by the caller per request: memory-origin sources the viewer can read may reach the model. */
+  memoryEligible?: boolean;
+  /** `"memory"` keeps only memory-origin results (post-retrieval filter; search has no source filter). Default `"all"`. */
+  scope?: "memory" | "all";
+}

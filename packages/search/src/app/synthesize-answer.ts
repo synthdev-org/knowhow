@@ -18,8 +18,9 @@ import { withTimeout } from "@knowhow/timeouts";
 
 import type { QueryContext } from "../domain/query-context.js";
 import type { Ref, ScoredResult } from "../domain/ranking-policy.js";
-import type { AnswerCitation, AnswerOutcome, AnswerSynthesisOutcome, SearchOpts } from "./dtos.js";
+import type { AnswerCitation, AnswerOutcome, AnswerSynthesisOutcome, SearchOpts, SynthesizeAnswerOptions } from "./dtos.js";
 import type { Search } from "./search.js";
+import type { HitSourceLookupPort, MarkableRef } from "./source-marking.js";
 
 /** More generous than HyDE's 2000ms budget (hyde-timeout.ts's `HYDE_TIMEOUT_MS`)
  * since this call produces a full answer, not a hypothetical — but still
@@ -51,6 +52,11 @@ export const DEFAULT_MIN_ANSWER_SOURCES = 2;
  * `DEFAULT_MIN_ANSWER_SOURCES`. Draft v1 default, overridable via
  * `SynthesizeAnswerDeps.minScore`. */
 export const DEFAULT_MIN_ANSWER_SCORE = 0.3;
+
+/** Server-set `origin` labels of the memory sources (`agent-notes`, `agent-beliefs`); pinned against the composition root's label map by apps/server's search-result-source-observability test. */
+export const MEMORY_ORIGINS: ReadonlySet<string> = new Set(["agent_note", "agent_belief"]);
+
+const isMemoryResult = (result: ScoredResult): boolean => result.origin !== undefined && MEMORY_ORIGINS.has(result.origin);
 
 function toCitationKey(ref: Ref): string {
   return `${ref.type}:${ref.id}`;
@@ -89,6 +95,8 @@ export interface SynthesizeAnswerDeps {
    * use case has to an LLM; never calls `llm-provider/`'s `ChatModel`
    * directly. */
   answerSynthesizer: Pick<AnswerSynthesizer, "synthesizeAnswer">;
+  /** Reflect only: resolves each shown source's document visibility for `containsPrivate`. Absent or failing = fail closed (true) when a memory source was shown. */
+  visibilityLookup?: HitSourceLookupPort;
   /** `DEFAULT_MIN_ANSWER_SOURCES` override. */
   minSources?: number;
   /** `DEFAULT_MIN_ANSWER_SCORE` override. */
@@ -118,10 +126,14 @@ export class SynthesizeAnswer {
    * overall shape `search.ts`'s own soft related-entities degrade already
    * uses (search.ts:219-226).
    */
-  async execute(query: string, queryContext: QueryContext, opts: SearchOpts = {}): Promise<AnswerOutcome> {
+  async execute(query: string, queryContext: QueryContext, opts: SearchOpts = {}, options: SynthesizeAnswerOptions = {}): Promise<AnswerOutcome> {
     const searchResult = await this.deps.search.execute(query, queryContext, opts);
+    // Memory eligibility and scope exist only for reflect: the wiki's Ask can never reach a note, whatever it passes.
+    const reflect = options.purpose === "reflect";
+    const memoryEligible = reflect && options.memoryEligible === true;
+    const candidates = reflect && options.scope === "memory" ? searchResult.results.filter(isMemoryResult) : searchResult.results;
 
-    if (searchResult.results.length === 0) {
+    if (candidates.length === 0) {
       this.deps.onOutcome?.("no_results");
       return { status: "no_results" };
     }
@@ -131,8 +143,14 @@ export class SynthesizeAnswer {
     // the model. `false` (flagged) and absent/unknown both fail CLOSED.
     // Excluded results stay ordinary search results; they just never enter
     // the prompt, the floors below, or the citations.
-    const allowed = searchResult.results.filter((result) => result.llmEnrichment === true);
+    // Reflect adds one clause (plan-memory-reflect.md D3): a memory-origin source the viewer could already read is
+    // eligible under the tenant's per-call consent. The `llm_enrichment` stamp itself is never read differently or written.
+    const allowed = candidates.filter((result) => result.llmEnrichment === true || (memoryEligible && isMemoryResult(result)));
     if (allowed.length === 0) {
+      if (reflect && !memoryEligible && candidates.some(isMemoryResult)) {
+        this.deps.onOutcome?.("reflect_disabled");
+        return { status: "abstained", reason: "reflect_disabled" };
+      }
       this.deps.onOutcome?.("excluded_by_policy");
       return { status: "abstained", reason: "restricted_sources" };
     }
@@ -172,7 +190,7 @@ export class SynthesizeAnswer {
     let synthesisResult;
     try {
       synthesisResult = await withTimeout(
-        this.deps.answerSynthesizer.synthesizeAnswer({ query, sources }, queryContext.tenantId),
+        this.deps.answerSynthesizer.synthesizeAnswer({ query, sources, ...(reflect ? { purpose: "reflect" as const } : {}) }, queryContext.tenantId),
         this.deps.timeoutMs ?? ANSWER_SYNTHESIS_TIMEOUT_MS,
         "AnswerSynthesizer.synthesizeAnswer",
       );
@@ -215,6 +233,26 @@ export class SynthesizeAnswer {
     });
 
     this.deps.onOutcome?.("answered");
-    return { status: "answered", answer: synthesisResult.answer, citations };
+    if (!reflect) return { status: "answered", answer: synthesisResult.answer, citations };
+    return { status: "answered", answer: synthesisResult.answer, citations, containsPrivate: await this.containsPrivate(allowed, queryContext) };
+  }
+
+  /**
+   * True when any source shown to the model is a private note. Fails closed: a failing or absent lookup answers true when a
+   * memory source was shown (a wrongly cautious flag costs a warning; a missing one could leak into a shared channel).
+   */
+  private async containsPrivate(shown: readonly ScoredResult[], queryContext: QueryContext): Promise<boolean> {
+    const refs = shown.map((result) => result.ref).filter((ref): ref is MarkableRef => ref.type === "chunk" || ref.type === "proposition");
+    if (refs.length === 0) return false;
+    const memoryShown = shown.some(isMemoryResult);
+    if (this.deps.visibilityLookup === undefined) return memoryShown;
+    try {
+      const found = await this.deps.visibilityLookup.lookup({ tenantId: queryContext.tenantId, viewer: queryContext.viewer ?? null, refs });
+      const byRef = new Map(found.map((row) => [toCitationKey(row.ref), row.visibility]));
+      // A ref the lookup did not resolve is unknown, not org: treat it as private.
+      return refs.some((ref) => byRef.get(toCitationKey(ref)) !== "org");
+    } catch {
+      return memoryShown;
+    }
   }
 }

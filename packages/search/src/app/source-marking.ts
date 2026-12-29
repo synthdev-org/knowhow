@@ -12,7 +12,7 @@ export type MarkableRef = { type: "chunk" | "proposition"; id: string };
 
 export interface HitSourceLookupPort {
   // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
-  lookup(request: { tenantId: string; viewer: string | null; refs: MarkableRef[] }): Promise<{ ref: Ref; source: string }[]>;
+  lookup(request: { tenantId: string; viewer: string | null; refs: MarkableRef[] }): Promise<{ ref: Ref; source: string; visibility?: "private" | "org" }[]>;
 }
 
 /** Wire marking fields; `origin` is the injected per-source label (e.g. "agent_note"). */

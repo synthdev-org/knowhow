@@ -779,3 +779,13 @@ byte-identical to an absent one. The `memory_write` member credential on `/mcp` 
 ## Amended 2026-12-27 (`plan-agent-memory.md` Phase 5, P5-1; `spec-shared-memory.md` "Phase 5 decisions")
 
 - Results and fetches from source `agent-beliefs` carry `unverified: true` and the new `origin: "agent_belief"` (derived) next to the existing `agent_note` value (P5-D2). Tool descriptions state that a belief is a model-written summary of notes, not a verified fact. No new tool.
+
+## Planned 2026-12-29 (`spec-shared-memory.md` "Reflect decisions", `plan-memory-reflect.md` Phase 3; not built)
+
+A fifth memory tool, `knowhow_reflect` (read-only): input `query` (1-1000 chars), `scope?: "memory" | "all"` (default `memory`),
+`response_format?`; no `viewer`, `owner`, `tenant`, `limit` or `model` argument (a wire `viewer`/`owner`/`visibility` is rejected as for the other
+memory tools). Registered with the memory tools; it needs a member credential and read capability only, not `memory_write`. Output:
+`{status: "answered"|"abstained"|"no_results", answer?, reason?, citations[], contains_private, suggested_next[]}`, no pagination. Abstain reasons:
+`insufficient_sources`, `restricted_sources`, `synthesis_unavailable`, `reflect_disabled`, plus `budget_exhausted` and `rate_limited` in Phase 2/3.
+The tool description must state that it spends tokens, may be refused for budget, and that an answer derived from private notes must not be shared.
+There is no env kill switch: the tenant's `reflectEnabled` is the gate.

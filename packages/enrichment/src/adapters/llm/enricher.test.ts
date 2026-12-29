@@ -604,6 +604,24 @@ describe("LlmEnricher.synthesizeAnswer (search answer synthesis)", () => {
     expect(context).not.toMatchObject({ callSite: "wiki_page_synthesis" });
   });
 
+  it("ledgers a reflect call under its own memory_reflect call site and uses the reflect prompt (plan-memory-reflect.md D4)", async () => {
+    chatModel.generateJSON.mockResolvedValue({ status: "answered", answer: "Rates[^chunk:1].", citedKeys: ["chunk:1"] });
+
+    await enricher.synthesizeAnswer({ ...input, purpose: "reflect" }, "tenant-99");
+
+    const [prompt, context] = chatModel.generateJSON.mock.calls[0]!;
+    expect(context).toEqual({ tenantId: "tenant-99", callSite: "memory_reflect" });
+    expect(prompt).toContain("agent memory notes");
+  });
+
+  it("keeps purpose 'answer' on search_answer_synthesis", async () => {
+    chatModel.generateJSON.mockResolvedValue({ status: "answered", answer: "Rates[^chunk:1].", citedKeys: ["chunk:1"] });
+
+    await enricher.synthesizeAnswer({ ...input, purpose: "answer" }, "tenant-99");
+
+    expect(chatModel.generateJSON.mock.calls[0]![1]).toEqual({ tenantId: "tenant-99", callSite: "search_answer_synthesis" });
+  });
+
   it("returns an 'answered' AnswerSynthesisResult parsed from the model's response", async () => {
     chatModel.generateJSON.mockResolvedValue({ status: "answered", answer: "Rates[^chunk:1].", citedKeys: ["chunk:1"] });
 
