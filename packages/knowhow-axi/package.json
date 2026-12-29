@@ -25,6 +25,7 @@
   "devDependencies": {
     "@knowhow/content-preview": "workspace:*",
     "@knowhow/identity": "workspace:*",
+    "@knowhow/injection-shapes": "workspace:*",
     "@knowhow/mcp-server": "workspace:*",
     "@knowhow/net-guards": "workspace:*",
     "@knowhow/search": "workspace:*",

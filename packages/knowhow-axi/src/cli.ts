@@ -47,7 +47,9 @@ import type { SetupArgs, SetupCommandDeps } from "./app/setup-command.js";
 import type { InstallAction } from "./app/install-command.js";
 import type { McpClientPort } from "./adapters/mcp-client.js";
 import type { NotesClientPort } from "./adapters/notes-client.js";
-import { parseNotesCommand, type ParsedNotesCommand } from "./app/notes-args.js";
+import { parseNotesCommand, type NotesFlags, type ParsedNotesCommand } from "./app/notes-args.js";
+import { parseProposalsCommand, type ParsedProposalsCommand } from "./app/proposals-args.js";
+import type { ProposalsArgs, ProposeArgs } from "./app/proposals-commands.js";
 import type { ForgetArgs, NotesArgs, NotesCommandDeps, NotesRenderOptions, RememberArgs } from "./app/notes-commands.js";
 import { noteScopeFor } from "./domain/note-scope.js";
 import type { NotesConfigEnv, ResolvedNotesConfig } from "./domain/notes-config.js";
@@ -55,7 +57,7 @@ import { exitCodeFor } from "./domain/exit-codes.js";
 import { TOP_LEVEL_HELP, helpTextFor } from "./domain/help-text.js";
 import type { ConfigEnv, ConfigFlags, ResolvedConfig } from "./domain/config.js";
 
-const KNOWN_SUBCOMMANDS = ["search", "fetch", "related", "setup", "remember", "forget", "notes", "install", "uninstall", "status", "hook"] as const;
+const KNOWN_SUBCOMMANDS = ["search", "fetch", "related", "setup", "remember", "forget", "notes", "propose", "proposals", "install", "uninstall", "status", "hook"] as const;
 type Subcommand = (typeof KNOWN_SUBCOMMANDS)[number];
 
 function isKnownSubcommand(value: string): value is Subcommand {
@@ -135,7 +137,7 @@ interface ParsedSetupCommand {
   write?: string;
 }
 
-type ParsedCommand = ParsedQueryCommand | ParsedSetupCommand | ParsedNotesCommand | ParsedInstallCommand | ParsedHookCommand;
+type ParsedCommand = ParsedQueryCommand | ParsedSetupCommand | ParsedNotesCommand | ParsedProposalsCommand | ParsedInstallCommand | ParsedHookCommand;
 
 function renderOptionsFrom(values: { json?: boolean; full?: boolean; "full-context"?: boolean }): RenderOptions {
   return { json: values.json, full: values.full, fullContext: values["full-context"] };
@@ -252,6 +254,9 @@ function parseKnownSubcommand(subcommand: Subcommand, rest: string[]): ParseResu
   if (subcommand === "remember" || subcommand === "forget" || subcommand === "notes") {
     return parseNotesCommand(subcommand, rest);
   }
+  if (subcommand === "propose" || subcommand === "proposals") {
+    return parseProposalsCommand(subcommand, rest);
+  }
   return parseSearchOrFetchCommand(subcommand, rest);
 }
 
@@ -314,6 +319,11 @@ export interface CliDeps {
     notes: (args: NotesArgs, deps: NotesCommandDeps, options: NotesRenderOptions) => Promise<CliCommandResult>;
     runtime: Pick<NotesCommandDeps, "notesClient" | "readStdin" | "readFile" | "gitHead">;
   };
+  /** propose/proposals and the local queue they need; real wiring in `buildProposalsCliDeps`, faked in tests. */
+  proposals?: {
+    propose: (args: ProposeArgs, options: NotesRenderOptions) => Promise<CliCommandResult>;
+    proposals: (args: ProposalsArgs, flags: NotesFlags, options: NotesRenderOptions) => Promise<CliCommandResult>;
+  };
   env: ConfigEnv & NotesConfigEnv;
 }
 
@@ -327,6 +337,10 @@ async function runCommand(parsed: ParsedCommand, deps: CliDeps): Promise<CliComm
   if (parsed.subcommand === "hook") {
     if (deps.agent === undefined) throw new Error("agent deps missing");
     return deps.agent.hook(parsed.event);
+  }
+  if (parsed.subcommand === "propose" || parsed.subcommand === "proposals") {
+    if (deps.proposals === undefined) throw new Error("proposals deps missing");
+    return parsed.subcommand === "propose" ? deps.proposals.propose(parsed.args, parsed.options) : deps.proposals.proposals(parsed.args, parsed.flags, parsed.options);
   }
   if (parsed.subcommand === "setup") {
     return deps.commands.setup({ write: parsed.write }, {});
@@ -525,6 +539,39 @@ async function buildNotesCliDeps(): Promise<CliDeps> {
   };
 }
 
+/** propose/proposals: the local queue only; the notes client and MCP client load lazily and only for `accept --yes`. */
+async function buildProposalsCliDeps(): Promise<CliDeps> {
+  const [{ executePropose, executeProposals }, { createProposalStore }, { createNotesClient }, { gitHead }, { randomBytes }] = await Promise.all([
+    import("./app/proposals-commands.js"),
+    import("./adapters/proposal-store.js"),
+    import("./adapters/notes-client.js"),
+    import("./adapters/git-head.js"),
+    import("node:crypto"),
+  ]);
+  const env = readEnv();
+  const base = { store: createProposalStore(), now: Date.now, newId: () => randomBytes(4).toString("hex"), readStdin };
+  const notesFor = (flags: NotesFlags) => (): NotesCommandDeps => ({
+    notesClient: (config: ResolvedNotesConfig): NotesClientPort => createNotesClient(config),
+    readStdin,
+    readFile: (path) => readFileSync(path, "utf8"),
+    gitHead: () => gitHead(),
+    mcpClient: (config) => ({ callTool: async (name, args) => (await import("./adapters/mcp-client.js")).createMcpClient(config).callTool(name, args) }),
+    config: { flags, env },
+  });
+  return {
+    commands: { search: unreachableCommand("search"), fetch: unreachableCommand("fetch"), related: unreachableCommand("related"), setup: unreachableCommand("setup") },
+    mcpClient: () => {
+      throw new Error("knowhow-axi: internal error — mcpClient is unreachable from this invocation");
+    },
+    notes: UNREACHABLE_NOTES,
+    proposals: {
+      propose: (args, options) => executePropose(args, { ...base, notes: notesFor({}) }, options),
+      proposals: (args, flags, options) => executeProposals(args, { ...base, notes: notesFor(flags) }, options),
+    },
+    env,
+  };
+}
+
 /**
  * install/uninstall/status/hook never need the MCP SDK except the hook's own search, which is imported only when
  * the hook actually reaches it (cold start: most SessionStart runs have no repo and exit before any network).
@@ -590,6 +637,7 @@ async function buildAgentCliDeps(): Promise<CliDeps> {
 function buildCliDeps(subcommandHint: string | undefined): Promise<CliDeps> {
   if (subcommandHint === "setup") return buildSetupOnlyCliDeps();
   if (subcommandHint === "install" || subcommandHint === "uninstall" || subcommandHint === "status" || subcommandHint === "hook") return buildAgentCliDeps();
+  if (subcommandHint === "propose" || subcommandHint === "proposals") return buildProposalsCliDeps();
   if (subcommandHint === "remember" || subcommandHint === "forget" || subcommandHint === "notes") return buildNotesCliDeps();
   return buildQueryCliDeps();
 }

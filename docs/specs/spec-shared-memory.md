@@ -46,8 +46,9 @@ ranking, attribution and safety controls knowhow already has.
 
 ## Non-goals
 
-- Transcript capture or hooks that save sessions without an explicit call. Out of scope here; if
-  wanted later it needs its own spec and a review queue (OQ6).
+- Transcript capture, and hooks that save sessions without an explicit call. **Transcript capture stays a
+  non-goal permanently** (amended 2026-12-29). Local "capture proposals" are allowed under "Capture
+  proposals" below: they stay on the member's machine and each one needs an explicit accept (OQ6).
 - Groups or teams smaller than the whole tenant (Phase 5, OQ3). v1 has two audiences: the author
   and the tenant.
 - Letting an admin read another person's private note. Admins can delete, not read (D6).
@@ -976,6 +977,27 @@ Built as decided, with these facts and limits (the plan's "Phase 5 record" and "
 - Review fixes (2026-12-28): (1) a run skipped for `skipped_disabled` or `skipped_interval` still does a delete-only pass (no model call, no write, nothing recorded), so a belief that lost evidence leaves even while refinement is off; it does not run at all when `OBSERVATIONS_JOB_ENABLED` is off, so then stale beliefs stay until the job is on again. (2) Only lost evidence deletes: a belief whose notes are all live but edited survives a budget stop, an LLM error or a rejected reply until its rewrite lands. (3) Erasure window: forget, forget-all, unshare and member removal do not delete beliefs at once; the text lives on in its belief until the next scheduler tick (a tick at most every `OBSERVATIONS_JOB_INTERVAL_MS`, whatever `minIntervalMinutes` says) with the job on, and indefinitely with the job flag off. An owner-keyed immediate purge is not built. (4) A `Disputes:` header counts only from notes the belief's audience can see (org notes for all, a private note for its owner's beliefs only). (5) A private note whose stored `owner_subject` is not `user:<owner prefix of its source id>` is ungroupable. (6) `Derived-From` lists the group the belief was built from, not only the refs the model cited. (7) An errored run does not advance `lastRunAt`. (8) The corpus reader returns expired notes so the `expired` drop reason is real. (9) Known limit, pinned by a unit test: a note arriving after a belief exists is grouped only among unclaimed notes, so stored beliefs depend on history.
 - Unverified: no live enablement, no real-model belief quality, the admin screen was not opened in a browser, no live Prometheus.
 
+## Capture proposals (decided 2026-12-29, Phase 1 built)
+
+Sequenced by `docs/plans/plan-memory-auto-capture.md`. Closes OQ6.
+
+- **Local only.** A "proposal" is a candidate note held in a 0600 file in the member's own state directory
+  (`$XDG_STATE_HOME/knowhow-axi/proposals.json`, directory 0700). It is never sent to the server, so the server
+  gains no `proposed` state and no new read path. Transcripts are never read or stored.
+- **Screened before it is written.** `knowhow-axi propose` runs the shared `secret-shapes` list: a high-confidence
+  hit drops the candidate (exit 3, only the kind is named); a keyword-shaped hit (`password=...`) is replaced
+  with `[REDACTED]` and flagged with a warning. A hit on the shared `injection-shapes` tripwire drops it.
+  These are heuristics; the member's review and the server tripwire on accept are the real controls.
+- **One at a time.** `knowhow-axi proposals accept <id> --yes` sends one proposal through the ordinary `remember`
+  path: private by default (visibility unset), key prefix `capture/<slug>-<id>`, `origin` unchanged, the server
+  re-screens, quotas and `unverified` marking apply. There is no accept-all.
+- **Bounded.** 20 items in the queue (oldest evicted), 5 per session, 10 per day, unreviewed items deleted after
+  14 days.
+- **Who distils.** The session's own agent, through an opt-in hook (`install --capture`, Phase 2, not built); no
+  new model call and no new egress. Git-history seeding is dropped (already indexed by `connectors/code`).
+- Owner decisions D1-D9 of the plan are settled as recommended there. Later phases (hook, server kill switch)
+  are specified by the plan, not yet built.
+
 ## Open questions (owner decisions)
 
 - **OQ1. Default visibility for MCP `remember`.** Applied: `private` (decided). Confirm that an
@@ -991,8 +1013,10 @@ Built as decided, with these facts and limits (the plan's "Phase 5 record" and "
   budget, or not built at all?
 - **OQ5. RLS backstop.** If a second session variable proves too slow or too fragile for the
   dense scan, fall back to the SQL predicate plus the law test, and say so in the amendment.
-- **OQ6. Automatic capture.** Applied: not in scope. If wanted, it needs a spec with a review
-  queue (captured items are private and unreviewed until the owner shares them).
+- **OQ6. Automatic capture. DECIDED 2026-12-29:** proposals only, local until accepted; the server-side
+  `proposed` queue is deferred (D2 of `docs/plans/plan-memory-auto-capture.md`). Original wording:
+  Applied: not in scope. If wanted, it needs a spec with a review queue (captured items are private
+  and unreviewed until the owner shares them).
 - **OQ7. Licensing.** Applied: visibility, consolidation and the write tools are in the open
   repo. Retention policy, audit export and directory-group mapping are enterprise candidates.
 - **OQ8. Admin override.** Applied: delete without read (D6). Alternative: admin may read private
@@ -1002,6 +1026,7 @@ Built as decided, with these facts and limits (the plan's "Phase 5 record" and "
 
 | Date | Decision |
 |---|---|
+| 2026-12-29 | **Capture proposals decided (OQ6) and Phase 1 built.** Owner decisions D1-D9 of `plan-memory-auto-capture.md` settled as recommended: proposals only, never transcripts; local 0600 queue, no server `proposed` state; the session's own agent distils; opt-in per member; accepted notes get key prefix `capture/`; git seeding dropped; no bulk accept; queue capped (20/5 per session/10 per day); unreviewed items expire after 14 days. Non-goal line and OQ6 amended. Built: `knowhow-axi propose` and `proposals list|show|edit|reject|accept` (`packages/knowhow-axi`), redaction and injection screening before write. Not built: the Stop hook, `install --capture`, the server kill switch. |
 | 2026-12-28 | **Owner decision: remove the flags `AGENT_NOTES_PRIVATE_ENABLED`, `OBSERVATIONS_ADMIN_ENABLED` and `OBSERVATIONS_JOB_ENABLED`; those features are always on.** No replacement flag and no hardcoded toggle (if flags are wanted later they go through LaunchDarkly). Effects: new notes always default to `private` (explicit `org` honoured, unshare allowed); the costing routes, admin screen and session field `observationsEnabled` are always composed; the beliefs scheduler is built whenever `AGENT_NOTES_ENABLED` is on, and each tenant's `observationsEnabled` (default off, set in the admin panel, plus its spend and token guards) is the opt-in. The config checks tying `AGENT_NOTES_MCP_WRITE_ENABLED` to the private flag and the job flag to the admin flag were deleted with the flags; `agent_notes_config_info` lost its `private_enabled` label and `memory_observations_scheduler_info{state}` lost `idle_job_off` and `idle_admin_off`. The P2-12 gate (private notes stay off until the leak run is green) was checked: the `/mcp` private-until-shared e2e in `m30-agent-notes.e2e.test.ts`, `laws/db/observations-belief-leak.test.ts` and `lifecycle_no_leak` pass on `knowhow_test`. Still unmeasured: belief quality and real model cost. |
 | 2026-12-27 | Phase 5 built (P5-13): beliefs job shipped OFF (`OBSERVATIONS_JOB_ENABLED`, plus `OBSERVATIONS_JOB_INTERVAL_MS`); metrics built under the `memory_observations_*` names (supersede the `observations_job_*` names written in P5-1); measurement tools are `tools/agent-notes-noise-check.ts` and `tools/agent-notes-quality-eval.ts`; `agent-beliefs` also excluded from the container re-stamp; no real-model measurement was made, so enabling stays the owner's call. |
 | 2026-12-27 | Phase 5 decisions recorded (P5-1): beliefs are documents in the new source `agent-beliefs` (origin `agent_belief`, unverified, LLM-forbidden) written through `DocumentIngest`, not notes; `sourceId` `org/<hash>` or `<ownerUuid>/<hash>`; evidence hash in the header, read by `BeliefDocumentLookup`, no migration; flag `OBSERVATIONS_JOB_ENABLED` (needs `OBSERVATIONS_ADMIN_ENABLED` and `AGENT_NOTES_ENABLED`), default off; model output untrusted; Step A measurement before enabling is the owner's call. D8 reworded. |

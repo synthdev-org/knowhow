@@ -1,6 +1,6 @@
 # Plan: automatic capture of agent memory (Hindsight "retain from hooks")
 
-Status: design draft, 2026-12-29. Design only; nothing built. Closes shared-memory OQ6 and amends its
+Status: 2026-12-29. Phases 0 and 1 built (local queue, redaction, `propose`/`proposals`); Phases 2-3 not built. Owner decisions D1-D9 settled as recommended. Closes shared-memory OQ6 and amends its
 non-goal (`docs/specs/spec-shared-memory.md` lines 49-50 and OQ6). Format follows `docs/plans/plan-agent-memory.md`.
 Binding rules: `docs/rules/architecture.md`, `docs/rules/rule-testing.md`.
 
@@ -115,13 +115,19 @@ thing; E2E only on the public CLI path.
   (`tools/module-graph.json`, `lint:boundary`, SEA binary bundling per `cold-start-imports.test.ts`).
 - CAP-0.3 Read the real Claude Code and Codex Stop-hook stdin contract once (live), record fields; confirm
   nothing needs `transcript_path`.
-- Exit: spec text merged; owner answers D1-D5 recorded; import path confirmed.
+- Exit:
+  - [x] spec text merged: `spec-shared-memory.md` non-goal line amended, OQ6 DECIDED, new section "Capture proposals", decision-log row 2026-12-29; `spec-agent-notes.md` (two lines), `spec-knowhow-axi.md`, `agent-install.md`, `documentation_index.md`.
+  - [x] owner answers D1-D9 recorded (decision-log row; settled as recommended in section 5).
+  - [x] import path confirmed (CAP-0.2): `knowhow-axi` already imports `@knowhow/secret-shapes` (`hook-command.ts`); `@knowhow/injection-shapes` added as a devDependency (same bundled-leaf pattern, `pnpm-lock.yaml` updated); `pnpm lint:boundary` "no dependency violations found (2000 modules, 7629 dependencies cruised)" (note: `knowhow-axi` is not in `tools/module-graph.json`); esbuild bundles `proposals-commands.ts` and `proposal-store.ts` with both leaves inlined. The full SEA build (`build:binary`) was not run.
+  - [ ] CAP-0.3 live Stop-hook stdin capture NOT done (no live Claude Code/Codex run). From the existing code only: `hook-command.ts` reads `session_id` and `stop_hook_active`; nothing in `packages/knowhow-axi/src` reads `transcript_path` (grep), so the design needs none. To be confirmed live before Phase 2.
 
 ### Phase 1: local proposal queue + redaction (M)
-Files (new, `packages/knowhow-axi/src/`): `domain/proposal.ts` (type, caps, TTL, id), `domain/redact-candidate.ts`
-(drop-or-redact decision, pure), `adapters/proposal-store.ts` (0600 file in per-user state dir, atomic
-write, size cap), `app/proposals-commands.ts` (`propose`, `proposals list|show|edit|reject|accept`),
-wire in `cli.ts`, `help-text.ts`, `notes-args.ts`.
+Files (new, `packages/knowhow-axi/src/`, as built): `domain/proposal.ts` (type, caps, TTL, id, `captureKey`),
+`domain/redact-candidate.ts` (drop-or-redact decision, pure), `adapters/proposal-store.ts` (0600 file in
+`$XDG_STATE_HOME/knowhow-axi/`, atomic write, lock file, size cap), `app/proposals-commands.ts` (`propose`,
+`proposals list|show|edit|reject|accept`), `app/proposals-args.ts` (new; `notes-args.ts` was not touched),
+wired in `cli.ts` (`buildProposalsCliDeps`) and `domain/help-text.ts`. Corpora:
+`src/test-fixtures/capture/corpus.ts` (under `src/` because the package `tsc` has `rootDir: src`).
 - CAP-1.1 `propose --title --body [--repo]` reads text, runs `detectSecretKinds` (high-confidence: drop
   with exit 3 and the kind name only; keyword shape: queue with `warning`), `detectInjection` (drop),
   caps (title, body, queue, per-session, per-day), writes locally. Never calls the network.
@@ -140,8 +146,12 @@ wire in `cli.ts`, `help-text.ts`, `notes-args.ts`.
   (`stripInvisible` first), `knk_` keys, keyword-assignment variants. Injection: every `INJECTION_PATTERNS`
   id, folded/homoglyph variants, "ignore previous instructions", fenced-block escape attempts,
   invisible characters. Property: no output file or stdout ever contains the matched secret text.
-- Exit: gates green; corpora show zero secret survivals on the high-confidence set; known misses listed
-  in the doc rather than hidden.
+- Exit:
+  - [x] gates green: `knowhow-axi` unit run 56 files / 810 tests passed (with `secret-shapes`, `injection-shapes`); the 10 integration tests (store on a real temp dir, CLI child process) passed with a scratch vitest config (the repo integration config needs Postgres via `globalSetup`); `tsc --noEmit` and `tsc -b` clean; `pnpm lint:boundary` clean. The repo has no ESLint config to run.
+  - [x] corpora show zero secret survivals on the high-confidence set (22 hard-secret cases, 4 keyword cases redacted, 18 injection cases dropped, 3 benign kept).
+  - [x] known misses asserted, not hidden (`KNOWN_MISSES` in the corpus): rot13-style key, words-split key (`AKIA IOSF ...`), keyword-less hex secret.
+  - Findings while building: the shared `keyword-json` shape misses the quoted-key form `"secret":"value"` (covered locally in `redact-candidate.ts`, shared list untouched); `knk_` keys are not in `secret-shapes` (agent-notes keeps its own regex, mirrored locally). The "against the real notes listener" E2E was replaced by a real HTTP listener stand-in (the real listener needs Postgres): not verified against `agent-notes`.
+  - `accept` has no TTY prompt (AXI: no prompts); `--yes` is the confirmation, so an agent can pass it. The review is only as real as the human running it; stated, not fixed.
 
 ### Phase 2: opt-in capture hook (M)
 Files: `app/hook-command.ts` (new Stop branch `capture`, reusing `parseEventInput`, `MIN_NUDGE_PROMPTS`,

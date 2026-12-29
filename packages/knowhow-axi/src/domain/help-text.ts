@@ -39,6 +39,8 @@ export const TOP_LEVEL_HELP =
   "  remember <key>           Save a curated note for the team (needs KNOWHOW_NOTES_KEY)\n" +
   "  forget <key>|--all --confirm  Delete one of your own notes, or all of them\n" +
   "  notes [<key>]            List your notes (--team for everyone's), or check one note's state\n" +
+  "  propose --title T --body B  Queue a candidate note LOCALLY for your review (nothing is uploaded)\n" +
+  "  proposals [list|show|edit|reject|accept <id>]  Review queued candidates one by one; accept saves a private note\n" +
   "  install|uninstall|status <agent>  One-command agent setup (claude-code, cursor, codex, opencode, all)\n" +
   "  hook session-start|user-prompt|stop|cursor-session-start  Agent hooks (fail-open): repo context, one prompt recall, opt-in save nudge\n\n" +
   `${REF_PREFIX_RULE}\n\n` +
@@ -225,7 +227,40 @@ export const HOOK_HELP =
   `  echo '{"cwd":"/work/payments"}' | knowhow-axi hook session-start\n` +
   "  knowhow-axi hook --help";
 
-export type HelpSubcommand = "search" | "fetch" | "related" | "setup" | "remember" | "forget" | "notes" | "install" | "uninstall" | "status" | "hook";
+export const PROPOSE_HELP =
+  "knowhow-axi propose — queue ONE candidate note on this machine for you to review later. Nothing is sent anywhere.\n" +
+  "Secret-shaped text is dropped (exit 3, only the kind is named); text that reads like an instruction to an AI agent is dropped.\n\n" +
+  "Usage:\n" +
+  "  knowhow-axi propose --title <title> (--body <text> | -) [flags]\n\n" +
+  "Examples:\n" +
+  '  knowhow-axi propose --title "Retries stop after 5 attempts" --body "The worker gives up after 5; see backoff.ts" --repo acme/payments\n' +
+  '  echo "Use the staging DB for migrations first" | knowhow-axi propose --title "Migrate on staging first" -\n\n' +
+  "Flags:\n" +
+  "  --repo <org/repo>     The repository the conclusion is about\n" +
+  "  --session <id>        Session id; at most 5 proposals per session (10 per day, 20 in the queue, unreviewed ones expire after 14 days)\n" +
+  "  --json                JSON output instead of TOON\n" +
+  "  --help, -h            Show this help";
+
+export const PROPOSALS_HELP =
+  "knowhow-axi proposals — review the candidate notes queued on this machine, one at a time. Accepting saves a PRIVATE note\n" +
+  "(key capture/<slug>) through the normal remember path; there is no accept-all.\n\n" +
+  "Usage:\n" +
+  "  knowhow-axi proposals [list]\n" +
+  "  knowhow-axi proposals show|reject <id>\n" +
+  "  knowhow-axi proposals edit <id> [--title <t>] [--body <text>]\n" +
+  "  knowhow-axi proposals accept <id> [--yes] [--ttl-days N] [--no-similar]\n\n" +
+  "Examples:\n" +
+  "  knowhow-axi proposals\n" +
+  "  knowhow-axi proposals accept 3fa85f64 --yes\n\n" +
+  "Flags:\n" +
+  "  --yes                 Confirm that this one proposal may be sent (without it, accept only shows the text)\n" +
+  "  --ttl-days <n>        Expire the saved note after n days\n" +
+  "  --no-similar          Skip the similar-note check\n" +
+  "  --notes-url <url>, --mcp-url <url>, --timeout-ms <n>  As for remember\n" +
+  "  --json                JSON output instead of TOON\n" +
+  "  --help, -h            Show this help";
+
+export type HelpSubcommand = "search" | "fetch" | "related" | "setup" | "remember" | "propose" | "proposals" | "forget" | "notes" | "install" | "uninstall" | "status" | "hook";
 
 const HELP_BY_SUBCOMMAND: Readonly<Record<HelpSubcommand, string>> = Object.freeze({
   search: SEARCH_HELP,
@@ -233,6 +268,8 @@ const HELP_BY_SUBCOMMAND: Readonly<Record<HelpSubcommand, string>> = Object.free
   related: RELATED_HELP,
   setup: SETUP_HELP,
   remember: REMEMBER_HELP,
+  propose: PROPOSE_HELP,
+  proposals: PROPOSALS_HELP,
   forget: FORGET_HELP,
   notes: NOTES_HELP,
   install: INSTALL_HELP,
