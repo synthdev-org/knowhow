@@ -53,6 +53,23 @@ function isEntityRef(value: unknown): value is { type: string; name: string } {
   );
 }
 
+const isNonEmptyString = (v: unknown): boolean => typeof v === "string" && v.length > 0;
+const isObject = (v: unknown): boolean => typeof v === "object" && v !== null;
+const isAbsentOr = (v: unknown, type: string): boolean => v === undefined || typeof v === type;
+
+// Ordered checks; the first failing one supplies the error reason.
+const RECORD_CHECKS: ReadonlyArray<readonly [(r: Record<string, unknown>) => boolean, string]> = [
+  [(r) => isEntityRef(r.fromEntity), "fromEntity must be { type: string; name: string }"],
+  [(r) => isEntityRef(r.toEntity), "toEntity must be { type: string; name: string }"],
+  [(r) => isNonEmptyString(r.rel), "rel must be a non-empty string"],
+  [
+    (r) => isObject(r.factContext),
+    "factContext is required — every link is a claim (spec-fact-context.md 'Where context attaches')",
+  ],
+  [(r) => isAbsentOr(r.weight, "number"), "weight, when present, must be a number"],
+  [(r) => isAbsentOr(r.supersedesRef, "string"), "supersedesRef, when present, must be a string"],
+];
+
 /** Validates and narrows one `relationships[]` element. Throws
  * `InvalidRelationshipRecordError` (never returns a partially-valid record)
  * on the first structural problem found. */
@@ -61,38 +78,15 @@ export function parseRelationshipRecord(raw: unknown, index: number): UpsertRela
     throw new InvalidRelationshipRecordError(index, "expected an object");
   }
   const record = raw as Record<string, unknown>;
-
-  if (!isEntityRef(record.fromEntity)) {
-    throw new InvalidRelationshipRecordError(index, "fromEntity must be { type: string; name: string }");
-  }
-  if (!isEntityRef(record.toEntity)) {
-    throw new InvalidRelationshipRecordError(index, "toEntity must be { type: string; name: string }");
-  }
-  if (typeof record.rel !== "string" || record.rel.length === 0) {
-    throw new InvalidRelationshipRecordError(index, "rel must be a non-empty string");
-  }
-  if (typeof record.factContext !== "object" || record.factContext === null) {
-    throw new InvalidRelationshipRecordError(
-      index,
-      "factContext is required — every link is a claim (spec-fact-context.md 'Where context attaches')",
-    );
-  }
-  if (record.weight !== undefined && typeof record.weight !== "number") {
-    throw new InvalidRelationshipRecordError(index, "weight, when present, must be a number");
-  }
-  if (record.supersedesRef !== undefined && typeof record.supersedesRef !== "string") {
-    throw new InvalidRelationshipRecordError(index, "supersedesRef, when present, must be a string");
-  }
+  const failed = RECORD_CHECKS.find(([ok]) => !ok(record));
+  if (failed) throw new InvalidRelationshipRecordError(index, failed[1]);
 
   return {
-    fromEntity: record.fromEntity,
-    toEntity: record.toEntity,
-    rel: record.rel,
+    fromEntity: record.fromEntity as UpsertRelationshipRecord["fromEntity"],
+    toEntity: record.toEntity as UpsertRelationshipRecord["toEntity"],
+    rel: record.rel as string,
     weight: typeof record.weight === "number" ? record.weight : undefined,
-    metadata:
-      typeof record.metadata === "object" && record.metadata !== null
-        ? (record.metadata as Record<string, unknown>)
-        : undefined,
+    metadata: isObject(record.metadata) ? (record.metadata as Record<string, unknown>) : undefined,
     factContext: record.factContext as FactContextWrite,
     supersedesRef: typeof record.supersedesRef === "string" ? record.supersedesRef : undefined,
   };
