@@ -68,35 +68,21 @@ export class UpdateConfluenceExportConfig {
   constructor(private readonly deps: UpdateConfluenceExportConfigDeps) {}
 
   async execute(input: UpdateConfluenceExportConfigInput): Promise<ConfluenceExportConfig> {
-    // Read happens before validation out of necessity (this file's header
-    // comment: the "leave unchanged" branch needs the CURRENT row's status),
-    // but the ConfluenceExportConfigNotFoundError this read can produce is
-    // deliberately NOT thrown until after field validation runs, below — a
-    // request with both an invalid field and a not-yet-configured tenant
-    // must still surface the same 400 validation_failed a create/no-lookup
-    // call would give; 404 only wins once the input itself is otherwise
-    // well-formed (mirrors UpdateWebhookContainer's identical ordering).
+    // Read first (the "leave unchanged" branch needs the current status), but throw NotFound only after
+    // field validation so an invalid field still yields 400 before 404 (mirrors UpdateWebhookContainer).
     const current = await this.deps.confluenceExportConfigStore.findByTenantId(input.tenantId);
 
     const clearing = input.clearApiToken === true;
     const rotating = !clearing && input.apiToken !== undefined;
 
-    // Clearing wins over everything else (see this file's header comment) —
-    // a caller that contradictorily also supplies `apiToken` alongside
-    // `clearApiToken: true` has it fully discarded below regardless of
-    // validity, so it must not be length-validated as if it were going to
-    // survive onto the resulting row (mirrors UpdateWebhookContainer's
-    // identical treatment of `clearSigningSecret` + `signingSecret`).
+    // Clearing wins: an `apiToken` supplied alongside `clearApiToken` is discarded, so not length-validated.
     validateConfluenceExportConfigFields(clearing ? { ...input, apiToken: undefined } : input);
 
     if (current === null) {
       throw new ConfluenceExportConfigNotFoundError(input.tenantId);
     }
 
-    // 400 (validation) and 404 (not-found) both win over the 409 lease
-    // check below — this class's OWN "Sequencing note" header comment,
-    // point 1, mirrors the same "well-formed/existing-row wins first"
-    // ordering the rest of this method already establishes.
+    // 400 and 404 win over the 409 lease check (see the class's "Sequencing note", point 1).
     const destinationChanging = isDestinationChanging(current, input);
     if (destinationChanging) {
       await this.assertNoActiveLease(input.tenantId);
@@ -104,9 +90,7 @@ export class UpdateConfluenceExportConfig {
 
     const status: ConfluenceExportConfigStatus = clearing ? "disabled" : rotating ? "active" : current.status;
 
-    // Encrypt the TRIMMED value, matching what `validateConfluenceExportConfigFields`
-    // actually length-checked — see create-confluence-export-config.ts's identical fix.
-    // "Leave unchanged" (clearing or neither) is undefined — the store COALESCEs.
+    // Encrypt the trimmed value that was length-checked; undefined = leave unchanged (store COALESCEs).
     const apiTokenCiphertext =
       rotating && input.apiToken !== undefined
         ? this.deps.confluenceExportCredentialCipher.encrypt(input.apiToken.trim())
@@ -122,9 +106,7 @@ export class UpdateConfluenceExportConfig {
     });
 
     if (destinationChanging) {
-      // This file's own "Sequencing note" header comment, point 2. Runs
-      // AFTER the update succeeds — never clears the map on a rejected
-      // (validation/not-found/lease-conflict) write.
+      // Sequencing note point 2: only after a successful update.
       await this.deps.confluenceExportPageMapStore.deleteAllForTenant(input.tenantId);
     }
 

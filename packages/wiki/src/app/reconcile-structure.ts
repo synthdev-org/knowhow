@@ -292,15 +292,24 @@ async function buildDiffEntriesForCandidate(
   // matchedPages.length > 1 -> candidate absorbs several existing pages.
   const retired = matchedPages.map((page) => page.slug);
   const slug = await slugFor(retired);
-  return claim([
-    {
-      page: reconciledPage(candidate, slug, title, matchedPages[0]!.sidebarPath),
-      reason: "merged",
-      previousPageIds: matchedPages.map((page) => page.id),
-      retiredSlugs: retired.filter((old) => old !== slug), // never a self-redirect
-      signals,
-    },
-  ]);
+  return claim([mergedEntry(candidate, slug, title, matchedPages, retired, signals)]);
+}
+
+function mergedEntry(
+  candidate: CandidateGrouping,
+  slug: string,
+  title: string,
+  matchedPages: readonly PageRecord[],
+  retired: string[],
+  signals: StructureDiffEntry["signals"],
+): StructureDiffEntry {
+  return {
+    page: reconciledPage(candidate, slug, title, matchedPages[0]!.sidebarPath),
+    reason: "merged",
+    previousPageIds: matchedPages.map((page) => page.id),
+    retiredSlugs: retired.filter((old) => old !== slug), // never a self-redirect
+    signals,
+  };
 }
 
 function reconciledPage(candidate: CandidateGrouping, slug: string, title: string, sidebarPath: string): PageWrite {
