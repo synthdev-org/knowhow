@@ -204,7 +204,9 @@ function headerValue(content: string, label: string): string | undefined {
   return m?.[1];
 }
 
-function isNoteItem(item: unknown): item is Record<string, unknown> & { ref: string; content: string } {
+type NoteItem = Record<string, unknown> & { ref: string; content: string };
+
+function isNoteItem(item: unknown): item is NoteItem {
   if (!isRecord(item) || typeof item.ref !== "string" || typeof item.content !== "string") return false;
   return item.origin === "agent_note" || item.content.startsWith(NOTE_HEADER_PREFIX);
 }

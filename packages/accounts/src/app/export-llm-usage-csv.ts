@@ -62,24 +62,16 @@ const CSV_HEADER_FIELDS = ["timestamp", "provider", "model", "callSite", "inputT
  * spreadsheet-formula-injection guard is required. */
 const FORMULA_TRIGGER_CHARS = new Set(["=", "+", "-", "@", "\t", "\r"]);
 
-/** A field consisting only of an optional leading `-` and digits/decimal
- * point (e.g. `formatCostUsd`'s output for a negative cost, such as a
- * provider credit/refund) is unambiguously a plain number, never a formula
- * — so it's exempt from the leading-`-` formula-trigger check below (code-
- * review finding: without this, `escapeCsvField("-0.5")` quote-prefixed
- * every negative cost into text, breaking numeric import/SUM() for those
- * rows). */
+/** Plain numbers (e.g. a negative cost) are exempt from the leading-`-` formula guard. */
 const SAFE_NUMERIC_FIELD = /^-?\d+(\.\d+)?$/;
 
-/** RFC 4180 field escaping plus a formula-injection guard: a leading
- * formula-trigger character is neutralized by prefixing the cell with a
- * single quote, the standard mitigation spreadsheet applications treat as
- * "force text" rather than "evaluate as formula". Applied uniformly (not
- * only to `provider`/`model`) as defense in depth. */
+/** RFC 4180 escaping plus a formula-injection guard (prefix a single quote). */
+const CSV_SPECIAL_CHARS = new RegExp("[\"\\n\\r,]");
+
 function escapeCsvField(value: string): string {
   const neutralized =
     FORMULA_TRIGGER_CHARS.has(value[0] ?? "") && !SAFE_NUMERIC_FIELD.test(value) ? `'${value}` : value;
-  if (/["\n\r,]/.test(neutralized)) {
+  if (CSV_SPECIAL_CHARS.test(neutralized)) {
     return `"${neutralized.replaceAll('"', '""')}"`;
   }
   return neutralized;
