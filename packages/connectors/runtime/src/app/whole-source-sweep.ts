@@ -124,6 +124,29 @@ async function sweepContainer(
   }
 }
 
+async function applySweepPlan(
+  plan: ReturnType<typeof planSweepDeletes>,
+  tenantID: string,
+  source: string,
+  deps: WholeSourceSweepDeps,
+  containerOutcomes: ReadonlyMap<string, ContainerFetchOutcome>,
+  errors: Record<string, string>,
+): Promise<void> {
+  if (plan.skipped) {
+    console.warn("connectors/runtime: whole-source sweep skipped its deletes", {
+      tenantId: tenantID,
+      source,
+      containerOutcomes: Object.fromEntries(containerOutcomes),
+      errors,
+    });
+    return;
+  }
+  for (const sourceID of plan.toDelete) {
+    await deps.documentIngest.deleteDocument(tenantID, source, sourceID);
+    deps.metrics?.sweepDeleted(source);
+  }
+}
+
 async function sweepSource(
   tenantID: string,
   source: string,
@@ -164,19 +187,7 @@ async function sweepSource(
 
   const plan = planSweepDeletes(liveSourceIds, indexedSourceIds, outcomes);
 
-  if (!plan.skipped) {
-    for (const sourceID of plan.toDelete) {
-      await deps.documentIngest.deleteDocument(tenantID, source, sourceID);
-      deps.metrics?.sweepDeleted(source);
-    }
-  } else {
-    console.warn("connectors/runtime: whole-source sweep skipped its deletes", {
-      tenantId: tenantID,
-      source,
-      containerOutcomes: Object.fromEntries(containerOutcomes),
-      errors,
-    });
-  }
+  await applySweepPlan(plan, tenantID, source, deps, containerOutcomes, errors);
 
   return { skipped: plan.skipped, deleted: plan.skipped ? [] : plan.toDelete, containerOutcomes };
 }
