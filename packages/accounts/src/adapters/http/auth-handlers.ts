@@ -238,27 +238,39 @@ export async function handleCsrf(req: IncomingMessage, res: ServerResponse, ctx:
 
 // --- POST /api/accounts/register --------------------------------------------
 
-export async function handleRegister(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext): Promise<void> {
+/** Pre-checks for /register; returns true (response already sent) when the request was refused. */
+function refuseRegisterEarly(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext, ip: string): boolean {
   // D5: checked BEFORE rate limiting/parsing — the disabled route must be
   // indistinguishable from a missing one, including in its side effects.
   if (!ctx.deps.publicSignupEnabled) {
     sendJson(res, 404, { error: "not_found" } satisfies ErrorResponse);
-    return;
+    return true;
   }
-
   // Same double-submit check as /login. Without it any web page could claim an
   // unclaimed install on a private network with a text/plain POST
   // (plan-first-run.md Phase 1).
   if (!csrfTokenMatches(parseCookieValue(req.headers.cookie, CSRF_COOKIE_NAME), headerValue(req.headers[CSRF_HEADER_NAME]))) {
     sendJson(res, 403, { error: "csrf" } satisfies ErrorResponse);
-    return;
+    return true;
   }
-
-  const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
   if (!ctx.rateLimiters.authIp.tryConsume(ip)) {
     rejectRateLimited(res, ctx, "register", ip);
-    return;
+    return true;
   }
+  return false;
+}
+
+function logClaimRefusal(ctx: AuthRouteContext, error: unknown, ip: string): void {
+  if (!(error instanceof InstallClaimedError || error instanceof InstallUnavailableError)) return;
+  const reason = error instanceof InstallUnavailableError ? error.reason : error.stage === "race" ? "race_lost" : "claimed";
+  ctx.metrics.claimRefusals?.add(1, { reason });
+  // eslint-disable-next-line no-console
+  console.warn("accounts: claim refused", { reason, ip });
+}
+
+export async function handleRegister(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext): Promise<void> {
+  const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
+  if (refuseRegisterEarly(req, res, ctx, ip)) return;
 
   const parsed = await readBodyOrFail(req);
   if ("failure" in parsed) {
@@ -305,12 +317,7 @@ export async function handleRegister(req: IncomingMessage, res: ServerResponse, 
     const responseBody: RegisterResponse = { userId: registerResult.userId, tenantId: registerResult.tenantId, role: "admin" };
     sendJson(res, 201, responseBody, { "set-cookie": serializeSessionCookie(loginResult.token, ctx.deps.sessionTtlMs) });
   } catch (error) {
-    if (error instanceof InstallClaimedError || error instanceof InstallUnavailableError) {
-      const reason = error instanceof InstallUnavailableError ? error.reason : error.stage === "race" ? "race_lost" : "claimed";
-      ctx.metrics.claimRefusals?.add(1, { reason });
-      // eslint-disable-next-line no-console
-      console.warn("accounts: claim refused", { reason, ip });
-    }
+    logClaimRefusal(ctx, error, ip);
     respondForUseCaseError(res, "register", error);
   }
 }
