@@ -19,7 +19,7 @@ import { withTimeout } from "@knowhow/timeouts";
 import type { QueryContext } from "../domain/query-context.js";
 import { compareScoredResults, type Ref, type ScoredResult } from "../domain/ranking-policy.js";
 import type { AnswerCitation, AnswerOutcome, AnswerSynthesisOutcome, SearchOpts, SynthesizeAnswerOptions } from "./dtos.js";
-import type { Search } from "./search.js";
+import { DEFAULT_SEARCH_LIMIT, type Search } from "./search.js";
 import { MEMORY_ORIGINS, type HitSourceLookupPort, type MarkableRef } from "./source-marking.js";
 
 /** More generous than HyDE's 2000ms budget (hyde-timeout.ts's `HYDE_TIMEOUT_MS`)
@@ -248,7 +248,8 @@ export class SynthesizeAnswer {
     const kb = (await this.deps.search.execute(query, queryContext, { ...opts, memorySourcesOnly: false })).results;
     const seen = new Set<string>();
     const merged = [...kb, ...memory].filter((r) => !seen.has(toCitationKey(r.ref)) && seen.add(toCitationKey(r.ref)));
-    return merged.sort(compareScoredResults).slice(0, Math.max(kb.length, memory.length));
+    // Capped at the requested limit, not at the larger leg's size: with one KB hit and one note the old cap kept only one and a note was crowded out on a tie.
+    return merged.sort(compareScoredResults).slice(0, opts.limit ?? DEFAULT_SEARCH_LIMIT);
   }
 
   /**

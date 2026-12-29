@@ -336,7 +336,7 @@ describe("reflect retrieval restriction (review 2026-12-29)", () => {
     const t = setup([kb("pub", true, "public kb"), kb("int", true, "internal kb"), note("n1", "private", ALICE, "my note")].map((d) => (d.id === "pub" ? { ...d, sensitivity: "public" as const } : d)));
     const out = await new SynthesizeAnswer({ search: t.search, answerSynthesizer: { synthesizeAnswer: t.synthesizeAnswer }, minSources: 1, minScore: 0, visibilityLookup: t.port }).execute("q", KEY_PUBLIC(ALICE), {}, ALL);
     expect(out).toMatchObject({ status: "answered" });
-    expect(t.shown()).toEqual(["chunk:n1"]); // the internal KB row is never shown to a public key
+    expect([...t.shown()].sort()).toEqual(["chunk:n1", "chunk:pub"]); // the note AND the public KB doc (the merge cap is the requested limit, not the larger leg: it used to drop one); the internal KB row is never shown to a public key
     const levels = t.searchCandidates.mock.calls.map(([req]) => [(req as { accessLevel: string }).accessLevel, (req as { sources?: string[] }).sources !== undefined]);
     expect(levels.sort()).toEqual([["internal", true], ["public", false]]);
   });

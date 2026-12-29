@@ -34,15 +34,19 @@ const FACT = (sensitivity: string): FactContext => ({
 const closers: Array<() => Promise<unknown>> = [];
 afterEach(async () => { for (const c of closers.splice(0)) await c(); });
 
-async function boot(opts: { indexFails?: boolean } = {}) {
+async function boot(opts: { indexFails?: boolean; ignoreSources?: boolean } = {}) {
   const levelsSeen: string[] = [];
   const returned: string[] = [];
   const prompts: string[] = [];
   const sourceCounts: number[] = [];
-  const searchCandidates = async (req: { accessLevel: "public" | "internal"; viewer: string | null }): Promise<CandidateHit[]> => {
+  const requests: Array<{ accessLevel: string; sources: readonly string[] | undefined }> = [];
+  const searchCandidates = async (req: { accessLevel: "public" | "internal"; viewer: string | null; sources?: readonly string[] }): Promise<CandidateHit[]> => {
     levelsSeen.push(req.accessLevel);
+    requests.push({ accessLevel: req.accessLevel, sources: req.sources });
     if (opts.indexFails) throw new Error(`db exploded near ${KB_SECRET}`);
-    const hits = CORPUS.filter((d) => RANK[d.sensitivity] <= RANK[req.accessLevel] && (d.owner === null || d.owner === req.viewer));
+    // `sources` is the internal retrieval-time restriction (SQL `d.source = ANY(...)`); `ignoreSources` models an index that fails to apply it.
+    const hits = CORPUS.filter((d) => RANK[d.sensitivity] <= RANK[req.accessLevel] && (d.owner === null || d.owner === req.viewer)
+      && (opts.ignoreSources === true || req.sources === undefined || req.sources.includes(d.source)));
     returned.push(...hits.map((h) => h.id));
     return hits.map((d) => ({ ref: { type: "chunk" as const, id: d.id }, content: d.content, baseScore: 1, summary: null, matchedExcerpt: null, factContext: FACT(d.sensitivity), conflictFlag: null, llmEnrichment: d.source === "confluence" }));
   };
@@ -89,15 +93,11 @@ async function boot(opts: { indexFails?: boolean } = {}) {
       return { isError: r.isError === true, text: r.content.map((c) => c.text).join("") };
     } finally { await client.close(); }
   };
-  return { call, levelsSeen, returned, prompts, sourceCounts };
+  return { call, levelsSeen, requests, returned, prompts, sourceCounts };
 }
 
 describe("knowhow_reflect access widening never exposes non-memory KB content", () => {
-  it("scope=memory: retrieval runs at internal and does return the internal KB doc, yet only the memory note reaches prompt, answer, citations and counts", async () => {
-    const t = await boot();
-    const r = await t.call({ query: "launch", scope: "memory" });
-    expect(t.levelsSeen).toEqual(["internal"]); // the widening really happened (else this test would be vacuous)
-    expect(t.returned).toContain("kb-internal"); // and the index did hand the internal KB doc to search
+  const expectOnlyTheNoteReached = (t: { prompts: string[]; sourceCounts: number[] }, r: { text: string }): void => {
     expect(t.prompts).toHaveLength(1);
     expect(t.prompts[0]).toContain(NOTE_TEXT);
     for (const forbidden of [KB_SECRET, "kb-internal", "PUBLIC-KB-TEXT"]) {
@@ -108,6 +108,22 @@ describe("knowhow_reflect access widening never exposes non-memory KB content", 
     expect(body.status).toBe("answered");
     expect(body.citations.map((c) => c.ref)).toEqual(["chunk:note"]);
     expect(t.sourceCounts).toEqual([1]);
+  };
+
+  it("scope=memory: retrieval runs at internal but is restricted to memory sources at retrieval time, so the internal KB doc is never even returned", async () => {
+    const t = await boot();
+    const r = await t.call({ query: "launch", scope: "memory" });
+    expect(t.levelsSeen).toEqual(["internal"]); // the widening really happened (else this test would be vacuous)
+    expect(t.requests[0]?.sources).toEqual(["agent-notes"]); // restricted to the memory document sources, set by the server and not by any wire argument
+    expect(t.returned).not.toContain("kb-internal");
+    expectOnlyTheNoteReached(t, r);
+  });
+
+  it("scope=memory defence in depth: an index that fails to apply the restriction still never lets the internal KB doc reach prompt, answer, citations or counts", async () => {
+    const t = await boot({ ignoreSources: true });
+    const r = await t.call({ query: "launch", scope: "memory" });
+    expect(t.returned).toContain("kb-internal"); // the faulty index did hand it to search (else this test would be vacuous)
+    expectOnlyTheNoteReached(t, r);
   });
 
   it("scope=memory with only KB hits answers no_results: no model call, no KB text", async () => {
@@ -123,12 +139,17 @@ describe("knowhow_reflect access widening never exposes non-memory KB content", 
     } finally { CORPUS[0]!.owner = `user:${MEMBER}`; }
   });
 
-  it("scope=all does not widen: retrieval stays at public and the internal KB doc is never fetched", async () => {
+  it("scope=all: the KB leg stays at the key's own public level, only a separate memory-restricted leg runs at internal, and the internal KB doc is never fetched or shown", async () => {
     const t = await boot();
     const r = await t.call({ query: "launch", scope: "all" });
-    expect(t.levelsSeen).toEqual(["public"]);
+    const kbLeg = t.requests.filter((q) => q.accessLevel === "public");
+    const memoryLeg = t.requests.filter((q) => q.accessLevel === "internal");
+    expect(kbLeg).toHaveLength(1);
+    expect(kbLeg[0]?.sources).toBeUndefined(); // the KB leg is unrestricted but never widened
+    expect(memoryLeg).toHaveLength(1);
+    expect(memoryLeg[0]?.sources).toEqual(["agent-notes"]); // the only internal-level read is memory-restricted
     expect(t.returned).not.toContain("kb-internal");
-    expect(t.returned).not.toContain("note"); // internal-stamped note is out of reach at the key's own level
+    expect(t.prompts.join()).toContain(NOTE_TEXT); // and the member's note IS retrievable now
     expect(t.prompts.join()).not.toContain(KB_SECRET);
     expect(r.text).not.toContain(KB_SECRET);
   });

@@ -23,7 +23,7 @@ const noop = { add: () => {} };
 
 type Mode = "ok" | "empty" | "throw" | "hang" | "malformed" | "not_array" | "over_cap";
 const MODES: Mode[] = ["ok", "empty", "throw", "hang", "malformed", "not_array", "over_cap"];
-const WANT: Record<Mode, string> = { ok: "ok", empty: "empty", throw: "error", hang: "timeout", malformed: "error", not_array: "error", over_cap: "error" };
+const WANT: Record<Mode, string> = { ok: "ok", empty: "empty", throw: "error", hang: "timeout", malformed: "invalid", not_array: "invalid", over_cap: "invalid" };
 const seen = new Set<Mode>();
 
 class GroupLookupFailClosedLaw extends Law {
