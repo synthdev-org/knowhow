@@ -40,7 +40,7 @@ function buildDeps(): McpServerDeps {
 // Async spawn: the in-process mcp server must keep serving while the child runs.
 function runCli(args: string[], env: Record<string, string | undefined>, stdin?: string): Promise<{ status: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(TSX_BIN, [CLI_TS_PATH, ...args], { env: { ...process.env, ...env } });
+    const child = spawn(TSX_BIN, [CLI_TS_PATH, ...args], { env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("KNOWHOW_"))), ...env } });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => (child.kill(), reject(new Error("cli timed out"))), 20_000);
@@ -109,7 +109,7 @@ describe("knowhow-axi install / hook (real process, temp HOME)", () => {
     expect(readFileSync(settings, "utf8")).toContain("knowhow-axi hook user-prompt");
     expect(readFileSync(settings, "utf8")).not.toContain("hook stop");
 
-    expect((await runCli(["status", "claude-code"], e)).stdout).toBe("mcp: installed\nskill: installed\nhook: installed\nprompt-hook: installed\nsave-nudge: missing\n");
+    expect((await runCli(["status", "claude-code"], e)).stdout).toBe("mcp: installed\nskill: installed\nhook: installed\nprompt-hook: installed\nsave-nudge: missing\ncapture: missing\n");
     const second = await runCli(["install", "claude-code", "--skill-file", skillFile], e);
     expect(second.stdout).toBe("mcp: unchanged\nskill: unchanged\nhook: unchanged\nprompt-hook: unchanged\n");
 
@@ -118,7 +118,7 @@ describe("knowhow-axi install / hook (real process, temp HOME)", () => {
     expect(readFileSync(settings, "utf8")).not.toContain("knowhow-axi hook");
     expect(readFileSync(settings, "utf8")).toContain("other-tool");
     expect(existsSync(path.join(home, ".claude", "skills", "knowhow", "SKILL.md"))).toBe(false);
-    expect((await runCli(["status", "claude-code"], e)).stdout).toBe("mcp: missing\nskill: missing\nhook: missing\nprompt-hook: missing\nsave-nudge: missing\n");
+    expect((await runCli(["status", "claude-code"], e)).stdout).toBe("mcp: missing\nskill: missing\nhook: missing\nprompt-hook: missing\nsave-nudge: missing\ncapture: missing\n");
   });
 
   it("hook session-start prints a repo-scoped context block from a real server", async () => {

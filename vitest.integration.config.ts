@@ -38,7 +38,8 @@ export default defineConfig({
     // `.stryker-tmp*` glob-star .gitignore already uses (see its own "scratch
     // sandboxes only" comment) is what belongs here too, just as a vitest
     // exclude pattern instead of a gitignore one.
-    exclude: ["**/node_modules/**", "**/.stryker-tmp*/**"],
+    // `**/.claude/**`: agent worktrees hold full repo copies whose test files would otherwise be collected and run again.
+    exclude: ["**/node_modules/**", "**/.stryker-tmp*/**", "**/.claude/**"],
     testTimeout: 30_000,
     // Bumped from 30_000 to 120_000 (2026-08-06 final verification pass) —
     // defensive headroom only. The ACTUAL root cause of a reproducible
