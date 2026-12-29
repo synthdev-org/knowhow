@@ -21,6 +21,7 @@ owner has seen real-model belief quality.**
 - Do **not** build it if Phase 5 Step B stays unproven (real-model belief quality is unmeasured; plan-agent-memory
   Phase 5 record). A model is a belief with a different input; if beliefs are not worth enabling, models are not
   either. Gate: owner has enabled `observationsEnabled` on at least one real tenant and read the beliefs.
+  Status 2026-12-29: Step B measured with a real local model, POSITIVE on the seeded 18-note set only (plan-agent-memory P5-14; spec decision log). The gate as written (real notes, owner has read real beliefs) is NOT met.
 
 ## Reuse inventory (all paths verified to exist 2026-12-29)
 

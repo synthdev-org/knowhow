@@ -1,0 +1,109 @@
+{
+  "check": "agent-notes-belief-step-b",
+  "date": "2026-12-29T09:57:02.305Z",
+  "model": "seppia",
+  "baseUrl": "http://127.0.0.1:8003/v1",
+  "k": 5,
+  "notes": 18,
+  "realModel": true,
+  "verdict": "POSITIVE",
+  "failed": [],
+  "runs": [
+    {
+      "llmErrors": 0,
+      "rejected": 0,
+      "grade": {
+        "beliefs": 5,
+        "falseMerges": [],
+        "dupClustersMerged": 3,
+        "dupClustersTotal": 3,
+        "conflicts": [
+          {
+            "pair": "page-old+page-new",
+            "merged": true,
+            "statesNewerValue": true
+          },
+          {
+            "pair": "lock-old+lock-new",
+            "merged": true,
+            "statesNewerValue": true
+          }
+        ]
+      },
+      "off": {
+        "duplicateRate": 0.15,
+        "conflictRate": 0.25,
+        "recallAtK": 1
+      },
+      "on": {
+        "duplicateRate": 0,
+        "conflictRate": 0,
+        "recallAtK": 1
+      }
+    },
+    {
+      "llmErrors": 0,
+      "rejected": 0,
+      "grade": {
+        "beliefs": 5,
+        "falseMerges": [],
+        "dupClustersMerged": 3,
+        "dupClustersTotal": 3,
+        "conflicts": [
+          {
+            "pair": "page-old+page-new",
+            "merged": true,
+            "statesNewerValue": true
+          },
+          {
+            "pair": "lock-old+lock-new",
+            "merged": true,
+            "statesNewerValue": true
+          }
+        ]
+      },
+      "off": {
+        "duplicateRate": 0.175,
+        "conflictRate": 0.25,
+        "recallAtK": 1
+      },
+      "on": {
+        "duplicateRate": 0,
+        "conflictRate": 0,
+        "recallAtK": 1
+      }
+    },
+    {
+      "llmErrors": 0,
+      "rejected": 0,
+      "grade": {
+        "beliefs": 5,
+        "falseMerges": [],
+        "dupClustersMerged": 3,
+        "dupClustersTotal": 3,
+        "conflicts": [
+          {
+            "pair": "page-old+page-new",
+            "merged": true,
+            "statesNewerValue": true
+          },
+          {
+            "pair": "lock-old+lock-new",
+            "merged": true,
+            "statesNewerValue": true
+          }
+        ]
+      },
+      "off": {
+        "duplicateRate": 0.175,
+        "conflictRate": 0.25,
+        "recallAtK": 1
+      },
+      "on": {
+        "duplicateRate": 0,
+        "conflictRate": 0,
+        "recallAtK": 1
+      }
+    }
+  ]
+}
