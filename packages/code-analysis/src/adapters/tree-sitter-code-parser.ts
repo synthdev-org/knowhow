@@ -811,6 +811,57 @@ function findCallOwners(declarations: RawDeclaration[], calls: RawCall[]): Map<R
   return owners;
 }
 
+// First import statement to bind a given local name wins (a real second binding of the same
+// local name would itself be a compile error in every Tier 1 language).
+function indexImportsByName(rawImports: RawImport[]): Map<string, ImportReference> {
+  const importsByName = new Map<string, ImportReference>();
+  for (const raw of rawImports) {
+    if (!importsByName.has(raw.importedName)) {
+      importsByName.set(raw.importedName, { importedName: raw.importedName, fromModule: raw.fromModule, usedBy: [] });
+    }
+  }
+  return importsByName;
+}
+
+// Go-specific: a call's selector qualifier (e.g. "pkg" in "pkg.Func()") is checked against imports
+// BEFORE the bare trailing name — see RawCall.qualifier. Unresolvable bare names are dropped.
+function attributeCalls(
+  sorted: RawDeclaration[],
+  calls: RawCall[],
+  symbolsByDecl: Map<RawDeclaration, DeclaredSymbol>,
+  importsByName: Map<string, ImportReference>,
+): void {
+  const declaredNames = new Set(sorted.map((d) => d.name));
+  const callOwners = findCallOwners(sorted, calls);
+  for (const call of calls) {
+    const owner = callOwners.get(call);
+    if (!owner) continue; // a call outside any declared symbol's body
+    const symbol = symbolsByDecl.get(owner)!;
+    const qualifiedImport = call.qualifier ? importsByName.get(call.qualifier) : undefined;
+    if (qualifiedImport) {
+      qualifiedImport.usedBy.push(symbol.qualifiedName);
+    } else if (declaredNames.has(call.callee)) {
+      symbol.localCalls.push(call.callee);
+    } else {
+      importsByName.get(call.callee)?.usedBy.push(symbol.qualifiedName);
+    }
+  }
+}
+
+function buildUnits(sorted: RawDeclaration[], symbolsByDecl: Map<RawDeclaration, DeclaredSymbol>, content: string): CodeUnit[] {
+  if (sorted.length === 0) {
+    const whole = content.trim();
+    return whole !== "" ? [{ content: whole }] : [];
+  }
+  const units: CodeUnit[] = [];
+  const preamble = content.slice(0, sorted[0].node.startIndex).trim();
+  if (preamble !== "") units.push({ content: preamble });
+  for (const decl of sorted) {
+    units.push({ content: decl.node.text, symbol: symbolsByDecl.get(decl)! });
+  }
+  return units;
+}
+
 function assembleAnalysis(
   declarations: RawDeclaration[],
   calls: RawCall[],
@@ -833,57 +884,9 @@ function assembleAnalysis(
     });
   }
 
-  const declaredNames = new Set(sorted.map((d) => d.name));
-
-  // First import statement to bind a given local name wins (a real second binding of the same
-  // local name would itself be a compile error in every Tier 1 language, so this never needs to
-  // pick between competing real-world candidates).
-  const importsByName = new Map<string, ImportReference>();
-  for (const raw of rawImports) {
-    if (!importsByName.has(raw.importedName)) {
-      importsByName.set(raw.importedName, { importedName: raw.importedName, fromModule: raw.fromModule, usedBy: [] });
-    }
-  }
-
-  const callOwners = findCallOwners(sorted, calls);
-  for (const call of calls) {
-    const owner = callOwners.get(call);
-    if (!owner) continue; // a call outside any declared symbol's body — no relationship to invent
-    const symbol = symbolsByDecl.get(owner)!;
-    // Go-specific: check the selector's own qualifier (e.g. "pkg" in "pkg.Func()") against
-    // imports BEFORE falling back to the bare trailing name — see RawCall.qualifier's own doc
-    // comment for why `callee` alone ("Func") would never match an import bound as "pkg".
-    // Undefined for every other language, and for a Go receiver-qualified call whose qualifier
-    // isn't an import (e.g. "c" in "c.Method()"), so this never changes existing behavior there.
-    if (call.qualifier) {
-      const qualifiedImport = importsByName.get(call.qualifier);
-      if (qualifiedImport) {
-        qualifiedImport.usedBy.push(symbol.qualifiedName);
-        continue;
-      }
-    }
-    if (declaredNames.has(call.callee)) {
-      symbol.localCalls.push(call.callee);
-      continue;
-    }
-    const matchingImport = importsByName.get(call.callee);
-    if (matchingImport) {
-      matchingImport.usedBy.push(symbol.qualifiedName);
-    }
-    // else: unresolvable bare name — silently dropped, no relationship invented (Phase 2).
-  }
-
-  const units: CodeUnit[] = [];
-  if (sorted.length === 0) {
-    const whole = content.trim();
-    if (whole !== "") units.push({ content: whole });
-  } else {
-    const preamble = content.slice(0, sorted[0].node.startIndex).trim();
-    if (preamble !== "") units.push({ content: preamble });
-    for (const decl of sorted) {
-      units.push({ content: decl.node.text, symbol: symbolsByDecl.get(decl)! });
-    }
-  }
+  const importsByName = indexImportsByName(rawImports);
+  attributeCalls(sorted, calls, symbolsByDecl, importsByName);
+  const units = buildUnits(sorted, symbolsByDecl, content);
 
   return { units, imports: [...importsByName.values()] };
 }
