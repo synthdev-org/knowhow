@@ -82,6 +82,15 @@ function compareConnectors(a: ConnectorHealthSummaryDto, b: ConnectorHealthSumma
   }
 }
 
+const WEBHOOK_COMPARATORS: Record<WebhookSortColumn, (a: WebhookContainerHealthSummaryDto, b: WebhookContainerHealthSummaryDto) => number> = {
+  name: (a, b) => a.name.localeCompare(b.name),
+  // No backend-computed status field for webhook containers — sort by the
+  // two raw fields the Badge tone is derived from, parked count first.
+  status: (a, b) => a.parkedCount - b.parkedCount || Number(a.lastError !== null) - Number(b.lastError !== null),
+  lastReceivedAt: (a, b) => (a.lastReceivedAt ?? "").localeCompare(b.lastReceivedAt ?? ""),
+  parkedCount: (a, b) => a.parkedCount - b.parkedCount,
+};
+
 function compareWebhookContainers(
   a: WebhookContainerHealthSummaryDto,
   b: WebhookContainerHealthSummaryDto,
@@ -89,22 +98,7 @@ function compareWebhookContainers(
   direction: SortDirection,
 ): number {
   const dir = direction === "ascending" ? 1 : -1;
-  switch (column) {
-    case "name":
-      return dir * a.name.localeCompare(b.name);
-    case "status":
-      // No backend-computed status field for webhook containers (see
-      // list-webhook-container-health.ts's own header comment) — sort by
-      // the same two raw fields the Badge tone is derived from, parked
-      // count first (the more severe signal per Decision 6).
-      return dir * (a.parkedCount - b.parkedCount || Number(a.lastError !== null) - Number(b.lastError !== null));
-    case "lastReceivedAt":
-      return dir * (a.lastReceivedAt ?? "").localeCompare(b.lastReceivedAt ?? "");
-    case "parkedCount":
-      return dir * (a.parkedCount - b.parkedCount);
-    default:
-      return 0;
-  }
+  return Object.hasOwn(WEBHOOK_COMPARATORS, column) ? dir * WEBHOOK_COMPARATORS[column](a, b) : 0;
 }
 
 export interface ConnectorsScreenProps {
