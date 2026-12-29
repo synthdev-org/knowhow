@@ -4,7 +4,6 @@
 
 import type { SsoLoginPort } from "@knowhow/tier1-ports";
 
-import { SsoUnavailableError } from "../domain/errors.js";
 import type { Clock } from "../domain/clock.js";
 import { emailDomainMatches } from "../domain/email-domain.js";
 import { hashOpaqueToken } from "../domain/hash-token.js";
@@ -17,6 +16,7 @@ import type { Session } from "../domain/session.js";
 import type { SessionStore } from "../domain/session-store.js";
 import { NoOpSsoLoginPort } from "../domain/sso-noop.js";
 import { mintSession } from "./session-issuer.js";
+import { failClosedOnOutage } from "./sso-guard.js";
 
 export interface PreviewInviteLinkDeps {
   inviteLinkRepository: Pick<InviteLinkRepository, "findByTokenHash">;
@@ -83,14 +83,8 @@ export type JoinViaInviteLinkResult =
 export class JoinViaInviteLink {
   constructor(private readonly deps: JoinViaInviteLinkDeps) {}
 
-  /**
-   * Refuses in order: link unusable; SSO configured (`sso_required`); no stored domain; email
-   * outside the domain. Then throws {@link ValidationError} for a weak password
-   * and `EmailAlreadyInUseError` for a taken email.
-   */
-  async execute(input: { token: string; email: string; password: string }): Promise<JoinViaInviteLinkResult> {
-    const tokenHash = hashOpaqueToken(input.token);
-    const link = await this.deps.inviteLinkRepository.findByTokenHash(tokenHash);
+  /** Link usable, SSO not configured, email inside the domain; otherwise the refusal to return. */
+  private async preflight(link: ResolvedInviteLink | null, email: string): Promise<JoinViaInviteLinkResult | null> {
     const cause = unusableCause(link, this.deps.clock);
     if (link === null || cause !== null) {
       return invalid(cause ?? "not_found");
@@ -102,8 +96,20 @@ export class JoinViaInviteLink {
     if (method.method === "sso") {
       return { ok: false, reason: "sso_required" };
     }
-    if (!emailDomainMatches(input.email, method.domain)) {
-      return { ok: false, reason: "domain_not_allowed" };
+    return emailDomainMatches(email, method.domain) ? null : { ok: false, reason: "domain_not_allowed" };
+  }
+
+  /**
+   * Refuses in order: link unusable; SSO configured (`sso_required`); no stored domain; email
+   * outside the domain. Then throws {@link ValidationError} for a weak password
+   * and `EmailAlreadyInUseError` for a taken email.
+   */
+  async execute(input: { token: string; email: string; password: string }): Promise<JoinViaInviteLinkResult> {
+    const tokenHash = hashOpaqueToken(input.token);
+    const link = await this.deps.inviteLinkRepository.findByTokenHash(tokenHash);
+    const refusal = await this.preflight(link, input.email);
+    if (refusal !== null || link === null) {
+      return refusal ?? invalid("not_found");
     }
     assertAcceptablePassword("password", input.password);
 
@@ -118,12 +124,7 @@ export class JoinViaInviteLink {
     // member row stays: it is a plain member of an allowed domain, and login still applies `isSsoEnforced`. The account
     // exists, so the outcome is not `sso_required` (a retry would hit email-in-use): the caller is told to sign in.
     // An outage here fails closed the same way: no session, and the caller is told to sign in.
-    const configured = await (this.deps.sso ?? NoOpSsoLoginPort).isSsoConfigured(link.tenantId).catch((error: unknown) => {
-      if (error instanceof SsoUnavailableError) {
-        return true;
-      }
-      throw error;
-    });
+    const configured = await failClosedOnOutage((this.deps.sso ?? NoOpSsoLoginPort).isSsoConfigured(link.tenantId));
     if (configured) {
       return { ok: false, reason: "joined_sign_in_required" };
     }

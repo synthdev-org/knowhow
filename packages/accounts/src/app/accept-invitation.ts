@@ -6,8 +6,8 @@
 import type { SsoLoginPort } from "@knowhow/tier1-ports";
 
 import type { Clock } from "../domain/clock.js";
-import { SsoUnavailableError } from "../domain/errors.js";
 import { hashOpaqueToken } from "../domain/hash-token.js";
+import type { Invitation } from "../domain/invitation.js";
 import type { InvitationRepository } from "../domain/invitation-repository.js";
 import { assertAcceptablePassword } from "../domain/password-policy.js";
 import type { PasswordHasher } from "../domain/password-hasher.js";
@@ -16,6 +16,7 @@ import type { Session } from "../domain/session.js";
 import type { SessionStore } from "../domain/session-store.js";
 import { NoOpSsoLoginPort } from "../domain/sso-noop.js";
 import { mintSession } from "./session-issuer.js";
+import { failClosedOnOutage } from "./sso-guard.js";
 
 export interface AcceptInvitationDeps {
   invitationRepository: InvitationRepository;
@@ -40,6 +41,10 @@ export type AcceptInvitationResult =
   /** The user row is committed but SSO became enforced meanwhile (or the guard faulted), so no session was minted; the caller must send the user to sign in. */
   | { ok: false; reason: "joined_sign_in_required" };
 
+function isUsable(invitation: Invitation | null, clock: Clock): invitation is Invitation {
+  return invitation !== null && invitation.status === "pending" && new Date(invitation.expiresAt) >= clock.now();
+}
+
 const INVALID_OR_EXPIRED: AcceptInvitationResult = { ok: false, reason: "invalid_or_expired_token" };
 
 export class AcceptInvitation {
@@ -57,7 +62,7 @@ export class AcceptInvitation {
     const tokenHash = hashOpaqueToken(input.token);
     const invitation = await this.deps.invitationRepository.findByTokenHash(tokenHash);
 
-    if (!invitation || invitation.status !== "pending" || new Date(invitation.expiresAt) < this.deps.clock.now()) {
+    if (!isUsable(invitation, this.deps.clock)) {
       return INVALID_OR_EXPIRED;
     }
 
@@ -77,12 +82,7 @@ export class AcceptInvitation {
 
     // An admin may have enforced SSO since the check above; the plugin owns that data, so the accept
     // transaction cannot lock it. Same fail-closed shape as JoinViaInviteLink: the account stays, no session.
-    const enforced = await (this.deps.sso ?? NoOpSsoLoginPort).isSsoEnforced(invitation.tenantId).catch((error: unknown) => {
-      if (error instanceof SsoUnavailableError) {
-        return true;
-      }
-      throw error;
-    });
+    const enforced = await failClosedOnOutage((this.deps.sso ?? NoOpSsoLoginPort).isSsoEnforced(invitation.tenantId));
     if (enforced) {
       return { ok: false, reason: "joined_sign_in_required" };
     }

@@ -26,6 +26,16 @@ export interface SsoGuardOptions {
   metrics?: { calls?: MetricCounter; duration?: MetricHistogram };
 }
 
+/** Maps an SSO outage (SsoUnavailableError) to `true`, i.e. fail closed; any other error propagates. */
+export function failClosedOnOutage(check: Promise<boolean>): Promise<boolean> {
+  return check.catch((error: unknown) => {
+    if (error instanceof SsoUnavailableError) {
+      return true;
+    }
+    throw error;
+  });
+}
+
 class GuardTimeout extends Error {}
 
 export function guardSso(sso: { login: SsoLoginPort; admin: SsoAdminPort }, options: SsoGuardOptions = {}): { login: SsoLoginPort; admin: SsoAdminPort } {
