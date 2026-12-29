@@ -335,36 +335,44 @@ async function routeDisplayApp(
   credential: ReturnType<typeof browserLinkCredentialParams>,
 ): Promise<boolean> {
   const { url, method, res, deps, queryContext } = ctx;
+  if (method !== "GET") return false;
 
   const displayPageMatch = /^\/wiki\/page\/(.+)$/.exec(url.pathname);
-  if (displayPageMatch && method === "GET") {
+  if (displayPageMatch) {
     const slug = decodeURIComponent(displayPageMatch[1]);
     await renderPageOrRedirect(res, deps, slug, queryContext, bannerHtml, credential);
     return true;
   }
 
-  if (url.pathname === "/wiki/structure" && method === "GET") {
-    const tree = await lookupStructureTree(deps, queryContext);
-    sendHtml(res, 200, renderStructureHtml(tree, bannerHtml, credential));
-    return true;
-  }
-
-  if (url.pathname === "/wiki/search" && method === "GET") {
-    await handleDisplaySearch(ctx, bannerHtml, credential);
-    return true;
-  }
-
-  if (url.pathname === ANSWER_DISPLAY_PATH && method === "GET" && deps.answerSynthesisEnabled) {
-    await handleDisplayAnswer(ctx, bannerHtml, credential);
-    return true;
-  }
-
-  if ((url.pathname === "/wiki" || url.pathname === "/wiki/") && method === "GET") {
-    await renderPageOrRedirect(res, deps, FRONT_DOOR_SLUG, queryContext, bannerHtml, credential);
+  const handler = displayHandlerFor(url.pathname, deps.answerSynthesisEnabled);
+  if (handler) {
+    await handler(ctx, bannerHtml, credential);
     return true;
   }
 
   return false;
+}
+
+type DisplayHandler = (
+  ctx: AuthenticatedRequestContext,
+  bannerHtml: string,
+  credential: ReturnType<typeof browserLinkCredentialParams>,
+) => Promise<void>;
+
+function displayHandlerFor(pathname: string, answerEnabled: boolean): DisplayHandler | undefined {
+  if (pathname === "/wiki/structure") {
+    return async ({ res, deps, queryContext }, bannerHtml, credential) => {
+      const tree = await lookupStructureTree(deps, queryContext);
+      sendHtml(res, 200, renderStructureHtml(tree, bannerHtml, credential));
+    };
+  }
+  if (pathname === "/wiki/search") return handleDisplaySearch;
+  if (pathname === ANSWER_DISPLAY_PATH && answerEnabled) return handleDisplayAnswer;
+  if (pathname === "/wiki" || pathname === "/wiki/") {
+    return ({ res, deps, queryContext }, bannerHtml, credential) =>
+      renderPageOrRedirect(res, deps, FRONT_DOOR_SLUG, queryContext, bannerHtml, credential);
+  }
+  return undefined;
 }
 
 async function handleDisplaySearch(
