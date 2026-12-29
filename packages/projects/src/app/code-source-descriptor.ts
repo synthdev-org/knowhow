@@ -38,6 +38,21 @@ export function globList(value: unknown, field: string, isValid: (p: string) => 
   return value as readonly string[];
 }
 
+/** The branch is chosen from the repo's own branches, defaulting to the current HEAD branch. */
+function validateBranch(branch: unknown, branches: readonly string[]): string {
+  const problem = branchNameProblem(branch);
+  if (problem) throw new ValidationError("branch", problem);
+  if (!branches.includes(branch as string)) throw new ValidationError("branch", "is not a branch of this repository");
+  return branch as string;
+}
+
+function validateLabel(label: unknown): string {
+  if (typeof label !== "string" || label.trim().length === 0 || label.length > MAX_LABEL_LENGTH || CONTROL_CHARS.test(label)) {
+    throw new ValidationError("repo", "must be a short label without control characters");
+  }
+  return label.trim();
+}
+
 export class CodeSourceDescriptor implements SourceTypeDescriptor {
   readonly source = "code";
 
@@ -48,48 +63,41 @@ export class CodeSourceDescriptor implements SourceTypeDescriptor {
       if (!this.deps.github) throw new ValidationError("origin", "GitHub sources are not enabled");
       return this.deps.github.validate(config, context);
     }
-    const roots = this.deps.allowedRoots(context.tenantId);
-    if (roots.length === 0) {
-      throw new ValidationError("path", "local folders are not enabled for this tenant", "outside_roots");
-    }
+    const { path, name, inspection } = await this.inspectRepo(config.path, context.tenantId);
+    const branch = validateBranch(config.branch ?? inspection.currentBranch, inspection.branches);
+    const label = validateLabel(config.repo ?? name);
 
-    const checked = await validateRepoPath(config.path, roots, this.deps.realpath);
-    if (!checked.ok) {
-      throw new ValidationError("path", checked.reason === "outside_roots" ? "is not inside an allowed folder" : "is not a usable path", checked.reason);
-    }
+    const containerKey = context.currentKey ?? deriveContainerKey(name, context.takenKeys);
+    return { containerKey, config: this.buildConfig(config, { path, label, branch }) };
+  }
 
-    const inspection = await this.deps.discovery.inspect(checked.path);
-    if (!inspection.isGitRepo) throw new ValidationError("path", "is not a git repository", "not_git");
-
-    // The branch is chosen from the repo's own branches, defaulting to the current HEAD branch.
-    const branch = config.branch ?? inspection.currentBranch;
-    const problem = branchNameProblem(branch);
-    if (problem) throw new ValidationError("branch", problem);
-    if (!inspection.branches.includes(branch as string)) throw new ValidationError("branch", "is not a branch of this repository");
-
-    const name = checked.path.split("/").filter(Boolean).pop() ?? "repo";
-    const label = config.repo ?? name;
-    if (typeof label !== "string" || label.trim().length === 0 || label.length > MAX_LABEL_LENGTH || CONTROL_CHARS.test(label)) {
-      throw new ValidationError("repo", "must be a short label without control characters");
-    }
+  private buildConfig(config: Readonly<Record<string, unknown>>, base: { path: string; label: string; branch: string }) {
     if (config.defaultExcludes !== undefined && typeof config.defaultExcludes !== "boolean") {
       throw new ValidationError("defaultExcludes", "must be a boolean");
     }
-
     const include = globList(config.include, "include", this.deps.isValidGlob);
     const exclude = globList(config.exclude, "exclude", this.deps.isValidGlob);
-    const containerKey = context.currentKey ?? deriveContainerKey(name, context.takenKeys);
-
     return {
-      containerKey,
-      config: {
-        path: checked.path,
-        repo: label.trim(),
-        branch: branch as string,
-        ...(include ? { include } : {}),
-        ...(exclude ? { exclude } : {}),
-        ...(config.defaultExcludes !== undefined ? { defaultExcludes: config.defaultExcludes } : {}),
-      },
+      path: base.path,
+      repo: base.label,
+      branch: base.branch,
+      ...(include ? { include } : {}),
+      ...(exclude ? { exclude } : {}),
+      ...(config.defaultExcludes !== undefined ? { defaultExcludes: config.defaultExcludes } : {}),
     };
+  }
+
+  private async inspectRepo(rawPath: unknown, tenantId: string) {
+    const roots = this.deps.allowedRoots(tenantId);
+    if (roots.length === 0) {
+      throw new ValidationError("path", "local folders are not enabled for this tenant", "outside_roots");
+    }
+    const checked = await validateRepoPath(rawPath, roots, this.deps.realpath);
+    if (!checked.ok) {
+      throw new ValidationError("path", checked.reason === "outside_roots" ? "is not inside an allowed folder" : "is not a usable path", checked.reason);
+    }
+    const inspection = await this.deps.discovery.inspect(checked.path);
+    if (!inspection.isGitRepo) throw new ValidationError("path", "is not a git repository", "not_git");
+    return { path: checked.path, name: checked.path.split("/").filter(Boolean).pop() ?? "repo", inspection };
   }
 }
