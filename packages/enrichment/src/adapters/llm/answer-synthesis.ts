@@ -116,8 +116,10 @@ export function parseAnswerSynthesisResponse(raw: unknown, validCitationKeys: re
     }
     return { status: "abstained" as const, reason };
   }
+  return parseAnsweredResponse(answer, citedKeys, validCitationKeys);
+}
 
-  // status === "answered"
+function parseAnsweredResponse(answer: unknown, citedKeys: unknown, validCitationKeys: readonly string[]): AnswerSynthesisResult {
   if (!isNonEmptyString(answer)) {
     throw new AnswerSynthesisResponseShapeError('"answer" must be a non-empty string when status is "answered"');
   }
@@ -152,17 +154,7 @@ export function parseAnswerSynthesisResponse(raw: unknown, validCitationKeys: re
     }
   }
 
-  if (!Array.isArray(citedKeys) || !citedKeys.every((key) => typeof key === "string")) {
-    throw new AnswerSynthesisResponseShapeError('"citedKeys" must be an array of strings when status is "answered"');
-  }
-
-  for (const key of citedKeys) {
-    if (!validKeys.has(key)) {
-      throw new AnswerSynthesisResponseShapeError(
-        `"citedKeys" references "${key}", which is not among the input sources' citation keys`,
-      );
-    }
-  }
+  assertCitedKeysValid(citedKeys, validKeys);
 
   // Return the keys actually EMBEDDED in `answer` (deduped), not the
   // model's separately-declared `citedKeys` field (still validated above
@@ -181,4 +173,17 @@ export function parseAnswerSynthesisResponse(raw: unknown, validCitationKeys: re
   // citation list is filtered by `body.includes('[^ref]')` rather than
   // trusted from a separate model-declared field.
   return { status: "answered" as const, answer, citedKeys: [...new Set(referenceKeys)] };
+}
+
+function assertCitedKeysValid(citedKeys: unknown, validKeys: ReadonlySet<string>): void {
+  if (!Array.isArray(citedKeys) || !citedKeys.every((key) => typeof key === "string")) {
+    throw new AnswerSynthesisResponseShapeError('"citedKeys" must be an array of strings when status is "answered"');
+  }
+  for (const key of citedKeys as string[]) {
+    if (!validKeys.has(key)) {
+      throw new AnswerSynthesisResponseShapeError(
+        `"citedKeys" references "${key}", which is not among the input sources' citation keys`,
+      );
+    }
+  }
 }

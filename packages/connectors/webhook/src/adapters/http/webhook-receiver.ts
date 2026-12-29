@@ -332,42 +332,60 @@ function respondToReceiveResult(
   respond(res, deps, logger, 422, { problems: result.problems }, undefined, { containerRef: result.containerRef, tenantId: result.tenantId });
 }
 
-async function handleRequest(req: IncomingMessage, res: ServerResponse, deps: WebhookReceiverDeps, config: RequestHandlingConfig): Promise<void> {
-  const { rateLimiter, logger, readinessCheck, maxBodyBytes, consecutive5xxByToken } = config;
+/** Answers GET /health and /ready; returns true when it did. */
+async function answerProbe(res: ServerResponse, pathname: string, method: string, readinessCheck: () => Promise<boolean>): Promise<boolean> {
+  if (method !== "GET") {
+    return false;
+  }
+  if (pathname === "/health") {
+    sendJson(res, 200, { status: "ok" });
+    return true;
+  }
+  if (pathname === "/ready") {
+    const ready = await readinessCheck().catch(() => false);
+    sendJson(res, ready ? 200 : 503, { ready });
+    return true;
+  }
+  return false;
+}
+
+/** Returns the webhook token when the request should proceed, else null after responding. */
+async function routeRequest(req: IncomingMessage, res: ServerResponse, deps: WebhookReceiverDeps, config: RequestHandlingConfig): Promise<string | null> {
+  const { logger, readinessCheck } = config;
   const url = new URL(req.url ?? "/", "https://internal");
   const method = req.method ?? "GET";
 
-  if (url.pathname === "/health" && method === "GET") {
-    sendJson(res, 200, { status: "ok" });
-    return;
-  }
-  if (url.pathname === "/ready" && method === "GET") {
-    const ready = await readinessCheck().catch(() => false);
-    sendJson(res, ready ? 200 : 503, { ready });
-    return;
+  if (await answerProbe(res, url.pathname, method, readinessCheck)) {
+    return null;
   }
 
   const token = extractWebhookToken(url.pathname);
   if (token === null) {
     // Not this route at all — a plain 404, never one of the receiver's own
-    // taxonomy codes (no metrics/logging emitted; nothing webhook-shaped was
-    // even attempted), same posture as the CONNECTORS_WEBHOOK_ENABLED kill
-    // switch's own "never registered -> plain 404" rule (spec "Rollout &
-    // operability").
+    // taxonomy codes (no metrics/logging emitted), same posture as the
+    // CONNECTORS_WEBHOOK_ENABLED kill switch's "never registered -> plain 404".
     sendJson(res, 404, { error: "not_found" });
-    return;
+    return null;
   }
 
-  // Step 1 (spec "Request flow"): method/content-type/size caps + per-token
-  // rate limit, all BEFORE any Credential/ReceiveWebhook call.
+  // Step 1 (spec "Request flow"): method/content-type caps, BEFORE any
+  // Credential/ReceiveWebhook call.
   if (method !== "POST") {
     respond(res, deps, logger, 405, { error: "method_not_allowed" });
-    return;
+    return null;
   }
-
   const contentType = req.headers["content-type"];
   if (typeof contentType !== "string" || !contentType.toLowerCase().startsWith("application/json")) {
     respond(res, deps, logger, 415, { error: "unsupported_media_type" });
+    return null;
+  }
+  return token;
+}
+
+async function handleRequest(req: IncomingMessage, res: ServerResponse, deps: WebhookReceiverDeps, config: RequestHandlingConfig): Promise<void> {
+  const { rateLimiter, logger, maxBodyBytes, consecutive5xxByToken } = config;
+  const token = await routeRequest(req, res, deps, config);
+  if (token === null) {
     return;
   }
 
