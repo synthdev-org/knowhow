@@ -406,6 +406,16 @@ queued notes still index after a rollback.
   `GET /v1/notes/{key}` (`state: parked`). `push_inbox_parked_purged_total{source="agent-notes"}` counts rows aged out at
   7 days. `agent_notes_note_count{visibility}` is summed over every tenant (each scrape reads at most 200; a truncation is logged as `agent_notes.gauge_tenants_truncated`, past that the sums are a lower bound). A sustained
   `agent_notes_rate_limited_total{scope="ip"}` is a brute-force signal; `scope` is `credential` (notes listener, per key), `member` (MCP memory tools, per member), `tenant` or `ip`.
+- **Memory groups (plan-memory-groups.md G1-G3; flag default off).** `AGENT_NOTES_GROUPS_ENABLED` (literal `true`; independent of the other flags) makes the
+  composition-root bridge return a member's live groups; off means no principal carries groups, no group tool argument is registered, and no group scheduler
+  exists. Knobs: `MEMORY_MAX_GROUPS_PER_MEMBER` (default 50, hard max 200), `AGENT_NOTES_GROUP_RECONCILE_INTERVAL_MS` (default 300000) and
+  `AGENT_NOTES_GROUP_RECONCILE_BATCH` (default 200 notes per tenant per tick; also bounded by the inbox room). The reconcile job starts only with
+  `AGENT_NOTES_ENABLED` and `AGENT_NOTES_GROUPS_ENABLED` both on; it rewrites the notes of a deleted group to private (never org), and a failed run leaves
+  them unreadable by everyone but their author, never wider. Metrics (closed enums, seeded at 0, no tenant, group, member or note label):
+  `memory_group_lookup_total{outcome=ok|empty|error|timeout}` (a sustained `error` or `timeout` means members lose group notes until accounts recovers: reads fail closed),
+  `agent_notes_group_reconcile_total{outcome=ok|partial|error}`, `agent_notes_group_reconcile_ticks_total{outcome=ok|list_failed|skipped_overlap}`,
+  `memory_group_notes_reverted_total`, `memory_share_total{direction}` with `share_group|unshare_group|retarget_group`, `memory_observations_evidence_dropped_total{reason=group_gone}`.
+  Nothing here is verified against a live agent client or a production-size tenant.
 - **Observability additions (2026-12-28; closed labels, no tenant label, seeded at 0).** `indexing_policy_stamp_errors_total{scope=container|tenant_default}`:
   a policy re-stamp stopped early, so documents may keep a stale `llm_enrichment` until the next ingest or edit (the `indexing: policy stamping incomplete`
   log carries tenant and container). `search_cursor_rejected_total` gains `has_viewer`; `filter_hash` with `has_viewer=true` points at a viewer change between

@@ -107,6 +107,28 @@ authors* of all notes with `knowhow-axi notes --team`, whatever their search lev
 facts are accepted by design; if they do not suit your team, ask your admin before turning
 the feature on.
 
+### Groups (shared with some teammates, not the whole team)
+
+Only when your operator has switched groups on. An admin creates groups and adds members on the **Groups** page; members see only their own groups.
+A note is `private` until you share it, and you can share it with the whole team (`org`) or with **one** of your groups.
+
+- **Who can read a group note:** every *current* member of that group, and you, its author. Nobody else, and no admin, can read it. A teammate who joins
+  the group later reads its earlier notes too. A teammate who is removed from the group, or leaves, stops seeing the group's notes on their very next
+  request.
+- **Share it:** ask your agent to remember or share a note with `visibility: group` and the group's name or id. You must be a current member of the group.
+  A group you are not in is refused exactly like a group that does not exist. Moving a note from private, or from one group, to the whole team, or to
+  another group, checks it again for secrets. Moving it back to `private` takes it away from the group at once. Only you can move or delete your own note.
+- **Where you can read a group note:** `knowhow-axi notes` (list and open) and `knowhow_my_memories`. Search with a personal agent key does **not**
+  return notes (a personal key is at the `public` level and notes are `internal`, see the visibility floor above). A credential that belongs to no
+  member (a plain search key, the wiki) never sees a group note.
+- **If you leave the group:** your notes stay in it. You can still read, unshare and delete them, but you can no longer put new notes into that group.
+- **If the group is deleted:** nobody can read its notes at once except you. Within a few minutes a background job turns them into your private notes.
+  They are never made public to the team.
+- **Summaries (beliefs):** a summary written from a group's notes is readable by that group only and never includes your private notes; a summary of
+  team notes never includes group notes. When a group is deleted its summaries are deleted on the next run.
+- **Deletion wording is unchanged:** a deleted or expired group note is absent from every read path; its bytes may persist until the database vacuums
+  and backups rotate. The `knowhow-axi` command line cannot yet put a note in a group; use your agent's memory tools.
+
 ### A note is searchable about two minutes later
 
 A saved note goes into a queue, and the queue is processed once a minute. Expect a note to
