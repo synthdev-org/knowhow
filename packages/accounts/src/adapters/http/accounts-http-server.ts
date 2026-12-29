@@ -946,30 +946,19 @@ async function routeMemberCoreRoutes(
   method: string,
   memberRouteContext: MemberRouteContext,
 ): Promise<boolean> {
-  if (url.pathname === "/api/accounts/invitations/accept" && method === "POST") {
-    await handleAcceptInvitation(req, res, memberRouteContext);
+  const exact = new Map([
+    ["POST /api/accounts/invitations/accept", handleAcceptInvitation],
+    ["POST /api/accounts/password-reset/request", handleRequestPasswordReset],
+    ["POST /api/accounts/password-reset/confirm", handleResetPasswordConfirm],
+    ["GET /api/accounts/members", handleListMembers],
+    ["POST /api/accounts/members/invite", handleInviteMember],
+  ]);
+  const handler = exact.get(`${method} ${url.pathname}`);
+  if (handler) {
+    await handler(req, res, memberRouteContext);
     return true;
   }
-  if (await routeInviteLinkRoutes(req, res, url, method, memberRouteContext)) {
-    return true;
-  }
-  if (url.pathname === "/api/accounts/password-reset/request" && method === "POST") {
-    await handleRequestPasswordReset(req, res, memberRouteContext);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/password-reset/confirm" && method === "POST") {
-    await handleResetPasswordConfirm(req, res, memberRouteContext);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/members" && method === "GET") {
-    await handleListMembers(req, res, memberRouteContext);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/members/invite" && method === "POST") {
-    await handleInviteMember(req, res, memberRouteContext);
-    return true;
-  }
-  return false;
+  return routeInviteLinkRoutes(req, res, url, method, memberRouteContext);
 }
 
 /** plan-first-run.md Phase 3's invite-link routes. */
@@ -1075,27 +1064,18 @@ async function routeManagementReadRoutes(
   if (await routeOAuthClientRoutes(req, res, url, method, oauthClient)) {
     return true;
   }
-  // docs/specs/spec-connector-health.md Decision 1/2's read routes.
-  if (url.pathname === "/api/accounts/connectors/health" && method === "GET") {
-    await handleGetConnectorHealth(req, res, connectorHealth);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/connectors/failing-documents" && method === "GET") {
-    await handleGetConnectorFailingDocuments(req, res, connectorHealth);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/activity" && method === "GET") {
-    await handleGetActivity(req, res, activity);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/connectors/webhook-health" && method === "GET") {
-    await handleGetWebhookHealth(req, res, connectorHealth);
-    return true;
-  }
-  // docs/specs/spec-manage-confluence-index.md Decision 3's read route
-  // (plan-manage-confluence-index.md WP3).
-  if (url.pathname === "/api/accounts/confluence-pages" && method === "GET") {
-    await handleGetConfluencePageReport(req, res, confluencePage);
+  // spec-connector-health.md Decision 1/2's read routes, the activity route and
+  // spec-manage-confluence-index.md Decision 3's read route.
+  const exact = new Map<string, () => Promise<void>>([
+    ["/api/accounts/connectors/health", () => handleGetConnectorHealth(req, res, connectorHealth)],
+    ["/api/accounts/connectors/failing-documents", () => handleGetConnectorFailingDocuments(req, res, connectorHealth)],
+    ["/api/accounts/activity", () => handleGetActivity(req, res, activity)],
+    ["/api/accounts/connectors/webhook-health", () => handleGetWebhookHealth(req, res, connectorHealth)],
+    ["/api/accounts/confluence-pages", () => handleGetConfluencePageReport(req, res, confluencePage)],
+  ]);
+  const handler = method === "GET" ? exact.get(url.pathname) : undefined;
+  if (handler) {
+    await handler();
     return true;
   }
   return routeLlmUsageRoutes(req, res, url, method, llmUsage);
