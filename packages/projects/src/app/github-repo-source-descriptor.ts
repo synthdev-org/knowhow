@@ -24,11 +24,27 @@ export interface GithubRepoSourceDescriptorDeps {
   readonly now?: () => Date;
 }
 
+interface CheckedInputs {
+  owner: string;
+  repo: string;
+  auth: "app" | "pat";
+}
+
 const REPO_NAME = /^[A-Za-z0-9._-]{1,100}$/;
 /** Fine-grained personal access tokens only. Classic tokens (`ghp_…`) grant far more than one repo's contents. */
 const FINE_GRAINED_PAT = /^github_pat_[A-Za-z0-9_]{20,255}$/;
 
 export const isGithubRepoName = (value: unknown): value is string => typeof value === "string" && REPO_NAME.test(value) && value !== "." && value !== ".." && !value.endsWith(".git");
+
+const CLASSIC_PREFIXES = ["ghp_", "gho_", "ghu_", "ghs_"];
+
+function assertFineGrainedToken(token: unknown): asserts token is string {
+  if (typeof token !== "string" || token.length > 300) throw new ValidationError("token", "is not a fine-grained token");
+  if (CLASSIC_PREFIXES.some((p) => token.startsWith(p))) {
+    throw new ValidationError("token", "classic tokens are not accepted: create a fine-grained token limited to this repository");
+  }
+  if (!FINE_GRAINED_PAT.test(token)) throw new ValidationError("token", "is not a fine-grained token");
+}
 
 export class GithubRepoSourceDescriptor implements SourceTypeDescriptor {
   readonly source = "code";
@@ -36,15 +52,9 @@ export class GithubRepoSourceDescriptor implements SourceTypeDescriptor {
   constructor(private readonly deps: GithubRepoSourceDescriptorDeps) {}
 
   async validate(config: Readonly<Record<string, unknown>>, context: SourceValidationContext): Promise<ValidatedSourceConfig> {
-    const { owner, repo } = config;
-    if (!isGithubLogin(owner)) throw new ValidationError("owner", "is not a valid GitHub account name");
-    if (!isGithubRepoName(repo)) throw new ValidationError("repo", "is not a valid repository name");
-    const auth = config.auth ?? "app";
-    if (auth !== "app" && auth !== "pat") throw new ValidationError("auth", "must be app or pat");
-
+    const { owner, repo, auth } = this.checkInputs(config);
     const include = globList(config.include, "include", this.deps.isValidGlob);
     const exclude = globList(config.exclude, "exclude", this.deps.isValidGlob);
-    if (config.defaultExcludes !== undefined && typeof config.defaultExcludes !== "boolean") throw new ValidationError("defaultExcludes", "must be a boolean");
 
     const access = auth === "app" ? await this.checkApp(config, context, owner, repo) : await this.checkPat(config, context, owner, repo);
     const branch = config.branch ?? access.defaultBranch;
@@ -69,6 +79,16 @@ export class GithubRepoSourceDescriptor implements SourceTypeDescriptor {
     };
   }
 
+  private checkInputs(config: Readonly<Record<string, unknown>>): CheckedInputs {
+    const { owner, repo } = config;
+    if (!isGithubLogin(owner)) throw new ValidationError("owner", "is not a valid GitHub account name");
+    if (!isGithubRepoName(repo)) throw new ValidationError("repo", "is not a valid repository name");
+    const auth = config.auth ?? "app";
+    if (auth !== "app" && auth !== "pat") throw new ValidationError("auth", "must be app or pat");
+    if (config.defaultExcludes !== undefined && typeof config.defaultExcludes !== "boolean") throw new ValidationError("defaultExcludes", "must be a boolean");
+    return { owner, repo, auth };
+  }
+
   private async checkApp(config: Readonly<Record<string, unknown>>, context: SourceValidationContext, owner: string, repo: string) {
     if (this.deps.appEnabled === false) throw new ValidationError("auth", "GitHub App connections are not enabled");
     const { connectionId } = config;
@@ -82,22 +102,19 @@ export class GithubRepoSourceDescriptor implements SourceTypeDescriptor {
     return { defaultBranch: found.defaultBranch, extra: { connectionId }, secret: undefined };
   }
 
+  /** Update without a new token: keep the sealed one, but only for the same repo (a token is tied to what it was checked against). */
+  private keepSealedToken(previous: SourceValidationContext["currentConfig"], owner: string, repo: string) {
+    if (previous?.auth === "pat" && previous.owner === owner && previous.name === repo) {
+      return { defaultBranch: String(previous.branch), extra: previous.patExpiresAt ? { patExpiresAt: previous.patExpiresAt } : {}, secret: undefined };
+    }
+    throw new ValidationError("token", "is required");
+  }
+
   private async checkPat(config: Readonly<Record<string, unknown>>, context: SourceValidationContext, owner: string, repo: string) {
     if (!this.deps.patEnabled) throw new ValidationError("auth", "pasted tokens are not enabled");
-    const previous = context.currentConfig;
     const token = config.token;
-    if (token === undefined || token === "") {
-      // Update without a new token: keep the sealed one, but only for the same repo (a token is tied to what it was checked against).
-      if (previous?.auth === "pat" && previous.owner === owner && previous.name === repo) {
-        return { defaultBranch: String(previous.branch), extra: previous.patExpiresAt ? { patExpiresAt: previous.patExpiresAt } : {}, secret: undefined };
-      }
-      throw new ValidationError("token", "is required");
-    }
-    if (typeof token !== "string" || token.length > 300) throw new ValidationError("token", "is not a fine-grained token");
-    if (token.startsWith("ghp_") || token.startsWith("gho_") || token.startsWith("ghu_") || token.startsWith("ghs_")) {
-      throw new ValidationError("token", "classic tokens are not accepted: create a fine-grained token limited to this repository");
-    }
-    if (!FINE_GRAINED_PAT.test(token)) throw new ValidationError("token", "is not a fine-grained token");
+    if (token === undefined || token === "") return this.keepSealedToken(context.currentConfig, owner, repo);
+    assertFineGrainedToken(token);
 
     const seen = await this.deps.api.inspectPat(token, owner, repo).catch(() => {
       throw new ValidationError("token", "cannot read this repository");

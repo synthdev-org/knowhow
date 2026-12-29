@@ -93,40 +93,64 @@ export function describeTarget(state: WizardState, type: CredentialedSourceType)
   return state.confluenceMode === "space" ? `space ${state.spaceKey.trim()} at ${state.confluenceBaseUrl.trim()}` : `page ${state.rootPageId.trim()} at ${state.confluenceBaseUrl.trim()}`;
 }
 
+const REPO_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
+
+const scopesError = (state: WizardState): Record<string, string> =>
+  splitList(state.scopes).some((x) => x.length > 100) || splitList(state.scopes).length > 20 ? { scopes: "Use at most 20 scopes of 100 characters." } : {};
+
+function validateConfluence(state: WizardState): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (!/^https:\/\/\S+$/.test(state.confluenceBaseUrl.trim())) errors.baseUrl = "Enter the https address of your Confluence site.";
+  if (state.confluenceMode === "space" && !/^[A-Za-z0-9]{1,255}$/.test(state.spaceKey.trim())) errors.spaceKey = "Enter a space key such as ENG.";
+  if (state.confluenceMode === "page_subtree" && !/^[0-9]{1,19}$/.test(state.rootPageId.trim())) errors.rootPageId = "Enter the numeric page id.";
+  return errors;
+}
+
+function validateCredentialedTarget(state: WizardState, type: CredentialedSourceType): Record<string, string> {
+  if (type === "slack") return /^[CG][A-Z0-9]{8,}$/.test(state.slackChannel.trim()) ? {} : { channelId: "Enter a channel id such as C0123456789 (not a direct message)." };
+  if (type === "github") return REPO_PATTERN.test(state.issuesRepo.trim()) ? {} : { repo: "Enter the repository as owner/name." };
+  return validateConfluence(state);
+}
+
 /** Cheap shape checks only: the server descriptor (and its live probe) stays authoritative. Keys are the server's field names. */
 function validateCredentialed(state: WizardState, type: CredentialedSourceType): Record<string, string> {
+  return {
+    ...validateCredentialedTarget(state, type),
+    ...(state.credential.trim() === "" ? { token: "Paste the access token." } : {}),
+    ...scopesError(state),
+  };
+}
+
+function validateCodeSource(state: WizardState): Record<string, string> {
   const errors: Record<string, string> = {};
-  if (type === "slack" && !/^[CG][A-Z0-9]{8,}$/.test(state.slackChannel.trim())) errors.channelId = "Enter a channel id such as C0123456789 (not a direct message).";
-  if (type === "github" && !/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(state.issuesRepo.trim())) errors.repo = "Enter the repository as owner/name.";
-  if (type === "confluence") {
-    if (!/^https:\/\/\S+$/.test(state.confluenceBaseUrl.trim())) errors.baseUrl = "Enter the https address of your Confluence site.";
-    if (state.confluenceMode === "space" && !/^[A-Za-z0-9]{1,255}$/.test(state.spaceKey.trim())) errors.spaceKey = "Enter a space key such as ENG.";
-    if (state.confluenceMode === "page_subtree" && !/^[0-9]{1,19}$/.test(state.rootPageId.trim())) errors.rootPageId = "Enter the numeric page id.";
+  if (state.origin === "local" && state.path.trim() === "") errors.path = "Choose or enter a folder.";
+  if (state.origin === "github") {
+    if (!REPO_PATTERN.test(state.githubRepo.trim())) errors.repo = "Choose a repository, or enter it as owner/name.";
+    if (state.githubAuth === "app" && state.connectionId === "") errors.connection = "Connect a GitHub account first.";
+    if (state.githubAuth === "pat" && state.patToken.trim() === "") errors.token = "Paste a fine-grained token limited to this repository.";
   }
-  if (state.credential.trim() === "") errors.token = "Paste the access token.";
-  if (splitList(state.scopes).some((x) => x.length > 100) || splitList(state.scopes).length > 20) errors.scopes = "Use at most 20 scopes of 100 characters.";
-  return errors;
+  return { ...errors, ...scopesError(state) };
+}
+
+function validateName(name: string): Record<string, string> {
+  if (name.trim() === "") return { name: "Enter a project name." };
+  return name.length > 200 ? { name: "Use at most 200 characters." } : {};
 }
 
 /** Field errors that block leaving `state.step`. Server-side validation (roots, git, globs) stays authoritative. */
 export function validateStep(state: WizardState): Record<string, string> {
-  const errors: Record<string, string> = {};
-  if (state.step === 1 && state.name.trim() === "") errors.name = "Enter a project name.";
-  if (state.step === 1 && state.name.length > 200) errors.name = "Use at most 200 characters.";
-  if (state.step === 2 && state.sourceType === null) errors.sourceType = "Choose a source type.";
-  if (state.step === 3 && state.sourceType !== "code" && state.sourceType !== null) {
-    Object.assign(errors, validateCredentialed(state, state.sourceType));
-  } else if (state.step === 3) {
-    if (state.origin === "local" && state.path.trim() === "") errors.path = "Choose or enter a folder.";
-    if (state.origin === "github") {
-      if (!/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(state.githubRepo.trim())) errors.repo = "Choose a repository, or enter it as owner/name.";
-      if (state.githubAuth === "app" && state.connectionId === "") errors.connection = "Connect a GitHub account first.";
-      if (state.githubAuth === "pat" && state.patToken.trim() === "") errors.token = "Paste a fine-grained token limited to this repository.";
-    }
-    if (splitList(state.scopes).some((s) => s.length > 100) || splitList(state.scopes).length > 20) errors.scopes = "Use at most 20 scopes of 100 characters.";
+  switch (state.step) {
+    case 1:
+      return validateName(state.name);
+    case 2:
+      return state.sourceType === null ? { sourceType: "Choose a source type." } : {};
+    case 3:
+      return state.sourceType !== "code" && state.sourceType !== null ? validateCredentialed(state, state.sourceType) : validateCodeSource(state);
+    case 4:
+      return state.llm === null ? { llm: "Choose whether content may be sent to an LLM." } : {};
+    default:
+      return {};
   }
-  if (state.step === 4 && state.llm === null) errors.llm = "Choose whether content may be sent to an LLM.";
-  return errors;
 }
 
 /** Which step shows a server-reported field, so a rejected create jumps back to the field to fix. */
@@ -171,34 +195,36 @@ function credentialedConfig(state: WizardState, type: CredentialedSourceType): R
   };
 }
 
-export function buildCreateRequest(state: WizardState): CreateProjectRequest {
+function codeConfig(state: WizardState): Record<string, unknown> {
   const include = splitList(state.include);
   const exclude = splitList(state.exclude);
+  const common = {
+    ...(state.branch.trim() ? { branch: state.branch.trim() } : {}),
+    ...(include.length ? { include } : {}),
+    ...(exclude.length ? { exclude } : {}),
+  };
+  if (state.origin !== "github") return { path: state.path.trim(), ...common };
+  const [owner, name] = state.githubRepo.trim().split("/");
+  return {
+    origin: "github",
+    auth: state.githubAuth,
+    owner,
+    repo: name,
+    ...(state.githubAuth === "app" ? { connectionId: state.connectionId } : { token: state.patToken.trim() }),
+    ...common,
+  };
+}
+
+export function buildCreateRequest(state: WizardState): CreateProjectRequest {
   const llm = state.llm === true;
   const credentialed = state.sourceType !== "code" && state.sourceType !== null ? state.sourceType : null;
-  const config = credentialed ? credentialedConfig(state, credentialed) :
-    state.origin === "github"
-      ? (() => {
-          const [owner, name] = state.githubRepo.trim().split("/");
-          return {
-            origin: "github",
-            auth: state.githubAuth,
-            owner,
-            repo: name,
-            ...(state.githubAuth === "app" ? { connectionId: state.connectionId } : { token: state.patToken.trim() }),
-            ...(state.branch.trim() ? { branch: state.branch.trim() } : {}),
-            ...(include.length ? { include } : {}),
-            ...(exclude.length ? { exclude } : {}),
-          };
-        })()
-      : { path: state.path.trim(), ...(state.branch.trim() ? { branch: state.branch.trim() } : {}), ...(include.length ? { include } : {}), ...(exclude.length ? { exclude } : {}) };
   return {
     name: state.name.trim(),
     policy: llm ? { llmEnrichment: true, layer2Enabled: state.layer2, layer4Enabled: state.layer4 } : { llmEnrichment: false },
     sources: [
       {
         source: credentialed ?? "code",
-        config,
+        config: credentialed ? credentialedConfig(state, credentialed) : codeConfig(state),
         scopes: splitList(state.scopes),
         trustTier: state.trustTier,
         sensitivity: state.sensitivity,
