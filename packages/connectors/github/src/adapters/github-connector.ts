@@ -89,19 +89,7 @@ export class GitHubConnector implements Connector {
     if (!isGitHubRepoFullName(req.containerKey)) {
       throw new ConnectorError("permanent", `GitHubConnector: "${req.containerKey}" is not an owner/repo name`);
     }
-    let resolved;
-    try {
-      resolved = await this.resolver.resolve(req.tenantId, req.containerKey);
-    } catch {
-      // Fixed text: a resolver failure's own message is never trusted to be free of credential detail.
-      throw new ConnectorError("transient", `GitHubConnector: credential for repository "${req.containerKey}" could not be resolved`);
-    }
-    if (!resolved) {
-      throw new ConnectorError(
-        "permanent",
-        `GitHubConnector: no configured instance for tenant "${req.tenantId}" repository "${req.containerKey}"`,
-      );
-    }
+    const resolved = await this.resolveInstance(req);
     const client = new GitHubApiClient(resolved.baseUrl, resolved.apiToken, this.fetchImpl);
 
     const cursor = decodeCursor(req.cursor);
@@ -137,23 +125,7 @@ export class GitHubConnector implements Connector {
       // false), so it has nothing to re-return that this needs to filter.
       if (opts.includeSince && cursor.since !== null && issue.updated_at <= cursor.since) continue;
 
-      // Comments are fetched only when the issue reports having any — an
-      // issue/PR with zero comments needs no second request.
-      const comments = issue.comments > 0 ? await client.listComments(req.containerKey, issue.number) : [];
-      // Review comments/verdicts only exist on pull requests — the issues
-      // listing carries no count for either, so a plain issue skips both
-      // requests entirely rather than always paying for them speculatively.
-      const [reviewComments, reviews] =
-        githubItemType(issue) === "pull"
-          ? await Promise.all([
-              client.listReviewComments(req.containerKey, issue.number),
-              client.listReviews(req.containerKey, issue.number),
-            ])
-          : [[], []];
-      events.push({
-        type: "upsert",
-        document: mapGitHubIssueToSourceDocument(issue, comments, req.containerKey, reviewComments, reviews),
-      });
+      events.push(await upsertEventFor(client, req.containerKey, issue));
 
       if (maxSeenIso === null || issue.updated_at > maxSeenIso) {
         maxSeenIso = issue.updated_at;
@@ -164,6 +136,33 @@ export class GitHubConnector implements Connector {
 
     return { events, cursor: encodeCursor(nextCursor), hasMore };
   }
+  private async resolveInstance(req: FetchRequest) {
+    let resolved;
+    try {
+      resolved = await this.resolver.resolve(req.tenantId, req.containerKey);
+    } catch {
+      // Fixed text: a resolver failure's own message is never trusted to be free of credential detail.
+      throw new ConnectorError("transient", `GitHubConnector: credential for repository "${req.containerKey}" could not be resolved`);
+    }
+    if (!resolved) {
+      throw new ConnectorError(
+        "permanent",
+        `GitHubConnector: no configured instance for tenant "${req.tenantId}" repository "${req.containerKey}"`,
+      );
+    }
+    return resolved;
+  }
+}
+
+async function upsertEventFor(client: GitHubApiClient, containerKey: string, issue: Parameters<typeof githubItemType>[0]): Promise<SyncEvent> {
+  // Comments are fetched only when the issue reports having any.
+  const comments = issue.comments > 0 ? await client.listComments(containerKey, issue.number) : [];
+  // Review comments/verdicts only exist on pull requests; a plain issue skips both requests.
+  const [reviewComments, reviews] =
+    githubItemType(issue) === "pull"
+      ? await Promise.all([client.listReviewComments(containerKey, issue.number), client.listReviews(containerKey, issue.number)])
+      : [[], []];
+  return { type: "upsert", document: mapGitHubIssueToSourceDocument(issue, comments, containerKey, reviewComments, reviews) };
 }
 
 function indexKey(tenantId: string, containerKey: string): string {
