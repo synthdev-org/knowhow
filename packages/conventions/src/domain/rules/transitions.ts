@@ -82,11 +82,11 @@ export function planSync(tenantId: string, profileId: string, existing: readonly
     if (r.status === "stale") {
       if (Date.parse(r.lastVerifiedAt) < cutoff) { plan.deletes.push(r.ruleId); plan.counts.deleted++; }
     } else if (
-      // A skipped (secret) file also stales its suspended rows: an admin reinstate republishes at once, so a live suspended row would be published from it. Regeneration brings it back `pending`.
-      (skipped.has(pathKeyOf(r.path)) && (r.status === "pending" || r.status === "approved" || r.status === "suspended")) ||
+      // A skipped (secret) file stales EVERY live row, suspended and rejected too: a reinstate (suspended) or reopen+approve (rejected) would otherwise publish a rule from a secret-holding file. Regeneration brings them back `pending` (a rejection from before the secret is not remembered; shortcut: no column value for it).
+      skipped.has(pathKeyOf(r.path)) ||
       (ctx.complete && !unfinished.has(r.path) && (r.status === "pending" || r.status === "approved"))
     ) {
-      plan.upserts.push({ ...r, status: "stale", statusBeforeStale: r.status === "suspended" ? null : r.status }); // the column only allows pending|approved: a suspended row comes back pending, never published without a fresh approval
+      plan.upserts.push({ ...r, status: "stale", statusBeforeStale: r.status === "pending" || r.status === "approved" ? r.status : null }); // the column only allows pending|approved: a suspended or rejected row comes back pending, never published without a fresh approval
       plan.counts.staled++;
     }
   }
