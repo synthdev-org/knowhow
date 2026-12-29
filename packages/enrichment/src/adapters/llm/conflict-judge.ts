@@ -60,8 +60,37 @@ Respond with JSON only, no prose before or after, in exactly this shape:
 Omit "supersedingId" entirely unless disposition is "supersede". Omit "scopeNarrowing" entirely unless disposition is "split_scope". "reasoning" is always required.`;
 }
 
+const DISPOSITIONS: ReadonlySet<unknown> = new Set(["supersede", "split_scope", "unresolved"]);
+
+function isDisposition(value: unknown): value is ConflictJudgment["disposition"] {
+  return DISPOSITIONS.has(value);
+}
+
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
+}
+
+function parseNarrowingEntry(entry: unknown, index: number): { factId: string; newScopes: string[] } {
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+    throw new ConflictJudgeResponseShapeError(`"scopeNarrowing[${index}]" must be an object`);
+  }
+  const { factId, newScopes } = entry as Record<string, unknown>;
+  if (!isNonEmptyString(factId)) {
+    throw new ConflictJudgeResponseShapeError(`"scopeNarrowing[${index}].factId" must be a non-empty string`);
+  }
+  if (!Array.isArray(newScopes) || !newScopes.every((s) => typeof s === "string")) {
+    throw new ConflictJudgeResponseShapeError(`"scopeNarrowing[${index}].newScopes" must be an array of strings`);
+  }
+  return { factId, newScopes: newScopes as string[] };
+}
+
+function parseScopeNarrowing(scopeNarrowing: unknown): { factId: string; newScopes: string[] }[] {
+  if (!Array.isArray(scopeNarrowing) || scopeNarrowing.length === 0) {
+    throw new ConflictJudgeResponseShapeError(
+      '"scopeNarrowing" must be a non-empty array when disposition is "split_scope"',
+    );
+  }
+  return scopeNarrowing.map(parseNarrowingEntry);
 }
 
 export function parseConflictJudgeResponse(raw: unknown): ConflictJudgment {
@@ -71,7 +100,7 @@ export function parseConflictJudgeResponse(raw: unknown): ConflictJudgment {
 
   const { disposition, supersedingId, scopeNarrowing, reasoning } = raw as Record<string, unknown>;
 
-  if (disposition !== "supersede" && disposition !== "split_scope" && disposition !== "unresolved") {
+  if (!isDisposition(disposition)) {
     throw new ConflictJudgeResponseShapeError(
       '"disposition" must be one of "supersede", "split_scope", or "unresolved"',
     );
@@ -91,27 +120,7 @@ export function parseConflictJudgeResponse(raw: unknown): ConflictJudgment {
   }
 
   if (disposition === "split_scope") {
-    if (!Array.isArray(scopeNarrowing) || scopeNarrowing.length === 0) {
-      throw new ConflictJudgeResponseShapeError(
-        '"scopeNarrowing" must be a non-empty array when disposition is "split_scope"',
-      );
-    }
-
-    const parsedNarrowing = scopeNarrowing.map((entry, index) => {
-      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
-        throw new ConflictJudgeResponseShapeError(`"scopeNarrowing[${index}]" must be an object`);
-      }
-      const { factId, newScopes } = entry as Record<string, unknown>;
-      if (!isNonEmptyString(factId)) {
-        throw new ConflictJudgeResponseShapeError(`"scopeNarrowing[${index}].factId" must be a non-empty string`);
-      }
-      if (!Array.isArray(newScopes) || !newScopes.every((s) => typeof s === "string")) {
-        throw new ConflictJudgeResponseShapeError(`"scopeNarrowing[${index}].newScopes" must be an array of strings`);
-      }
-      return { factId, newScopes: newScopes as string[] };
-    });
-
-    return { disposition, scopeNarrowing: parsedNarrowing, reasoning };
+    return { disposition, scopeNarrowing: parseScopeNarrowing(scopeNarrowing), reasoning };
   }
 
   // disposition === "unresolved": no disposition-specific fields required.
