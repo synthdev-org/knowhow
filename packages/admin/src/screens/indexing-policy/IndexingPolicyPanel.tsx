@@ -244,7 +244,6 @@ function DefaultRow({ container, tenantDefaultOn, showAdvanced, disabled, onSave
 }
 
 function PolicyRow({ policy, tenantDefaultOn, showAdvanced, warnNoMatch, disabled, onSave, onRemove }: { policy: IndexingPolicyDto; tenantDefaultOn: boolean; showAdvanced: boolean; warnNoMatch: boolean; disabled: boolean; onSave: IndexingPolicyPanelProps["onSave"]; onRemove: IndexingPolicyPanelProps["onRemove"] }) {
-  const [confirming, setConfirming] = useState(false);
   const name = `${policy.source} / ${policy.containerKey}`;
   const llmOn = policy.llmEnrichment ?? tenantDefaultOn;
   const save = (patch: PolicyPatch) => onSave(policy.source, policy.containerKey, patch);
@@ -275,25 +274,30 @@ function PolicyRow({ policy, tenantDefaultOn, showAdvanced, warnNoMatch, disable
       {showAdvanced ? <TableCell>
         <TriStateSelect id={`${id}-l4`} label={`Entity graph for ${name}`} value={policy.layer4Enabled} disabled={disabled || !llmOn} onChange={(v) => save({ layer4Enabled: v })} />
       </TableCell> : null}
-      <TableCell align="end">
-        {confirming ? (
-          <div className="flex gap-xs justify-end">
-            <Button intent="secondary" disabled={disabled} onClick={() => { setConfirming(false); onRemove(policy.source, policy.containerKey); }}>
-              Confirm reset
-            </Button>
-            <Button intent="ghost" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
-          </div>
-        ) : (
-          <Button intent="secondary" disabled={disabled} aria-label={`Reset ${name} to default`} onClick={() => {
-            setConfirming(true);
-          }}>
-            Reset to default
-          </Button>
-        )}
-      </TableCell>
+      <ResetCell name={name} disabled={disabled} onConfirm={() => onRemove(policy.source, policy.containerKey)} />
     </TableRow>
+  );
+}
+
+function ResetCell({ name, disabled, onConfirm }: { name: string; disabled: boolean; onConfirm: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <TableCell align="end">
+      {confirming ? (
+        <div className="flex gap-xs justify-end">
+          <Button intent="secondary" disabled={disabled} onClick={() => { setConfirming(false); onConfirm(); }}>
+            Confirm reset
+          </Button>
+          <Button intent="ghost" onClick={() => setConfirming(false)}>
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <Button intent="secondary" disabled={disabled} aria-label={`Reset ${name} to default`} onClick={() => setConfirming(true)}>
+          Reset to default
+        </Button>
+      )}
+    </TableCell>
   );
 }
 
