@@ -1476,14 +1476,17 @@ async function routeGithubRoutes(req: IncomingMessage, res: ServerResponse, url:
   else if (path === "/api/accounts/github/connections/start" && method === "POST") await handleStartGithubConnection(req, res, ctx);
   else if (path === "/api/accounts/github/manifest-callback" && method === "GET") await handleGithubManifestCallback(req, res, ctx, url);
   else if (path === "/api/accounts/github/setup-callback" && method === "GET") await handleGithubSetupCallback(req, res, ctx, url);
-  else {
-    const m = /^\/api\/accounts\/github\/connections\/([^/]+)(\/repositories)?$/.exec(path);
-    if (!m || m[1] === "start") return false;
-    const id = decodeURIComponent(m[1]);
-    if (m[2] === undefined && method === "DELETE") await handleDisconnectGithub(req, res, ctx, id);
-    else if (m[2] !== undefined && method === "GET") await handleListGithubRepositories(req, res, ctx, id);
-    else return false;
-  }
+  else return routeGithubConnectionRoutes(req, res, path, method, ctx);
+  return true;
+}
+
+async function routeGithubConnectionRoutes(req: IncomingMessage, res: ServerResponse, path: string, method: string, ctx: ProjectRouteContext): Promise<boolean> {
+  const m = /^\/api\/accounts\/github\/connections\/([^/]+)(\/repositories)?$/.exec(path);
+  if (!m || m[1] === "start") return false;
+  const id = decodeURIComponent(m[1]);
+  if (m[2] === undefined && method === "DELETE") await handleDisconnectGithub(req, res, ctx, id);
+  else if (m[2] !== undefined && method === "GET") await handleListGithubRepositories(req, res, ctx, id);
+  else return false;
   return true;
 }
 
