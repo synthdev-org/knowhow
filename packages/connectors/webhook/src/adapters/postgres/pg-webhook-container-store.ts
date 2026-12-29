@@ -198,6 +198,35 @@ const LIST_HEALTH_BY_TENANT_SQL = `
   FROM webhook_container WHERE tenant_id = $1 ORDER BY created_at ASC
 `;
 
+type ContainerFields = Pick<
+  CreateWebhookContainerRecord,
+  | "name"
+  | "fieldMapping"
+  | "format"
+  | "scopes"
+  | "trustTier"
+  | "sensitivity"
+  | "signingSecretCiphertext"
+  | "signingHeaderName"
+  | "signingToleranceSeconds"
+  | "fullSyncEnabled"
+>;
+
+function containerFieldParams(input: ContainerFields): unknown[] {
+  return [
+    input.name,
+    JSON.stringify(input.fieldMapping),
+    input.format,
+    input.scopes,
+    input.trustTier,
+    input.sensitivity,
+    input.signingSecretCiphertext ?? null,
+    input.signingHeaderName ?? null,
+    input.signingToleranceSeconds ?? DEFAULT_SIGNING_TOLERANCE_SECONDS,
+    input.fullSyncEnabled ?? false,
+  ];
+}
+
 export class PgWebhookContainerStore implements WebhookContainerStore {
   constructor(private readonly pool: PgPool) {}
 
@@ -206,16 +235,7 @@ export class PgWebhookContainerStore implements WebhookContainerStore {
       try {
         const { rows } = await client.query<WebhookContainerDbRow>(INSERT_WEBHOOK_CONTAINER_SQL, [
           input.tenantId,
-          input.name,
-          JSON.stringify(input.fieldMapping),
-          input.format,
-          input.scopes,
-          input.trustTier,
-          input.sensitivity,
-          input.signingSecretCiphertext ?? null,
-          input.signingHeaderName ?? null,
-          input.signingToleranceSeconds ?? DEFAULT_SIGNING_TOLERANCE_SECONDS,
-          input.fullSyncEnabled ?? false,
+          ...containerFieldParams(input),
         ]);
         const inserted = rows[0];
         if (!inserted) {
@@ -234,16 +254,7 @@ export class PgWebhookContainerStore implements WebhookContainerStore {
         const { rows } = await client.query<WebhookContainerDbRow>(UPDATE_WEBHOOK_CONTAINER_SQL, [
           input.tenantId,
           input.id,
-          input.name,
-          JSON.stringify(input.fieldMapping),
-          input.format,
-          input.scopes,
-          input.trustTier,
-          input.sensitivity,
-          input.signingSecretCiphertext ?? null,
-          input.signingHeaderName ?? null,
-          input.signingToleranceSeconds ?? DEFAULT_SIGNING_TOLERANCE_SECONDS,
-          input.fullSyncEnabled ?? false,
+          ...containerFieldParams(input),
         ]);
         const updated = rows[0];
         return updated ? toWebhookContainer(updated) : null;
