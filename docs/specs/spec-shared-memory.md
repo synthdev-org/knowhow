@@ -994,7 +994,7 @@ Sequenced by `docs/plans/plan-memory-auto-capture.md`. Closes OQ6.
   hit drops the candidate (exit 3, only the kind is named); a keyword-shaped hit (`password=...`) is replaced
   with `[REDACTED]` and flagged with a warning. A hit on the shared `injection-shapes` tripwire drops it.
   These are heuristics; the member's review and the server tripwire on accept are the real controls.
-- **One at a time.** `knowhow-axi proposals accept <id>` sends one proposal, only when a person at a terminal (stdin and stdout TTY) types the id; it refuses from an agent or pipe and has no bypass flag or env var; through the ordinary `remember`
+- **One at a time.** `knowhow-axi proposals accept <id>` sends one proposal, only when a person at a terminal (stdin and stdout TTY) types the id; it refuses from an agent or pipe and has no bypass flag or env var. The human check is best-effort, not a security boundary: an agent that controls a pseudo-terminal can run `proposals list` and then type the id itself, and nothing on the machine can tell that from a person (the queue holds only secret- and injection-screened text, and the server tripwire runs again on accept); through the ordinary `remember`
   path: private by default (visibility unset), key prefix `capture/<slug>-<id>`, `origin` unchanged, the server
   re-screens, quotas and `unverified` marking apply. There is no accept-all.
 - **Bounded.** 20 items in the queue (oldest evicted), 5 per session, 10 per day, unreviewed items deleted after

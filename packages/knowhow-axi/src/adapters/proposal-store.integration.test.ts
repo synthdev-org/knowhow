@@ -1,5 +1,8 @@
 // Real filesystem (temp dir): permissions, atomic write, tamper refusal, concurrent writers.
-import { chmodSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -76,4 +79,29 @@ describe("proposal store (real fs)", () => {
     expect(defaultQueueDir({ XDG_STATE_HOME: "/x/state" }, "/home/u")).toBe("/x/state/knowhow-axi");
     expect(defaultQueueDir({ XDG_STATE_HOME: "rel" }, "/home/u")).toBe("/home/u/.local/state/knowhow-axi");
   });
+
+  it("reaps a stale lock (old mtime) and proceeds, leaving no lock or reap file behind", async () => {
+    await add("a");
+    const lock = path.join(dir, "proposals.lock");
+    writeFileSync(lock, "dead-process-token", { mode: 0o600 });
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+    await add("b");
+    expect(readdirSync(dir)).toEqual(["proposals.json"]);
+    expect(JSON.parse(readFileSync(path.join(dir, "proposals.json"), "utf8")).items).toHaveLength(2);
+  });
+
+  it("two real processes writing at once lose no update and leave no lock", async () => {
+    const storeUrl = fileURLToPath(new URL("./proposal-store.ts", import.meta.url));
+    const code = `
+      import { createProposalStore } from ${JSON.stringify(storeUrl)};
+      const [dir, tag] = process.argv.slice(1);
+      const store = createProposalStore(dir);
+      for (let i = 0; i < 15; i++) await store.update((q) => ({ queue: { ...q, items: [...q.items, { id: (tag + i).padStart(8, "0"), title: tag + i, body: "b", createdAt: 1 }] }, result: undefined }));
+    `;
+    const run = (tag: string) => promisify(execFile)(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code, dir, tag], { cwd: fileURLToPath(new URL("../../../..", import.meta.url)) });
+    await Promise.all([run("a"), run("b")]);
+    expect(JSON.parse(readFileSync(path.join(dir, "proposals.json"), "utf8")).items).toHaveLength(30);
+    expect(readdirSync(dir)).toEqual(["proposals.json"]);
+  }, 30_000);
 });

@@ -119,7 +119,7 @@ Its message asks the agent to run `knowhow-axi propose` for at most 3 learnings.
   cut to 500 characters, only for prompts of 20 or more characters that are not slash commands.
 - Never sent: a prompt that matches a secret pattern (the search is skipped without a message), the
   assistant's replies, transcripts, file contents, or your keys. Nothing is uploaded when a session ends.
-- Capture proposals (`knowhow-axi propose`): nothing is sent until you run `knowhow-axi proposals accept <id>` in a terminal (you type the id to confirm; an agent cannot) for that one
+- Capture proposals (`knowhow-axi propose`): nothing is sent until you run `knowhow-axi proposals accept <id>` in a terminal (you type the id to confirm; a plain agent or pipe is refused, but this is a safeguard, not a lock: an agent that controls a pseudo-terminal can list proposals and type the id itself, so treat the agent's shell access as the real boundary) for that one
   proposal. Candidates wait in a private file on your machine (`~/.local/state/knowhow-axi/proposals.json`, mode 0600) for up to
   14 days. Text that looks like a secret or like an instruction to an AI agent is dropped before it is written. Only the opt-in
   `knowhow-axi install claude-code --capture` (or `codex --capture`) hook creates proposals: at the end of a session of 3 or more prompts it
