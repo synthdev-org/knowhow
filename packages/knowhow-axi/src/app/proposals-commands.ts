@@ -19,14 +19,16 @@ export type ProposalsArgs =
   | { action: "list" }
   | { action: "show" | "reject"; id: string }
   | { action: "edit"; id: string; title?: string; body?: string }
-  | { action: "accept"; id: string; yes: boolean; ttlDays?: number; noSimilar: boolean };
+  | { action: "accept"; id: string; ttlDays?: number; noSimilar: boolean };
 
 export interface ProposalsDeps {
   store: ProposalStorePort;
   now: () => number;
   newId: () => string;
   readStdin: () => Promise<string>;
-  /** Built lazily and only for `accept --yes`; every other action must never call it. */
+  /** The human at the keyboard. `accept` is the only user; there is no flag or env bypass (an agent must not approve its own proposals). */
+  human: { interactive: () => boolean; ask: (prompt: string) => Promise<string> };
+  /** Built lazily and only after a human confirmed; every other action must never call it. */
   notes: () => NotesCommandDeps;
 }
 
@@ -107,7 +109,7 @@ export async function executeProposals(args: ProposalsArgs, deps: ProposalsDeps,
   if (args.action === "show") {
     const r = await sweepAnd(deps, (q, now) => ({ queue: q, result: { p: itemOf(q, args.id), now } }));
     if (r.p === undefined) return missing(args.id, options);
-    return out({ ...shown(r.p, r.now), suggested_next: [`knowhow-axi proposals accept ${r.p.id} --yes`, `knowhow-axi proposals edit ${r.p.id} --body <text>`, `knowhow-axi proposals reject ${r.p.id}`] }, options);
+    return out({ ...shown(r.p, r.now), suggested_next: [`ask the member to run \`knowhow-axi proposals accept ${r.p.id}\` in a terminal (agents cannot accept)`, `knowhow-axi proposals edit ${r.p.id} --body <text>`, `knowhow-axi proposals reject ${r.p.id}`] }, options);
   }
   if (args.action === "edit") return editProposal(args, deps, options);
   if (args.action === "accept") return acceptProposal(args, deps, options);
@@ -139,10 +141,12 @@ async function acceptProposal(args: Extract<ProposalsArgs, { action: "accept" }>
   const r = await sweepAnd(deps, (q, now) => ({ queue: q, result: { p: itemOf(q, args.id), now } }));
   if (r.p === undefined) return missing(args.id, options);
   const p = r.p;
-  if (!args.yes) {
-    // One id, explicit confirmation: show the fenced text and stop. There is no bulk flag.
-    return out({ status: "needs_confirmation", ...shown(p, r.now), key: captureKey(p), suggested_next: [`knowhow-axi proposals accept ${p.id} --yes`] }, options);
+  // Human gate: stdin and stdout must be a terminal and the member types the id. Nothing is sent otherwise.
+  if (!deps.human.interactive()) {
+    return fail("needs_human", "accept needs a person at a terminal (stdin and stdout must be a TTY); it cannot run from an agent or a pipe", options, "INVALID_ARGUMENT", [`ask the member to run \`knowhow-axi proposals accept ${p.id}\` in a terminal`]);
   }
+  const answer = await deps.human.ask(`${shown(p, r.now).proposal_untrusted as string}\nKey: ${captureKey(p)}${p.warning ? `\nWarning: ${p.warning}` : ""}\nThis saves a PRIVATE note. Type the id (${p.id}) to confirm, anything else cancels: `);
+  if (answer.trim() !== p.id) return out({ status: "cancelled", id: p.id }, options, exitCodeFor("INVALID_ARGUMENT"));
   const s = screenCandidate(p.title, p.body); // the file is user-writable: re-screen what is about to leave the machine
   if (s.kind === "drop") return out({ status: "dropped", reason: s.reason, kinds: s.detail, note: "the stored proposal no longer passes screening; reject it" }, options, exitCodeFor("INVALID_ARGUMENT"));
   const result = await executeRemember(

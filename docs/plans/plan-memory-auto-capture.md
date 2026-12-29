@@ -131,7 +131,7 @@ wired in `cli.ts` (`buildProposalsCliDeps`) and `domain/help-text.ts`. Corpora:
 - CAP-1.1 `propose --title --body [--repo]` reads text, runs `detectSecretKinds` (high-confidence: drop
   with exit 3 and the kind name only; keyword shape: queue with `warning`), `detectInjection` (drop),
   caps (title, body, queue, per-session, per-day), writes locally. Never calls the network.
-- CAP-1.2 `accept <id>` shows fenced text, requires a TTY confirm or `--yes` for that one id, then
+- CAP-1.2 `accept <id>` shows fenced text, requires an interactive human confirmation (stdin and stdout TTY, member types the id; no `--yes`, no env bypass: an agent must not approve its own proposals), then
   calls the existing notes client `remember` (private default, `--ttl-days` honoured). No bulk flag.
 - CAP-1.3 `edit <id>` re-runs the redaction on the edited text. `reject` deletes. Expired items are
   deleted on every run.
@@ -151,7 +151,7 @@ wired in `cli.ts` (`buildProposalsCliDeps`) and `domain/help-text.ts`. Corpora:
   - [x] corpora show zero secret survivals on the high-confidence set (22 hard-secret cases, 4 keyword cases redacted, 18 injection cases dropped, 3 benign kept).
   - [x] known misses asserted, not hidden (`KNOWN_MISSES` in the corpus): rot13-style key, words-split key (`AKIA IOSF ...`), keyword-less hex secret.
   - Findings while building: the shared `keyword-json` shape misses the quoted-key form `"secret":"value"` (covered locally in `redact-candidate.ts`, shared list untouched); `knk_` keys are not in `secret-shapes` (agent-notes keeps its own regex, mirrored locally). The "against the real notes listener" E2E was replaced by a real HTTP listener stand-in (the real listener needs Postgres): not verified against `agent-notes`.
-  - `accept` has no TTY prompt (AXI: no prompts); `--yes` is the confirmation, so an agent can pass it. The review is only as real as the human running it; stated, not fixed.
+  - `accept` is human-only (supervisor review 2026-12-29): non-TTY refuses with exit 3 `needs_human`; the prompt is an injected port, unit-tested with a fake human; one child-process test proves the non-TTY refusal. A real pty run was not exercised.
 
 ### Phase 2: opt-in capture hook (M)
 Files: `app/hook-command.ts` (new Stop branch `capture`, reusing `parseEventInput`, `MIN_NUDGE_PROMPTS`,

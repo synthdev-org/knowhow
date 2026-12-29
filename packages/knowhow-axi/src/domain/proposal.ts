@@ -1,6 +1,6 @@
 // Capture proposals (docs/plans/plan-memory-auto-capture.md Phase 1, docs/specs/spec-shared-memory.md "Capture proposals"):
 // a LOCAL queue of candidate notes the member reviews one by one. Nothing here touches the network; the queue never
-// leaves the machine until `proposals accept <id> --yes` calls the ordinary `remember` path. Pure types and rules.
+// leaves the machine until `proposals accept <id>` (a person at a terminal) calls the ordinary `remember` path. Pure types and rules.
 export const MAX_TITLE_CHARS = 120;
 export const MAX_BODY_CHARS = 2000;
 export const MAX_QUEUE = 20;

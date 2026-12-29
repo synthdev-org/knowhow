@@ -243,17 +243,17 @@ export const PROPOSE_HELP =
 
 export const PROPOSALS_HELP =
   "knowhow-axi proposals — review the candidate notes queued on this machine, one at a time. Accepting saves a PRIVATE note\n" +
-  "(key capture/<slug>) through the normal remember path; there is no accept-all.\n\n" +
+  "(key capture/<slug>) through the normal remember path. Accept only works for a person at a terminal who types the id;\n"+
+  "it refuses to run from an agent or a pipe, and there is no accept-all or bypass flag.\n\n" +
   "Usage:\n" +
   "  knowhow-axi proposals [list]\n" +
   "  knowhow-axi proposals show|reject <id>\n" +
   "  knowhow-axi proposals edit <id> [--title <t>] [--body <text>]\n" +
-  "  knowhow-axi proposals accept <id> [--yes] [--ttl-days N] [--no-similar]\n\n" +
+  "  knowhow-axi proposals accept <id> [--ttl-days N] [--no-similar]\n\n" +
   "Examples:\n" +
   "  knowhow-axi proposals\n" +
-  "  knowhow-axi proposals accept 3fa85f64 --yes\n\n" +
+  "  knowhow-axi proposals accept 3fa85f64   (a person at a terminal types the id to confirm; agents cannot accept)\n\n" +
   "Flags:\n" +
-  "  --yes                 Confirm that this one proposal may be sent (without it, accept only shows the text)\n" +
   "  --ttl-days <n>        Expire the saved note after n days\n" +
   "  --no-similar          Skip the similar-note check\n" +
   "  --notes-url <url>, --mcp-url <url>, --timeout-ms <n>  As for remember\n" +

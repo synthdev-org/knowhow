@@ -223,7 +223,7 @@ whatever plain data `mcp-server/` returns, per G2 — never dependent on that se
   | `11` | Auth failure (missing/invalid/expired credential) |
   | `64` | Usage error — unrecognized flag/subcommand, or a missing required argument (`64` matches the long-standing `sysexits.h` `EX_USAGE` convention many CLIs already follow, rather than an arbitrary pick) |
 
-  **Capture proposal commands (amended 2026-12-29, `spec-shared-memory.md` "Capture proposals"):** `propose` and `proposals list|show|edit|reject|accept <id>` work on a local 0600 queue (`$XDG_STATE_HOME/knowhow-axi/proposals.json`); only `accept <id> --yes` calls the network, through the `remember` path with key `capture/<slug>-<id>`. No bulk accept; exit 3 when a candidate is dropped as secret-shaped or injection-like.
+  **Capture proposal commands (amended 2026-12-29, `spec-shared-memory.md` "Capture proposals"):** `propose` and `proposals list|show|edit|reject|accept <id>` work on a local 0600 queue (`$XDG_STATE_HOME/knowhow-axi/proposals.json`); only `accept <id>` calls the network, and only after a person at a TTY types the id (refused from agents/pipes, no bypass flag), through the `remember` path with key `capture/<slug>-<id>`. No bulk accept; exit 3 when a candidate is dropped as secret-shaped or injection-like.
 
   **Note commands (amended 2026-12-23, `spec-agent-notes.md` D10):** `remember`, `forget` and `notes`
   map the `agent-notes/` listener's HTTP statuses and `error_code`s to exit codes by the mapping table in

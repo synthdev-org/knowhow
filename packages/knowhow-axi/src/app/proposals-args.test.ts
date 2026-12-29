@@ -16,9 +16,10 @@ describe("proposals argv", () => {
     expect(proposals("accept", "aaaaaaaa", "bbbbbbbb")).toMatchObject({ kind: "error" });
   });
 
-  it("accept needs --yes to be true and validates --ttl-days", () => {
-    expect(proposals("accept", "0a1b2c3d")).toMatchObject({ value: { args: { yes: false } } });
-    expect(proposals("accept", "0a1b2c3d", "--yes", "--ttl-days", "7")).toMatchObject({ value: { args: { yes: true, ttlDays: 7 } } });
+  it("accept has no --yes or other bypass flag and validates --ttl-days", () => {
+    expect(() => proposals("accept", "0a1b2c3d", "--yes")).toThrow();
+    expect(() => proposals("accept", "0a1b2c3d", "--force")).toThrow();
+    expect(proposals("accept", "0a1b2c3d", "--ttl-days", "7")).toMatchObject({ value: { args: { ttlDays: 7 } } });
     expect(proposals("accept", "0a1b2c3d", "--ttl-days", "0")).toMatchObject({ kind: "error" });
   });
 

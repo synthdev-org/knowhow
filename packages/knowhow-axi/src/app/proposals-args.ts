@@ -21,7 +21,6 @@ const PROPOSALS_OPTIONS = {
   ...COMMON,
   title: { type: "string" },
   body: { type: "string" },
-  yes: { type: "boolean" },
   "ttl-days": { type: "string" },
   "no-similar": { type: "boolean" },
   "notes-url": { type: "string" },
@@ -59,7 +58,7 @@ function parseProposals(rest: string[]): ProposalsParseResult {
   if (action === "accept") {
     const ttlDays = v["ttl-days"] === undefined ? undefined : Number(v["ttl-days"]);
     if (ttlDays !== undefined && !(Number.isInteger(ttlDays) && ttlDays >= 1)) return err(`"--ttl-days" must be a whole number of days, at least 1, got "${v["ttl-days"]}"`);
-    return command({ action, id, yes: v.yes ?? false, noSimilar: v["no-similar"] ?? false, ...(ttlDays !== undefined && { ttlDays }) });
+    return command({ action, id, noSimilar: v["no-similar"] ?? false, ...(ttlDays !== undefined && { ttlDays }) });
   }
   return command({ action, id });
 }

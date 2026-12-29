@@ -7,7 +7,7 @@ import { executePropose, executeProposals, type ProposalsDeps } from "./proposal
 
 const T0 = Date.UTC(2026, 11, 29, 9, 0, 0);
 
-function harness(opts: { now?: () => number } = {}) {
+function harness(opts: { now?: () => number; tty?: boolean; answer?: (prompt: string) => string } = {}) {
   let queue: QueueFile = emptyQueue();
   const store: ProposalStorePort = {
     async update(fn) {
@@ -23,10 +23,12 @@ function harness(opts: { now?: () => number } = {}) {
       return { status: 202, body: { status: "accepted", key: (req.json as { title: string }).title, visibility: "private" } };
     },
   };
+  const prompts: string[] = [];
   let n = 0;
   let notesBuilt = 0;
   const deps: ProposalsDeps = {
     store,
+    human: { interactive: () => opts.tty ?? true, ask: async (p) => (prompts.push(p), (opts.answer ?? (() => "00000001"))(p)) },
     now: opts.now ?? (() => T0),
     newId: () => (++n).toString(16).padStart(8, "0"),
     readStdin: async () => "from stdin",
@@ -42,7 +44,7 @@ function harness(opts: { now?: () => number } = {}) {
       };
     },
   };
-  return { deps, calls, queue: () => queue, notesBuilt: () => notesBuilt };
+  return { deps, calls, prompts, queue: () => queue, notesBuilt: () => notesBuilt };
 }
 
 const propose = (h: ReturnType<typeof harness>, title: string, body: string, extra: object = {}) =>
@@ -158,20 +160,33 @@ describe("proposals list/show/reject/edit", () => {
 });
 
 describe("proposals accept", () => {
-  it("without --yes only shows the text: no network, queue untouched", async () => {
-    const h = harness();
+  it("refuses without a terminal: no prompt, no network, queue untouched (an agent cannot accept)", async () => {
+    const h = harness({ tty: false });
     await propose(h, "Retries stop", "after five", { repo: "acme/payments" });
-    const r = await executeProposals({ action: "accept", id: "00000001", yes: false, noSimilar: true }, h.deps, { json: true });
-    expect(JSON.parse(r.stdout!)).toMatchObject({ status: "needs_confirmation", key: "capture/retries-stop-00000001" });
+    const r = await executeProposals({ action: "accept", id: "00000001", noSimilar: true }, h.deps, { json: true });
+    expect(r.exitCode).toBe(3);
+    expect(JSON.parse(r.stdout!)).toMatchObject({ status: "error", error_code: "needs_human" });
+    expect(r.stdout).not.toContain("--yes");
+    expect(h.prompts).toEqual([]);
     expect(h.notesBuilt()).toBe(0);
     expect(h.queue().items).toHaveLength(1);
   });
 
-  it("with --yes sends one remember under capture/<slug> with no visibility, then removes the proposal", async () => {
+  it("cancels on any answer other than the id: nothing is sent", async () => {
+    const h = harness({ answer: () => "y" });
+    await propose(h, "t", "b");
+    const r = await executeProposals({ action: "accept", id: "00000001", noSimilar: true }, h.deps, { json: true });
+    expect(JSON.parse(r.stdout!)).toMatchObject({ status: "cancelled" });
+    expect(h.calls).toEqual([]);
+    expect(h.queue().items).toHaveLength(1);
+  });
+
+  it("after the human types the id, sends one remember under capture/<slug> with no visibility, then removes the proposal", async () => {
     const h = harness();
     await propose(h, "Retries stop", "after five", { repo: "acme/payments" });
-    const r = await executeProposals({ action: "accept", id: "00000001", yes: true, noSimilar: true, ttlDays: 30 }, h.deps, { json: true });
+    const r = await executeProposals({ action: "accept", id: "00000001", noSimilar: true, ttlDays: 30 }, h.deps, { json: true });
     expect(r.exitCode).toBe(0);
+    expect(h.prompts[0]).toContain("Retries stop"); // the redacted text is shown before the question
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0]).toMatchObject({ method: "PUT", path: "/v1/notes/capture%2Fretries-stop-00000001" });
     expect(h.calls[0]!.json).toMatchObject({ title: "Retries stop", body: "after five", repo: "acme/payments", ttl_days: 30 });
@@ -184,7 +199,7 @@ describe("proposals accept", () => {
     await propose(h, "t", "b");
     const failing = h.deps.notes;
     h.deps.notes = () => ({ ...failing(), notesClient: () => ({ request: async () => ({ status: 422, body: { error: "validation", message: "no" } }) }) });
-    const r = await executeProposals({ action: "accept", id: "00000001", yes: true, noSimilar: true }, h.deps, { json: true });
+    const r = await executeProposals({ action: "accept", id: "00000001", noSimilar: true }, h.deps, { json: true });
     expect(r.exitCode).not.toBe(0);
     expect(h.queue().items).toHaveLength(1);
   });
@@ -193,7 +208,7 @@ describe("proposals accept", () => {
     const h = harness();
     await propose(h, "t", "b");
     h.queue().items[0]!.body = HARD_SECRETS[1]!.text; // simulate someone editing the file by hand
-    const r = await executeProposals({ action: "accept", id: "00000001", yes: true, noSimilar: true }, h.deps, { json: true });
+    const r = await executeProposals({ action: "accept", id: "00000001", noSimilar: true }, h.deps, { json: true });
     expect(r.exitCode).toBe(3);
     expect(h.calls).toEqual([]);
   });

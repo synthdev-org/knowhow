@@ -539,7 +539,7 @@ async function buildNotesCliDeps(): Promise<CliDeps> {
   };
 }
 
-/** propose/proposals: the local queue only; the notes client and MCP client load lazily and only for `accept --yes`. */
+/** propose/proposals: the local queue only; the notes client and MCP client load lazily and only after a human confirms `accept`. */
 async function buildProposalsCliDeps(): Promise<CliDeps> {
   const [{ executePropose, executeProposals }, { createProposalStore }, { createNotesClient }, { gitHead }, { randomBytes }] = await Promise.all([
     import("./app/proposals-commands.js"),
@@ -549,7 +549,18 @@ async function buildProposalsCliDeps(): Promise<CliDeps> {
     import("node:crypto"),
   ]);
   const env = readEnv();
-  const base = { store: createProposalStore(), now: Date.now, newId: () => randomBytes(4).toString("hex"), readStdin };
+  const human = {
+    interactive: (): boolean => process.stdin.isTTY === true && process.stdout.isTTY === true,
+    ask: async (prompt: string): Promise<string> => {
+      const rl = (await import("node:readline/promises")).createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        return await rl.question(prompt);
+      } finally {
+        rl.close();
+      }
+    },
+  };
+  const base = { human, store: createProposalStore(), now: Date.now, newId: () => randomBytes(4).toString("hex"), readStdin };
   const notesFor = (flags: NotesFlags) => (): NotesCommandDeps => ({
     notesClient: (config: ResolvedNotesConfig): NotesClientPort => createNotesClient(config),
     readStdin,
