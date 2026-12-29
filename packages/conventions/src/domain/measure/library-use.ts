@@ -129,7 +129,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   for (const r of pkgRows) getOrSet(families, r.pkg ?? "", () => new Set<string>()).add(r.fam);
   /** Discoverable when the manifests alone predict which packages hit (`uses`): see `manifestsPredict`. */
   const predicted = (i: MeasuredItem, uses: ReadonlySet<string>, entries: readonly LibraryEntry[]): MeasuredItem =>
-    manifestsPredict(ctx, new Map([...packages].map((p) => [p, { uses: uses.has(p), families: families.get(p)! }] as const)), entries.map(probeOfEntry)) ? discoverable(i) : i;
+    manifestsPredict(ctx, new Map([...packages].map((p) => [p, { uses: uses.has(p), families: families.get(p) ?? new Set<string>() }] as const)), entries.map(probeOfEntry)) ? discoverable(i) : i;
 
   // ---- API style (entry 37): packages implementing a style by catalogue import or a definition file in the package.
   const api: MeasuredItem[] = [];

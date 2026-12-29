@@ -302,7 +302,9 @@ export function computePackageGraph(edges: readonly LayerEdge[], allPackages: nu
   const adj = new Map<string, Set<string>>();
   for (const e of edges) {
     if (e.from === e.to) continue;
-    (adj.get(e.from) ?? adj.set(e.from, new Set()).get(e.from)!).add(e.to);
+    const out = adj.get(e.from) ?? new Set<string>();
+    adj.set(e.from, out);
+    out.add(e.to);
     if (!adj.has(e.to)) adj.set(e.to, new Set());
   }
   let counter = 0;
@@ -316,17 +318,17 @@ export function computePackageGraph(edges: readonly LayerEdge[], allPackages: nu
     low.set(v, counter++);
     stack.push(v);
     onStack.add(v);
-    for (const w of [...adj.get(v)!].sort(byString)) {
+    for (const w of [...(adj.get(v) ?? [])].sort(byString)) {
       if (!index.has(w)) {
         visit(w);
-        low.set(v, Math.min(low.get(v)!, low.get(w)!));
-      } else if (onStack.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
+        low.set(v, Math.min(low.get(v) ?? 0, low.get(w) ?? 0));
+      } else if (onStack.has(w)) low.set(v, Math.min(low.get(v) ?? 0, index.get(w) ?? 0));
     }
     if (low.get(v) === index.get(v)) {
       const scc: string[] = [];
       let w: string;
       do {
-        w = stack.pop()!;
+        w = stack.pop() ?? v;
         onStack.delete(w);
         scc.push(w);
       } while (w !== v);
