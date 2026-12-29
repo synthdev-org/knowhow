@@ -332,30 +332,49 @@ export interface CliDeps {
 
 const GENERIC_FATAL_STDERR_MESSAGE = "knowhow-axi: an unexpected internal error occurred";
 
-async function runCommand(parsed: ParsedCommand, deps: CliDeps): Promise<CliCommandResult> {
-  if (parsed.subcommand === "install" || parsed.subcommand === "uninstall" || parsed.subcommand === "status") {
-    if (deps.agent === undefined) throw new Error("agent deps missing");
-    return deps.agent.install(parsed.subcommand, parsed.agent, parsed.flags);
-  }
-  if (parsed.subcommand === "hook") {
-    if (deps.agent === undefined) throw new Error("agent deps missing");
-    return deps.agent.hook(parsed.event);
-  }
-  if (parsed.subcommand === "propose" || parsed.subcommand === "proposals") {
-    if (deps.proposals === undefined) throw new Error("proposals deps missing");
-    return parsed.subcommand === "propose" ? deps.proposals.propose(parsed.args, parsed.options) : deps.proposals.proposals(parsed.args, parsed.flags, parsed.options);
-  }
-  if (parsed.subcommand === "setup") {
-    return deps.commands.setup({ write: parsed.write }, {});
-  }
+type ParsedOf<S extends ParsedCommand["subcommand"]> = Extract<ParsedCommand, { subcommand: S }>;
 
-  if (parsed.subcommand === "remember" || parsed.subcommand === "forget" || parsed.subcommand === "notes") {
-    const notesDeps: NotesCommandDeps = { ...deps.notes.runtime, mcpClient: deps.mcpClient, config: { flags: parsed.flags, env: deps.env } };
-    if (parsed.subcommand === "remember") return deps.notes.remember(parsed.args, notesDeps, parsed.options);
-    if (parsed.subcommand === "forget") return deps.notes.forget(parsed.args, notesDeps, parsed.options);
-    return deps.notes.notes(parsed.args, notesDeps, parsed.options);
-  }
+function runAgentCommand(parsed: ParsedOf<"install" | "uninstall" | "status" | "hook">, deps: CliDeps): Promise<CliCommandResult> {
+  if (deps.agent === undefined) throw new Error("agent deps missing");
+  if (parsed.subcommand === "hook") return deps.agent.hook(parsed.event);
+  return deps.agent.install(parsed.subcommand, parsed.agent, parsed.flags);
+}
 
+function runProposalsCommand(parsed: ParsedOf<"propose" | "proposals">, deps: CliDeps): Promise<CliCommandResult> {
+  if (deps.proposals === undefined) throw new Error("proposals deps missing");
+  return parsed.subcommand === "propose" ? deps.proposals.propose(parsed.args, parsed.options) : deps.proposals.proposals(parsed.args, parsed.flags, parsed.options);
+}
+
+function runNotesCommand(parsed: ParsedOf<"remember" | "forget" | "notes">, deps: CliDeps): Promise<CliCommandResult> {
+  const notesDeps: NotesCommandDeps = { ...deps.notes.runtime, mcpClient: deps.mcpClient, config: { flags: parsed.flags, env: deps.env } };
+  if (parsed.subcommand === "remember") return deps.notes.remember(parsed.args, notesDeps, parsed.options);
+  if (parsed.subcommand === "forget") return deps.notes.forget(parsed.args, notesDeps, parsed.options);
+  return deps.notes.notes(parsed.args, notesDeps, parsed.options);
+}
+
+type Handler = (parsed: never, deps: CliDeps) => Promise<CliCommandResult>;
+
+const COMMAND_HANDLERS: Readonly<Record<ParsedCommand["subcommand"], Handler>> = {
+  install: runAgentCommand,
+  uninstall: runAgentCommand,
+  status: runAgentCommand,
+  hook: runAgentCommand,
+  propose: runProposalsCommand,
+  proposals: runProposalsCommand,
+  remember: runNotesCommand,
+  forget: runNotesCommand,
+  notes: runNotesCommand,
+  setup: (parsed: ParsedOf<"setup">, deps) => deps.commands.setup({ write: parsed.write }, {}),
+  search: runQueryCommand,
+  fetch: runQueryCommand,
+  related: runQueryCommand,
+};
+
+function runCommand(parsed: ParsedCommand, deps: CliDeps): Promise<CliCommandResult> {
+  return (COMMAND_HANDLERS[parsed.subcommand] as (p: ParsedCommand, d: CliDeps) => Promise<CliCommandResult>)(parsed, deps);
+}
+
+async function runQueryCommand(parsed: ParsedOf<"search" | "fetch" | "related">, deps: CliDeps): Promise<CliCommandResult> {
   const config = { flags: parsed.flags, env: deps.env };
 
   switch (parsed.subcommand) {
