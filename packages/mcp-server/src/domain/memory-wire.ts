@@ -96,27 +96,35 @@ export type MemoryToolOutcome = "ok" | "denied" | "not_found" | "invalid" | "una
 /** `not_configured`: the write port is not wired (a deployment fault), distinct from a real read-only key. */
 export type MemoryDeniedReason = "no_capability" | "no_member" | "not_owner" | "not_configured";
 
+const TRANSIENT_MESSAGES = {
+  pending: "the memory's last write is still being indexed; retry shortly",
+  rate_limited: "too many memory calls; slow down and retry",
+  unavailable: "memory service unavailable; retry shortly",
+} as const;
+
 /** The structured, model-actionable error for a failed notes use case. Never echoes note text (only field names and pattern ids). */
 export function memoryFailureToToolError(failure: MemoryFailure): McpToolError {
+  if (failure.kind === "confirm_required") return notesFailure("INVALID_ARGUMENT", "confirm_required", "confirm must be true to forget all your memories", { field: "confirm" });
+  if (failure.kind === "capture_disabled") return notesFailure("INVALID_ARGUMENT", "capture_disabled", "capture notes (key prefix capture/) are turned off for this organisation by an admin", {});
+  return memoryDetailFailureToToolError(failure);
+}
+
+function memoryDetailFailureToToolError(failure: Exclude<MemoryFailure, { kind: "confirm_required" | "capture_disabled" }>): McpToolError {
   switch (failure.kind) {
     case "not_found":
       return notFound("no memory with that key");
     case "unavailable":
     case "pending":
     case "rate_limited":
-      return notesFailure("INVALID_ARGUMENT", failure.kind, failure.kind === "pending" ? "the memory's last write is still being indexed; retry shortly" : failure.kind === "rate_limited" ? "too many memory calls; slow down and retry" : "memory service unavailable; retry shortly", {
+      return notesFailure("INVALID_ARGUMENT", failure.kind, TRANSIENT_MESSAGES[failure.kind], {
         retry_after_s: failure.retryAfterS,
       });
-    case "confirm_required":
-      return notesFailure("INVALID_ARGUMENT", "confirm_required", "confirm must be true to forget all your memories", { field: "confirm" });
     case "inbox_backlog":
       return notesFailure("INVALID_ARGUMENT", "inbox_backlog", "the memory inbox is backed up; retry later", { retry_after_s: failure.retryAfterS });
     case "limit_reached":
       return notesFailure("INVALID_ARGUMENT", failure.code, "memory limit reached; forget one of forget_candidates, then retry", { forget_candidates: failure.forgetCandidates });
     case "possible_secret":
       return notesFailure("INVALID_ARGUMENT", "possible_secret", `${failure.field} looks like a secret (${failure.pattern}); remove it and retry`, { field: failure.field, pattern: failure.pattern });
-    case "capture_disabled":
-      return notesFailure("INVALID_ARGUMENT", "capture_disabled", "capture notes (key prefix capture/) are turned off for this organisation by an admin", {});
     case "disputed_not_found":
       return notesFailure("INVALID_ARGUMENT", "disputed_not_found", "a disputed ref does not exist", { field: failure.field });
     case "unknown_field":
