@@ -100,7 +100,7 @@ const MIGRATIONS = [
   "migrations/0027_documents_visibility.sql",
   "migrations/0028_documents_expires_at.sql",
   // plan-memory-groups.md G2: documents.group_id and the widened visibility CHECKs (the group arm of the viewer predicate).
-  "migrations/0031_documents_group_visibility.sql",
+  "migrations/0031_documents_group_visibility.sql", "migrations/0032_memory_costing_reflect.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
 // Depth > 1 delegates to GraphStore — never exercised by this suite (the AGE

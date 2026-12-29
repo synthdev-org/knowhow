@@ -30,7 +30,9 @@ import {
   NOT_FOUND,
   QueryPlanner,
   RankingPolicy,
+  Reflect,
   Search,
+  SynthesizeAnswer,
   type QueryContext,
 } from "@knowhow/search";
 
@@ -62,7 +64,7 @@ export const PROBES = {
   indexQuery: ["searchCandidates", "getDetail", "getAggregateDetail", "resolveEntity", "neighbors", "relatedEntitiesFor", "listDocuments", "listEntities", "listSummaries", "listCommunities", "listLinks"],
   catalog: ["count", "exists", "find", "findContent", "list", "listExpired"],
   hitSource: ["lookup"],
-  mcpTools: ["knowhow_search", "knowhow_fetch", "knowhow_related", "knowhow_my_memories"],
+  mcpTools: ["knowhow_search", "knowhow_fetch", "knowhow_related", "knowhow_my_memories", "knowhow_reflect"],
   notesRoutes: ["list", "note"],
   wikiLists: ["listDocuments", "listEntities", "listSummaries", "listCommunities", "listLinks"],
 } as const;
@@ -489,6 +491,7 @@ export class MemoryViewerWorld {
     await this.probeLists(who);
     await this.probeCatalog(who);
     await this.probeHitSource(who);
+    await this.probeReflect(who);
     await this.probeBeliefs(who);
     if (this.opts.unfilteredProbe) {
       const { rows } = await this.pool.query("SELECT id FROM chunks WHERE tenant_id = $1", [this.tenant]);
@@ -742,6 +745,30 @@ export class MemoryViewerWorld {
       if (d !== undefined && (e.visibility !== d.visibility || (d.visibility === "private" ? e.ownerSubject !== `user:${this.member[d.owner]}` : e.ownerSubject !== null))) this.problems.push(`corpus.listBeliefs row ${e.sourceId} has visibility ${e.visibility} owner ${String(e.ownerSubject)}, expected ${d.visibility}`);
     }
     if (this.beliefs.some((d) => d.visibility === "private" && !this.readable(who, d))) this.hit("beliefHiddenPresent");
+  }
+
+  /** knowhow_reflect: the real Reflect + SynthesizeAnswer over the real search with an allow-all policy and a recording model. What the search hands
+   * the synthesizer, and what the answer cites, must both be notes `who` can read (the prompt corpus is built only from readable rows). */
+  private async probeReflect(who: Who) {
+    const viewer = this.subject(who);
+    if (viewer == null) return; // reflect needs a member: an unresolved or organisation caller is refused before retrieval
+    const member = viewer.replace(/^user:/, "");
+    const seenByModel: string[] = [];
+    const search = { execute: async (...a: Parameters<Search["execute"]>) => { const r = await this.searchDense.execute(...a); seenByModel.push(...r.results.map((x) => x.ref.id)); return r; } };
+    const reflect = new Reflect({
+      policy: { check: async () => ({ allow: true as const }) },
+      synthesizeAnswer: new SynthesizeAnswer({
+        search,
+        answerSynthesizer: { synthesizeAnswer: async (input) => ({ status: "answered" as const, answer: "x", citedKeys: input.sources.map((s) => s.citationKey) }) },
+        visibilityLookup: this.hits,
+        minSources: 1,
+        minScore: 0,
+      }),
+    });
+    const out = await this.safely("knowhow_reflect", () => reflect.execute(WORD, "all", member, this.ctx(who), { limit: 100 }));
+    this.hit("knowhow_reflect");
+    this.noLeak("reflect prompt corpus", who, seenByModel);
+    if (out && out.status === "answered") this.noLeak("reflect citations", who, out.citations.map((c) => c.ref.id));
   }
 
   private async probeHitSource(who: Who) {

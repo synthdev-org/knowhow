@@ -143,4 +143,7 @@ export async function ensureIndexingVisibilitySchema(db: Queryable): Promise<voi
   // plan-memory-groups.md G2: idempotent; a database whose documents table predates group_id gets 0031_documents_group_visibility.sql.
   const grp = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'group_id'");
   if (grp.rows.length === 0) for (const s of sqlFiles(dir, ["0031_documents_group_visibility.sql"])) await db.query(s);
+  // plan-memory-reflect.md Phase 2: a database whose memory_costing_settings predates reflect gets 0032_memory_costing_reflect.sql.
+  const rf = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'memory_costing_settings' AND column_name = 'reflect_enabled'");
+  if (rf.rows.length === 0) for (const s of sqlFiles(dir, ["0032_memory_costing_reflect.sql"])) await db.query(s);
 }
