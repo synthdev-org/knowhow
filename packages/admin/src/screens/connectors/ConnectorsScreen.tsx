@@ -394,13 +394,13 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
       onNextPage={() => { setVisibleCount((prev) => prev + PAGE_SIZE); }}
       isAdmin={isAdmin}
       retryRowState={retryRowState}
-      onRetryConnectorSync={handleRetryConnectorSync}
+      onRetryConnectorSync={(r) => { void handleRetryConnectorSync(r); }}
       quarantineTarget={quarantineTarget}
       quarantineSubmitting={quarantineSubmitting}
       quarantineError={quarantineError}
       onOpenClearQuarantine={handleOpenClearQuarantine}
       onCloseClearQuarantine={handleCloseClearQuarantine}
-      onConfirmClearQuarantine={handleConfirmClearQuarantine}
+      onConfirmClearQuarantine={() => { void handleConfirmClearQuarantine(); }}
       toast={toast}
       webhookLoading={webhookLoading}
       webhookError={webhookLoadError}
@@ -416,7 +416,7 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
       hasWebhookNextPage={hasWebhookNextPage}
       onWebhookNextPage={() => { setWebhookVisibleCount((prev) => prev + PAGE_SIZE); }}
       webhookRedeliverRowState={webhookRedeliverRowState}
-      onRedeliverParkedEvents={handleRedeliverParkedEvents}
+      onRedeliverParkedEvents={(r) => { void handleRedeliverParkedEvents(r); }}
       detailRow={detailRow}
       onOpenDetails={(r) => {
         setDetailKey(connectorRowKey(r.connectorInstance, r.containerKey));

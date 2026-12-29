@@ -191,7 +191,7 @@ export function ConflictsScreen({ apiDeps = {} }: ConflictsScreenProps) {
       actionError={actionError}
       onOpenAction={handleOpenAction}
       onCloseAction={handleCloseAction}
-      onConfirmAction={handleConfirmAction}
+      onConfirmAction={(n) => { void handleConfirmAction(n); }}
       toast={toast}
     />
   );

@@ -375,7 +375,7 @@ function ConflictActionModal({ target, submitting, error, onCancel, onConfirm }:
           </Heading>
         </ModalHeader>
         <ModalBody>
-          <form onSubmit={handleSubmit} noValidate>
+          <form onSubmit={(e) => { void handleSubmit(e); }} noValidate>
             <Stack gap="md">
               <Text tone="muted">
                 {isDismiss

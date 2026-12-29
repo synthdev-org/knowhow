@@ -158,9 +158,9 @@ export function IndexingPolicyScreen({ apiDeps = {} }: IndexingPolicyScreenProps
       saveError={saveError}
       stampsIncomplete={stampsIncomplete}
       toast={toast}
-      onSave={handleSave}
-      onRemove={handleRemove}
-      onToggleDefault={handleDefault}
+      onSave={(s, k, p) => { void handleSave(s, k, p); }}
+      onRemove={(s, k) => { void handleRemove(s, k); }}
+      onToggleDefault={(c) => { void handleDefault(c); }}
     />
   );
 }

@@ -197,7 +197,7 @@ function WikiExportSettingsBody({ config, isAdmin, saving, saveError, onSave, di
         <WikiExportStatus config={config} />
       )}
 
-      <form onSubmit={handleSubmit} noValidate>
+      <form onSubmit={(e) => { void handleSubmit(e); }} noValidate>
         <Stack gap="md">
           <Field>
             <FieldLabel id="wiki-export-base-url-label">Base URL</FieldLabel>

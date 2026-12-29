@@ -329,7 +329,7 @@ function RegisterOAuthClientModal({ apiDeps, onClose, onRegistered }: RegisterOA
           </Heading>
         </ModalHeader>
         <ModalBody>
-          <form onSubmit={handleSubmit} noValidate>
+          <form onSubmit={(e) => { void handleSubmit(e); }} noValidate>
             <Stack gap="md">
               <Field>
                 <FieldLabel id="register-issuer-label">Issuer URL</FieldLabel>

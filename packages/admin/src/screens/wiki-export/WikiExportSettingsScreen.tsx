@@ -184,9 +184,9 @@ export function WikiExportSettingsScreen({ apiDeps = {} }: WikiExportSettingsScr
       isAdmin={isAdmin}
       saving={saving}
       saveError={saveError}
-      onSave={handleSave}
+      onSave={(i) => { void handleSave(i); }}
       disableError={disableError}
-      onDisable={handleDisable}
+      onDisable={() => { void handleDisable(); }}
       toast={toast}
     />
   );

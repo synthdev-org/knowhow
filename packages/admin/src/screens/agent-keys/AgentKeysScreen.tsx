@@ -249,7 +249,7 @@ function IssueAgentKeyModal({ apiDeps, onClose, onIssued }: IssueAgentKeyModalPr
             </Heading>
           </ModalHeader>
           <ModalBody>
-            <form onSubmit={handleSubmit} noValidate>
+            <form onSubmit={(e) => { void handleSubmit(e); }} noValidate>
               <Stack gap="md">
                 <Field>
                   <FieldLabel id="issue-agent-key-name-label">Name (optional)</FieldLabel>

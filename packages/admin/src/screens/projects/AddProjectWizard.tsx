@@ -222,7 +222,7 @@ export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated,
   const credentialed = state.sourceType !== "code" && state.sourceType !== null ? state.sourceType : null;
 
   return (
-    <form onSubmit={handleSubmit} noValidate aria-label="Add project" className="max-w-3xl">
+    <form onSubmit={(e) => { void handleSubmit(e); }} noValidate aria-label="Add project" className="max-w-3xl">
       <Stack gap="lg">
         <Steps aria-label="Progress">
           {WIZARD_STEPS.map((label, i) => {
