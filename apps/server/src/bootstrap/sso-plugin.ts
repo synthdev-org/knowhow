@@ -17,6 +17,7 @@ export interface LoadedSsoPlugin {
 
 const LOGIN_METHODS = ["resolveLoginMethod", "completeLogin", "linkIdentity", "abandonLogin", "isSsoEnforced", "isSsoConfigured", "isDomainClaimedByOtherTenant"];
 const ADMIN_METHODS = ["configure", "update", "getConfig", "disable"];
+const DIRECTORY_METHODS = ["listUserGroups"];
 
 // guardSso binds every method, so a missing one would otherwise surface as an opaque TypeError after boot is under way.
 const hasMethods = (port: unknown, names: readonly string[]): boolean =>
@@ -52,6 +53,9 @@ function checkPlugin(plugin: SsoPlugin, name: string): string | null {
   }
   if (plugin.purgeExpiredAttempts !== undefined && typeof plugin.purgeExpiredAttempts !== "function") {
     return `sso-plugin: ${name} purgeExpiredAttempts is not a function`;
+  }
+  if (plugin.directory !== undefined && !hasMethods(plugin.directory, DIRECTORY_METHODS)) {
+    return `sso-plugin: ${name} directory port lacks listUserGroups`;
   }
   return null;
 }

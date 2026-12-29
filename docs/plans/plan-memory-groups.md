@@ -286,6 +286,17 @@ Each phase lands with its tests (rule-testing: unit majority, few integrations, 
 - Tests: unit with a fake plugin (sink cannot touch `local` rows; unknown external ids ignored; staleness filters; admin edit of a directory group refused; plugin throw or timeout means memberships unchanged and staleness still bounds it); the loader's handshake test extended (`apps/server/src/bootstrap/sso-plugin.test.ts`); one integration (sink into real `accounts`); no E2E against a real IdP in this repo (unverifiable here; the plugin repo owns it).
 - Exit: with no plugin the whole suite and the no-op path are unchanged; with the fake plugin groups map and expire as specified.
 
+#### G5 exit checklist (evidence, 2026-12-29; commit "feat(groups): G5")
+
+- [x] Port and loader: `packages/tier1-ports/src/group-directory.ts`, `SsoPlugin.directory?`, `checkPlugin` validates it only when present, no API version bump (`apps/server/src/bootstrap/sso-plugin.test.ts`: accepts with and without, rejects a malformed `directory`).
+- [x] Host sink: `SyncDirectoryGroups` + `PgGroupRepository.applyDirectorySnapshot` (directory rows only), called by `CompleteSsoLogin` after the session is minted; fail-closed no-op `NoOpGroupDirectoryPort`.
+- [x] Staleness: config `KNOWHOW_GROUP_DIRECTORY_MAX_STALENESS_HOURS` (`group-directory.config.ts` + test; the hard-coded 24 h in `main.ts` removed); boundary tested in the integration suite (exactly the limit grants nothing, one second inside grants).
+- [x] Tests: unit (fake directory and repo), integration (real Postgres: external-id matching, tenants never cross, suspended gets nothing, cap, concurrent creation, boundary), law `laws/db/group-directory-membership.test.ts` (30 runs: oracle equality, failure modes change nothing, admin removal refused, suspended not resurrected, no cross-tenant group).
+- [x] Metrics seeded at 0 with closed labels and tests for increments and forbidden labels (`agent-notes-metrics.test.ts`; `laws/metric-naming-cardinality.test.ts` passes).
+- [x] Docs: ADR 0009 and `spec-tier1-sso-extraction-port.md` amendments, `spec-accounts.md`, `spec-shared-memory.md` decision log, `docs/ops/hosting.md`, `docs/tenant-guides/sso-directory-plugin.md`, `docs/documentation_index.md`.
+- [x] Verified on this branch with `knowhow_test_g5`: typecheck exit 0; `pnpm test:unit` 13634 passed; `pnpm lint:boundary` no violations; `migrate:apply` then `lint:schema` 53 tables with RLS; integration 149 files passed; laws 134 passed, 0 failed.
+- Deviations: pull on sign-in instead of a plugin-held sink and `SsoCompleteResult.groups`; unknown external ids create read-only directory groups (a name clash is ignored); the staleness gauge is a process-wide last-success timestamp. A directory removal is felt only at the member's next sign-in or when the staleness limit ends it. Not verified: any real IdP, the mutation check of the new law on a dedicated database.
+
 ## Law test extension plan
 
 Extend, never fork, `laws/memory-viewer-isolation.test.ts` and `laws/support/memory-viewer-world.ts` (registry-driven, liveness-guarded).

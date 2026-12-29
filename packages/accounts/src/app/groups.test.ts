@@ -48,6 +48,7 @@ function fakeRepo() {
     },
     removeMember: async (_t, g, u) => members.delete(`${g}:${u}`),
     deleteMembershipsForUser: async () => 0,
+    applyDirectorySnapshot: async () => ({ added: 0, removed: 0, refreshed: 0, ignored: 0 }),
     listGroupIdsForUser: async (_t, userId, opts) => {
       calls.staleness.push(opts?.directoryMaxStalenessMs);
       return [...members].filter((m) => m.endsWith(`:${userId}`)).map((m) => m.split(":")[0]!).sort();

@@ -39,9 +39,10 @@ import { runMigrations } from "./bootstrap/migrate.js";
 import { loadSsoPlugin } from "./bootstrap/sso-plugin.js";
 import { makePluginCounter, registerSsoPluginInfo } from "./bootstrap/sso-plugin-metrics.js";
 import { startSsoAttemptPurge } from "./bootstrap/sso-purge.js";
+import { loadGroupDirectoryConfig } from "./config/group-directory.config.js";
 import { legacySsoEnvNames, loadSsoPluginConfig } from "./config/sso-plugin.config.js";
 import { isAllowedHostInProduction } from "@knowhow/net-guards";
-import { SSO_PLUGIN_API_VERSION, type SsoAdminPort, type SsoLoginPort, type SsoPluginDeps } from "@knowhow/tier1-ports";
+import { SSO_PLUGIN_API_VERSION, type GroupDirectoryPort, type SsoAdminPort, type SsoLoginPort, type SsoPluginDeps } from "@knowhow/tier1-ports";
 import { makeDenseArmRecorder, probeEfSearch, probeIterativeScan } from "./bootstrap/hnsw-ef-search-probe.js";
 
 // --- per-module config loaders (D3, rule 13). Each reads only its own
@@ -69,7 +70,7 @@ import { createMemoryWritePort } from "./agent-notes-runtime/memory-write-port.j
 import { composeMemoryCosting } from "./agent-notes-runtime/compose-memory-costing.js";
 import { composeObservationsScheduler } from "./agent-notes-runtime/compose-observations.js";
 import { createMemberGroups } from "./agent-notes-runtime/member-groups.js";
-import { createAccountsMemberCounters, createGroupInstruments, createGroupReconcileInstruments, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createReflectInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, MEMORY_VIEWER_KINDS, createGroupLookupCounter, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
+import { createAccountsMemberCounters, createGroupInstruments, createGroupDirectoryInstruments, createGroupReconcileInstruments, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createReflectInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, MEMORY_VIEWER_KINDS, createGroupLookupCounter, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
 import { composeAgentNotesExpiryScheduler, composeGroupReconcileScheduler, composeAgentNotesLimiters, composeAgentNotesUseCases, consoleNotesLogger, startAgentNotesListener } from "./agent-notes-runtime/compose-agent-notes.js";
 import { withAgentNotesContextDefaults } from "./agent-notes-runtime/context-defaults.js";
 import { loadProjectsGithubConfig } from "./config/projects-github.config.js";
@@ -450,6 +451,7 @@ import {
   ResolveLoginMethod,
   UpdateSsoConfig,
   NOOP_SSO,
+  SyncDirectoryGroups,
   ChangeRole,
   ClearAccountConnectorQuarantine,
   CreateAccountWebhookContainer,
@@ -713,7 +715,7 @@ export function selectRawChatModel(config: LlmProviderConfig, meter?: Meter): Ra
 interface AccountsHttpWiringDeps {
   accountsConfig: ReturnType<typeof loadAccountsConfig>;
   /** The loaded SSO plugin's ports already wrapped fail-closed, or the no-op pair when none is installed. */
-  sso: { login: SsoLoginPort; admin: SsoAdminPort; available: boolean; redirectBaseUrl: string | null };
+  sso: { login: SsoLoginPort; admin: SsoAdminPort; available: boolean; redirectBaseUrl: string | null; /** G5: the plugin's optional directory port, or undefined. */ directory?: GroupDirectoryPort };
   clearConnectorQuarantine: ClearConnectorQuarantine;
   conflictAdmin: PgConflictAdmin;
   /** docs/specs/spec-activity.md — undefined when ACTIVITY_ENABLED=false (route 404s). */
@@ -772,8 +774,7 @@ interface AccountsHttpWiringDeps {
 // as one bundled `deps` object rather than as positional parameters
 // (S107), never a second construction of any of them.
 /** plan-memory-groups.md G1: the group use cases over the one repository, with closed-enum counters and ids-only audit lines. */
-function composeGroupHandlers(groups: PgGroupRepository, maxGroupsPerMember: number, meter: Meter): NonNullable<AccountsServerDeps["groups"]> {
-  const instruments = createGroupInstruments(meter);
+function composeGroupHandlers(groups: PgGroupRepository, maxGroupsPerMember: number, instruments: ReturnType<typeof createGroupInstruments>): NonNullable<AccountsServerDeps["groups"]> {
   // eslint-disable-next-line no-console
   const deps = { groups, maxGroupsPerMember, changed: instruments.changed, auditLog: (event: string, fields: Record<string, unknown>) => { console.info(event, fields); } };
   return {
@@ -988,6 +989,20 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     const revokeAllAgentKeysForUser = new RevokeAllAgentKeysForUser({ agentKeyUserRevoker: deps.agentKeyRevoker, revoked: agentKeyRevokedCounter });
     const accountsMemberCounters = createAccountsMemberCounters(metrics.getMeter("@knowhow/accounts"));
     const accountsGroupRepository = new PgGroupRepository(deps.pools.default);
+    const groupInstruments = createGroupInstruments(metrics.getMeter("@knowhow/accounts"));
+    // G5: pulled after a successful SSO sign-in; absent when the plugin has no directory port (then nothing is ever synced).
+    const directorySync = deps.sso.directory
+      ? new SyncDirectoryGroups({
+          directory: deps.sso.directory,
+          groups: accountsGroupRepository,
+          userRepository: accountsUserRepository,
+          maxGroupsPerMember: deps.groups.maxGroupsPerMember,
+          outcome: createGroupDirectoryInstruments(metrics.getMeter("@knowhow/accounts")).outcome,
+          changed: (op) => { groupInstruments.changed(op, "directory"); },
+          // eslint-disable-next-line no-console
+          warn: (message, fields) => { console.warn(message, fields); },
+        })
+      : undefined;
     const removeMember = new RemoveMember({
       userRepository: accountsUserRepository,
       groupMemberships: accountsGroupRepository,
@@ -1065,6 +1080,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
         secureTokenGenerator: accountsSecureTokenGenerator,
         clock: ACCOUNTS_SYSTEM_CLOCK,
         sessionTtlMs: deps.accountsConfig.sessionTtlMs,
+        ...(directorySync && { directorySync }),
         metrics: {
           loginFailures: accountsMeter.createCounter("knowhow.accounts.sso.login.failures"),
           loginSuccesses: accountsMeter.createCounter("knowhow.accounts.sso.login.successes"),
@@ -1171,7 +1187,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       agentKeys: { issueAgentKey, listAgentKeys, revokeAgentKey, ...(deps.agentNotesAdmin && { deleteAgentNote: new DeleteAgentNoteByRef({ deleter: deps.agentNotesAdmin.deleter, adminDeletes: accountsMemberCounters.adminDeletes }) }) },
       agentNotesEnabled: deps.agentNotesEnabled,
       ...(deps.memoryCosting && { memoryCosting: deps.memoryCosting }),
-      groups: composeGroupHandlers(accountsGroupRepository, deps.groups.maxGroupsPerMember, metrics.getMeter("@knowhow/accounts")),
+      groups: composeGroupHandlers(accountsGroupRepository, deps.groups.maxGroupsPerMember, groupInstruments),
       projects: deps.projectsManagement,
       ...(deps.conventionRuleAdmin && {
         conventionRules: {
@@ -1518,10 +1534,11 @@ async function main(): Promise<void> {
   // One agent-key resolver instance (and rejected counter) for the notes listener and /mcp. It is registered on /mcp
   // only under AGENT_NOTES_MCP_WRITE_ENABLED: flag off, a knk_ token there stays an unknown credential (401).
   // plan-memory-groups.md D1/D2: ONE live membership bridge (accounts' ListMemberGroupIds) behind both ports. Always on (owner decision 2026-12-29). Never memoised (a TTL would be a revocation delay); every failure is fail-closed by its caller.
+  const groupDirectoryConfig = loadGroupDirectoryConfig();
   const groupRepository = new PgGroupRepository(pools.default);
-  const listMemberGroupIds = new ListMemberGroupIds({ groups: groupRepository, directoryMaxStalenessMs: 24 * 60 * 60 * 1000 });
+  const listMemberGroupIds = new ListMemberGroupIds({ groups: groupRepository, directoryMaxStalenessMs: groupDirectoryConfig.maxStalenessMs });
   const memberGroups = createMemberGroups(listMemberGroupIds, {
-    memberGroups: new ListMemberGroups({ groups: groupRepository, directoryMaxStalenessMs: 24 * 60 * 60 * 1000 }),
+    memberGroups: new ListMemberGroups({ groups: groupRepository, directoryMaxStalenessMs: groupDirectoryConfig.maxStalenessMs }),
     existingGroupIds: new ExistingGroupIds({ groups: groupRepository }),
   });
   const agentNotesPushSource = agentNotesSourcedPushSourceWith(memberGroups);
@@ -3732,7 +3749,7 @@ async function main(): Promise<void> {
   registerSsoPluginInfo(ssoMeter, ssoLoaded.manifest, SSO_PLUGIN_API_VERSION);
   startSsoAttemptPurge(ssoLoaded.plugin?.purgeExpiredAttempts?.bind(ssoLoaded.plugin), ssoMeter);
   await wireAccountsHttpTransport({
-    sso: { ...ssoPorts, available: ssoLoaded.plugin !== null, redirectBaseUrl: ssoPluginConfig.redirectBaseUrl },
+    sso: { ...ssoPorts, available: ssoLoaded.plugin !== null, redirectBaseUrl: ssoPluginConfig.redirectBaseUrl, ...(ssoLoaded.plugin?.directory && { directory: ssoLoaded.plugin.directory }) },
     projectsManagement,
     conventionRuleAdmin: conventionsRuntime.ruleAdmin,
     accountsConfig,

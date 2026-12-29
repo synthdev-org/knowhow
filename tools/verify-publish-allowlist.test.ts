@@ -95,7 +95,7 @@ const CLIENT_EXPECTED_FILES = [
 
 const TIER1_PORTS_DIR = path.join(REPO_ROOT, "packages/tier1-ports");
 const TIER1_PORTS_EXPECTED_FILES = [
-  ...["index", "sso-provider"].flatMap((m) => [`dist/${m}.d.ts`, `dist/${m}.js`]),
+  ...["group-directory", "index", "sso-provider"].flatMap((m) => [`dist/${m}.d.ts`, `dist/${m}.js`]),
   "LICENSE",
   "README.md",
   "package.json",

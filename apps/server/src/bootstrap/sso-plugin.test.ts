@@ -109,8 +109,18 @@ describe("loadSsoPlugin", () => {
     ["a null login port", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, login: null }) })],
     ["a login port missing a method", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, login: { ...fakePlugin.login, isSsoEnforced: undefined } }) })],
     ["an admin port missing a method", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, admin: {} }) })],
+    ["a directory port that is not an object", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, directory: "x" }) })],
+    ["a directory port without listUserGroups", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, directory: {} }) })],
     ["a non-function purgeExpiredAttempts", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, purgeExpiredAttempts: "x" }) })],
   ])("throws when the module resolves to %s", async (_label, mod) => {
     await expect(loadSsoPlugin({ pluginName: "@x/p" }, makeDeps().deps, imp(mod))).rejects.toThrow("sso-plugin:");
+  });
+
+  it("accepts a plugin with an optional directory port and one without (no API version bump, G5)", async () => {
+    const withDirectory = { ...fakePlugin, directory: fns("listUserGroups") };
+    const r = await loadSsoPlugin({ pluginName: "@x/p" }, makeDeps().deps, imp(goodModule({ createSsoPlugin: async () => withDirectory })));
+    expect(r.plugin?.directory).toBe(withDirectory.directory);
+    const bare = await loadSsoPlugin({ pluginName: "@x/p" }, makeDeps().deps, imp(goodModule()));
+    expect(bare.plugin?.directory).toBeUndefined();
   });
 });

@@ -183,6 +183,78 @@ describe("PgGroupRepository - real Postgres", () => {
     await expect(repo.removeMember(tA, dg, u1)).rejects.toMatchObject({ reason: "directory_readonly" });
   });
 
+  describe("applyDirectorySnapshot (G5)", () => {
+    const snap = (tenant: string, userId: string, ids: string[], max = 50) => repo.applyDirectorySnapshot({ tenantId: tenant, userId, groups: ids.map((e) => ({ externalId: e, name: `Dir ${e}` })), maxGroupsPerMember: max });
+    const dirGroup = async (tenant: string, ext: string) => (await client.query<{ id: string }>(`SELECT id FROM accounts."group" WHERE tenant_id = $1 AND source = 'directory' AND external_id = $2`, [tenant, ext])).rows[0]?.id;
+
+    it("creates directory groups by external id, adds, refreshes and removes only directory rows, and leaves local rows alone", async () => {
+      const u = await seedUser(tA, "d");
+      const local = await mk(tA, `Local ${++n}`);
+      await add(tA, local.id, u);
+      const e1 = `ext-${++n}`;
+      const e2 = `ext-${++n}`;
+      expect(await snap(tA, u, [e1, e2])).toEqual({ added: 2, removed: 0, refreshed: 0, ignored: 0 });
+      expect(await snap(tA, u, [e1, e2])).toEqual({ added: 0, removed: 0, refreshed: 2, ignored: 0 });
+      expect(await snap(tA, u, [e1])).toEqual({ added: 0, removed: 1, refreshed: 1, ignored: 0 });
+      expect(await snap(tA, u, [])).toEqual({ added: 0, removed: 1, refreshed: 0, ignored: 0 });
+      const held = await repo.listGroupIdsForUser(tA, u, { directoryMaxStalenessMs: 3600_000 });
+      expect(held).toEqual([local.id]);
+      expect((await client.query(`SELECT count(*)::int AS c FROM accounts."group" WHERE tenant_id = $1 AND external_id = $2`, [tA, e1])).rows[0].c).toBe(1);
+    });
+
+    it("the same external id is a different group in another tenant, and a sync never reaches across tenants", async () => {
+      const ua = await seedUser(tA, "x");
+      const ub = await seedUser(tB, "x");
+      const ext = `shared-${++n}`;
+      await snap(tA, ua, [ext]);
+      await snap(tB, ub, [ext]);
+      const ga = await dirGroup(tA, ext);
+      const gb = await dirGroup(tB, ext);
+      expect(ga).toBeDefined();
+      expect(gb).toBeDefined();
+      expect(ga).not.toBe(gb);
+      expect(await repo.listGroupIdsForUser(tA, ua)).toEqual([ga]);
+      expect(await repo.listGroupIdsForUser(tB, ub)).toEqual([gb]);
+      // A user id of tenant A named in tenant B's snapshot is not an active member there: nothing is written.
+      expect(await snap(tB, ua, [ext])).toEqual({ added: 0, removed: 0, refreshed: 0, ignored: 0 });
+      expect(await repo.listGroupIdsForUser(tB, ua)).toEqual([]);
+    });
+
+    it("gives nothing to a suspended user and ignores a group whose name another group already holds", async () => {
+      const sus = await seedUser(tA, "s", "suspended");
+      expect(await snap(tA, sus, [`e-${++n}`])).toEqual({ added: 0, removed: 0, refreshed: 0, ignored: 0 });
+      const u = await seedUser(tA, "c");
+      const taken = await mk(tA, "Taken Name");
+      const r = await repo.applyDirectorySnapshot({ tenantId: tA, userId: u, groups: [{ externalId: `e-${++n}`, name: "taken name" }], maxGroupsPerMember: 50 });
+      expect(r).toEqual({ added: 0, removed: 0, refreshed: 0, ignored: 1 });
+      expect(await repo.listGroupIdsForUser(tA, u)).not.toContain(taken.id);
+    });
+
+    it("honours the per-member cap (counting local groups) and concurrent syncs of one new group create it once", async () => {
+      const u = await seedUser(tA, "cap");
+      const local = await mk(tA, `Cap local ${++n}`);
+      await add(tA, local.id, u);
+      expect(await snap(tA, u, [`cap-${++n}`, `cap-${++n}`], 2)).toEqual({ added: 1, removed: 0, refreshed: 0, ignored: 1 });
+      const ext = `race-${++n}`;
+      const us = await Promise.all([seedUser(tA, "r"), seedUser(tA, "r"), seedUser(tA, "r")]);
+      await Promise.all(us.map((x) => snap(tA, x, [ext])));
+      expect((await client.query(`SELECT count(*)::int AS c FROM accounts."group" WHERE tenant_id = $1 AND external_id = $2`, [tA, ext])).rows[0].c).toBe(1);
+    });
+
+    it("the staleness boundary: a row synced exactly the limit ago grants nothing, one second inside the limit grants", async () => {
+      const u = await seedUser(tA, "b");
+      const ext = `b-${++n}`;
+      await snap(tA, u, [ext]);
+      const g = (await dirGroup(tA, ext))!;
+      const hour = 3600_000;
+      await client.query(`UPDATE accounts.group_member SET synced_at = now() - interval '1 hour' + interval '1 second' WHERE group_id = $1 AND user_id = $2`, [g, u]);
+      expect(await repo.listGroupIdsForUser(tA, u, { directoryMaxStalenessMs: hour })).toEqual([g]);
+      await client.query(`UPDATE accounts.group_member SET synced_at = now() - interval '1 hour' WHERE group_id = $1 AND user_id = $2`, [g, u]);
+      expect(await repo.listGroupIdsForUser(tA, u, { directoryMaxStalenessMs: hour })).toEqual([]);
+      expect(await repo.listGroupIdsForUser(tA, u, { directoryMaxStalenessMs: 0 })).toEqual([g]);
+    });
+  });
+
   it("FORCE RLS: the tenant policy hides another tenant's rows from a non-owner connection", async () => {
     const g = await mk(tA, "RlsProbe");
     await client.query("DROP ROLE IF EXISTS group_rls_probe; CREATE ROLE group_rls_probe NOLOGIN; GRANT USAGE ON SCHEMA accounts TO group_rls_probe; GRANT SELECT ON accounts.\"group\", accounts.group_member TO group_rls_probe;");
