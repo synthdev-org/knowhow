@@ -27,7 +27,8 @@ const files = [join(ROOT, "apps/server/src"), ...readdirSync(join(ROOT, "package
   .flatMap(walk);
 const read = (f: string) => readFileSync(f, "utf8");
 
-const REGISTER = /\.create(?:Counter|Histogram|ObservableGauge|UpDownCounter|Gauge)\(\s*"([^"]+)"/g;
+// Also matches the local `counter("name", ...)` / `histogram("name", ...)` wrappers around meter.create* (createMemoryCostingInstruments).
+const REGISTER = /(?:\.create(?:Counter|Histogram|ObservableGauge|UpDownCounter|Gauge)|(?<![.\w])(?:counter|histogram))\(\s*"([^"]+)"/g;
 const registrations = files.flatMap((f) => [...read(f).matchAll(REGISTER)].map((m) => ({ f, name: m[1]! })));
 
 // A metric named for module M must be documented in M's own source (the owner), not only in the composition root.

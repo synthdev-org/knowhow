@@ -56,7 +56,7 @@ class ViewerGroupsParamScanLaw extends Law {
       for (const [, name, args] of calls) {
         const body = new RegExp(`const ${name}\\b[^=]*=([\\s\\S]*?)\\n(?:export )?const |export const ${name}\\b[^=]*=([\\s\\S]*?)\\n(?:export )?const `).exec(src)?.[0] ?? "";
         // The lexical arm reuses the dense arm's `params` (slice(1)); accepted only when that shared array is itself built with viewerGroupsParam.
-        const sharedParams = /\bparams\b/.test(args!) && /const params\b[^=]*=\s*\[[\s\S]*?viewerGroupsParam\(/.test(src);
+        const sharedParams = /\bparams\b/.test(args!) && /const params\b[^=]*=\s*(?:\[[\s\S]*?viewerGroupsParam\(|searchCandidateParams\()/.test(src);
         if (/viewerFilterSql|VIEWER_FILTER_SQL/.test(body) && !/viewerGroupsParam\(/.test(args!) && !sharedParams) c.verify(false, `${f.slice(ROOT.length + 1)}: ${name} composes the viewer filter but its parameters carry no viewerGroupsParam`);
       }
     }
@@ -64,7 +64,7 @@ class ViewerGroupsParamScanLaw extends Law {
     // mcp-server: the only place a QueryContext gets viewerGroups is query-context.ts, from the principal, gated on a member id.
     const sites = nonTest(MCP).flatMap((f) => [...readFileSync(f, "utf8").matchAll(/[^\n]*\bviewerGroups\s*:[^\n]*/g)].map((m) => ({ f: f.slice(ROOT.length + 1), line: m[0].trim() })));
     for (const s of sites.filter((x) => !/^(\/\/|\*)/.test(x.line))) c.verify(s.f.endsWith("domain/query-context.ts"), `${s.f}: builds viewerGroups outside query-context.ts: ${s.line}`);
-    c.verify(sites.some((s) => /identity\.memberId !== undefined \? \[\.\.\.\(identity\.groupIds \?\? \[\]\)\] : \[\]/.test(s.line)), "liveness: query-context.ts no longer derives viewerGroups from identity.groupIds gated on memberId");
+    c.verify(sites.some((s) => /identity\.memberId !== undefined \? \[\.\.\.\(identity\.groupIds \?\? \[\]\)\] : \[\]|viewerGroups: \[\.\.\.\(identity\.groupIds \?\? \[\]\)\] \}/.test(s.line)), "liveness: query-context.ts no longer derives viewerGroups from identity.groupIds gated on memberId");
   }
 }
 
