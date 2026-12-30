@@ -33,6 +33,18 @@ Set the claim up at the identity provider too; none of this is verified against 
 
 If the claim is missing, malformed or too large in a token, the plugin answers `unavailable` and the host changes nothing (see the failure table).
 
+## Operator steps (enterprise plugin)
+
+For the `@knowhow/enterprise` plugin, once it is installed and SSO works.
+
+1. Set the claim name for the organisation: `PUT /api/accounts/sso-config` with the full SSO config plus `"groupsClaim": "groups"` (or the name your IdP uses). `PUT` replaces the whole config: leaving `groupsClaim` out clears it, and the plugin then forgets the stored groups.
+2. Make the IdP put that claim in the ID token (see the list above). The host asks for the scopes `openid email` only, so some IdPs need the claim attached to the default scopes.
+3. Sign in once through SSO. The plugin keeps the claim from that token and the host reads it straight after the sign-in, so a member's groups update on every sign-in, not between sign-ins. A snapshot older than 10 minutes is never served.
+4. List the groups (admin groups API or screen): the mapped groups show with source `directory` and are read-only.
+5. Check the metrics. Host: `accounts_group_directory_sync_total{outcome}`. Plugin (through the host, prefix `knowhow.sso.plugin.`): `sso_directory_claim`, `sso_directory_snapshot`, `sso_directory_lookup`. A sustained `unavailable` outcome with plugin lookup reason `absent` means the IdP does not emit the claim; `overage` means the IdP cut the list. The counters carry no tenant; the plugin logs one `warn` per tenant and state per hour (`login token has no usable groups claim`, with `tenantId`) to find which tenant to fix.
+
+The plugin refuses to guess: a claim that is absent, not an array of strings, an overage marker, or more than 200 groups after removing duplicates makes the answer `unavailable`. A group id with a control character does the same for everyone in that group. An empty array is a valid answer and removes the member's directory groups.
+
 ## What the host does with the answer
 
 The host calls the port once after every successful SSO sign-in, with a 3000 ms budget, then applies the answer itself. The plugin never writes
