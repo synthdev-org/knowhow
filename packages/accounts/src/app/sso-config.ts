@@ -5,6 +5,7 @@ import type { SsoAdminPort, SsoConfigResult } from "@knowhow/tier1-ports";
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
 import { claimableEmailDomain } from "../domain/email-domain.js";
 import { ValidationError } from "../domain/errors.js";
+import { isValidGroupsClaim } from "../domain/groups-claim.js";
 import type { Role } from "../domain/role.js";
 
 type Admin = Pick<SsoAdminPort, "configure" | "update" | "getConfig" | "disable">;
@@ -42,6 +43,11 @@ function claimable(domain: string): string | null {
   }
 }
 
+/** Defence in depth: HTTP validates too, but the rule must hold for any caller before a port is touched. */
+function assertGroupsClaim(value: string | undefined): void {
+  if (value !== undefined && !isValidGroupsClaim(value)) throw new ValidationError("groupsClaim", "1-64 chars of A-Z a-z 0-9 _ . : / -");
+}
+
 const INVALID_DOMAIN = { ok: false, reason: "invalid_domain" } as const;
 
 export class GetSsoConfig {
@@ -66,6 +72,7 @@ export class ConfigureSso {
 
   async execute(input: SsoConfigInput & SsoConfigFields): Promise<SsoConfigResult> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "SsoConfig");
+    assertGroupsClaim(input.groupsClaim);
     const domain = claimable(input.allowedEmailDomain);
     if (domain === null) return INVALID_DOMAIN;
     return await this.deps.admin.configure({ ...fieldsOf(input), allowedEmailDomain: domain });
@@ -81,6 +88,7 @@ export class UpdateSsoConfig {
 
   async execute(input: SsoConfigInput & SsoConfigFields & { ssoEnforced?: boolean }): Promise<SsoConfigResult> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "SsoConfig");
+    assertGroupsClaim(input.groupsClaim);
     const domain = claimable(input.allowedEmailDomain);
     if (domain === null) return INVALID_DOMAIN;
     return await this.deps.admin.update({ ...fieldsOf(input), allowedEmailDomain: domain, ssoEnforced: input.ssoEnforced });

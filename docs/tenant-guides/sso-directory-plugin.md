@@ -24,6 +24,15 @@ A plugin that reads a group claim from the verified ID token needs the claim nam
 (1-64 characters of `A-Z a-z 0-9 _ . : / -`) that the admin sets through `POST` or `PUT /api/accounts/sso-config`. The host validates and passes it to the plugin and
 echoes it on `GET`; the plugin owns what it does with it. A plugin that does not use it can ignore it.
 
+Set the claim up at the identity provider too; none of this is verified against a real provider yet:
+
+- **Okta:** add a groups claim to the authorization server (claim name `groups`, a groups filter). The host asks only for the scopes `openid email`, so check that the claim is sent without the `groups` scope.
+- **Keycloak:** add a "Group Membership" mapper to the client with "Add to ID token" on. Turn "Full group path" off if you want plain names.
+- **Microsoft Entra:** add a groups claim to the app registration. A user in many groups gets an overage marker instead of the list; a plugin must then answer `unavailable`, so keep users under the limit or filter the claim to assigned groups.
+- **Google:** has no groups claim. A claim-based plugin cannot map Google groups.
+
+If the claim is missing, malformed or too large in a token, the plugin answers `unavailable` and the host changes nothing (see the failure table).
+
 ## What the host does with the answer
 
 The host calls the port once after every successful SSO sign-in, with a 3000 ms budget, then applies the answer itself. The plugin never writes
@@ -43,6 +52,7 @@ The host calls the port once after every successful SSO sign-in, with a 3000 ms 
 | throws, rejects, or does not answer in 3000 ms | changes nothing; outcome `error` or `timeout` |
 | returns `{ ok: false }` | changes nothing; outcome `unavailable` |
 | returns anything malformed (any bad entry, more than 200 groups, a wrong type) | rejects the WHOLE answer; outcome `malformed` |
+| returns `{ ok: false }` because the claim is not configured, absent from the token, or an overage marker | changes nothing; outcome `unavailable` (the sign-in still succeeds) |
 | is not installed, or has no `directory` | never calls it |
 
 A failed sync never adds a member and never blocks the sign-in. Memberships already held keep working until they go stale.

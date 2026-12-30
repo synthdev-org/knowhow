@@ -21,6 +21,7 @@ import {
   passwordResetConfirmBodySchema,
   passwordResetRequestBodySchema,
   registerRequestSchema,
+  ssoConfigRequestSchema,
   updateWebhookContainerRequestSchema,
 } from "./contract.js";
 
@@ -542,5 +543,21 @@ describe("issueAgentKeyRequestSchema", () => {
   it("rejects a non-string or oversized display name", () => {
     expect(issueAgentKeyRequestSchema.safeParse({ displayName: 5 }).success).toBe(false);
     expect(issueAgentKeyRequestSchema.safeParse({ displayName: "x".repeat(401) }).success).toBe(false);
+  });
+});
+
+describe("ssoConfigRequestSchema groupsClaim", () => {
+  const base = { issuer: "https://idp.test", clientId: "c", clientSecret: "s", allowedEmailDomain: "acme.test" };
+
+  it.each(["groups", "https://x/groups", "x".repeat(64)])("accepts %j", (groupsClaim) => {
+    expect(ssoConfigRequestSchema.safeParse({ ...base, groupsClaim }).success).toBe(true);
+  });
+
+  it.each(["", "x".repeat(65), "has space", "tab\there", 'quo"te', "gr\u00f6ups"])("rejects %j", (groupsClaim) => {
+    expect(ssoConfigRequestSchema.safeParse({ ...base, groupsClaim }).success).toBe(false);
+  });
+
+  it("allows omitting it", () => {
+    expect(ssoConfigRequestSchema.safeParse(base).success).toBe(true);
   });
 });

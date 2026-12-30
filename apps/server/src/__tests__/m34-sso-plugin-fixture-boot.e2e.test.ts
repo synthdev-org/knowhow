@@ -87,6 +87,16 @@ describe("M34 SSO plugin fixture - the seam works end to end", () => {
     expect(boot.logs.join("\n")).not.toContain("TOP-SECRET-VALUE");
   });
 
+  it("GET echoes groupsClaim, and a PUT that omits it clears it (full replace)", async () => {
+    const body = { issuer: "https://idp.fixture.test", clientId: "cid", clientSecret: "s", allowedEmailDomain: "acme.test" };
+
+    expect((await (await api("GET", "/api/accounts/sso-config")).json()).config).toMatchObject({ groupsClaim: "groups" });
+    expect((await api("PUT", "/api/accounts/sso-config", body)).status).toBe(200);
+    expect((await (await api("GET", "/api/accounts/sso-config")).json()).config).not.toHaveProperty("groupsClaim");
+    expect((await api("PUT", "/api/accounts/sso-config", { ...body, groupsClaim: "groups" })).status).toBe(200);
+    expect((await api("PUT", "/api/accounts/sso-config", { ...body, groupsClaim: "has space" })).status).toBe(400);
+  });
+
   it("refuses a second configure with 409 and an unauthenticated caller with 401", async () => {
     const body = { issuer: "https://idp.fixture.test", clientId: "cid", clientSecret: "s", allowedEmailDomain: "acme.test" };
 

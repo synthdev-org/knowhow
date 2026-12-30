@@ -21,6 +21,7 @@ import { normalizeDefaultScopes } from "@knowhow/identity/default-scopes";
 import { MIN_SIGNING_SECRET_LENGTH } from "@knowhow/connectors-webhook";
 import { MIN_API_TOKEN_LENGTH } from "@knowhow/wiki";
 
+import { GROUPS_CLAIM_PATTERN } from "../../domain/groups-claim.js";
 import { MAX_CONTAINER_KEY_LENGTH } from "../../domain/indexing-policy-limits.js";
 
 // --- Shared literal unions, copied verbatim (see header comment) ---------
@@ -591,7 +592,7 @@ export const ssoConfigRequestSchema = z.object({
   clientSecret: z.string().min(1),
   allowedEmailDomain: z.string().min(1),
   /** Name of the ID-token claim carrying directory groups; no whitespace, so a pasted "groups " is refused rather than silently never matching. */
-  groupsClaim: z.string().regex(/^[A-Za-z0-9_.:/-]{1,64}$/).optional(),
+  groupsClaim: z.string().regex(GROUPS_CLAIM_PATTERN).optional(),
 });
 
 /** `PUT` may omit the secret only if the plugin supports keeping it; the port requires it, so v1 requires it. */

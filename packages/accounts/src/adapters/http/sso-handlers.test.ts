@@ -304,6 +304,17 @@ describe("SSO routes - HTTP mapping", () => {
       expect(sso.updateSsoConfig.execute).toHaveBeenCalledWith(expect.objectContaining({ ssoEnforced: true, tenantId: "tenant-1" }));
     });
 
+    it("PUT passes groupsClaim through, and a body without it passes none (full replace clears)", async () => {
+      const sso = fakeSso();
+      const call = await start({ sso });
+
+      expect((await call("PUT", "/api/accounts/sso-config", { ...BODY, groupsClaim: "groups" })).status).toBe(200);
+      expect((await call("PUT", "/api/accounts/sso-config", BODY)).status).toBe(200);
+      expect(sso.updateSsoConfig.execute).toHaveBeenNthCalledWith(1, expect.objectContaining({ groupsClaim: "groups" }));
+      expect(vi.mocked(sso.updateSsoConfig.execute).mock.calls[1]![0]).not.toHaveProperty("groupsClaim");
+      expect((await call("PUT", "/api/accounts/sso-config", { ...BODY, groupsClaim: "has space" })).status).toBe(400);
+    });
+
     it("400s an invalid body and never logs the secret", async () => {
       const info = vi.spyOn(console, "info");
       const call = await start({ sso: fakeSso() });

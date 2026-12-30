@@ -24,6 +24,7 @@ describe("NOOP_SSO fail-closed truth table", () => {
     const input = { tenantId: "t", issuer: "i", clientId: "c", clientSecret: "s", allowedEmailDomain: "acme.com" };
     expect(await admin.configure({ ...input, groupsClaim: "groups" })).toEqual({ ok: false, reason: "unavailable" });
     expect(await admin.configure(input)).toEqual({ ok: false, reason: "unavailable" });
+    expect(await admin.update({ ...input, groupsClaim: "groups" })).toEqual({ ok: false, reason: "unavailable" });
     expect(await admin.update(input)).toEqual({ ok: false, reason: "unavailable" });
     expect(await admin.getConfig("t")).toEqual({ ok: true, config: null });
     expect(await admin.disable("t")).toEqual({ ok: false, reason: "unavailable" });
