@@ -30,7 +30,7 @@
     "@knowhow/net-guards": "workspace:*",
     "@knowhow/search": "workspace:*",
     "@knowhow/secret-shapes": "workspace:*",
-    "@types/node": "^26.1.1",
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "postject": "1.0.0-alpha.6",
     "tsx": "^4.23.16",
