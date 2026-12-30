@@ -1,7 +1,7 @@
 // Unit tests for IngestSourcedPushEvent (spec-agent-notes.md D1/D3, R20c).
 // Faked PushInboxStore only (rule-testing rule 4).
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { SourcedPushSource } from "../domain/sourced-push-source.js";
 import type { SyncEvent } from "../domain/spi.js";
@@ -88,18 +88,67 @@ describe("IngestSourcedPushEvent", () => {
       const { useCase, enqueueCalls } = withVis();
       await useCase.execute(TENANT, "agent-notes", REF, upsert("a/k"), { scopes: ["note:repo"], visibility: "private", ownerSubject: "user:u1" });
       expect(enqueueCalls).toEqual([
-        { tenantId: TENANT, source: "agent-notes", containerRef: REF, event: upsert("a/k"), scopes: ["note:repo"], visibility: "private", ownerSubject: "user:u1", sharedBy: null, sharedAt: null },
+        { tenantId: TENANT, source: "agent-notes", containerRef: REF, event: upsert("a/k"), scopes: ["note:repo"], visibility: "private", ownerSubject: "user:u1", groupId: null, sharedBy: null, sharedAt: null },
       ]);
     });
 
     it.each([
       ["missing visibility", { scopes: ["note:repo"], ownerSubject: "user:u1" }],
       ["missing owner", { scopes: ["note:repo"], visibility: "org" as const }],
-      ["unknown visibility", { scopes: ["note:repo"], visibility: "group" as never, ownerSubject: "user:u1" }],
+      ["unknown visibility", { scopes: ["note:repo"], visibility: "team" as never, ownerSubject: "user:u1" }],
     ])("rejects an upsert with %s and enqueues nothing", async (_l, opts) => {
       const { useCase, enqueueCalls } = withVis();
       await expect(useCase.execute(TENANT, "agent-notes", REF, upsert("a/k"), opts)).rejects.toMatchObject({ reason: "visibility_missing" });
       expect(enqueueCalls).toHaveLength(0);
+    });
+
+    describe("group visibility (plan-memory-groups.md D5)", () => {
+      const G = "33333333-3333-3333-3333-333333333333";
+      const WITH_GROUPS = (groupAllowed?: SourcedPushSource["groupAllowed"]): SourcedPushSource => ({
+        ...NOTES,
+        visibilityAllowed: (v, o, _s, _by, g) => (v === "group" ? !!o && !!g : (v === "org" || v === "private") && !!o && !g),
+        ...(groupAllowed && { groupAllowed }),
+      });
+      const run = (src: SourcedPushSource, opts: Record<string, unknown>) => {
+        const s = fakePushInboxStore();
+        const onRejected = vi.fn();
+        return { ...s, onRejected, run: () => new IngestSourcedPushEvent({ pushInboxStore: s.store, sources: [src], onRejected }).execute(TENANT, "agent-notes", REF, upsert("a/k"), { scopes: ["note:repo"], ownerSubject: "user:u1", ...opts } as never) };
+      };
+
+      it("enqueues a group upsert carrying the group id once the live membership check passes", async () => {
+        const groupAllowed = vi.fn(async () => true);
+        const r = run(WITH_GROUPS(groupAllowed), { visibility: "group", groupId: G });
+        await r.run();
+        expect(groupAllowed).toHaveBeenCalledWith(TENANT, "user:u1", G);
+        expect(r.enqueueCalls[0]).toMatchObject({ visibility: "group", ownerSubject: "user:u1", groupId: G });
+      });
+
+      it.each([
+        ["not a member / group gone", async () => false],
+        ["the check throws", async () => { throw new Error("db"); }],
+      ])("rejects with group_invalid, enqueues nothing and counts it when %s", async (_l, check) => {
+        const r = run(WITH_GROUPS(check), { visibility: "group", groupId: G });
+        await expect(r.run()).rejects.toMatchObject({ reason: "group_invalid" });
+        expect(r.enqueueCalls).toHaveLength(0);
+        expect(r.onRejected).toHaveBeenCalledWith("agent-notes", "group_invalid");
+      });
+
+      it("a source with no groupAllowed registered rejects every group row (fail closed)", async () => {
+        const r = run(WITH_GROUPS(), { visibility: "group", groupId: G });
+        await expect(r.run()).rejects.toMatchObject({ reason: "group_invalid" });
+      });
+
+      it("a group row without a group id is a visibility rejection before any membership call", async () => {
+        const groupAllowed = vi.fn(async () => true);
+        const r = run(WITH_GROUPS(groupAllowed), { visibility: "group" });
+        await expect(r.run()).rejects.toMatchObject({ reason: "visibility_missing" });
+        expect(groupAllowed).not.toHaveBeenCalled();
+      });
+
+      it("a group id on a non-group row is rejected", async () => {
+        const r = run(WITH_GROUPS(async () => true), { visibility: "org", groupId: G });
+        await expect(r.run()).rejects.toMatchObject({ reason: "visibility_missing" });
+      });
     });
 
     it("a delete needs no visibility", async () => {

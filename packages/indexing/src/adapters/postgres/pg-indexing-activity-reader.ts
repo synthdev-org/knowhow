@@ -30,7 +30,7 @@ export class PgIndexingActivityReader implements IndexingActivityReader {
         since24h,
         sinceHour,
       ]);
-      return { chunksLastHour: Number(rows[0]!.last_hour), chunksLast24h: Number(rows[0]!.last_24h) };
+      return { chunksLastHour: Number(rows[0].last_hour), chunksLast24h: Number(rows[0].last_24h) };
     });
   }
 }

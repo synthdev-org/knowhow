@@ -87,6 +87,37 @@ async function handleMcpRequest(req: IncomingMessage, res: ServerResponse, deps:
   await transport.handleRequest(req, res, parsedBody);
 }
 
+function routeRequest(req: IncomingMessage, res: ServerResponse, deps: McpServerDeps, readinessCheck: () => Promise<boolean>): void {
+  const url = req.url ?? "/";
+
+  if (url === "/health" && req.method === "GET") {
+    sendJson(res, 200, { status: "ok" });
+    return;
+  }
+
+  if (url === "/ready" && req.method === "GET") {
+    readinessCheck()
+      .then((ready) => {
+        sendJson(res, ready ? 200 : 503, { ready });
+      })
+      .catch(() => sendJson(res, 503, { ready: false }));
+    return;
+  }
+
+  if (url.startsWith("/mcp") && req.method === "POST") {
+    handleMcpRequest(req, res, deps).catch((cause: unknown) => {
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: "internal_error" });
+      }
+      // eslint-disable-next-line no-console
+      console.error("mcp-server: unhandled error handling /mcp request", cause);
+    });
+    return;
+  }
+
+  sendJson(res, 404, { error: "not_found" });
+}
+
 /**
  * Constructs the mcp-server/ HTTP app. Every dependency is a constructor
  * argument (architecture rule 5) — `deps.identityResolver` is `identity/`'s
@@ -98,34 +129,7 @@ async function handleMcpRequest(req: IncomingMessage, res: ServerResponse, deps:
 export function createMcpServer(deps: McpServerDeps, options: McpHttpServerOptions = {}): { server: Server; close: () => Promise<void> } {
   const readinessCheck = options.readinessCheck ?? (() => Promise.resolve(true));
 
-  const httpServer = createServer((req, res) => {
-    const url = req.url ?? "/";
-
-    if (url === "/health" && req.method === "GET") {
-      sendJson(res, 200, { status: "ok" });
-      return;
-    }
-
-    if (url === "/ready" && req.method === "GET") {
-      readinessCheck()
-        .then((ready) => sendJson(res, ready ? 200 : 503, { ready }))
-        .catch(() => sendJson(res, 503, { ready: false }));
-      return;
-    }
-
-    if (url.startsWith("/mcp") && req.method === "POST") {
-      handleMcpRequest(req, res, deps).catch((cause: unknown) => {
-        if (!res.headersSent) {
-          sendJson(res, 500, { error: "internal_error" });
-        }
-        // eslint-disable-next-line no-console
-        console.error("mcp-server: unhandled error handling /mcp request", cause);
-      });
-      return;
-    }
-
-    sendJson(res, 404, { error: "not_found" });
-  });
+  const httpServer = createServer((req, res) => routeRequest(req, res, deps, readinessCheck));
 
   return {
     server: httpServer,

@@ -13,7 +13,7 @@ import { isTestPath } from "../layering.js";
 import { matchesFramework, TEST_FRAMEWORKS, type TestFamily, type TestFramework } from "./catalogues/test-frameworks.js";
 import { manifestsPredict } from "./library-use.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { byString, discoverable, isTestSupportPath, item, SOURCE_EXT } from "./shared.js";
+import { getOrSet, byString, discoverable, isTestSupportPath, item, SOURCE_EXT } from "./shared.js";
 
 const TEST_NAME = /\.(test|spec)\.[mc]?[jt]sx?$|_test\.go$|(^|\/)test_[^/]*\.py$|_test\.py$|Tests?\.(java|kt|php)$|(^|\/)__tests__\//;
 const NOT_A_TEST_DIR = /(^|\/)(__fixtures__|__mocks__|__snapshots__|test-fixtures?|fixtures|testing)\//;
@@ -38,7 +38,7 @@ const KIND_DIRS: Record<(typeof KINDS)[number], string | null> = { e2e: "e2e", i
 export function kindOf(path: string): "unit" | (typeof KINDS)[number] {
   const segments = path.split("/");
   const base = segments.pop() ?? path;
-  for (const k of KINDS) if (new RegExp(`\\.${k}\\.|_${k}_test\\.go$`).test(base) || (KIND_DIRS[k] !== null && segments.includes(KIND_DIRS[k]!))) return k;
+  for (const k of KINDS) if (new RegExp(`\\.${k}\\.|_${k}_test\\.go$`).test(base) || (KIND_DIRS[k] !== null && segments.includes(KIND_DIRS[k]))) return k;
   return "unit";
 }
 
@@ -102,14 +102,14 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
 
   // Kind by name or directory: names alone, so every test file counts.
   const kinds = new Map<string, string[]>();
-  for (const f of tests) (kinds.get(kindOf(f.path)) ?? kinds.set(kindOf(f.path), []).get(kindOf(f.path))!).push(f.path);
+  for (const f of tests) getOrSet(kinds, kindOf(f.path), () => []).push(f.path);
   for (const [k, paths] of [...kinds].sort((a, b) => byString(a[0], b[0]))) out.push(item(`test:kind-by-name:${k}`, `test files carrying the '${k}' kind`, paths.length, tests.length, paths));
 
   // Colocation: parsed non-test sources (not index or declaration files) with a same-directory same-stem test file.
   const testKeys = new Set(tests.flatMap((t) => stemKey(t.path, true) ?? []));
   const sources = ctx.view.parsedSources.filter((f) => !isIndexOrTypes(f.path) && !isTestSupportPath(f.path) && familyOf(f.path) !== null);
   if (sources.length > 0) {
-    const without = sources.filter((f) => !testKeys.has(stemKey(f.path, false)!)).map((f) => f.path);
+    const without = sources.filter((f) => !testKeys.has(stemKey(f.path, false) ?? "")).map((f) => f.path);
     out.push(item("test:sources-with-colocated-test", "source files with a test file of the same name beside them", sources.length - without.length, sources.length, without));
   }
   return out.sort((a, b) => byString(a.id, b.id));

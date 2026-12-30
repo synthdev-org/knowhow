@@ -3,7 +3,7 @@
 import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { isSensitivePath } from "../sensitive-names.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { byString, discoverable, isTestSupportPath, item, restatesDirectoryName } from "./shared.js";
+import { getOrSet, byString, discoverable, isTestSupportPath, item, restatesDirectoryName } from "./shared.js";
 
 const MAX_ROLES = 8;
 const MIN_ROLE_FILES = 5;
@@ -27,10 +27,14 @@ export const stemOf = (path: string): string => {
  * The classes are NESTED, as the convention names are: a single lower-case word is valid kebab-case and valid snake_case (W1), so
  * `index` is an exception to neither claim. camelCase and PascalCase need a capital letter.
  */
+const WORD = /^[a-z0-9]+$/;
+/** True when `stem` is non-empty lower-case words joined by single `sep`. */
+const allWords = (stem: string, sep: string): boolean => stem.split(sep).every((w) => WORD.test(w));
+
 export function casesOf(stem: string): NameCase[] {
   const out: NameCase[] = [];
-  if (/^[a-z0-9]+(-[a-z0-9]+)*$/.test(stem)) out.push("kebab");
-  if (/^[a-z0-9]+(_[a-z0-9]+)*$/.test(stem)) out.push("snake");
+  if (allWords(stem, "-")) out.push("kebab");
+  if (allWords(stem, "_")) out.push("snake");
   if (/^[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*$/.test(stem)) out.push("camel");
   if (/^[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*$/.test(stem)) out.push("pascal");
   return out;
@@ -39,12 +43,16 @@ export function casesOf(stem: string): NameCase[] {
 /** The last PascalCase word of a class name (`HTTPServer` -> `Server`, `FooAPI` -> `API`), or null for a name with no capital word. */
 export const suffixOf = (name: string): string | null => /[A-Z]+(?![a-z])$|[A-Z][a-z0-9]*$/.exec(name)?.[0] ?? null;
 
+const EXTENSION = /\.[^.]+$/;
+const SEPARATORS = /[-_.]+/;
+const LAST_WORD = /[A-Z][a-z0-9]*$|[A-Z]+$|[a-z0-9]+$/;
+
 /** The last word of a file name (extension dropped), split on `-`, `_`, `.` and case: `user.service.ts` -> `service`, `fooReporter.ts` -> `reporter`. */
-export const lastToken = (path: string): string => {
-  const base = path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
-  const part = base.split(/[-_.]+/).filter(Boolean).pop() ?? "";
-  return (/[A-Z][a-z0-9]*$|[A-Z]+$|[a-z0-9]+$/.exec(part)?.[0] ?? "").toLowerCase();
-};
+export function lastToken(path: string): string {
+  const base = path.slice(path.lastIndexOf("/") + 1).replace(EXTENSION, "");
+  const part = base.split(SEPARATORS).filter(Boolean).pop() ?? "";
+  return (LAST_WORD.exec(part)?.[0] ?? "").toLowerCase();
+}
 
 const normalize = (s: string): string => s.toLowerCase().replace(/[-_.\s]/g, "");
 
@@ -66,16 +74,13 @@ function group<T>(xs: readonly T[], roleOf: (x: T) => string | null): Map<string
   const out = new Map<string, T[]>();
   for (const x of xs) {
     const r = roleOf(x);
-    if (r !== null) (out.get(r) ?? out.set(r, []).get(r)!).push(x);
+    if (r !== null) getOrSet(out, r, () => []).push(x);
   }
   return out;
 }
 
-function measure(ctx: MeasureContext): MeasuredItem[] {
-  const { view } = ctx;
+function fileCaseItems(view: MeasureContext["view"]): MeasuredItem[] {
   const out: MeasuredItem[] = [];
-
-  // naming:file-case:<role>:<case>
   const files = view.sources.filter(eligible);
   for (const [role, members] of topRoles(group(files, (f) => view.roleOf(f.path)), MIN_ROLE_FILES)) {
     const tally = new Map<string, number>();
@@ -84,6 +89,30 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     if (!top) continue;
     out.push(item(`naming:file-case:${role}:${top[0]}`, `source files in '${role}' directories with ${top[0]}-case names`, top[1], members.length, members.filter((f) => !casesOf(stemOf(f.path)).includes(top[0] as NameCase)).map((f) => f.path)));
   }
+  return out;
+}
+
+function classSuffixItems(classes: readonly { name: string; path: string; role: string }[]): MeasuredItem[] {
+  const out: MeasuredItem[] = [];
+  for (const [role, members] of topRoles(group(classes, (c) => c.role), MIN_ROLE_CLASSES)) {
+    const tally = new Map<string, number>();
+    for (const c of members) {
+      const s = suffixOf(c.name);
+      if (s) tally.set(s, (tally.get(s) ?? 0) + 1);
+    }
+    const top = modal(tally);
+    if (!top || top[1] < MIN_SUFFIX_CLASSES) continue;
+    const matching2 = members.filter((c) => suffixOf(c.name) === top[0]);
+    const i = item(`naming:class-suffix:${role}:${top[0]}`, `classes in '${role}' directories with names ending in '${top[0]}'`, top[1], members.length, matching2.map((c) => c.path));
+    // FLAG-5: a class name normally equals its file name, so when every matching class sits in a file whose last word is the suffix, the names show it.
+    out.push(matching2.every((c) => lastToken(c.path) === top[0].toLowerCase()) ? discoverable(i) : i);
+  }
+  return out;
+}
+
+function measure(ctx: MeasureContext): MeasuredItem[] {
+  const { view } = ctx;
+  const out = fileCaseItems(view); // naming:file-case:<role>:<case>
 
   // naming:class-suffix:<role>:<Suffix> and the global stem-matches-symbol item
   const classes: { name: string; path: string; role: string }[] = [];
@@ -97,21 +126,9 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     if (decls.length !== 1) continue;
     single++;
     const base = f.path.slice(f.path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, ""); // dots are separators too: `user.service.ts` matches `UserService`
-    (normalize(base) === normalize(decls[0]!.name) ? matching : mismatching).push(f.path);
+    (normalize(base) === normalize(decls[0].name) ? matching : mismatching).push(f.path);
   }
-  for (const [role, members] of topRoles(group(classes, (c) => c.role), MIN_ROLE_CLASSES)) {
-    const tally = new Map<string, number>();
-    for (const c of members) {
-      const s = suffixOf(c.name);
-      if (s) tally.set(s, (tally.get(s) ?? 0) + 1);
-    }
-    const top = modal(tally);
-    if (!top || top[1] < MIN_SUFFIX_CLASSES) continue;
-    const matching2 = members.filter((c) => suffixOf(c.name) === top[0]);
-    const i = item(`naming:class-suffix:${role}:${top[0]}`, `classes in '${role}' directories with names ending in '${top[0]}'`, top[1], members.length, matching2.map((c) => c.path));
-    // FLAG-5: a class name normally equals its file name, so when every matching class sits in a file whose last word is the suffix, the names show it.
-    out.push(matching2.every((c) => lastToken(c.path) === top[0]!.toLowerCase()) ? discoverable(i) : i);
-  }
+  out.push(...classSuffixItems(classes));
   if (single > 0) out.push(item("naming:file-stem-matches-symbol", "source files declaring exactly one class or interface whose file name matches the declared name", matching.length, single, matching));
   return out;
 }

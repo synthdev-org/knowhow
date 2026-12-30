@@ -46,6 +46,7 @@ type Tier = "general" | "indexing";
 
 interface Draft {
   observationsEnabled: boolean;
+  captureAllowed: boolean;
   limitUsd: string;
   period: "daily" | "monthly";
   perRunTokenCap: string;
@@ -57,6 +58,9 @@ interface Draft {
   defaultTtlDays: string;
   llmConcurrency: string;
   alertPct: string;
+  reflectEnabled: boolean;
+  reflectLimitUsd: string;
+  reflectMemberRatePerMin: string;
 }
 
 const str = (n: number | null): string => (n === null ? "" : String(n));
@@ -64,6 +68,7 @@ const str = (n: number | null): string => (n === null ? "" : String(n));
 function toDraft(c: MemoryCostingDto): Draft {
   return {
     observationsEnabled: c.observationsEnabled,
+    captureAllowed: c.captureAllowed,
     limitUsd: c.spendLimitMicroUsd === null ? "" : microToUsd(c.spendLimitMicroUsd),
     period: c.period,
     perRunTokenCap: str(c.perRunTokenCap),
@@ -75,6 +80,9 @@ function toDraft(c: MemoryCostingDto): Draft {
     defaultTtlDays: str(c.defaultTtlDays),
     llmConcurrency: String(c.llmConcurrency),
     alertPct: str(c.alertPct),
+    reflectEnabled: c.reflectEnabled,
+    reflectLimitUsd: c.reflectSpendLimitMicroUsd === null ? "" : microToUsd(c.reflectSpendLimitMicroUsd),
+    reflectMemberRatePerMin: String(c.reflectMemberRatePerMin),
   };
 }
 
@@ -84,6 +92,7 @@ type PatchRule = readonly [read: (d: Draft) => string | boolean, toPatch: (d: Dr
 // One rule per field: how to read it from a draft (for the changed check) and what it contributes to the PUT body.
 const PATCH_RULES: readonly PatchRule[] = [
   [(d) => d.observationsEnabled, (d) => ({ observationsEnabled: d.observationsEnabled })],
+  [(d) => d.captureAllowed, (d) => ({ captureAllowed: d.captureAllowed })],
   [
     (d) => d.limitUsd,
     (d) => {
@@ -101,6 +110,15 @@ const PATCH_RULES: readonly PatchRule[] = [
   [(d) => d.defaultTtlDays, (d) => ({ defaultTtlDays: nullableNum(d.defaultTtlDays) })],
   [(d) => d.llmConcurrency, (d) => ({ llmConcurrency: Number(d.llmConcurrency) })],
   [(d) => d.alertPct, (d) => ({ alertPct: nullableNum(d.alertPct) })],
+  [(d) => d.reflectEnabled, (d) => ({ reflectEnabled: d.reflectEnabled })],
+  [
+    (d) => d.reflectLimitUsd,
+    (d) => {
+      const n = nullableNum(d.reflectLimitUsd);
+      return { reflectSpendLimitMicroUsd: n === null ? null : usdToMicro(n) };
+    },
+  ],
+  [(d) => d.reflectMemberRatePerMin, (d) => ({ reflectMemberRatePerMin: Number(d.reflectMemberRatePerMin) })],
 ];
 
 /** Only the fields whose draft differs from the saved config; empty = null for nullable fields. Bounds are the server's call (400). */
@@ -176,6 +194,18 @@ function SpendReadout({ spend, limitMicroUsd }: { spend: Spend; limitMicroUsd: n
         Spend this {spend.period === "daily" ? "day" : "month"}
       </Heading>
       <SpendStats spend={spend} limitUsd={limitUsd} />
+      {spend.reflect ? (
+        <Row gap="lg" justify="start" aria-label="Reflect spend this period">
+          <Stat>
+            <StatLabel>Reflect spend so far</StatLabel>
+            <StatValue>{spend.reflect.unpriced ? "unpriced" : `$${spend.reflect.spendUsd.toFixed(4)}`}</StatValue>
+          </Stat>
+          <Stat>
+            <StatLabel>Reflect calls</StatLabel>
+            <StatValue>{spend.reflect.callCount}</StatValue>
+          </Stat>
+        </Row>
+      ) : null}
       {pct !== null ? (
         <Progress role="progressbar" aria-label="Spend against limit" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
           <ProgressFill style={{ width: `${pct}%` }} />
@@ -252,21 +282,24 @@ function TierField({ id, label, value, disabled, optional, onChange }: TierField
 }
 
 interface EnabledFieldProps {
+  id: string;
+  label: string;
+  hint: string;
   checked: boolean;
   disabled: boolean;
   onChange: (checked: boolean) => void;
 }
 
-function EnabledField({ checked, disabled, onChange }: EnabledFieldProps) {
+function EnabledField({ id, label, hint, checked, disabled, onChange }: EnabledFieldProps) {
   const state = checked ? "on" : undefined;
   return (
     <Field>
-      <FieldLabel id="mc-enabled-label">Build observations from agent notes</FieldLabel>
+      <FieldLabel id={`${id}-label`}>{label}</FieldLabel>
       <label className="inline-flex items-center gap-xs w-fit">
         <span className="relative inline-flex">
           <Switch
-            id="mc-enabled"
-            aria-labelledby="mc-enabled-label"
+            id={id}
+            aria-labelledby={`${id}-label`}
             checked={checked}
             state={state}
             disabled={disabled}
@@ -278,7 +311,7 @@ function EnabledField({ checked, disabled, onChange }: EnabledFieldProps) {
         </span>
         <Text>{checked ? "Enabled" : "Disabled"}</Text>
       </label>
-      <FieldHint>Off by default. Turning it on lets a background job spend LLM budget grouping notes into observations. Set a spend limit or a per-run token cap first; the server refuses to enable without one.</FieldHint>
+      <FieldHint>{hint}</FieldHint>
     </Field>
   );
 }
@@ -306,7 +339,8 @@ function SettingsForm({ config, isAdmin, saving, saveError, onSave }: SettingsFo
 
       {saveError ? <SaveErrorAlert message={saveError} /> : null}
 
-      <EnabledField checked={draft.observationsEnabled} disabled={disabled} onChange={(v) => { set("observationsEnabled", v); }} />
+      <EnabledField id="mc-enabled" label="Build observations from agent notes" hint="Off by default. Turning it on lets a background job spend LLM budget grouping notes into observations. Set a spend limit or a per-run token cap first; the server refuses to enable without one." checked={draft.observationsEnabled} disabled={disabled} onChange={(v) => { set("observationsEnabled", v); }} />
+      <EnabledField id="mc-capture" label="Allow capture notes" hint="On by default. Members still opt in on their own machine. Turning it off makes the server refuse notes whose key starts with capture/ (accepted capture proposals); notes already saved stay." checked={draft.captureAllowed} disabled={disabled} onChange={(v) => { set("captureAllowed", v); }} />
       <NumberField id="mc-limit" label="Spend limit (USD)" value={draft.limitUsd} disabled={disabled} onChange={(v) => { set("limitUsd", v); }} hint="Leave empty for no spend limit; the per-run token cap is then the only guard. With a limit set, runs stop while the model has no price entry, because spend cannot be measured." />
       <Field>
         <FieldLabel id="mc-period-label">Limit period</FieldLabel>
@@ -332,6 +366,10 @@ function SettingsForm({ config, isAdmin, saving, saveError, onSave }: SettingsFo
       <NumberField id="mc-ttl" label="Default note lifetime (days)" value={draft.defaultTtlDays} disabled={disabled} onChange={(v) => { set("defaultTtlDays", v); }} hint="Leave empty to use the server default, if any." />
       <NumberField id="mc-concurrency" label="LLM concurrency" value={draft.llmConcurrency} disabled={disabled} onChange={(v) => { set("llmConcurrency", v); }} />
       <NumberField id="mc-alert" label="Alert at percent of limit" value={draft.alertPct} disabled={disabled} onChange={(v) => { set("alertPct", v); }} hint="1 to 99. Leave empty for no alert." />
+
+      <EnabledField id="mc-reflect" label="Allow members to reflect on memory (knowhow_reflect)" hint="Off by default. Turning it on sends the notes a member can already read (their own private notes, their groups' notes and org notes) to the configured LLM provider when that member asks a question, which may be a cloud provider. Answers are never stored. Set a reflect spend limit first; the server refuses to enable without one." checked={draft.reflectEnabled} disabled={disabled} onChange={(v) => { set("reflectEnabled", v); }} />
+      <NumberField id="mc-reflect-limit" label="Reflect spend limit (USD)" value={draft.reflectLimitUsd} disabled={disabled} onChange={(v) => { set("reflectLimitUsd", v); }} hint="Counted per limit period over reflect calls only. While the model has no price entry, reflect stops, because spend cannot be measured." />
+      <NumberField id="mc-reflect-rate" label="Reflect calls per member per minute" value={draft.reflectMemberRatePerMin} disabled={disabled} onChange={(v) => { set("reflectMemberRatePerMin", v); }} hint="1 to 600. The hourly cap is ten times this." />
 
       <Button
         intent="primary"

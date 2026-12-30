@@ -22,6 +22,6 @@ export class ListWebhookTokens {
 
   async execute(input: ListWebhookTokensInput): Promise<WebhookTokenSummary[]> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "WebhookToken");
-    return this.deps.webhookTokenLister.list({ tenantId: input.tenantId });
+    return await this.deps.webhookTokenLister.list({ tenantId: input.tenantId });
   }
 }

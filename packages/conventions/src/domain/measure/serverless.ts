@@ -12,7 +12,7 @@
 import type { MeasuredItem } from "../dtos.js";
 import { isSensitivePath } from "../sensitive-names.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { item } from "./shared.js";
+import { getOrSet, item } from "./shared.js";
 
 const MIN_FUNCTIONS_ROOT = 3;
 const MAX_CONFIG_ENTRIES = 500;
@@ -50,23 +50,39 @@ function handlerFiles(ctx: MeasureContext): { path: string; count: number }[] {
   return out;
 }
 
+function handlerTarget(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const h = unquote(raw);
+  const dot = h.lastIndexOf(".");
+  if (dot <= 0 || h.includes("::") || h.includes("${") || h.startsWith("!")) return undefined;
+  return h.slice(0, dot);
+}
+
+function handlerKey(isSam: boolean): RegExp {
+  return isSam ? /^\s*Handler:\s*(\S+)\s*$/ : /^\s*handler:\s*(\S+)\s*$/;
+}
+
+function configBases(dir: string, lines: readonly string[]): string[] {
+  const uris = lines.flatMap((l) => /^\s*CodeUri:\s*(\S+)\s*$/.exec(l)?.[1] ?? []);
+  return [dir, ...uris.map((c) => normalize(`${dir}/${unquote(c)}`))];
+}
+
+function isConfigCandidate(f: { path: string; content?: string | undefined }, lines: readonly string[], isSam: boolean): boolean {
+  if (!CONFIG_FILE.test(f.path) || isSensitivePath(f.path) || f.content === undefined) return false;
+  return !isSam || lines.some((l) => /AWS::(?:Serverless|Lambda::Function)/.test(l));
+}
+
 function configEntries(ctx: MeasureContext, paths: ReadonlySet<string>): { config: string; resolved: boolean }[] {
   const out: { config: string; resolved: boolean }[] = [];
   for (const f of ctx.view.files) {
-    if (!CONFIG_FILE.test(f.path) || isSensitivePath(f.path) || f.content === undefined) continue;
-    const lines = ctx.view.linesOf(f);
+    const lines = f.content === undefined ? [] : ctx.view.linesOf(f);
     const isSam = /(?:^|\/)template\.ya?ml$/.test(f.path);
-    if (isSam && !lines.some((l) => /AWS::(?:Serverless|Lambda::Function)/.test(l))) continue;
-    const key = isSam ? /^\s*Handler:\s*(\S+)\s*$/ : /^\s*handler:\s*(\S+)\s*$/;
-    const dir = dirOf(f.path);
-    const bases = [dir, ...lines.flatMap((l) => /^\s*CodeUri:\s*(\S+)\s*$/.exec(l)?.[1] ?? []).map((c) => normalize(`${dir}/${unquote(c)}`))];
+    if (!isConfigCandidate(f, lines, isSam)) continue;
+    const key = handlerKey(isSam);
+    const bases = configBases(dirOf(f.path), lines);
     for (const l of lines) {
-      const v = key.exec(l)?.[1];
-      if (v === undefined) continue;
-      const h = unquote(v);
-      const dot = h.lastIndexOf(".");
-      if (dot <= 0 || h.includes("::") || h.includes("${") || h.startsWith("!")) continue;
-      const target = h.slice(0, dot);
+      const target = handlerTarget(key.exec(l)?.[1]);
+      if (target === undefined) continue;
       const resolved = bases.some((b) => SOURCE_EXTS.some((e) => paths.has(normalize(`${b}/${target}`) + `.${e}`)));
       out.push({ config: f.path, resolved });
       if (out.length >= MAX_CONFIG_ENTRIES) return out;
@@ -78,7 +94,7 @@ function configEntries(ctx: MeasureContext, paths: ReadonlySet<string>): { confi
 function measure(ctx: MeasureContext): MeasuredItem[] {
   const out: MeasuredItem[] = [];
   const byDir = new Map<string, { path: string; count: number }[]>();
-  for (const h of handlerFiles(ctx)) (byDir.get(dirOf(h.path)) ?? byDir.set(dirOf(h.path), []).get(dirOf(h.path))!).push(h);
+  for (const h of handlerFiles(ctx)) getOrSet(byDir, dirOf(h.path), () => []).push(h);
   const inRoots = [...byDir.values()].filter((g) => g.length >= MIN_FUNCTIONS_ROOT).flat();
   if (inRoots.length > 0) {
     const single = inRoots.filter((h) => h.count === 1);

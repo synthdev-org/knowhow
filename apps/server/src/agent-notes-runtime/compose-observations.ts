@@ -17,6 +17,7 @@ import {
   type BeliefStore,
   type BudgetGate,
   type CorpusNote,
+  type GroupDirectory,
   type GateRun,
   type ModelReply,
   type NoteCorpus,
@@ -170,19 +171,20 @@ export class IndexingNoteCorpus implements NoteCorpus {
 
   async list(tenantId: string, q: { limit: number; cursor?: string }): Promise<{ items: CorpusNote[]; hasMore: boolean; cursor?: string }> {
     const page = await this.reader.listCorpus(tenantId, AGENT_NOTES_SOURCE, q);
-    const items = page.items.map((n) => ({ sourceId: unqualify(n.sourceId, NOTES_PREFIX), title: n.title ?? "", visibility: n.visibility, ownerSubject: n.ownerSubject, updatedAt: n.updatedAt, ...(n.expiresAt !== undefined && { expiresAt: n.expiresAt }), content: n.content }));
+    const items = page.items.map((n) => ({ sourceId: unqualify(n.sourceId, NOTES_PREFIX), title: n.title ?? "", visibility: n.visibility, ownerSubject: n.ownerSubject, updatedAt: n.updatedAt, ...(n.expiresAt !== undefined && { expiresAt: n.expiresAt }), ...(n.groupId !== undefined && { groupId: n.groupId }), content: n.content }));
     return page.nextCursor === undefined ? { items, hasMore: false } : { items, hasMore: true, cursor: page.nextCursor };
   }
 }
 
 /** Reads a stored belief's header (the evidence list and hash are written by `renderBelief` from validated fields only). A belief that does not parse gets no evidence, so the next run deletes it. */
-export function parseBelief(sourceId: string, visibility: "private" | "org", content: string): StoredBelief {
+export function parseBelief(sourceId: string, visibility: "private" | "org" | "group", content: string, groupId?: string): StoredBelief {
   const header = content.split(HEADER_SPLIT, 1)[0] ?? "";
   const field = (name: string): string | undefined => header.split("\n").find((l) => l.startsWith(`${name}: `))?.slice(name.length + 2);
   const refs = (field("Derived-From") ?? "").split(", ").filter((e) => e.startsWith(NOTES_PREFIX)).map((e) => e.slice(NOTES_PREFIX.length));
   const hash = field("Evidence-Hash") ?? "";
   const owner = visibility === "private" ? ownerOfSourceId(sourceId) : null;
-  return { sourceId, visibility, ...(owner !== null && { ownerUuid: owner }), evidenceRefs: /^[0-9a-f]{64}$/.test(hash) ? refs : [], evidenceHash: hash };
+  // A group belief's audience is the stored `group_id` column, never text in the document; a missing one gives a belief with no group (invalid, deleted by the next run).
+  return { sourceId, visibility, ...(owner !== null && { ownerUuid: owner }), ...(visibility === "group" && groupId !== undefined && { groupId }), evidenceRefs: /^[0-9a-f]{64}$/.test(hash) ? refs : [], evidenceHash: hash };
 }
 
 /** Beliefs are indexed documents of source `agent-beliefs`, written through DocumentIngest directly (no push inbox, no migration). */
@@ -198,7 +200,7 @@ export class IndexedBeliefStore implements BeliefStore {
     let cursor: string | undefined;
     for (let page = 0; page < 500; page++) {
       const r = await this.lookup.listBeliefs(tenantId, { limit: PAGE, ...(cursor !== undefined && { cursor }) });
-      for (const b of r.items) out.push(parseBelief(unqualify(b.sourceId, BELIEFS_PREFIX), b.visibility, b.content));
+      for (const b of r.items) out.push(parseBelief(unqualify(b.sourceId, BELIEFS_PREFIX), b.visibility, b.content, b.groupId));
       if (r.nextCursor === undefined || r.nextCursor === cursor) return out;
       cursor = r.nextCursor;
     }
@@ -220,6 +222,7 @@ export class IndexedBeliefStore implements BeliefStore {
       containerKey: AGENT_BELIEFS_CONTAINER_REF,
       visibility: b.visibility,
       ownerSubject: b.visibility === "private" && b.ownerUuid !== undefined ? `user:${b.ownerUuid}` : null,
+      ...(b.visibility === "group" && b.groupId !== undefined && { groupId: b.groupId }),
     });
   }
 
@@ -238,6 +241,8 @@ export interface ObservationsComposeDeps {
   models: Record<ModelTier, Chat>;
   instruments: ObservationInstruments;
   listActiveTenantIds: () => Promise<readonly string[]>;
+  /** Which groups still exist; absent means group notes never enter a belief. */
+  groupDirectory?: GroupDirectory;
   logger: NotesLogger;
   now?: () => Date;
   scheduleTick?: ScheduleObservationsTick;
@@ -279,6 +284,7 @@ export function composeObservationsScheduler(deps: ObservationsComposeDeps) {
     recorder: costing.runRecorder,
     metrics: deps.instruments satisfies ObservationMetrics,
     logger: deps.logger,
+    ...(deps.groupDirectory && { groups: deps.groupDirectory }),
     ...(deps.now && { now: deps.now }),
   });
   const errorKind = (error: unknown): string => (error instanceof Error ? error.name : "unknown");

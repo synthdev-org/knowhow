@@ -8,9 +8,10 @@
 import type { EmailSender } from "../../domain/email-sender.js";
 
 export class LoggingEmailSender implements EmailSender {
-  async send(to: string, template: "invitation" | "password_reset", data: Record<string, string>): Promise<void> {
+  send(to: string, template: "invitation" | "password_reset", data: Record<string, string>): Promise<void> {
     console.log(
       `[accounts:email] ${JSON.stringify({ to, template, data })}`,
     );
+    return Promise.resolve();
   }
 }

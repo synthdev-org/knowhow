@@ -8,6 +8,8 @@ export type SpendPeriod = (typeof SPEND_PERIODS)[number];
 
 export interface MemoryCostingSettings {
   observationsEnabled: boolean;
+  /** Capture kill switch (plan-memory-auto-capture D5): false makes the server refuse `capture/` notes. Default true; fails closed on a read error. */
+  captureAllowed: boolean;
   /** Integer micro-USD (1 USD = 1,000,000); null = no spend limit (the per-run token cap is then the only guard). */
   spendLimitMicroUsd: number | null;
   period: SpendPeriod;
@@ -23,6 +25,12 @@ export interface MemoryCostingSettings {
   llmConcurrency: number;
   /** Percentage of the spend limit at which to alert; null = no alert. */
   alertPct: number | null;
+  /** Reflect consent (RF-D5): when false no note is sent to the model by `knowhow_reflect`. Default false. */
+  reflectEnabled: boolean;
+  /** Reflect's own spend limit (micro-USD per `period`, summed over call site `memory_reflect`); null = none, and enabling reflect requires one. */
+  reflectSpendLimitMicroUsd: number | null;
+  /** Per-member calls per minute (the hourly cap is ten times this). */
+  reflectMemberRatePerMin: number;
 }
 
 export type MemoryCostingPatch = { [K in keyof MemoryCostingSettings]?: MemoryCostingSettings[K] };
@@ -36,6 +44,7 @@ export interface MemoryCostingLastRun {
 
 export const DEFAULT_MEMORY_COSTING: Readonly<MemoryCostingSettings> = Object.freeze({
   observationsEnabled: false,
+  captureAllowed: true,
   spendLimitMicroUsd: null,
   period: "monthly",
   perRunTokenCap: null,
@@ -47,6 +56,9 @@ export const DEFAULT_MEMORY_COSTING: Readonly<MemoryCostingSettings> = Object.fr
   defaultTtlDays: null,
   llmConcurrency: 1,
   alertPct: null,
+  reflectEnabled: false,
+  reflectSpendLimitMicroUsd: null,
+  reflectMemberRatePerMin: 6,
 });
 
 export const MEMORY_COSTING_FIELDS = Object.keys(DEFAULT_MEMORY_COSTING) as readonly (keyof MemoryCostingSettings)[];
@@ -61,6 +73,7 @@ const orNull = (r: Rule): Rule => (v) => v === null || r(v);
 
 const RULES: Record<keyof MemoryCostingSettings, Rule> = {
   observationsEnabled: bool,
+  captureAllowed: bool,
   spendLimitMicroUsd: orNull(int(0, MAX_MICRO_USD)),
   period: oneOf(SPEND_PERIODS),
   perRunTokenCap: orNull(int(1, 100_000_000)),
@@ -72,6 +85,9 @@ const RULES: Record<keyof MemoryCostingSettings, Rule> = {
   defaultTtlDays: orNull(int(1, 3650)),
   llmConcurrency: int(1, 16),
   alertPct: orNull(int(1, 99)),
+  reflectEnabled: bool,
+  reflectSpendLimitMicroUsd: orNull(int(0, MAX_MICRO_USD)),
+  reflectMemberRatePerMin: int(1, 600),
 };
 
 // A Map (not bracket access) so an arbitrary caller-supplied key can never reach a prototype property.

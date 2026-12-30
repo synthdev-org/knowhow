@@ -121,187 +121,150 @@ export function nextSyncState(
   ctx: SyncRunContext,
   event: SyncStateEvent,
 ): SyncStateTransition {
-  const identity = {
+  switch (event.type) {
+    case "backfill-budget-exhausted":
+      return { write: budgetExhaustedWrite(priorState, ctx) };
+    case "connector-error":
+      return connectorErrorTransition(priorState, ctx, event);
+    case "page-success":
+      return { write: pageSuccessWrite(priorState, ctx, event) };
+  }
+}
+
+type ErrorEvent = Extract<SyncStateEvent, { type: "connector-error" }>;
+type PageSuccessEvent = Extract<SyncStateEvent, { type: "page-success" }>;
+
+const FIRST_RUN_DEFAULTS: Omit<
+  SyncStateWrite,
+  "tenantId" | "connectorInstance" | "containerKey" | "cursor"
+> = {
+  lastIncrementalAt: null,
+  lastSweepAt: null,
+  lastError: null,
+  consecutiveFailures: 0,
+  consecutiveReschedules: 0,
+  consecutiveErrorRuns: 0,
+  quarantined: false,
+  nextAttemptAt: null,
+  lastRunDocumentsDelivered: 0,
+  lastRunDocumentsFailed: 0,
+  lastErrorOrigin: null,
+};
+
+/** Every field carried forward from the prior row (defaults for a first run);
+ *  each event overrides only what it decides. */
+function carriedForward(
+  priorState: SyncState | null,
+  ctx: SyncRunContext,
+): SyncStateWrite {
+  const prior = priorState ?? FIRST_RUN_DEFAULTS;
+  return {
     tenantId: ctx.tenantId,
     connectorInstance: ctx.connectorInstance,
     containerKey: ctx.containerKey,
+    cursor: survivingCursor(priorState, ctx),
+    lastIncrementalAt: prior.lastIncrementalAt,
+    lastSweepAt: prior.lastSweepAt,
+    lastError: prior.lastError,
+    consecutiveFailures: prior.consecutiveFailures,
+    consecutiveReschedules: prior.consecutiveReschedules,
+    consecutiveErrorRuns: prior.consecutiveErrorRuns,
+    quarantined: prior.quarantined,
+    nextAttemptAt: prior.nextAttemptAt,
+    lastRunDocumentsDelivered: prior.lastRunDocumentsDelivered,
+    lastRunDocumentsFailed: prior.lastRunDocumentsFailed,
+    lastErrorOrigin: prior.lastErrorOrigin,
   };
+}
 
-  switch (event.type) {
-    case "backfill-budget-exhausted": {
-      // No new page was fetched this iteration, so the cursor carries
-      // forward whatever this run already persisted (or the run's starting
-      // cursor, if this is the very first page). Budget exhaustion is
-      // scheduling noise, not a failure signal — like `rate_limited`, it
-      // neither increments nor resets any counter, and any pending backoff
-      // from a PRIOR ConnectorError carries forward unchanged.
-      //
-      // Cursor survival mirrors the `connector-error` branch below exactly
-      // (same `survivingCursor` helper) — a `mode: 'full'` run (first sync
-      // OR a whole-source sweep's healing pass) always restarts its local
-      // cursor at `null` regardless of what gets persisted here
-      // (`SyncContainer.execute`'s `let cursor = mode === "full" ? null :
-      // ...`), so persisting `ctx.runCursor` for full mode would never
-      // actually be read back to resume anything — it would only corrupt
-      // `RunDueSyncs`'s `isFirstSync` check (a first-sync container would
-      // wrongly look already-synced) and, for a sweep on an
-      // already-established container, clobber the real incremental
-      // watermark with a throwaway mid-enumeration offset.
-      return {
-        write: enforceQuarantineInvariant({
-          ...identity,
-          cursor: survivingCursor(priorState, ctx),
-          lastIncrementalAt: priorState?.lastIncrementalAt ?? null,
-          lastSweepAt: priorState?.lastSweepAt ?? null,
-          // Not recorded as an error: deriveConnectorStatus treats any lastError as "Recent error".
-          lastError: priorState?.lastError ?? null,
-          consecutiveFailures: priorState?.consecutiveFailures ?? 0,
-          consecutiveReschedules: priorState?.consecutiveReschedules ?? 0,
-          consecutiveErrorRuns: priorState?.consecutiveErrorRuns ?? 0,
-          quarantined: priorState?.quarantined ?? false,
-          nextAttemptAt: priorState?.nextAttemptAt ?? null,
-          lastRunDocumentsDelivered: priorState?.lastRunDocumentsDelivered ?? 0,
-          lastRunDocumentsFailed: priorState?.lastRunDocumentsFailed ?? 0,
-          lastErrorOrigin: priorState?.lastErrorOrigin ?? null,
-        }),
-      };
-    }
+/** Budget exhaustion is scheduling noise, not a failure signal: like
+ *  `rate_limited`, it neither increments nor resets any counter, and any
+ *  pending backoff carries forward. The cursor follows `survivingCursor`
+ *  (see its doc comment for why a full-mode run never persists its local
+ *  cursor). */
+function budgetExhaustedWrite(
+  priorState: SyncState | null,
+  ctx: SyncRunContext,
+): SyncStateWrite {
+  return enforceQuarantineInvariant(carriedForward(priorState, ctx));
+}
 
-    case "connector-error": {
-      // Progress-aware failure counting: a run that delivered page(s) and
-      // durably advanced the cursor before failing has demonstrated the
-      // container is fundamentally reachable and progressing — so its
-      // failure/reschedule streaks restart from zero here (as if the
-      // mid-run progress were the "successful sync" spec-connectors.md #5
-      // resets on), and this error counts as the FIRST of a new streak.
-      // Without this, an incremental container with a large/growing backlog
-      // that advances its cursor every run but errors before the terminal
-      // page would still escalate to max backoff and hit the
-      // TRANSIENT_FAILURE_QUARANTINE_CEILING — quarantining (terminal,
-      // operator-only) a container that is demonstrably healthy. Only runs
-      // that fail without fetching a single page keep accumulating toward
-      // quarantine. (Refines spec-connectors.md #5's per-sync counting,
-      // which never addresses partial progress; the ceiling's stated intent
-      // — "a container that never recovers stops consuming schedule
-      // slots" — only describes genuinely stuck containers.)
-      const consecutiveFailuresBefore = ctx.madeProgress
-        ? 0
-        : (priorState?.consecutiveFailures ?? 0);
-      const consecutiveReschedulesBefore = ctx.madeProgress
-        ? 0
-        : (priorState?.consecutiveReschedules ?? 0);
-      // Deliberately NOT progress-aware, unlike the two counters above — see
-      // SyncState.consecutiveErrorRuns's doc comment: this is what catches
-      // a container that makes partial progress and then fails on every
-      // single run, which the progress-reset counters alone can never
-      // distinguish from a healthy one.
-      const consecutiveErrorRunsBefore = priorState?.consecutiveErrorRuns ?? 0;
-
-      const outcome = decideOutcomeForError(
-        event.errorKind,
-        {
-          consecutiveFailuresBefore,
-          consecutiveReschedulesBefore,
-          consecutiveErrorRunsBefore,
-        },
-        event.retryAfterSeconds,
-      );
-      const delayMs = computeNextAttemptDelayMs(
-        outcome.action,
-        outcome.consecutiveReschedules,
-        outcome.retryAfterSeconds,
-        ctx.randomFraction,
-      );
-      const nextAttemptAt =
+/** Progress-aware failure counting: a run that delivered page(s) and durably
+ *  advanced the cursor before failing restarts its failure/reschedule
+ *  streaks from zero (this error is the first of a new streak), so a
+ *  healthy-but-large backlog never escalates to quarantine. Only runs that
+ *  fail without fetching a single page keep accumulating. */
+function connectorErrorTransition(
+  priorState: SyncState | null,
+  ctx: SyncRunContext,
+  event: ErrorEvent,
+): SyncStateTransition {
+  const prior = priorState ?? FIRST_RUN_DEFAULTS;
+  const streak = ctx.madeProgress ? FIRST_RUN_DEFAULTS : prior;
+  const outcome = decideOutcomeForError(
+    event.errorKind,
+    {
+      consecutiveFailuresBefore: streak.consecutiveFailures,
+      consecutiveReschedulesBefore: streak.consecutiveReschedules,
+      // Deliberately NOT progress-aware — see
+      // SyncState.consecutiveErrorRuns's doc comment: it catches a container
+      // that makes partial progress and then fails on every run.
+      consecutiveErrorRunsBefore: prior.consecutiveErrorRuns,
+    },
+    event.retryAfterSeconds,
+  );
+  const delayMs = computeNextAttemptDelayMs(
+    outcome.action,
+    outcome.consecutiveReschedules,
+    outcome.retryAfterSeconds,
+    ctx.randomFraction,
+  );
+  return {
+    write: enforceQuarantineInvariant({
+      ...carriedForward(priorState, ctx),
+      lastError: event.errorMessage,
+      consecutiveFailures: outcome.consecutiveFailures,
+      consecutiveReschedules: outcome.consecutiveReschedules,
+      consecutiveErrorRuns: outcome.consecutiveErrorRuns,
+      quarantined: outcome.quarantined,
+      nextAttemptAt:
         delayMs === null
           ? null
-          : new Date(ctx.now.getTime() + delayMs).toISOString();
+          : new Date(ctx.now.getTime() + delayMs).toISOString(),
+      lastRunDocumentsDelivered: ctx.documentsDelivered,
+      lastRunDocumentsFailed: ctx.documentsFailed,
+      lastErrorOrigin: "run",
+    }),
+    retryAction: outcome.action,
+  };
+}
 
-      // Which cursor survives the failure depends on the mode — see
-      // `survivingCursor`'s doc comment for the full reasoning.
-      const cursor = survivingCursor(priorState, ctx);
-
-      return {
-        write: enforceQuarantineInvariant({
-          ...identity,
-          cursor,
-          lastIncrementalAt: priorState?.lastIncrementalAt ?? null,
-          lastSweepAt: priorState?.lastSweepAt ?? null,
-          lastError: event.errorMessage,
-          consecutiveFailures: outcome.consecutiveFailures,
-          consecutiveReschedules: outcome.consecutiveReschedules,
-          consecutiveErrorRuns: outcome.consecutiveErrorRuns,
-          quarantined: outcome.quarantined,
-          nextAttemptAt,
-          lastRunDocumentsDelivered: ctx.documentsDelivered,
-          lastRunDocumentsFailed: ctx.documentsFailed,
-          lastErrorOrigin: "run",
-        }),
-        retryAction: outcome.action,
-      };
-    }
-
-    case "page-success": {
-      const nowIso = ctx.now.toISOString();
-      const successOutcome = event.isTerminalPage
-        ? decideOutcomeForSuccess()
-        : null;
-
-      return {
-        write: enforceQuarantineInvariant({
-          ...identity,
-          // A full-mode run's mid-enumeration cursor is never persisted
-          // (see `survivingCursor`); only its terminal page's cursor is the
-          // new watermark. Incremental pages persist so a crash resumes.
-          cursor:
-            ctx.mode === "full" && !event.isTerminalPage
-              ? survivingCursor(priorState, ctx)
-              : event.pageCursor,
-          // Only the terminal page stamps the run's own cadence clock —
-          // and only that cadence's field (see `SyncCadence`'s doc comment
-          // in sync-container.ts for why the two clocks must never be
-          // conflated).
-          lastIncrementalAt:
-            ctx.cadence === "fetch" && event.isTerminalPage
-              ? nowIso
-              : (priorState?.lastIncrementalAt ?? null),
-          lastSweepAt:
-            ctx.cadence === "sweep" && event.isTerminalPage
-              ? nowIso
-              : (priorState?.lastSweepAt ?? null),
-          lastError: event.lastDocumentError,
-          // Counters reset only on the TERMINAL page (decideOutcomeForSuccess);
-          // non-terminal pages carry the pre-run values forward. Mid-run
-          // progress still counts toward health — but through the
-          // `connector-error` branch's `madeProgress` reset above, not by
-          // zeroing counters page-by-page here.
-          consecutiveFailures:
-            successOutcome?.consecutiveFailures ??
-            priorState?.consecutiveFailures ??
-            0,
-          consecutiveReschedules:
-            successOutcome?.consecutiveReschedules ??
-            priorState?.consecutiveReschedules ??
-            0,
-          consecutiveErrorRuns:
-            successOutcome?.consecutiveErrorRuns ??
-            priorState?.consecutiveErrorRuns ??
-            0,
-          // A successful sync never un-quarantines (decideOutcomeForSuccess
-          // is deliberately silent on this field) — carry the prior value
-          // through unchanged.
-          quarantined: priorState?.quarantined ?? false,
-          // A successful page always clears any pending backoff — even a
-          // non-terminal page (mid-paging progress is itself evidence the
-          // container is healthy again), not just the terminal one.
-          nextAttemptAt: null,
-          lastRunDocumentsDelivered: ctx.documentsDelivered,
-          lastRunDocumentsFailed: ctx.documentsFailed,
-          lastErrorOrigin: event.lastDocumentError === null ? null : "documents",
-        }),
-      };
-    }
-  }
+/** Terminal pages stamp the run's own cadence clock (only that cadence's
+ *  field — see `SyncCadence` in sync-container.ts) and reset the counters;
+ *  non-terminal pages carry the pre-run counters forward. Any successful
+ *  page clears pending backoff, and a success never un-quarantines. */
+function pageSuccessWrite(
+  priorState: SyncState | null,
+  ctx: SyncRunContext,
+  event: PageSuccessEvent,
+): SyncStateWrite {
+  const nowIso = ctx.now.toISOString();
+  const terminal = event.isTerminalPage; // full-mode: only the terminal cursor persists
+  const base = carriedForward(priorState, ctx);
+  return enforceQuarantineInvariant({
+    ...base,
+    ...(terminal ? decideOutcomeForSuccess() : {}),
+    cursor: ctx.mode === "full" && !terminal ? base.cursor : event.pageCursor,
+    lastIncrementalAt:
+      ctx.cadence === "fetch" && terminal ? nowIso : base.lastIncrementalAt,
+    lastSweepAt:
+      ctx.cadence === "sweep" && terminal ? nowIso : base.lastSweepAt,
+    lastError: event.lastDocumentError,
+    nextAttemptAt: null,
+    lastRunDocumentsDelivered: ctx.documentsDelivered,
+    lastRunDocumentsFailed: ctx.documentsFailed,
+    lastErrorOrigin: event.lastDocumentError === null ? null : "documents",
+  });
 }
 
 /**

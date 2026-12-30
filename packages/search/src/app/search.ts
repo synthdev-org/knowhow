@@ -60,7 +60,7 @@ import { assessEvidence } from "./annotate-evidence.js";
 import { annotateInjection, type InjectionDetector, type InjectionFlag } from "./annotate-injection.js";
 import { annotateScope, type ScopeAnnotationOutcome } from "./annotate-scope.js";
 import { resolveEvidenceMode, type EvidenceAssessment, type EvidenceMode } from "../domain/evidence.js";
-import { lookupSourceMarks, refMarkKey, type UnverifiedSourcePolicy } from "./source-marking.js";
+import { lookupSourceMarks, memorySources, refMarkKey, type UnverifiedSourcePolicy } from "./source-marking.js";
 import { lookupProfilePointers, type ProfilePointerFailure, type ProfilePointerLookupPort } from "./profile-pointers.js";
 import { callWithOneRetry } from "./retry.js";
 
@@ -350,6 +350,8 @@ export class Search {
     // comment for why the two fields resolve on different schedules.
     const effectiveSourceTypes = this.deps.sourceTypes ?? DEFAULT_SEARCH_SOURCE_TYPES;
     const strictScopes = this.resolveStrictScopes(queryContext);
+    // Reflect only (internal opt): the SQL restricts candidates to memory sources before the limit.
+    const sources = opts.memorySourcesOnly === true ? memorySources(this.deps.unverifiedSources) : undefined;
     // A12: set on the BASE context (decode runs before the includePastExpired
     // override, mint after it) and left undefined for the default set so
     // default-set cursors hash byte-identically.
@@ -409,21 +411,23 @@ export class Search {
       callWithOneRetry(() =>
         this.deps.indexQuery.searchCandidates({
           tenantId: queryContext.tenantId,
-          vector: armVectors[i]!,
+          vector: armVectors[i],
           queryText: query,
           sourceTypes: effectiveSourceTypes,
           accessLevel: queryContext.accessLevel,
           viewer: queryContext.viewer ?? null,
+          viewerGroups: queryContext.viewerGroups ?? [],
           asOf: queryContext.asOf,
           includeSuperseded: queryContext.includeSuperseded,
           includeExpired: hardFilterContext.includeExpired,
           includePastExpired: hardFilterContext.includePastExpired,
           ...(strictScopes !== undefined ? { scopes: strictScopes, scopeMode: "strict" as const } : {}),
+          ...(sources !== undefined ? { sources } : {}),
           limit: overfetchLimit,
         }),
       ),
     );
-    const primary = settled[0]!;
+    const primary = settled[0];
     if (primary.status === "rejected") {
       throw new SearchUnavailable("indexQuery.searchCandidates failed", primary.reason);
     }
@@ -438,7 +442,7 @@ export class Search {
     const armCandidates = [primary.value];
     const usedRewrites: string[] = [];
     for (let i = 1; i < settled.length; i++) {
-      const arm = settled[i]!;
+      const arm = settled[i];
       if (arm.status === "rejected") {
         if (isContinuation) {
           throw new SearchUnavailable("indexQuery.searchCandidates failed", arm.reason);
@@ -446,10 +450,10 @@ export class Search {
         continue;
       }
       armCandidates.push(arm.value);
-      usedRewrites.push(rewrites[i - 1]!);
+      usedRewrites.push(rewrites[i - 1]);
     }
     const fused = armCandidates.length > 1 ? fuseCandidateArms(armCandidates, overfetchLimit) : undefined;
-    const candidates = fused !== undefined ? fused.candidates : armCandidates[0]!;
+    const candidates = fused !== undefined ? fused.candidates : armCandidates[0];
     const queryArms = armCandidates.length;
     const requestedArms = 1 + requestedExtra;
     // Embed drops happened in resolveVector; retrieval drops in the loop above.
@@ -554,7 +558,7 @@ export class Search {
         page.map((item) => item.ref),
         { timeoutMs: this.deps.conventionsPointerTimeoutMs, onFailure: this.deps.onConventionsPointerFailure },
       ),
-      this.lookupSources(queryContext.tenantId, queryContext.viewer ?? null, page.map((item) => item.ref)),
+      this.lookupSources(queryContext.tenantId, queryContext.viewer ?? null, queryContext.viewerGroups ?? [], page.map((item) => item.ref)),
     ]);
     const markedResults =
       sourceMarks.marks.size === 0
@@ -768,11 +772,11 @@ export class Search {
    * Source lookup for marking and/or the counters' source label. Marking fails closed (an unmarked agent note must never be returned), but
    * when marking is off the lookup only feeds a label: a failure then degrades that label to "" (bucket "other"), counted, never the search.
    */
-  private async lookupSources(tenantId: string, viewer: string | null, refs: readonly Ref[]): ReturnType<typeof lookupSourceMarks> {
+  private async lookupSources(tenantId: string, viewer: string | null, viewerGroups: readonly string[], refs: readonly Ref[]): ReturnType<typeof lookupSourceMarks> {
     const injectionLabel = this.deps.injectionAnnotationEnabled === true && this.deps.onInjectionSuspected !== undefined;
     const needSources = this.deps.onResultSources !== undefined || injectionLabel;
     try {
-      return await lookupSourceMarks(this.deps.unverifiedSources, tenantId, viewer, refs, needSources);
+      return await lookupSourceMarks(this.deps.unverifiedSources, tenantId, viewer, viewerGroups, refs, needSources);
     } catch (error) {
       if (!needSources || (this.deps.unverifiedSources?.origins.size ?? 0) > 0) throw error;
       console.warn("search: source label lookup degraded to unknown", { annotation: "injection", error: error instanceof Error ? error.name : "unknown" });
@@ -962,6 +966,7 @@ export class Search {
           refs: refs satisfies RelatedEntitiesForRequest["refs"],
           accessLevel: queryContext.accessLevel,
           viewer: queryContext.viewer ?? null,
+          viewerGroups: queryContext.viewerGroups ?? [],
         }),
       );
       return page.map((result) => ({
@@ -1263,7 +1268,7 @@ export class Search {
       embeds.forEach((e, i) => {
         if (e.status === "fulfilled") {
           extraVectors.push(e.value);
-          rewrites.push(texts[i]!);
+          rewrites.push(texts[i]);
         }
       });
       return {
@@ -1311,6 +1316,6 @@ function rowArmsFor(
   results: Array<{ ref: Ref }>,
 ): number[] {
   const key = (ref: Ref): string => `${ref.type}:${ref.id}`;
-  const armByRef = new Map(fused.candidates.map((c, i) => [key(c.ref), fused.winningArms[i]!]));
+  const armByRef = new Map(fused.candidates.map((c, i) => [key(c.ref), fused.winningArms[i]]));
   return results.map((r) => armByRef.get(key(r.ref)) ?? -1);
 }

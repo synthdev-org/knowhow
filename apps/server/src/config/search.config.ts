@@ -31,7 +31,7 @@ import {
 } from "@knowhow/search";
 
 import { enabledUnlessLiterallyFalse } from "./parse-boolean.js";
-import { parseOptionalNonNegativeInteger, parseOptionalNumber, parseOptionalPositiveInteger } from "./parse-number.js";
+import { parseEnvNumber, parseOptionalNonNegativeInteger, parseOptionalPositiveInteger } from "./parse-number.js";
 
 export interface SearchRankingOverrides {
   scope?: Partial<RankingWeights["scope"]>;
@@ -134,7 +134,10 @@ export function evidenceStartupMessages(
   const resolved = resolveEvidenceMode(config.evidenceMode, config.evidenceFloor);
   return {
     ...(resolved.downgraded
-      ? { error: "SEARCH_EVIDENCE_MODE=expose needs SEARCH_EVIDENCE_FLOOR; running as observe (the level is not exposed on the wire)" }
+      ? {
+          error:
+            "SEARCH_EVIDENCE_MODE=expose needs SEARCH_EVIDENCE_FLOOR; running as observe (the level is not exposed on the wire)",
+        }
       : {}),
     ...(resolved.mode !== "off" && (hybridRetrievalEnabled || config.multiQueryRewrites > 0)
       ? {
@@ -175,7 +178,11 @@ function parseRewriteCount(name: string, raw: string | undefined): number | unde
  */
 export function checkMultiQueryCompatibility(
   config: Pick<SearchConfig, "multiQueryRewrites">,
-  indexing: { hybridRetrievalEnabled: boolean; hnswEfSearch?: number; hnswIterativeScan?: unknown },
+  indexing: {
+    hybridRetrievalEnabled: boolean;
+    hnswEfSearch?: number;
+    hnswIterativeScan?: unknown;
+  },
 ): string | undefined {
   if (config.multiQueryRewrites <= 0) {
     return undefined;
@@ -191,22 +198,51 @@ export function checkMultiQueryCompatibility(
   return undefined;
 }
 
-export function loadSearchConfig(): SearchConfig {
+const num = parseEnvNumber;
+
+function loadRankingOverrides(): SearchRankingOverrides {
   return {
-    overfetch: {
-      factor: parseOptionalNumber("SEARCH_OVERFETCH_FACTOR", process.env.SEARCH_OVERFETCH_FACTOR),
-      floor: parseOptionalNumber("SEARCH_OVERFETCH_FLOOR", process.env.SEARCH_OVERFETCH_FLOOR),
-      cap: parseOptionalNumber("SEARCH_OVERFETCH_CAP", process.env.SEARCH_OVERFETCH_CAP),
+    scope: {
+      exactProject: num("SEARCH_RANKING_SCOPE_EXACT_PROJECT"),
+      group: num("SEARCH_RANKING_SCOPE_GROUP"),
+      global: num("SEARCH_RANKING_SCOPE_GLOBAL"),
+      differentProject: num("SEARCH_RANKING_SCOPE_DIFFERENT_PROJECT"),
     },
-    hydeTimeoutMs: parseOptionalNumber("SEARCH_HYDE_TIMEOUT_MS", process.env.SEARCH_HYDE_TIMEOUT_MS),
-    defaultLimit: parseOptionalNumber("SEARCH_DEFAULT_LIMIT", process.env.SEARCH_DEFAULT_LIMIT),
-    inferQueryContext: process.env.SEARCH_INFER_CONTEXT === "true",
-    adaptiveRouting: process.env.SEARCH_ADAPTIVE_ROUTING === "true",
-    multiQueryRewrites: parseRewriteCount("SEARCH_MULTI_QUERY", process.env.SEARCH_MULTI_QUERY) ?? 0,
-    multiQueryContinuationMax: parseRewriteCount(
-      "SEARCH_MULTI_QUERY_CONTINUATION_MAX",
-      process.env.SEARCH_MULTI_QUERY_CONTINUATION_MAX,
-    ),
+    scopeNoFilter: {
+      global: num("SEARCH_RANKING_SCOPE_NO_FILTER_GLOBAL"),
+      group: num("SEARCH_RANKING_SCOPE_NO_FILTER_GROUP"),
+      project: num("SEARCH_RANKING_SCOPE_NO_FILTER_PROJECT"),
+    },
+    trust: {
+      tier1: num("SEARCH_RANKING_TRUST_TIER1"),
+      tier2: num("SEARCH_RANKING_TRUST_TIER2"),
+      tier3: num("SEARCH_RANKING_TRUST_TIER3"),
+    },
+    epistemic: {
+      statedDecided: num("SEARCH_RANKING_EPISTEMIC_STATED_DECIDED"),
+      proposed: num("SEARCH_RANKING_EPISTEMIC_PROPOSED"),
+      opinion: num("SEARCH_RANKING_EPISTEMIC_OPINION"),
+      questionSeeking: num("SEARCH_RANKING_EPISTEMIC_QUESTION_SEEKING"),
+    },
+    staleness: {
+      halfLifeDaysByTier: halfLifeTripleOrUndefined(process.env.SEARCH_RANKING_STALENESS_HALF_LIFE_DAYS),
+    },
+    envRegion: {
+      match: num("SEARCH_RANKING_ENV_REGION_MATCH"),
+      mismatch: num("SEARCH_RANKING_ENV_REGION_MISMATCH"),
+    },
+    // Decision D2 (2026-08-09, docs/plans/plan-context-intelligence.md;
+    // spec-fact-context.md axis 11) — same SEARCH_* weight-config pattern
+    // as every group above.
+    components: {
+      overlap: num("SEARCH_RANKING_COMPONENTS_OVERLAP"),
+      disjoint: num("SEARCH_RANKING_COMPONENTS_DISJOINT"),
+    },
+  };
+}
+
+function loadRerankAndEvidence() {
+  return {
     rerankEnabled: enabledUnlessLiterallyFalse(process.env.SEARCH_RERANK_ENABLED),
     // Positive-integer only (plan-audit finding, fixed 2026-08-13): a
     // negative value previously parsed without error, and search/app's
@@ -229,82 +265,32 @@ export function loadSearchConfig(): SearchConfig {
     // (unset/blank → undefined = disabled; non-numeric → load-time error
     // naming the variable). See the SearchConfig field's doc comment for why
     // there is no default value.
-    lowScoreFloor: parseOptionalNumber("SEARCH_LOW_SCORE_FLOOR", process.env.SEARCH_LOW_SCORE_FLOOR),
+    lowScoreFloor: num("SEARCH_LOW_SCORE_FLOOR"),
     scopeFeaturesEnabled: enabledUnlessLiterallyFalse(process.env.SEARCH_SCOPE_FEATURES_ENABLED),
     evidenceMode: parseEvidenceMode(process.env.SEARCH_EVIDENCE_MODE),
-    evidenceFloor: parseOptionalNumber("SEARCH_EVIDENCE_FLOOR", process.env.SEARCH_EVIDENCE_FLOOR),
+    evidenceFloor: num("SEARCH_EVIDENCE_FLOOR"),
     injectionAnnotationEnabled: process.env.SEARCH_INJECTION_ANNOTATION_ENABLED === "true",
-    ranking: {
-      scope: {
-        exactProject: parseOptionalNumber(
-          "SEARCH_RANKING_SCOPE_EXACT_PROJECT",
-          process.env.SEARCH_RANKING_SCOPE_EXACT_PROJECT,
-        ),
-        group: parseOptionalNumber("SEARCH_RANKING_SCOPE_GROUP", process.env.SEARCH_RANKING_SCOPE_GROUP),
-        global: parseOptionalNumber("SEARCH_RANKING_SCOPE_GLOBAL", process.env.SEARCH_RANKING_SCOPE_GLOBAL),
-        differentProject: parseOptionalNumber(
-          "SEARCH_RANKING_SCOPE_DIFFERENT_PROJECT",
-          process.env.SEARCH_RANKING_SCOPE_DIFFERENT_PROJECT,
-        ),
-      },
-      scopeNoFilter: {
-        global: parseOptionalNumber(
-          "SEARCH_RANKING_SCOPE_NO_FILTER_GLOBAL",
-          process.env.SEARCH_RANKING_SCOPE_NO_FILTER_GLOBAL,
-        ),
-        group: parseOptionalNumber(
-          "SEARCH_RANKING_SCOPE_NO_FILTER_GROUP",
-          process.env.SEARCH_RANKING_SCOPE_NO_FILTER_GROUP,
-        ),
-        project: parseOptionalNumber(
-          "SEARCH_RANKING_SCOPE_NO_FILTER_PROJECT",
-          process.env.SEARCH_RANKING_SCOPE_NO_FILTER_PROJECT,
-        ),
-      },
-      trust: {
-        tier1: parseOptionalNumber("SEARCH_RANKING_TRUST_TIER1", process.env.SEARCH_RANKING_TRUST_TIER1),
-        tier2: parseOptionalNumber("SEARCH_RANKING_TRUST_TIER2", process.env.SEARCH_RANKING_TRUST_TIER2),
-        tier3: parseOptionalNumber("SEARCH_RANKING_TRUST_TIER3", process.env.SEARCH_RANKING_TRUST_TIER3),
-      },
-      epistemic: {
-        statedDecided: parseOptionalNumber(
-          "SEARCH_RANKING_EPISTEMIC_STATED_DECIDED",
-          process.env.SEARCH_RANKING_EPISTEMIC_STATED_DECIDED,
-        ),
-        proposed: parseOptionalNumber(
-          "SEARCH_RANKING_EPISTEMIC_PROPOSED",
-          process.env.SEARCH_RANKING_EPISTEMIC_PROPOSED,
-        ),
-        opinion: parseOptionalNumber("SEARCH_RANKING_EPISTEMIC_OPINION", process.env.SEARCH_RANKING_EPISTEMIC_OPINION),
-        questionSeeking: parseOptionalNumber(
-          "SEARCH_RANKING_EPISTEMIC_QUESTION_SEEKING",
-          process.env.SEARCH_RANKING_EPISTEMIC_QUESTION_SEEKING,
-        ),
-      },
-      staleness: {
-        halfLifeDaysByTier: halfLifeTripleOrUndefined(process.env.SEARCH_RANKING_STALENESS_HALF_LIFE_DAYS),
-      },
-      envRegion: {
-        match: parseOptionalNumber("SEARCH_RANKING_ENV_REGION_MATCH", process.env.SEARCH_RANKING_ENV_REGION_MATCH),
-        mismatch: parseOptionalNumber(
-          "SEARCH_RANKING_ENV_REGION_MISMATCH",
-          process.env.SEARCH_RANKING_ENV_REGION_MISMATCH,
-        ),
-      },
-      // Decision D2 (2026-08-09, docs/plans/plan-context-intelligence.md;
-      // spec-fact-context.md axis 11) — same SEARCH_* weight-config pattern
-      // as every group above.
-      components: {
-        overlap: parseOptionalNumber(
-          "SEARCH_RANKING_COMPONENTS_OVERLAP",
-          process.env.SEARCH_RANKING_COMPONENTS_OVERLAP,
-        ),
-        disjoint: parseOptionalNumber(
-          "SEARCH_RANKING_COMPONENTS_DISJOINT",
-          process.env.SEARCH_RANKING_COMPONENTS_DISJOINT,
-        ),
-      },
+  };
+}
+
+export function loadSearchConfig(): SearchConfig {
+  return {
+    overfetch: {
+      factor: num("SEARCH_OVERFETCH_FACTOR"),
+      floor: num("SEARCH_OVERFETCH_FLOOR"),
+      cap: num("SEARCH_OVERFETCH_CAP"),
     },
+    hydeTimeoutMs: num("SEARCH_HYDE_TIMEOUT_MS"),
+    defaultLimit: num("SEARCH_DEFAULT_LIMIT"),
+    inferQueryContext: process.env.SEARCH_INFER_CONTEXT === "true",
+    adaptiveRouting: process.env.SEARCH_ADAPTIVE_ROUTING === "true",
+    multiQueryRewrites: parseRewriteCount("SEARCH_MULTI_QUERY", process.env.SEARCH_MULTI_QUERY) ?? 0,
+    multiQueryContinuationMax: parseRewriteCount(
+      "SEARCH_MULTI_QUERY_CONTINUATION_MAX",
+      process.env.SEARCH_MULTI_QUERY_CONTINUATION_MAX,
+    ),
+    ...loadRerankAndEvidence(),
+    ranking: loadRankingOverrides(),
   };
 }
 
@@ -316,16 +302,34 @@ export function loadSearchConfig(): SearchConfig {
  */
 export function buildRankingWeights(config: SearchConfig): RankingWeights {
   return {
-    scope: { ...DEFAULT_RANKING_WEIGHTS.scope, ...stripUndefined(config.ranking.scope) },
-    scopeNoFilter: { ...DEFAULT_RANKING_WEIGHTS.scopeNoFilter, ...stripUndefined(config.ranking.scopeNoFilter) },
-    trust: { ...DEFAULT_RANKING_WEIGHTS.trust, ...stripUndefined(config.ranking.trust) },
-    epistemic: { ...DEFAULT_RANKING_WEIGHTS.epistemic, ...stripUndefined(config.ranking.epistemic) },
+    scope: {
+      ...DEFAULT_RANKING_WEIGHTS.scope,
+      ...stripUndefined(config.ranking.scope),
+    },
+    scopeNoFilter: {
+      ...DEFAULT_RANKING_WEIGHTS.scopeNoFilter,
+      ...stripUndefined(config.ranking.scopeNoFilter),
+    },
+    trust: {
+      ...DEFAULT_RANKING_WEIGHTS.trust,
+      ...stripUndefined(config.ranking.trust),
+    },
+    epistemic: {
+      ...DEFAULT_RANKING_WEIGHTS.epistemic,
+      ...stripUndefined(config.ranking.epistemic),
+    },
     staleness: {
       halfLifeDaysByTier:
         config.ranking.staleness?.halfLifeDaysByTier ?? DEFAULT_RANKING_WEIGHTS.staleness.halfLifeDaysByTier,
     },
-    envRegion: { ...DEFAULT_RANKING_WEIGHTS.envRegion, ...stripUndefined(config.ranking.envRegion) },
-    components: { ...DEFAULT_RANKING_WEIGHTS.components, ...stripUndefined(config.ranking.components) },
+    envRegion: {
+      ...DEFAULT_RANKING_WEIGHTS.envRegion,
+      ...stripUndefined(config.ranking.envRegion),
+    },
+    components: {
+      ...DEFAULT_RANKING_WEIGHTS.components,
+      ...stripUndefined(config.ranking.components),
+    },
   };
 }
 

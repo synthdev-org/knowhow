@@ -110,27 +110,23 @@ export class RegisterAccount {
       throw new InstallClaimedError("race");
     }
 
-    // STEP 5 (docs/plans/plan-fix-wiki-ingress-provision.md; spec-accounts.md
-    // Decision #28): provision the new tenant's wiki access. Two independent
-    // fire-and-forget calls, each with its own catch, both
-    // best-effort (never awaited, never blocks or fails
-    // registration, never rolled back) and architecture rule 9 (no ordering
-    // dependency between unrelated cross-module writes). Shared failure
-    // handling lives in reportWikiProvisioningFailure below so the two calls
-    // don't hand-copy the same log/callback shape (code-review finding).
-    // An adopted tenant may already be wiki-provisioned: ingress provisioning
-    // is NOT repeatable (identity.wiki_ingress.ingress_key is UNIQUE) and
-    // upsertTenantConfig would overwrite, so a present tenant config means
-    // "already onboarded, touch nothing".
+    // STEP 5 (spec-accounts.md Decision #28): best-effort, fire-and-forget wiki
+    // provisioning (architecture rule 9). Ingress provisioning is not repeatable
+    // (ingress_key is UNIQUE) and upsertTenantConfig would overwrite, so an
+    // existing tenant config means "already onboarded, touch nothing".
     if (await this.wikiAlreadyOnboarded(tenant.id)) {
       return { tenantId: tenant.id, userId: user.id };
     }
     void this.deps.wikiIngressIssuer
       .provision({ tenantId: tenant.id, ingressKey: tenant.key })
-      .catch((cause: unknown) => this.reportWikiProvisioningFailure(tenant.id, "ingress", "provision wiki ingress", cause));
+      .catch((cause: unknown) => {
+        this.reportWikiProvisioningFailure(tenant.id, "ingress", "provision wiki ingress", cause);
+      });
     void this.deps.wikiTenantConfigWriter
       .upsertTenantConfig(tenant.id, "internal", "active")
-      .catch((cause: unknown) => this.reportWikiProvisioningFailure(tenant.id, "tenant-config", "onboard wiki tenant config", cause));
+      .catch((cause: unknown) => {
+        this.reportWikiProvisioningFailure(tenant.id, "tenant-config", "onboard wiki tenant config", cause);
+      });
 
     return { tenantId: tenant.id, userId: user.id };
   }

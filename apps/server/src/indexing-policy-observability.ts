@@ -29,5 +29,7 @@ export function createWikiRestrictedRecorder(meter: { createCounter(name: string
   const restricted = meter.createCounter("wiki_page_synthesis_restricted_total", {
     description: "Wiki pages degraded to the restricted-sources notice because every retrieved source is policy-flagged or unstamped.",
   });
-  return () => restricted.add(1);
+  return () => {
+    restricted.add(1);
+  };
 }

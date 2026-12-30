@@ -194,4 +194,32 @@ describe("RemoveMember.execute", () => {
       expect(sessionStore.revokedForUsers).toEqual(["user-2"]);
     });
   });
+
+  describe("group memberships (plan-memory-groups.md D4)", () => {
+    it("drops the member's memberships in the same removal", async () => {
+      const userRepository = fakeUserRepository({ activeUsers: [makeUser("admin-1", "admin"), makeUser("user-2", "member")] });
+      const deleteMembershipsForUser = vi.fn().mockResolvedValue(2);
+      await new RemoveMember({ userRepository, sessionStore: fakeSessionStore(), groupMemberships: { deleteMembershipsForUser } }).execute({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "user-2" });
+      expect(deleteMembershipsForUser).toHaveBeenCalledWith(TENANT_ID, "user-2");
+    });
+
+    it("does not touch memberships when the last-admin guard refuses the removal", async () => {
+      const userRepository = fakeUserRepository({ activeUsers: [makeUser("admin-1", "admin")] });
+      const deleteMembershipsForUser = vi.fn();
+      await expect(new RemoveMember({ userRepository, sessionStore: fakeSessionStore(), groupMemberships: { deleteMembershipsForUser } }).execute({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "admin-1" })).rejects.toBeInstanceOf(LastAdminError);
+      expect(deleteMembershipsForUser).not.toHaveBeenCalled();
+    });
+
+    it("a failing membership delete still revokes sessions and keys, then reports the failure so a retry finishes", async () => {
+      const userRepository = fakeUserRepository({ activeUsers: [makeUser("admin-1", "admin"), makeUser("user-2", "member")] });
+      const sessionStore = fakeSessionStore();
+      const revokeAgentKeys = { execute: vi.fn().mockResolvedValue(undefined) };
+      const useCase = new RemoveMember({ userRepository, sessionStore, revokeAgentKeys, groupMemberships: { deleteMembershipsForUser: () => Promise.reject(new Error("db blip")) } });
+      const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      await expect(useCase.execute({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "user-2" })).rejects.toThrow("db blip");
+      errors.mockRestore();
+      expect(sessionStore.revokedForUsers).toEqual(["user-2"]);
+      expect(revokeAgentKeys.execute).toHaveBeenCalledTimes(1);
+    });
+  });
 });

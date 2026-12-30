@@ -111,8 +111,8 @@ class ExpiryPagingLaw extends Law {
         const r = this.rows.find((x) => x.tenant === this.tenants[0] && x.expiresAt !== null && x.expiresAt < new Date(BASE + 10_000).toISOString());
         if (!r) return;
         live.pinned++;
-        const found = await this.catalog.find(r.tenant, SOURCE, r.sourceId, `user:${r.owner}` as never).catch(() => null);
-        const exists = await this.catalog.exists(r.tenant, SOURCE, r.sourceId, `user:${r.owner}` as never).catch(() => false);
+        const found = await this.catalog.find(r.tenant, SOURCE, r.sourceId, `user:${r.owner}` as never, []).catch(() => null);
+        const exists = await this.catalog.exists(r.tenant, SOURCE, r.sourceId, `user:${r.owner}` as never, []).catch(() => false);
         // Viewer shape is whatever the catalog expects; if neither answers the pin is inconclusive, never silently green.
         if (found === null && !exists) this.problems.push(`PIN: expired note ${r.sourceId} is not readable before the sweep (P3-D2 read-time hide appears to be built: update this law)`);
       }),

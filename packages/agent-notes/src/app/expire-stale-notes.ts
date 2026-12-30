@@ -106,7 +106,7 @@ export class ExpireStaleNotes {
 
   async execute(input: ExpireInput): Promise<ExpireOutcome> {
     const started = this.clock();
-    const result: ExpireOutcome = { outcome: "ok", expired: { private: 0, org: 0 }, failed: 0, deferred: false };
+    const result: ExpireOutcome = { outcome: "ok", expired: { private: 0, org: 0, group: 0 }, failed: 0, deferred: false };
     // First error per stage only: a failing inbox would otherwise log once per note. `kind` is the class name, never the message.
     const errors: { stage: ExpiryErrorStage; kind: string }[] = [];
     const fail: FailFn = (stage, error) => {

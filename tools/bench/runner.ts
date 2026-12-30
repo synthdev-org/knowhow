@@ -40,7 +40,7 @@ export async function runBench(
   const startedAt = ports.now();
   let chunks = 0;
   for (const doc of dataset.documents) {
-    if (/\[\[DOC:/.test(doc.content)) {
+    if (doc.content.includes("[[DOC:")) {
       throw new Error(`document ${doc.id} already contains a [[DOC:...]] marker; adapters must supply marker-free content`);
     }
     const label = labelOf.get(doc.id)!;

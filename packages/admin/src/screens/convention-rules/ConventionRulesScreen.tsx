@@ -103,8 +103,8 @@ export function ConventionRulesScreen({ apiDeps = {} }: ConventionRulesScreenPro
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), TOAST_DURATION_MS);
-    return () => clearTimeout(t);
+    const t = setTimeout(() => { setToast(null); }, TOAST_DURATION_MS);
+    return () => { clearTimeout(t); };
   }, [toast]);
 
   async function decide(rule: ConventionRuleDto, action: RuleAction) {
@@ -196,7 +196,7 @@ export function ConventionRulesScreen({ apiDeps = {} }: ConventionRulesScreenPro
                   tabIndex={status === t.status ? 0 : -1}
                   active={status === t.status}
                   className="text-foreground!" // the stock muted label fails 4.5:1 on the tab track in the light scheme
-                  onClick={() => setStatus(t.status)}
+                  onClick={() => { setStatus(t.status); }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
@@ -210,7 +210,7 @@ export function ConventionRulesScreen({ apiDeps = {} }: ConventionRulesScreenPro
             </Tabs>
             <label className="flex items-center gap-xs">
               <Text size="sm">Profile</Text>
-              <Select value={profileId} onChange={(e) => setProfileId(e.target.value)} aria-label="Profile">
+              <Select value={profileId} onChange={(e) => { setProfileId(e.target.value); }} aria-label="Profile">
                 <option value="">All profiles</option>
                 {profiles.map((p) => (
                   <option key={p} value={p}>
@@ -227,7 +227,7 @@ export function ConventionRulesScreen({ apiDeps = {} }: ConventionRulesScreenPro
                 Approve every pending rule from a configuration file:
               </Text>
               {bulkClasses.map(({ sourceClass, count }) => (
-                <Button key={sourceClass} type="button" intent="secondary" disabled={busy} onClick={() => void bulkApprove(sourceClass)}>
+                <Button key={sourceClass} type="button" intent="secondary" disabled={busy} onClick={() => { void bulkApprove(sourceClass); }}>
                   Approve all {sourceClassLabel(sourceClass)} ({count})
                 </Button>
               ))}
@@ -242,7 +242,7 @@ export function ConventionRulesScreen({ apiDeps = {} }: ConventionRulesScreenPro
             <Alert tone="danger" role="alert">
               <Stack gap="2xs">
                 <Text>{error}</Text>
-                <Button type="button" intent="secondary" onClick={() => void load()}>
+                <Button type="button" intent="secondary" onClick={() => { void load(); }}>
                   Retry
                 </Button>
               </Stack>
@@ -273,7 +273,7 @@ export function ConventionRulesScreen({ apiDeps = {} }: ConventionRulesScreenPro
 
           {nextCursor !== null ? (
             <div>
-              <Button type="button" intent="secondary" disabled={loading} onClick={() => void load(nextCursor)}>
+              <Button type="button" intent="secondary" disabled={loading} onClick={() => { void load(nextCursor); }}>
                 Load more
               </Button>
             </div>
@@ -281,7 +281,7 @@ export function ConventionRulesScreen({ apiDeps = {} }: ConventionRulesScreenPro
         </>
       )}
 
-      {confirm ? <ConfirmModal rule={confirm.rule} action={confirm.action} onCancel={() => setConfirm(null)} onConfirm={() => void decide(confirm.rule, confirm.action)} /> : null}
+      {confirm ? <ConfirmModal rule={confirm.rule} action={confirm.action} onCancel={() => { setConfirm(null); }} onConfirm={() => { void decide(confirm.rule, confirm.action); }} /> : null}
     </Stack>
   );
 }

@@ -204,56 +204,46 @@ export class DeliverManifestReconciliations {
       return;
     }
 
-    // Qualify the manifest's bare live ids, and filter the tenant's whole
-    // indexed set down to exactly this container's own prefix (rule: a
-    // container can never delete another container's/source's documents —
-    // spec-webhook-connector.md's own "Manifest deletion scope" security
-    // note) — both built as plain arrays before diffSweepDeletes (its real
-    // signature takes arrays, not Sets).
+    // Scope the diff to this container's own prefix: it must never delete another
+    // container's/source's documents (spec-webhook-connector.md "Manifest deletion scope").
     const liveQualified = row.liveSourceIds.map((sourceId) => qualifySourceId(containerRef, sourceId));
     const indexedQualified = indexedSourceIds.filter((sourceId) => isQualifiedFor(sourceId, containerRef));
     const toDelete = diffSweepDeletes(liveQualified, indexedQualified);
 
-    // Seeded from the row's own persisted running total (deliberately NOT 0)
-    // — a retried row that had already deleted some documents on a prior
-    // attempt before failing simply re-diffs and re-deletes what's left on
-    // the next attempt (deleteDocument's idempotence makes this safe;
-    // deliberately no PER-ID "already deleted" tracking persisted anywhere,
-    // per the plan's own explicit instruction), but the CUMULATIVE COUNT
-    // itself must still carry forward, or a multi-attempt reconciliation
-    // under-reports how many documents it actually deleted overall.
-    let deletedCount = row.deletedCount;
+    // Seeded from the row's persisted total (not 0) so a retried row's cumulative count carries forward.
+    const result = await this.deleteSequentially(tenantId, containerRef, toDelete, row.deletedCount);
+    if (!result.ok) {
+      await this.handleDeliveryFailure(row, result.reason, now, result.deletedCount);
+      return;
+    }
+    const { deletedCount } = result;
 
-    // Sequential, one id at a time — plan-webhook-completion.md Phase 3's
-    // decided design ("Known limitations": up to 5,000 sequential deletes
-    // can occupy a tick, an accepted, bounded tradeoff, not a gap to
-    // silently optimize away). deleteDocument is documented idempotent and
-    // order-independent (see the "already deleted" reasoning above), so
-    // sequential processing is a latency choice, not a correctness
-    // requirement — but concurrent batching was never decided or tested at
-    // its batch boundary, so this stays sequential rather than reintroducing
-    // that undecided complexity.
-    for (const sourceID of toDelete) {
-      // eslint-disable-next-line no-await-in-loop -- sequential by design, see comment above.
-      const outcome = await this.deps.documentIngest.deleteDocument(tenantId, WEBHOOK_MANIFEST_SOURCE, sourceID).then(
-        () => ({ ok: true as const }),
-        (reason: unknown) => ({ ok: false as const, reason }),
-      );
+    await this.deps.manifestReconciliationStore.delete(tenantId, row.id, row.receivedAt);
+    this.deps.onOutcome("done", tenantId, containerRef);
+    await this.callOnReconciliationCompleted(tenantId, containerRef, { deletedCount, error: null });
+  }
 
-      if (!outcome.ok) {
-        await this.handleDeliveryFailure(row, outcome.reason, now, deletedCount);
-        return;
+  /** Sequential by design (plan-webhook-completion.md Phase 3 "Known limitations"); deleteDocument is idempotent. */
+  private async deleteSequentially(
+    tenantId: string,
+    containerRef: string,
+    sourceIds: readonly string[],
+    startCount: number,
+  ): Promise<{ ok: true; deletedCount: number } | { ok: false; reason: unknown; deletedCount: number }> {
+    let deletedCount = startCount;
+    for (const sourceID of sourceIds) {
+      try {
+        // eslint-disable-next-line no-await-in-loop -- sequential by design.
+        await this.deps.documentIngest.deleteDocument(tenantId, WEBHOOK_MANIFEST_SOURCE, sourceID);
+      } catch (reason: unknown) {
+        return { ok: false, reason, deletedCount };
       }
-
       deletedCount += 1;
       this.deps.onDeleteIssued(tenantId, containerRef);
       // eslint-disable-next-line no-console
       console.info("connectors/runtime: manifest reconciliation deleted a document", { tenantId, containerRef, sourceID });
     }
-
-    await this.deps.manifestReconciliationStore.delete(tenantId, row.id, row.receivedAt);
-    this.deps.onOutcome("done", tenantId, containerRef);
-    await this.callOnReconciliationCompleted(tenantId, containerRef, { deletedCount, error: null });
+    return { ok: true, deletedCount };
   }
 
   private async handleDeliveryFailure(
@@ -264,9 +254,6 @@ export class DeliverManifestReconciliations {
   ): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
 
-    // Same "always 'transient'" / "one counter, not three" judgment calls as
-    // DeliverPushEvents.handleDeliveryFailure — see this file's own module
-    // doc for the full reasoning.
     const outcome = decideOutcomeForError("transient", {
       consecutiveFailuresBefore: row.attempts,
       consecutiveReschedulesBefore: row.attempts,
@@ -286,12 +273,7 @@ export class DeliverManifestReconciliations {
       return;
     }
 
-    // 'transient' kind never produces a 'reschedule' action (retry-policy.ts:
-    // only 'auth'/'permanent'/'rate_limited' do), so `action` here is always
-    // 'retry' — typed as the general RetryAction anyway to keep this call
-    // site honest about computeNextAttemptDelayMs's real signature rather
-    // than narrowing it with an unchecked cast (mirrors
-    // deliver-push-events.ts's own identical comment/pattern).
+    // 'transient' never yields 'reschedule', so this is always 'retry' (see deliver-push-events.ts).
     const action: RetryAction = outcome.action;
     const delayMs = computeNextAttemptDelayMs(action, outcome.consecutiveReschedules, undefined, () =>
       this.deps.randomSource.next(),

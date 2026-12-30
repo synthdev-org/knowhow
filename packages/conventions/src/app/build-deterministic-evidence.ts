@@ -322,7 +322,7 @@ export class BuildDeterministicEvidence {
       if (!resolver) continue;
       let resolved: ResolvedImportEdge[];
       try {
-        resolved = await resolver.resolve(importsByLanguage.get(language)!, repoFiles, []);
+        resolved = await resolver.resolve(importsByLanguage.get(language) ?? [], repoFiles, []);
       } catch (error) {
         this.deps.log.event("conventions.resolve_failed", { repo: scope.repo, branch: scope.branch, language, error: error instanceof Error ? error.name : "unknown" });
         continue; // one language failing must not lose the others' edges

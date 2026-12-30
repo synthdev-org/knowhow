@@ -182,6 +182,7 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
         ingest: new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] }),
         inboxStatus: new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock }),
         documentCatalog,
+        groupMembership: { groupIdsFor: async () => [], isMember: async () => false, groupsOf: async () => [] },
         agentKeyResolver: new AgentKeyResolver(new PgAgentKeyStore(pool as never), tenantResolver, { add: () => undefined }),
         metrics: new Proxy({}, { get: () => () => undefined }) as never,
         ...(tenantSettings && { tenantSettings }),
@@ -206,6 +207,7 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
       ingest: new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] }),
       inboxStatus: new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock }),
       documentCatalog,
+      groupMembership: { groupIdsFor: async () => [], isMember: async () => false, groupsOf: async () => [] },
       metrics: noop,
       now: () => sweepNow,
       listActiveTenantIds: async () => [tenant],
@@ -219,6 +221,7 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
       ingest: new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] }),
       inboxStatus: new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock }),
       documentCatalog,
+      groupMembership: { groupIdsFor: async () => [], isMember: async () => false, groupsOf: async () => [] },
       metrics: noop,
     });
     const indexQuery = new PgIndexQuery(pools, tenantResolver, graphStore);
@@ -431,6 +434,18 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     expect(await search("gharial snout ridge")).toContain("Gharial");
     await setup.query("UPDATE documents SET expires_at = now() - interval '1 minute' WHERE tenant_id = $1 AND source_id = $2", [tenant, `agent-notes:${userA}/tenantttl/after`]);
     expect(await search("gharial snout ridge")).not.toContain("Gharial");
+  }, 240_000);
+
+  it("capture kill switch (admin setting): off refuses capture/ keys with capture_disabled and leaves ordinary notes alone; on accepts them again", async () => {
+    const admin = { actingRole: "admin" as const, actingUserId: randomUUID(), tenantId: tenant };
+    const remember = (key: string) => runCli(["remember", key, "--title", key, "--body", "Capture switch probe body.", "--no-similar", "--json"], env(keyA, tenantTtlNotesUrl));
+    await costing.http.updateMemoryCosting.execute({ ...admin, patch: { captureAllowed: false } });
+    const refused = await remember("capture/switch-probe-0001");
+    expect(refused.status).not.toBe(0);
+    expect(`${refused.stdout}${refused.stderr}`).toContain("capture_disabled");
+    expect((await remember("switchprobe/ordinary")).status).toBe(0);
+    await costing.http.updateMemoryCosting.execute({ ...admin, patch: { captureAllowed: true } });
+    expect((await remember("capture/switch-probe-0001")).status).toBe(0);
   }, 240_000);
 
   it("admin delete-by-ref: a member is refused and nothing changes; an admin removes another member's private note without reading it, and the note stops being found", async () => {

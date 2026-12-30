@@ -26,6 +26,12 @@ export interface AgentNotesConfig {
   readonly enabled: boolean;
   /** AGENT_NOTES_MCP_WRITE_ENABLED: registers the four memory tools on /mcp. Literal "true" only; independent of `enabled`. */
   readonly mcpWriteEnabled: boolean;
+  /** MEMORY_MAX_GROUPS_PER_MEMBER: memberships per member, refused at write time. Default 50, hard maximum 200. */
+  readonly maxGroupsPerMember: number;
+  /** AGENT_NOTES_GROUP_RECONCILE_INTERVAL_MS: time between orphaned-group-note hygiene ticks (runs only when `enabled`). Default 5 minutes. */
+  readonly groupReconcileIntervalMs: number;
+  /** AGENT_NOTES_GROUP_RECONCILE_BATCH: max notes reverted to private per tenant per tick. Default 200. */
+  readonly groupReconcileBatch: number;
   /** OBSERVATIONS_JOB_INTERVAL_MS: time between job ticks; each tenant's own `minIntervalMinutes` still applies per run. */
   readonly observationsJobIntervalMs: number;
   readonly port: number;
@@ -75,12 +81,22 @@ function assertConsistent(env: NodeJS.ProcessEnv): void {
   }
 }
 
+const MAX_GROUPS_HARD = 200;
+const maxGroups = (env: NodeJS.ProcessEnv): number => {
+  const v = parseOptionalPositiveInteger("MEMORY_MAX_GROUPS_PER_MEMBER", env.MEMORY_MAX_GROUPS_PER_MEMBER) ?? 50;
+  if (v > MAX_GROUPS_HARD) throw new Error(`MEMORY_MAX_GROUPS_PER_MEMBER must be at most ${MAX_GROUPS_HARD}`);
+  return v;
+};
+
 export function loadAgentNotesConfig(env: NodeJS.ProcessEnv = process.env): AgentNotesConfig {
   const headersTimeoutMs = num(env, "AGENT_NOTES_HEADERS_TIMEOUT_MS", 10_000);
   assertConsistent(env);
   return {
     enabled: env.AGENT_NOTES_ENABLED === "true",
     mcpWriteEnabled: env.AGENT_NOTES_MCP_WRITE_ENABLED === "true",
+    maxGroupsPerMember: maxGroups(env),
+    groupReconcileIntervalMs: num(env, "AGENT_NOTES_GROUP_RECONCILE_INTERVAL_MS", 300_000),
+    groupReconcileBatch: num(env, "AGENT_NOTES_GROUP_RECONCILE_BATCH", 200),
     observationsJobIntervalMs: num(env, "OBSERVATIONS_JOB_INTERVAL_MS", 3_600_000),
     port: parseOptionalPort("AGENT_NOTES_HTTP_PORT", env.AGENT_NOTES_HTTP_PORT) ?? DEFAULT_AGENT_NOTES_HTTP_PORT,
     trustedProxyCount: parseOptionalNonNegativeInteger("AGENT_NOTES_TRUSTED_PROXY_COUNT", env.AGENT_NOTES_TRUSTED_PROXY_COUNT) ?? 0,

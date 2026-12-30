@@ -1,0 +1,37 @@
+{
+  "model": "seppia",
+  "host": "http://127.0.0.1:8003/v1",
+  "verdict": {
+    "verdict": "POSITIVE",
+    "failed": []
+  },
+  "runs": [
+    {
+      "p50": 229,
+      "p95": 562,
+      "calls": 16,
+      "modelErrors": 0,
+      "meanInputTokens": 1051,
+      "meanOutputTokens": 98,
+      "failing": []
+    },
+    {
+      "p50": 222,
+      "p95": 566,
+      "calls": 16,
+      "modelErrors": 0,
+      "meanInputTokens": 1051,
+      "meanOutputTokens": 98,
+      "failing": []
+    },
+    {
+      "p50": 222,
+      "p95": 563,
+      "calls": 16,
+      "modelErrors": 0,
+      "meanInputTokens": 1051,
+      "meanOutputTokens": 98,
+      "failing": []
+    }
+  ]
+}

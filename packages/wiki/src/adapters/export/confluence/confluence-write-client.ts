@@ -169,7 +169,9 @@ export class ConfluenceWriteClient {
   private async request(url: URL, init: { method: string; body?: string }): Promise<Response> {
     const fetchImpl = this.deps.fetchImpl ?? fetch;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.deps.timeoutMs);
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, this.deps.timeoutMs);
 
     let response: Response;
     try {

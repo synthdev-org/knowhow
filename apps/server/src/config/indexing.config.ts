@@ -37,7 +37,7 @@ import { enabledUnlessLiterallyFalse } from "./parse-boolean.js";
 // doesn't govern this either, since neither file is a packages/* module.
 // Only the TYPE crosses; no value/credential/adapter import.
 import type { LlmProviderSelector } from "./llm-provider.config.js";
-import { parseOptionalNumber, parseOptionalPositiveInteger } from "./parse-number.js";
+import { parseEnvNumber, parseOptionalPositiveInteger } from "./parse-number.js";
 
 const ALL_DOCUMENT_FORMATS: DocumentFormat[] = ["markdown", "plaintext", "html", "code", "thread"];
 
@@ -228,77 +228,69 @@ function parseTenantIds(raw: string | undefined): string[] {
     .filter((id) => id.length > 0);
 }
 
-export function loadIndexingConfig(): IndexingConfig {
-  const tenantIds = parseTenantIds(process.env.INDEXING_RAPTOR_TENANT_IDS);
-  const communityDetectionTenantIds = parseTenantIds(process.env.INDEXING_COMMUNITY_DETECTION_TENANT_IDS);
+const num = parseEnvNumber;
 
-  // Every numeric knob below goes through `parseOptionalNumber` (fail-fast:
-  // unset/blank falls through to the caller's default, a non-numeric value
-  // throws a named config error at load time) rather than a bare
-  // `Number(raw)` — this loader's boolean knob already made this switch;
-  // these numeric ones hadn't (code-review finding, fixed 2026-08-13): a bare
-  // `Number(raw)` silently turns a typo'd/blank env var into `NaN`, which
-  // then only explodes later, deep inside RAPTOR/chunking, instead of as a
-  // clear boot-time error.
+// Every numeric knob goes through `parseOptionalNumber` (fail-fast: unset/blank
+// falls through to the default, a non-numeric value throws a named config error
+// at load time) rather than a bare `Number(raw)`, which would turn a typo into NaN.
+function loadChunking(): Pick<IndexingConfig, "chunkSizeTokens" | "chunker" | "tokenizerModel"> {
   return {
-    chunkSizeTokens: parseOptionalNumber("INDEXING_CHUNK_SIZE_TOKENS", process.env.INDEXING_CHUNK_SIZE_TOKENS),
+    chunkSizeTokens: num("INDEXING_CHUNK_SIZE_TOKENS"),
     chunker: {
-      targetTokens: parseOptionalNumber("INDEXING_CHUNK_TARGET_TOKENS", process.env.INDEXING_CHUNK_TARGET_TOKENS),
-      prefixReserveTokens: parseOptionalNumber(
-        "INDEXING_CHUNK_PREFIX_RESERVE_TOKENS",
-        process.env.INDEXING_CHUNK_PREFIX_RESERVE_TOKENS,
-      ),
-      overlapTokens: parseOptionalNumber("INDEXING_CHUNK_OVERLAP_TOKENS", process.env.INDEXING_CHUNK_OVERLAP_TOKENS),
+      targetTokens: num("INDEXING_CHUNK_TARGET_TOKENS"),
+      prefixReserveTokens: num("INDEXING_CHUNK_PREFIX_RESERVE_TOKENS"),
+      overlapTokens: num("INDEXING_CHUNK_OVERLAP_TOKENS"),
     },
     tokenizerModel: process.env.INDEXING_TOKENIZER_MODEL,
-    raptor: {
-      enabled: tenantIds.length > 0,
-      intervalMs:
-        parseOptionalNumber("INDEXING_RAPTOR_INTERVAL_MS", process.env.INDEXING_RAPTOR_INTERVAL_MS) ??
-        DEFAULT_RAPTOR_INTERVAL_MS,
-      tenantIds,
-      membershipThreshold: parseOptionalNumber(
-        "INDEXING_RAPTOR_MEMBERSHIP_THRESHOLD",
-        process.env.INDEXING_RAPTOR_MEMBERSHIP_THRESHOLD,
-      ),
-      globalNNeighbors: parseOptionalNumber(
-        "INDEXING_RAPTOR_GLOBAL_N_NEIGHBORS",
-        process.env.INDEXING_RAPTOR_GLOBAL_N_NEIGHBORS,
-      ),
-      localNNeighbors: parseOptionalNumber(
-        "INDEXING_RAPTOR_LOCAL_N_NEIGHBORS",
-        process.env.INDEXING_RAPTOR_LOCAL_N_NEIGHBORS,
-      ),
-    },
-    communityDetection: {
-      enabled: communityDetectionTenantIds.length > 0,
-      intervalMs:
-        parseOptionalNumber(
-          "INDEXING_COMMUNITY_DETECTION_INTERVAL_MS",
-          process.env.INDEXING_COMMUNITY_DETECTION_INTERVAL_MS,
-        ) ?? DEFAULT_COMMUNITY_DETECTION_INTERVAL_MS,
-      tenantIds: communityDetectionTenantIds,
-    },
-    resolution: {
-      intervalMs:
-        parseOptionalNumber("INDEXING_RESOLUTION_INTERVAL_MS", process.env.INDEXING_RESOLUTION_INTERVAL_MS) ??
-        DEFAULT_RESOLUTION_INTERVAL_MS,
-      containerTimeoutMs:
-        parseOptionalNumber(
-          "INDEXING_RESOLUTION_CONTAINER_TIMEOUT_MS",
-          process.env.INDEXING_RESOLUTION_CONTAINER_TIMEOUT_MS,
-        ) ?? DEFAULT_RESOLUTION_CONTAINER_TIMEOUT_MS,
-      tenantIndexBuildTimeoutMs:
-        parseOptionalNumber(
-          "INDEXING_RESOLUTION_TENANT_INDEX_BUILD_TIMEOUT_MS",
-          process.env.INDEXING_RESOLUTION_TENANT_INDEX_BUILD_TIMEOUT_MS,
-        ) ?? DEFAULT_RESOLUTION_TENANT_INDEX_BUILD_TIMEOUT_MS,
-    },
+  };
+}
+
+function loadRaptor(): IndexingConfig["raptor"] {
+  const tenantIds = parseTenantIds(process.env.INDEXING_RAPTOR_TENANT_IDS);
+  return {
+    enabled: tenantIds.length > 0,
+    intervalMs: num("INDEXING_RAPTOR_INTERVAL_MS") ?? DEFAULT_RAPTOR_INTERVAL_MS,
+    tenantIds,
+    membershipThreshold: num("INDEXING_RAPTOR_MEMBERSHIP_THRESHOLD"),
+    globalNNeighbors: num("INDEXING_RAPTOR_GLOBAL_N_NEIGHBORS"),
+    localNNeighbors: num("INDEXING_RAPTOR_LOCAL_N_NEIGHBORS"),
+  };
+}
+
+function loadCommunityDetection(): IndexingConfig["communityDetection"] {
+  const tenantIds = parseTenantIds(process.env.INDEXING_COMMUNITY_DETECTION_TENANT_IDS);
+  return {
+    enabled: tenantIds.length > 0,
+    intervalMs: num("INDEXING_COMMUNITY_DETECTION_INTERVAL_MS") ?? DEFAULT_COMMUNITY_DETECTION_INTERVAL_MS,
+    tenantIds,
+  };
+}
+
+function loadResolution(): IndexingConfig["resolution"] {
+  return {
+    intervalMs: num("INDEXING_RESOLUTION_INTERVAL_MS") ?? DEFAULT_RESOLUTION_INTERVAL_MS,
+    containerTimeoutMs: num("INDEXING_RESOLUTION_CONTAINER_TIMEOUT_MS") ?? DEFAULT_RESOLUTION_CONTAINER_TIMEOUT_MS,
+    tenantIndexBuildTimeoutMs:
+      num("INDEXING_RESOLUTION_TENANT_INDEX_BUILD_TIMEOUT_MS") ?? DEFAULT_RESOLUTION_TENANT_INDEX_BUILD_TIMEOUT_MS,
+  };
+}
+
+function parseSkipUnchanged(raw: string | undefined): IndexingConfig["skipUnchanged"] {
+  if (raw === "true") return "enforce";
+  return raw === "shadow" ? "shadow" : "off";
+}
+
+export function loadIndexingConfig(): IndexingConfig {
+  return {
+    ...loadChunking(),
+    raptor: loadRaptor(),
+    communityDetection: loadCommunityDetection(),
+    resolution: loadResolution(),
     recurringWindowsEnabled: enabledUnlessLiterallyFalse(process.env.INDEXING_RECURRING_WINDOWS),
     hybridRetrievalEnabled: process.env.INDEXING_HYBRID_RETRIEVAL === "true",
     hnswEfSearch: parseHnswEfSearch(process.env.INDEXING_HNSW_EF_SEARCH),
     hnswIterativeScan: parseHnswIterativeScan(process.env.INDEXING_HNSW_ITERATIVE_SCAN),
-    skipUnchanged: process.env.INDEXING_SKIP_UNCHANGED === "true" ? "enforce" : process.env.INDEXING_SKIP_UNCHANGED === "shadow" ? "shadow" : "off",
+    skipUnchanged: parseSkipUnchanged(process.env.INDEXING_SKIP_UNCHANGED),
     dedupSalt: parseDedupSalt(process.env.INDEXING_DEDUP_SALT),
     llmProvider: process.env.INDEXING_LLM_PROVIDER as LlmProviderSelector | undefined,
   };

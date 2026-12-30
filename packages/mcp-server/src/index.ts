@@ -66,6 +66,7 @@ export type {
   MemoryShareAck,
   MemoryTool,
   MemoryToolOutcome,
+  MemoryReadVisibility,
   MemoryVisibility,
   MemoryWriteAck,
 } from "./domain/memory-wire.js";

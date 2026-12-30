@@ -5,6 +5,7 @@ export type NoteError =
   | { kind: "validation"; field: string; message: string }
   | { kind: "unknown_field"; field: string }
   | { kind: "too_large"; field: string; message: string }
+  | { kind: "capture_disabled" }
   | { kind: "possible_secret"; field: "key" | "title" | "body"; pattern: string }
   | { kind: "disputed_not_found"; field: "disputes"; ref: string }
   | {
@@ -22,8 +23,8 @@ export type NoteError =
   | { kind: "pending"; retryAfterS: number; retryable: true }
   | { kind: "unavailable"; retryAfterS: number; retryable: true };
 
-/** Who can read a note (spec-shared-memory.md): `private` is its owner only, `org` the whole tenant. */
-export type NoteVisibility = "private" | "org";
+/** Who can read a note (spec-shared-memory.md): `private` is its owner only, `org` the whole tenant, `group` the current members of one group (plan-memory-groups.md). */
+export type NoteVisibility = "private" | "org" | "group";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: NoteError };
 
@@ -40,3 +41,6 @@ export interface NoteFields {
   commit?: string;
   disputes: string[];
 }
+
+/** What a share or remember aims a note at: `group` is the id or the exact (case-insensitive) name of one of the CALLER's own groups. */
+export type ShareTarget = "private" | "org" | { group: string };

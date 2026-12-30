@@ -33,7 +33,7 @@ requirement **and** lists it as an open question for the owner to confirm or rel
 OQ7, OQ10, OQ12); those four are decided, not open (see "Open questions").
 
 **Decisions already made with the owner (not re-litigated here):**
-explicit curated notes only (no transcript mining or auto-capture); the tenant is the sharing
+explicit curated notes only (no transcript mining or auto-capture, except local capture proposals accepted one by one, spec-shared-memory.md); the tenant is the sharing
 boundary; one credential per person with a new write-capable kind; a small new module that owns
 zero tables and calls `connectors/runtime`; notes skip LLM enrichment; HTTP endpoint plus
 `knowhow-axi` commands; cleanup reuses existing machinery, hard expiry only if justified.
@@ -79,7 +79,7 @@ find it later.
   members.
 - G4. Volume stays bounded: size caps, rate limits, per-tenant and per-author note caps, a
   bounded inbox backlog, kill switch. Enforced by tests listed under "Test strategy".
-- G5. Zero LLM cost for notes.
+- G5. Zero LLM cost for notes. **Amended 2026-12-29 (`spec-shared-memory.md` "Reflect decisions"):** the write path, enrichment, RAPTOR, entities and reconciliation still never call a model on a note, and notes stay stamped `llm_enrichment=false`. The one exception is query-time `knowhow_reflect` (`SynthesizeAnswer` with `purpose: "reflect"`): a note the viewer can already read may reach the model only under the tenant's explicit per-call consent (`memoryEligible`).
 - G6. Repeating a `remember` or `forget` is safe and exits 0. It is *not* free: a repeat
   re-embeds and refreshes freshness (D6, OQ1); the per-credential bucket (R18) bounds the cost.
 - G7. A reader can judge whether a note still holds: it names the code it is about (R25), a
@@ -89,7 +89,7 @@ find it later.
 
 ## Non-goals
 
-- Transcript mining, auto-capture, hooks that save sessions. Explicit calls only.
+- Transcript mining, auto-capture, hooks that save sessions. Explicit calls only, except local capture proposals the member accepts one by one (amended 2026-12-29, `spec-shared-memory.md` "Capture proposals"): nothing leaves the machine before that explicit accept.
 - Per-note access control beyond the two visibilities `private` and `org`, per-repo isolation.
   *(Amended 2026-12-27, `spec-shared-memory.md`; not yet in force: "per-person private notes" is no
   longer a non-goal; it is the `private` visibility. Per-note ACLs and groups stay out, groups being
@@ -602,6 +602,7 @@ Metrics (module namespace `agent_notes_*`): `accepted_total`, `forgotten_total`,
 `rejected_total{reason}`, `rate_limited_total{scope=credential|member|tenant|ip}`,
 `limit_reached_total{scope=tenant|author}`, `inbox_backlog_total`, `secret_rejected_total`,
 `push_error_total`, `disputes_total`, `anchored_total` (notes written with `paths`),
+`agent_notes_capture_setting_failures_total` (capture refused because the tenant setting could not be read; no labels, seeded 0; 2026-12-29), `capture_accepted_total` (accepted notes under key prefix `capture/`; no labels, seeded 0; amended 2026-12-29, `spec-shared-memory.md` "Capture proposals"; `rejected_total` gains `reason=capture_disabled`),
 `note_count` gauge (from `NoteCatalog`, sampled). *(Amended 2026-12-23, `spec-agent-notes.md`.)*
 Added: gauges `agent_notes_inbox_pending` and `agent_notes_oldest_pending_age_seconds` (gauges,
 not `_total` counters); `agent_key_rejected_total{reason}`;
@@ -914,3 +915,15 @@ review references still resolve.)
   `agent_belief`, unverified, LLM-forbidden) through `DocumentIngest`, never the push inbox. It is excluded from `tenantCap`,
   `authorCap`, `ListNotes`, `my_memories` and forget-all by construction (another source). Dispute drop-out parses the stored `Disputes:`
   header line as untrusted text (P5-D5). Flag `OBSERVATIONS_JOB_ENABLED` (P5-D7) removed 2026-12-28: the job follows `AGENT_NOTES_ENABLED`, gated per tenant by `observationsEnabled`.
+
+## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
+
+Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. The note `visibility` set gains `group` (spec-shared-memory.md G-D1). A `group:` **scope** tag stays disallowed in the `scopes` allow-list (`scope.ts`): the `group` visibility is a different concept from a scope tag and never appears in `scopes`. Quotas count group notes against the author in both caps. A member's removal leaves their group notes in place (G-D3). Not built.
+
+## Amendment 2026-12-29: group visibility in the push path (plan-memory-groups.md G2; built, default off)
+
+The note `visibility` set is `private | org | group`. `agentNotesVisibilityAllowed(visibility, owner, sourceId, sharedBy?, groupId?)` accepts `group` only with a uuid `groupId`, an owner that is the source-id author and no share stamp; every other visibility must carry no `groupId`. (A `group:` **scope** tag is still disallowed; the `group` visibility is a different concept.) `IngestSourcedPushEvent` re-checks live membership through `SourcedPushSource.groupAllowed` (fail closed; reject reason `group_invalid`), `DeliverPushEvents` re-checks it at delivery and parks the row (`group_invalid`) when the group is gone or the author left; `connector_push_inbox.group_id` (runtime migration `0015`) carries the target. `IndexingNoteCatalog` resolves the caller's live group set on every call (no cache; failure or timeout gives `[]`) and binds notes list cursors to it. Metrics: `agent_notes_accepted_total`, `agent_notes_forgotten_total`, `agent_notes_expired_total` and `agent_notes_note_count` gain `visibility="group"`; `connectors_push_rejected_total{reason}` and the parked-row counter gain `group_invalid`. No MCP/CLI/REST surface creates a group note yet (G3).
+
+## Amendment 2026-12-29: memory groups, write surface (plan-memory-groups.md G3; built; always on since 2026-12-29, no flag)
+
+The `group` VISIBILITY (a note readable by the current members of one group and its author) is not a `group:` SCOPE tag; the scope grammar still refuses `group:` for notes. `ShareNote` takes `target: private | org | {group}`; the transition matrix, the tripwire rule (re-run when the audience widens) and the `not_found` answer for a group the caller is not in are in `spec-shared-memory.md` "G3 verification record". `RememberNote` takes `visibility` plus `group`; omitted visibility on a rewrite keeps the stored audience. `ListNotes` and `GetNote` carry `groupId`; the REST responses add `group_id` and, for a group the caller is in, `group_name`. The REST write still accepts neither `visibility` nor `group` (R20). New use case `ReconcileGroupNotes` and `GroupReconcileScheduler` (group delete reverts notes to private). `ObserveNotes` builds group beliefs.

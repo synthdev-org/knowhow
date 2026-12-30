@@ -53,22 +53,18 @@ const SSO_UNAVAILABLE_MESSAGE = "Single sign-on is temporarily unavailable; try 
 
 const CLIENT_NETWORK_ERROR_MESSAGE = "Couldn't reach the server — check your connection and try again.";
 
-function errorStateFrom(cause: unknown): LoginErrorState {
-  if (cause instanceof ApiHttpError) {
-    if (cause.status === 401) {
-      return { kind: "unauthenticated", message: KNOWN_ERROR_MESSAGES.unauthenticated };
-    }
-    if (cause.status === 429) {
-      return { kind: "rate_limited", message: KNOWN_ERROR_MESSAGES.rate_limited };
-    }
-    if (cause.status === 503 && cause.body?.error === "sso_unavailable") {
-      return { kind: "unavailable", message: SSO_UNAVAILABLE_MESSAGE };
-    }
-    if (cause.status === 503) {
-      return { kind: "unavailable", message: KNOWN_ERROR_MESSAGES.unavailable };
-    }
-    return { kind: "generic", message: cause.body?.error ?? `Login failed (${cause.status}). Try again.` };
+function httpErrorState(cause: ApiHttpError): LoginErrorState {
+  if (cause.status === 401) return { kind: "unauthenticated", message: KNOWN_ERROR_MESSAGES.unauthenticated };
+  if (cause.status === 429) return { kind: "rate_limited", message: KNOWN_ERROR_MESSAGES.rate_limited };
+  if (cause.status === 503) {
+    const message = cause.body?.error === "sso_unavailable" ? SSO_UNAVAILABLE_MESSAGE : KNOWN_ERROR_MESSAGES.unavailable;
+    return { kind: "unavailable", message };
   }
+  return { kind: "generic", message: cause.body?.error ?? `Login failed (${cause.status}). Try again.` };
+}
+
+function errorStateFrom(cause: unknown): LoginErrorState {
+  if (cause instanceof ApiHttpError) return httpErrorState(cause);
   if (cause instanceof ApiNetworkError) {
     // The client's own request failing before any server answer.
     return { kind: "client_network_error", message: CLIENT_NETWORK_ERROR_MESSAGE, retry: true };
@@ -272,7 +268,7 @@ export function SignInScreen({ apiDeps = {}, navigate = defaultNavigate, redirec
       <Heading size="xl" as="h1">
         Log in
       </Heading>
-      <form onSubmit={handleSubmit} noValidate>
+      <form onSubmit={(e) => { handleSubmit(e); }} noValidate>
         <Stack gap="md">
           <Field>
             <FieldLabel id="login-email-label">Email</FieldLabel>

@@ -55,9 +55,16 @@ export interface SyncPlan {
 /** Merge a harvest into the stored rows of ONE profile. Status of an existing ruleId is never reset; `rejected`/`suspended` are never touched; a stored rule
  *  absent from the candidates goes `stale` only on a complete harvest. */
 export function planSync(tenantId: string, profileId: string, existing: readonly ConventionRuleRecord[], candidates: readonly RuleUnit[], ctx: SyncContext): SyncPlan {
+  const plan: SyncPlan = { upserts: [], deletes: [], counts: { inserted: 0, refreshed: 0, restored: 0, staled: 0, deleted: 0 } };
+  const seen = mergeCandidates(plan, tenantId, profileId, existing, candidates, ctx);
+  sweepExisting(plan, existing, seen, ctx);
+  return plan;
+}
+
+/** Upsert each distinct candidate (insert / restore a stale row / refresh); returns the ruleIds seen. */
+function mergeCandidates(plan: SyncPlan, tenantId: string, profileId: string, existing: readonly ConventionRuleRecord[], candidates: readonly RuleUnit[], ctx: SyncContext): Set<string> {
   const byId = new Map(existing.map((r) => [r.ruleId, r] as const));
   const seen = new Set<string>();
-  const plan: SyncPlan = { upserts: [], deletes: [], counts: { inserted: 0, refreshed: 0, restored: 0, staled: 0, deleted: 0 } };
   for (const c of candidates) {
     if (seen.has(c.ruleId)) continue;
     seen.add(c.ruleId);
@@ -74,21 +81,38 @@ export function planSync(tenantId: string, profileId: string, existing: readonly
       plan.counts.refreshed++;
     }
   }
-  const skipped = new Set(ctx.skippedPathKeys ?? []);
-  const unfinished = new Set(ctx.unfinishedPaths ?? []);
+  return seen;
+}
+
+function sweepExisting(plan: SyncPlan, existing: readonly ConventionRuleRecord[], seen: ReadonlySet<string>, ctx: SyncContext): void {
+  const skipped = toSet(ctx.skippedPathKeys);
+  const unfinished = toSet(ctx.unfinishedPaths);
   const cutoff = Date.parse(ctx.nowIso) - STALE_RETENTION_DAYS * 86_400_000;
   for (const r of existing) {
     if (seen.has(r.ruleId)) continue;
     if (r.status === "stale") {
-      if (Date.parse(r.lastVerifiedAt) < cutoff) { plan.deletes.push(r.ruleId); plan.counts.deleted++; }
-    } else if (
-      // A skipped (secret) file also stales its suspended rows: an admin reinstate republishes at once, so a live suspended row would be published from it. Regeneration brings it back `pending`.
-      (skipped.has(pathKeyOf(r.path)) && (r.status === "pending" || r.status === "approved" || r.status === "suspended")) ||
-      (ctx.complete && !unfinished.has(r.path) && (r.status === "pending" || r.status === "approved"))
-    ) {
-      plan.upserts.push({ ...r, status: "stale", statusBeforeStale: r.status === "suspended" ? null : r.status }); // the column only allows pending|approved: a suspended row comes back pending, never published without a fresh approval
+      if (Date.parse(r.lastVerifiedAt) < cutoff) deleteRow(plan, r);
+    } else if (shouldStale(r, ctx.complete, skipped, unfinished)) {
+      plan.upserts.push({ ...r, status: "stale", statusBeforeStale: isLive(r) ? r.status : null }); // the column only allows pending|approved: a suspended or rejected row comes back pending, never published without a fresh approval
       plan.counts.staled++;
     }
   }
-  return plan;
+}
+
+function toSet(xs: readonly string[] | undefined): Set<string> {
+  return new Set(xs ?? []);
+}
+
+function deleteRow(plan: SyncPlan, r: ConventionRuleRecord): void {
+  plan.deletes.push(r.ruleId);
+  plan.counts.deleted++;
+}
+
+function isLive(r: ConventionRuleRecord): r is ConventionRuleRecord & { status: "pending" | "approved" } {
+  return r.status === "pending" || r.status === "approved";
+}
+
+// A skipped (secret) file stales EVERY live row, suspended and rejected too: a reinstate (suspended) or reopen+approve (rejected) would otherwise publish a rule from a secret-holding file. Regeneration brings them back `pending` (a rejection from before the secret is not remembered; shortcut: no column value for it).
+function shouldStale(r: ConventionRuleRecord, complete: boolean, skipped: ReadonlySet<string>, unfinished: ReadonlySet<string>): boolean {
+  return skipped.has(pathKeyOf(r.path)) || (complete && !unfinished.has(r.path) && isLive(r));
 }

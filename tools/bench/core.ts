@@ -24,12 +24,12 @@ export function sampleItems<T>(items: readonly T[], n: number, seed: number): T[
   const idx = items.map((_, i) => i);
   for (let i = idx.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
-    [idx[i], idx[j]] = [idx[j]!, idx[i]!];
+    [idx[i], idx[j]] = [idx[j], idx[i]];
   }
   return idx
     .slice(0, n)
     .sort((a, b) => a - b)
-    .map((i) => items[i]!);
+    .map((i) => items[i]);
 }
 
 export interface BenchArgs {
@@ -56,7 +56,7 @@ function intFlag(flag: string, value: string | undefined, min: number): number {
 export function parseBenchArgs(args: readonly string[]): BenchArgs {
   const parsed: BenchArgs = { ...DEFAULTS, ks: [...DEFAULTS.ks], rerank: false };
   for (let i = 0; i < args.length; i++) {
-    const flag = args[i]!;
+    const flag = args[i];
     if (flag === "--rerank") {
       parsed.rerank = true;
       continue;
@@ -146,8 +146,8 @@ export function aggregate(records: readonly QueryRecord[], ks: readonly number[]
   const latencies = records.map((r) => r.latencyMs);
   const tokens = records.map((r) => r.responseTokens);
   return {
-    recallAtK: Object.fromEntries(ks.map((k) => [String(k), mean(records.map((r) => r.recall[String(k)]!))])),
-    ndcgAtK: Object.fromEntries(ks.map((k) => [String(k), mean(records.map((r) => r.ndcg[String(k)]!))])),
+    recallAtK: Object.fromEntries(ks.map((k) => [String(k), mean(records.map((r) => r.recall[String(k)]))])),
+    ndcgAtK: Object.fromEntries(ks.map((k) => [String(k), mean(records.map((r) => r.ndcg[String(k)]))])),
     mrr: mean(records.map((r) => r.reciprocalRank)),
     latencyMs: { p50: percentile(latencies, 50), p95: percentile(latencies, 95) },
     responseTokens: { mean: mean(tokens), total: tokens.reduce((a, b) => a + b, 0) },

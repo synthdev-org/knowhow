@@ -212,9 +212,17 @@ export function mapPayload(mapping: FieldMapping, format: WebhookContainerFormat
     return { ok: true, event: { type: "delete", sourceId: sourceIdResult.value } };
   }
 
-  // Upsert path — collect every problem found (not fail-fast) so the
-  // caller's `422` body can name every offending field at once, per
-  // "Response codes"'s "machine-readable LIST of {field, path, problem}".
+  return mapUpsert(mapping, format, body, receivedAt, sourceIdResult);
+}
+
+/** Upsert path: collects every problem (not fail-fast) so the 422 names every offending field. */
+function mapUpsert(
+  mapping: FieldMapping,
+  format: WebhookContainerFormat,
+  body: object,
+  receivedAt: string,
+  sourceIdResult: ReturnType<typeof resolveRequiredStringOrNumber>,
+): PayloadMappingOutcome {
   const contentResult = resolveRequiredString(body, mapping.content, "content");
   const titleResult = resolveOptionalStringOrNumber(body, mapping.title, "title");
   const sourceUrlResult = resolveOptionalStringOrNumber(body, mapping.sourceUrl, "sourceUrl");

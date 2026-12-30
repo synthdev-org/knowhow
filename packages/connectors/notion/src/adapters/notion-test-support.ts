@@ -15,6 +15,10 @@ export interface Reply {
 /** Routes are keyed "METHOD /path"; a function sees the request body. Unknown routes are 404. */
 export type Routes = Record<string, Reply | ((body: any) => Reply)>;
 
+function toResponse(reply: Reply): Response {
+  return new Response(JSON.stringify(reply.body ?? {}), { status: reply.status ?? 200, headers: reply.headers });
+}
+
 export function fakeNotion(routes: Routes): { fetch: FetchImpl; log: { key: string; headers: Record<string, string>; body: any }[] } {
   const log: { key: string; headers: Record<string, string>; body: any }[] = [];
   const fetch = (async (input: string, init: RequestInit) => {
@@ -22,9 +26,10 @@ export function fakeNotion(routes: Routes): { fetch: FetchImpl; log: { key: stri
     const key = `${init.method} ${target.pathname}`;
     const body = init.body ? JSON.parse(init.body as string) : undefined;
     log.push({ key, headers: init.headers as Record<string, string>, body });
-    const route = routes[`${key}${target.search}`] ?? routes[key];
-    const reply = typeof route === "function" ? route(body) : (route ?? { status: 404 });
-    return new Response(JSON.stringify(reply.body ?? {}), { status: reply.status ?? 200, headers: reply.headers });
+    /* eslint-disable security/detect-object-injection, @typescript-eslint/no-unnecessary-condition -- Codacy lacks noUncheckedIndexedAccess, so it thinks the lookup never misses */
+    const route: (typeof routes)[string] | undefined = routes[`${key}${target.search}`] ?? routes[key];
+    return toResponse(typeof route === "function" ? route(body) : (route ?? { status: 404 }));
+    /* eslint-enable security/detect-object-injection, @typescript-eslint/no-unnecessary-condition */
   }) as unknown as FetchImpl;
   return { fetch, log };
 }

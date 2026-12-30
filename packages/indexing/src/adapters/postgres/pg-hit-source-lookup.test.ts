@@ -13,12 +13,12 @@ const refused = { default: { connect: vi.fn(async () => { throw new Error("datab
 describe("PgHitSourceLookup", () => {
   it("does not touch the database for no refs or non-uuid ids", async () => {
     const lookup = new PgHitSourceLookup(refused, tenantResolver);
-    expect(await lookup.lookup({ viewer: null, tenantId: TENANT, refs: [] })).toEqual([]);
-    expect(await lookup.lookup({ viewer: null, tenantId: TENANT, refs: [{ type: "chunk", id: "x'; DROP TABLE documents" }] })).toEqual([]);
+    expect(await lookup.lookup({ viewer: null, viewerGroups: [], tenantId: TENANT, refs: [] })).toEqual([]);
+    expect(await lookup.lookup({ viewer: null, viewerGroups: [], tenantId: TENANT, refs: [{ type: "chunk", id: "x'; DROP TABLE documents" }] })).toEqual([]);
   });
 
   it("reaches the database for an eligible request", async () => {
-    await expect(new PgHitSourceLookup(refused, tenantResolver).lookup({ viewer: null, tenantId: TENANT, refs: [{ type: "chunk", id: UUID }] })).rejects.toThrow(
+    await expect(new PgHitSourceLookup(refused, tenantResolver).lookup({ viewer: null, viewerGroups: [], tenantId: TENANT, refs: [{ type: "chunk", id: UUID }] })).rejects.toThrow(
       "database must not be touched",
     );
   });
@@ -26,7 +26,7 @@ describe("PgHitSourceLookup", () => {
 
 describe("PgHitSourceLookup viewer predicate", () => {
   it("gates both the chunk and the proposition statement on the one viewer predicate", () => {
-    expect(SELECT_HIT_SOURCES_SQL.match(/\(d\.visibility = 'org' OR d\.owner_subject = \$4::text\)/g)).toHaveLength(2);
+    expect(SELECT_HIT_SOURCES_SQL.match(/\(d\.visibility = 'org' OR d\.owner_subject = \$4::text\n\s+OR \(d\.visibility = 'group' AND d\.group_id = ANY\(\$5::uuid\[\]\)\)\)/g)).toHaveLength(2);
     expect(SELECT_HIT_SOURCES_SQL).not.toMatch(/owner_subject[^)]*(IS\s+(NOT\s+)?NULL|COALESCE|IS NOT DISTINCT FROM)/i);
   });
 
@@ -35,7 +35,23 @@ describe("PgHitSourceLookup viewer predicate", () => {
     const pools = {
       default: { connect: async () => ({ query: async (_sql: string, params?: unknown[]) => { seen.push(params ?? []); return { rows: [] }; }, release: () => {} }) },
     } as unknown as TenantPoolMap;
-    await new PgHitSourceLookup(pools, tenantResolver).lookup({ viewer: "user:a", tenantId: TENANT, refs: [{ type: "chunk", id: UUID }] });
+    await new PgHitSourceLookup(pools, tenantResolver).lookup({ viewer: "user:a", viewerGroups: [], tenantId: TENANT, refs: [{ type: "chunk", id: UUID }] });
     expect(seen.find((p) => p.length > 1)![3]).toBe("user:a");
+  });
+});
+
+describe("PgHitSourceLookup visibility (plan-memory-reflect.md D7)", () => {
+  it("selects the parent document's visibility on both statements and maps it onto each row", async () => {
+    expect(SELECT_HIT_SOURCES_SQL.match(/d\.visibility(?!\s*=)/g)).toHaveLength(2);
+    const pools = {
+      default: {
+        connect: async () => ({
+          query: async () => ({ rows: [{ ref_type: "chunk", ref_id: UUID, source: "agent-notes", visibility: "private" }] }),
+          release: () => {},
+        }),
+      },
+    } as unknown as TenantPoolMap;
+    const rows = await new PgHitSourceLookup(pools, tenantResolver).lookup({ viewer: "user:a", viewerGroups: [], tenantId: TENANT, refs: [{ type: "chunk", id: UUID }] });
+    expect(rows).toEqual([{ ref: { type: "chunk", id: UUID }, source: "agent-notes", visibility: "private" }]);
   });
 });

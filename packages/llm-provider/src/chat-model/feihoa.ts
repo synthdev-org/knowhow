@@ -691,24 +691,7 @@ export class FeihoaChatModel implements RawChatModel {
           return;
         }
 
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(event.data);
-        } catch {
-          throw malformedError();
-        }
-        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-          throw malformedError();
-        }
-
-        const chunk = parsed as FeihoaStreamChunk;
-        const deltaContent = chunk.choices?.[0]?.delta?.content;
-        // A non-string, non-nullish `content` (e.g. a number) must not
-        // silently survive into `text` — mirrors the old single-shot
-        // `isChatCompletionResponse`'s equivalent guard.
-        if (deltaContent !== undefined && deltaContent !== null && typeof deltaContent !== "string") {
-          throw malformedError();
-        }
+        const { chunk, deltaContent } = parseStreamChunk(event.data, malformedError);
 
         sawAnyRealEvent = true;
         hasReceivedFirstChunk = true;
@@ -804,4 +787,28 @@ export class FeihoaChatModel implements RawChatModel {
       },
     };
   }
+}
+
+/** Parses and validates one SSE data frame; throws `malformedError()` on any shape violation. */
+function parseStreamChunk(
+  data: string,
+  malformedError: () => Error,
+): { chunk: FeihoaStreamChunk; deltaContent: string | null | undefined } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data);
+  } catch {
+    throw malformedError();
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw malformedError();
+  }
+  const chunk = parsed as FeihoaStreamChunk;
+  const deltaContent = chunk.choices?.[0]?.delta?.content;
+  // A non-string, non-nullish `content` (e.g. a number) must not silently
+  // survive into `text`.
+  if (deltaContent !== undefined && deltaContent !== null && typeof deltaContent !== "string") {
+    throw malformedError();
+  }
+  return { chunk, deltaContent };
 }

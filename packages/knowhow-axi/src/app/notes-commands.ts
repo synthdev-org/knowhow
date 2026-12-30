@@ -83,7 +83,14 @@ export interface NotesArgs {
 
 const VISIBILITY_NOTE =
   "an org note is searchable by teammates whose search key is at the internal level or above; a private note is visible only to you (new notes are private when the server has private-by-default on)";
-const visibilityOf = (v: unknown): { visibility?: string } => (v === "private" || v === "org" ? { visibility: v } : {});
+const visibilityOf = (v: unknown): { visibility?: string } => (v === "private" || v === "org" || v === "group" ? { visibility: v } : {});
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A group note's group (plan-memory-groups.md): the id, and the name only when the server sent it (it does so only to a member of that group); bounded, never trusted as an instruction. */
+const groupOf = (src: Record<string, unknown>): { group_id?: string; group_name?: string } => ({
+  ...(src.visibility === "group" && typeof src.group_id === "string" && UUID.test(src.group_id) && { group_id: src.group_id }),
+  // eslint-disable-next-line no-control-regex -- stripping control characters from a server-supplied label is the point
+  ...(src.visibility === "group" && typeof src.group_name === "string" && { group_name: src.group_name.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 80) }),
+});
 const MAX_TITLE_CHARS = 120;
 const MAX_SIMILAR = 3;
 const SAFE_CURSOR = /^[A-Za-z0-9_\-=.]{1,500}$/;
@@ -197,13 +204,19 @@ function headerValue(content: string, label: string): string | undefined {
   return m?.[1];
 }
 
+type NoteItem = Record<string, unknown> & { ref: string; content: string };
+
+function isNoteItem(item: unknown): item is NoteItem {
+  if (!isRecord(item) || typeof item.ref !== "string" || typeof item.content !== "string") return false;
+  return item.origin === "agent_note" || item.content.startsWith(NOTE_HEADER_PREFIX);
+}
+
 function similarHitFrom(item: unknown): SimilarHit | undefined {
-  if (!isRecord(item) || typeof item.ref !== "string" || typeof item.content !== "string") return undefined;
-  if (item.origin !== "agent_note" && !item.content.startsWith(NOTE_HEADER_PREFIX)) return undefined;
+  if (!isNoteItem(item)) return undefined;
   const noteKey = headerValue(item.content, "Key");
   const author = headerValue(item.content, "Author") ?? "unknown";
-  const uuid = AUTHOR_UUID.exec(author)?.[1];
-  return { ref: item.ref, title: (typeof item.title === "string" ? item.title : noteKey) ?? item.ref, author, noteKey, authorUuid: uuid };
+  const title = typeof item.title === "string" ? item.title : (noteKey ?? item.ref);
+  return { ref: item.ref, title, author, noteKey, authorUuid: AUTHOR_UUID.exec(author)?.[1] };
 }
 
 async function ownAuthorUuid(call: Call): Promise<string | undefined> {
@@ -286,6 +299,7 @@ export async function executeRemember(args: RememberArgs, deps: NotesCommandDeps
         status: "accepted",
         key: res.body.key,
         ...visibilityOf(res.body.visibility),
+        ...groupOf(res.body),
         ...(typeof res.body.expected_searchable_within_s === "number" && { expected_searchable_within_s: res.body.expected_searchable_within_s }),
         visibility_floor: "internal",
         visibility_note: VISIBILITY_NOTE,
@@ -351,6 +365,7 @@ function noteState(body: Record<string, unknown>, key: string): { ok: true; body
       key,
       state: body.state,
       ...visibilityOf(body.visibility),
+      ...groupOf(body),
       ...(typeof body.title === "string" && { title: truncateTitle(body.title).title }),
       ...(typeof body.updated_at === "string" && { updated_at: body.updated_at.slice(0, 40) }),
       ...(typeof body.reason === "string" && { reason: body.reason.slice(0, 100) }),
@@ -371,6 +386,7 @@ function noteListing(body: Record<string, unknown>, args: NotesArgs): { ok: true
       author: typeof i.author === "string" ? i.author : "",
       updated_at: typeof i.updated_at === "string" ? i.updated_at : "",
       ...visibilityOf(i.visibility),
+      ...groupOf(i),
     };
   });
   const hasMore = body.has_more === true;

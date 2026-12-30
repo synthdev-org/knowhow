@@ -42,6 +42,22 @@ export type AppAbility = MongoAbility;
 export const CONNECTOR_HEALTH_ACTION = "manage";
 export const CONNECTOR_HEALTH_SUBJECT = "ConnectorHealth";
 
+const MEMBER_READ_SUBJECTS = [
+  "Member", "TenantSettings", "FactConflict", "ConnectorHealth", "SsoConfig", "LlmUsage", "Activity",
+  "EnrichmentLayerConfig", "MemoryCosting", "IndexingPolicy", "Project", "Group",
+] as const;
+
+// Admin-only grants. ConventionRule `read` is admin-only (a pending quote is untrusted repository text awaiting a human decision);
+// ConnectorDiagnostics exposes raw error text (spec-connector-health.md diagnostic amendment); AgentNote delete never reads the body.
+const ADMIN_GRANTS = [
+  ["manage", "AgentKey"], ["delete", "AgentNote"], ["invite", "Member"], ["changeRole", "Member"], ["remove", "Member"],
+  ["manage", "ApiKey"], ["manage", "TenantSettings"], ["manage", "WebhookContainer"], ["manage", "SsoConfig"],
+  ["manage", "WebhookToken"], ["dismiss", "FactConflict"], ["revert", "FactConflict"], ["manage", "WikiConfluenceExportConfig"],
+  ["manage", "OAuthClient"], ["manage", "EnrichmentLayerConfig"], ["manage", "MemoryCosting"], ["manage", "IndexingPolicy"],
+  ["manage", "Project"], ["manage", "Group"], ["read", "ConventionRule"], ["manage", "ConventionRule"],
+  ["read", "ConnectorDiagnostics"],
+] as const;
+
 /**
  * Builds the ability for a given role. Copied verbatim from
  * spec-accounts.md's "Authorization model (CASL)" code block — it is already
@@ -130,86 +146,16 @@ export const CONNECTOR_HEALTH_SUBJECT = "ConnectorHealth";
  */
 export function defineAbilityFor(role: Role): AppAbility {
   const { can, build } = new AbilityBuilder(createMongoAbility);
-  can("read", "Member");
-  // spec-licensing.md Decision 5: license status is informational, not a
-  // mutation — granted to BOTH roles, unconditionally, same as `read Member`
-  // above (not inside the `role === "admin"` block below).
-  can("read", "TenantSettings");
-  // spec-reconciliation.md decision 7: conflict visibility is informational,
-  // not a mutation — granted to BOTH roles, unconditionally, same shape as
-  // `read TenantSettings` above.
-  can("read", "FactConflict");
-  // spec-connector-health.md Decision 2: connector health visibility is
-  // informational, not a mutation — granted to BOTH roles, unconditionally,
-  // same shape as `read TenantSettings`/`read FactConflict` above.
-  can("read", "ConnectorHealth");
-  // SSO plugin config visibility (the plugin owns the data; the host owns the CASL check).
-  can("read", "SsoConfig");
-  // spec-llm-usage-dashboard.md Decision 2: LLM usage/cost visibility is
-  // informational, not a mutation — granted to BOTH roles, unconditionally,
-  // same shape as `read TenantSettings`/`read FactConflict`/`read
-  // ConnectorHealth` above.
-  can("read", "LlmUsage");
-  // spec-activity.md: the "what is happening now" read model, both roles.
-  can("read", "Activity");
-  // docs/plans/plan-improve-code-indexing.md Phase 3: an admin's Layer 2/4
-  // toggle choice is informational, not a mutation — granted to BOTH roles,
-  // unconditionally, same shape as `read TenantSettings`/`read
-  // FactConflict`/`read ConnectorHealth`/`read LlmUsage`
-  // above.
-  can("read", "EnrichmentLayerConfig");
-  // plan-agent-memory.md Phase 4: shared-memory costing settings and spend are visibility for members; writes are admin-only below.
-  can("read", "MemoryCosting");
-  // docs/plans/plan-container-indexing-policy.md Phase 4: which containers are
-  // kept away from LLMs is informational for members, same shape as above.
-  can("read", "IndexingPolicy");
-  // docs/plans/plan-project-onboarding.md Phase 5: project visibility is informational for members.
-  can("read", "Project");
-  // spec-agent-notes.md D13: members issue, list and revoke agent keys; WHICH keys
-  // (their own) is enforced in the use cases, not here. Admins get `manage` below.
+  // Informational reads granted to BOTH roles (specs: licensing D5, reconciliation D7, connector-health D2, llm-usage-dashboard D2,
+  // activity, improve-code-indexing P3, agent-memory P4, container-indexing-policy P4, project-onboarding P5, memory-groups D8).
+  for (const subject of MEMBER_READ_SUBJECTS) can("read", subject);
+  // spec-agent-notes.md D13: members issue, list and revoke agent keys; WHICH keys (their own) is enforced in the use cases.
   can("create", "AgentKey");
   can("read", "AgentKey");
   can("revoke", "AgentKey");
   if (role === "admin") {
-    can("manage", "AgentKey");
-    // spec-shared-memory.md D6: delete any member's note by ref (admin only; never reads the body).
-    can("delete", "AgentNote");
-    can("invite", "Member");
-    can("changeRole", "Member");
-    can("remove", "Member");
-    can("manage", "ApiKey");
-    can("manage", "TenantSettings");
-    can("manage", "WebhookContainer");
-    can("manage", "SsoConfig");
-    can("manage", "WebhookToken");
-    can("dismiss", "FactConflict");
-    can("revert", "FactConflict");
+    for (const [action, subject] of ADMIN_GRANTS) can(action, subject);
     can(CONNECTOR_HEALTH_ACTION, CONNECTOR_HEALTH_SUBJECT);
-    // docs/plans/plan-complete-wiki.md Phase 4 — gates
-    // CreateWikiConfluenceExportConfig/UpdateWikiConfluenceExportConfig/
-    // DisableWikiConfluenceExportConfig.
-    can("manage", "WikiConfluenceExportConfig");
-    // docs/plans/plan-oidc-machine-credentials.md Phase 3 — gates
-    // RegisterAccountOAuthClient/ListAccountOAuthClients/
-    // RevokeAccountOAuthClient.
-    can("manage", "OAuthClient");
-    // docs/plans/plan-improve-code-indexing.md Phase 3 — gates
-    // UpdateEnrichmentLayerConfig.
-    can("manage", "EnrichmentLayerConfig");
-    // plan-agent-memory.md Phase 4 - gates UpdateMemoryCosting.
-    can("manage", "MemoryCosting");
-    // docs/plans/plan-container-indexing-policy.md Phase 4 — gates
-    // Set/DeleteContainerIndexingPolicy and SetTenantIndexingDefault.
-    can("manage", "IndexingPolicy");
-    // docs/plans/plan-project-onboarding.md Phase 5 — gates every project wrapper in app/projects.ts.
-    can("manage", "Project");
-    // docs/plans/plan-conventions-sourced-rules.md R18/R19 - ConventionRule is admin-only for BOTH `read` and `manage`: a pending quote is
-    // untrusted repository text awaiting a human decision, and members have no business with it (no unconditional `read` grant above).
-    can("read", "ConventionRule");
-    can("manage", "ConventionRule");
-    // spec-connector-health.md diagnostic amendment - failing-document source ids and raw error text are admin-only
-    // diagnostics; no unconditional member grant (unlike `read ConnectorHealth`).
-    can("read", "ConnectorDiagnostics");
   }
   return build();
 }

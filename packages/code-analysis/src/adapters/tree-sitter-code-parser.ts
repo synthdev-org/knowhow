@@ -196,46 +196,28 @@ export const SUPPORTED_LANGUAGE_FAMILIES: readonly SupportedFamily[] = [
   "swift",
 ];
 
+// Canonical language strings match packages/connectors/code/src/domain/map-file.ts's
+// LANGUAGE_BY_EXTENSION table. JavaScript parses under the TypeScript grammar family (a syntactic
+// superset; the package depends on `tree-sitter-typescript` only), matching the plan's single
+// "TypeScript/JavaScript" Tier 1 language.
+const FAMILY_BY_LANGUAGE: ReadonlyMap<string, SupportedFamily> = new Map<string, SupportedFamily>([
+  ["typescript", "typescript"],
+  ["javascript", "typescript"],
+  ["php", "php"],
+  ["go", "go"],
+  ["python", "python"],
+  ["ruby", "ruby"],
+  ["java", "java"],
+  ["rust", "rust"],
+  ["c", "c"],
+  ["cpp", "cpp"],
+  ["csharp", "csharp"],
+  ["kotlin", "kotlin"],
+  ["swift", "swift"],
+]);
+
 function normalizeLanguage(language: string): SupportedFamily | undefined {
-  switch (language) {
-    case "typescript":
-    case "javascript":
-      // DOCUMENTED JUDGMENT CALL: this package's dependency list (per the plan) is
-      // `tree-sitter-typescript` only — no separate `tree-sitter-javascript` grammar package is
-      // a direct dependency here (it's only a transitive dependency of tree-sitter-typescript
-      // itself, per pnpm-lock.yaml). TypeScript's grammar is a syntactic superset of JavaScript,
-      // so plain `.js`/`.mjs`/`.cjs` files parse correctly under the same "typescript" grammar
-      // family used for `.ts` — matching the plan's own Tier 1 language enumeration, which
-      // names "TypeScript/JavaScript" as ONE Tier 1 language, not two.
-      return "typescript";
-    case "php":
-      return "php";
-    case "go":
-      return "go";
-    case "python":
-      return "python";
-    // Tier 2 (Phase 6) — canonical language strings match
-    // packages/connectors/code/src/domain/map-file.ts's own LANGUAGE_BY_EXTENSION table exactly
-    // (the single source of truth for what string a `code` document's `metadata.language` holds).
-    case "ruby":
-      return "ruby";
-    case "java":
-      return "java";
-    case "rust":
-      return "rust";
-    case "c":
-      return "c";
-    case "cpp":
-      return "cpp";
-    case "csharp":
-      return "csharp";
-    case "kotlin":
-      return "kotlin";
-    case "swift":
-      return "swift";
-    default:
-      return undefined;
-  }
+  return FAMILY_BY_LANGUAGE.get(language);
 }
 
 function isJsxLikePath(path: string): boolean {
@@ -413,7 +395,10 @@ function extractGoCalls(matches: QueryMatch[]): RawCall[] {
 }
 
 function stripQuotes(raw: string): string {
-  return raw.replace(/^["'`]/, "").replace(/["'`]$/, "");
+  const quotes = "\"'`";
+  const start = quotes.includes(raw.charAt(0)) ? 1 : 0;
+  const end = raw.length > start && quotes.includes(raw.charAt(raw.length - 1)) ? raw.length - 1 : raw.length;
+  return raw.slice(start, end);
 }
 
 /** No alias written (the common case) — Go's default package identifier is the last path
@@ -583,36 +568,32 @@ function extractJavaImports(matches: QueryMatch[]): RawImport[] {
 
 // -- Rust (Tier 2) --------------------------------------------------------------------------
 
+function simpleRustDeclaration(match: QueryMatch, kind: "function" | "class" | "interface"): RawDeclaration | undefined {
+  const capture = match.captures.find((c) => c.name === `declaration.${kind}`);
+  const nameCapture = match.captures.find((c) => c.name === `declaration.${kind}.name`);
+  return capture && nameCapture ? { kind, name: nameCapture.node.text, node: capture.node } : undefined;
+}
+
+// impl-block method — REQUIRES explicitEnclosingName (rust.ts's own header comment: an impl
+// block is a sibling item of its struct, never nested inside it, so generic ancestor
+// containment can never resolve it, unlike every other Tier 1/2 language in this file).
+function rustImplMethod(match: QueryMatch): RawDeclaration | undefined {
+  const methodCapture = match.captures.find((c) => c.name === "declaration.method");
+  const methodNameCapture = match.captures.find((c) => c.name === "declaration.name");
+  const receiverCapture = match.captures.find((c) => c.name === "declaration.receiver");
+  if (!methodCapture || !methodNameCapture || !receiverCapture) return undefined;
+  return { kind: "method", name: methodNameCapture.node.text, node: methodCapture.node, explicitEnclosingName: receiverCapture.node.text };
+}
+
 function extractRustDeclarations(matches: QueryMatch[]): RawDeclaration[] {
   const result: RawDeclaration[] = [];
   for (const match of matches) {
-    const functionCapture = match.captures.find((c) => c.name === "declaration.function");
-    const functionNameCapture = match.captures.find((c) => c.name === "declaration.function.name");
-    if (functionCapture && functionNameCapture) {
-      result.push({ kind: "function", name: functionNameCapture.node.text, node: functionCapture.node });
-      continue;
-    }
-    const classCapture = match.captures.find((c) => c.name === "declaration.class");
-    const classNameCapture = match.captures.find((c) => c.name === "declaration.class.name");
-    if (classCapture && classNameCapture) {
-      result.push({ kind: "class", name: classNameCapture.node.text, node: classCapture.node });
-      continue;
-    }
-    const interfaceCapture = match.captures.find((c) => c.name === "declaration.interface");
-    const interfaceNameCapture = match.captures.find((c) => c.name === "declaration.interface.name");
-    if (interfaceCapture && interfaceNameCapture) {
-      result.push({ kind: "interface", name: interfaceNameCapture.node.text, node: interfaceCapture.node });
-      continue;
-    }
-    // impl-block method — REQUIRES explicitEnclosingName (rust.ts's own header comment: an impl
-    // block is a sibling item of its struct, never nested inside it, so generic ancestor
-    // containment can never resolve it, unlike every other Tier 1/2 language in this file).
-    const methodCapture = match.captures.find((c) => c.name === "declaration.method");
-    const methodNameCapture = match.captures.find((c) => c.name === "declaration.name");
-    const receiverCapture = match.captures.find((c) => c.name === "declaration.receiver");
-    if (methodCapture && methodNameCapture && receiverCapture) {
-      result.push({ kind: "method", name: methodNameCapture.node.text, node: methodCapture.node, explicitEnclosingName: receiverCapture.node.text });
-    }
+    const found =
+      simpleRustDeclaration(match, "function") ??
+      simpleRustDeclaration(match, "class") ??
+      simpleRustDeclaration(match, "interface") ??
+      rustImplMethod(match);
+    if (found) result.push(found);
   }
   return result;
 }
@@ -772,20 +753,18 @@ function buildImmediateParents(all: RawDeclaration[]): Map<RawDeclaration, RawDe
   const parents = new Map<RawDeclaration, RawDeclaration | undefined>();
   const stack: RawDeclaration[] = [];
   for (const decl of forStack) {
-    while (stack.length > 0 && stack[stack.length - 1]!.node.endIndex <= decl.node.startIndex) {
+    while (stack.length > 0 && (stack.at(-1)?.node.endIndex ?? 0) <= decl.node.startIndex) {
       stack.pop();
     }
     // A duplicate capture of the exact same node is never its own ancestor (mirrors the original
     // walk's identical-range exclusion) — skip past any same-range entries near the stack top.
-    let parentIndex = stack.length - 1;
-    while (
-      parentIndex >= 0 &&
-      stack[parentIndex]!.node.startIndex === decl.node.startIndex &&
-      stack[parentIndex]!.node.endIndex === decl.node.endIndex
-    ) {
-      parentIndex--;
+    let parent = stack.at(-1);
+    let skipped = 1;
+    while (parent !== undefined && parent.node.startIndex === decl.node.startIndex && parent.node.endIndex === decl.node.endIndex) {
+      skipped++;
+      parent = stack.at(-skipped);
     }
-    parents.set(decl, parentIndex >= 0 ? stack[parentIndex] : undefined);
+    parents.set(decl, parent);
     stack.push(decl);
   }
   return parents;
@@ -817,16 +796,67 @@ function findCallOwners(declarations: RawDeclaration[], calls: RawCall[]): Map<R
   const stack: RawDeclaration[] = [];
   let declIndex = 0;
   for (const call of callsForStack) {
-    while (declIndex < declsForStack.length && declsForStack[declIndex]!.node.startIndex <= call.node.startIndex) {
-      stack.push(declsForStack[declIndex]!);
+    for (let next = declsForStack.at(declIndex); next !== undefined && next.node.startIndex <= call.node.startIndex; next = declsForStack.at(declIndex)) {
+      stack.push(next);
       declIndex++;
     }
-    while (stack.length > 0 && stack[stack.length - 1]!.node.endIndex <= call.node.startIndex) {
+    while (stack.length > 0 && (stack.at(-1)?.node.endIndex ?? 0) <= call.node.startIndex) {
       stack.pop();
     }
     owners.set(call, stack.length > 0 ? stack[stack.length - 1] : undefined);
   }
   return owners;
+}
+
+// First import statement to bind a given local name wins (a real second binding of the same
+// local name would itself be a compile error in every Tier 1 language).
+function indexImportsByName(rawImports: RawImport[]): Map<string, ImportReference> {
+  const importsByName = new Map<string, ImportReference>();
+  for (const raw of rawImports) {
+    if (!importsByName.has(raw.importedName)) {
+      importsByName.set(raw.importedName, { importedName: raw.importedName, fromModule: raw.fromModule, usedBy: [] });
+    }
+  }
+  return importsByName;
+}
+
+// Go-specific: a call's selector qualifier (e.g. "pkg" in "pkg.Func()") is checked against imports
+// BEFORE the bare trailing name — see RawCall.qualifier. Unresolvable bare names are dropped.
+function attributeCalls(
+  sorted: RawDeclaration[],
+  calls: RawCall[],
+  symbolsByDecl: Map<RawDeclaration, DeclaredSymbol>,
+  importsByName: Map<string, ImportReference>,
+): void {
+  const declaredNames = new Set(sorted.map((d) => d.name));
+  const callOwners = findCallOwners(sorted, calls);
+  for (const call of calls) {
+    const owner = callOwners.get(call);
+    if (!owner) continue; // a call outside any declared symbol's body
+    const symbol = symbolsByDecl.get(owner)!;
+    const qualifiedImport = call.qualifier ? importsByName.get(call.qualifier) : undefined;
+    if (qualifiedImport) {
+      qualifiedImport.usedBy.push(symbol.qualifiedName);
+    } else if (declaredNames.has(call.callee)) {
+      symbol.localCalls.push(call.callee);
+    } else {
+      importsByName.get(call.callee)?.usedBy.push(symbol.qualifiedName);
+    }
+  }
+}
+
+function buildUnits(sorted: RawDeclaration[], symbolsByDecl: Map<RawDeclaration, DeclaredSymbol>, content: string): CodeUnit[] {
+  if (sorted.length === 0) {
+    const whole = content.trim();
+    return whole !== "" ? [{ content: whole }] : [];
+  }
+  const units: CodeUnit[] = [];
+  const preamble = content.slice(0, sorted[0].node.startIndex).trim();
+  if (preamble !== "") units.push({ content: preamble });
+  for (const decl of sorted) {
+    units.push({ content: decl.node.text, symbol: symbolsByDecl.get(decl)! });
+  }
+  return units;
 }
 
 function assembleAnalysis(
@@ -851,57 +881,9 @@ function assembleAnalysis(
     });
   }
 
-  const declaredNames = new Set(sorted.map((d) => d.name));
-
-  // First import statement to bind a given local name wins (a real second binding of the same
-  // local name would itself be a compile error in every Tier 1 language, so this never needs to
-  // pick between competing real-world candidates).
-  const importsByName = new Map<string, ImportReference>();
-  for (const raw of rawImports) {
-    if (!importsByName.has(raw.importedName)) {
-      importsByName.set(raw.importedName, { importedName: raw.importedName, fromModule: raw.fromModule, usedBy: [] });
-    }
-  }
-
-  const callOwners = findCallOwners(sorted, calls);
-  for (const call of calls) {
-    const owner = callOwners.get(call);
-    if (!owner) continue; // a call outside any declared symbol's body — no relationship to invent
-    const symbol = symbolsByDecl.get(owner)!;
-    // Go-specific: check the selector's own qualifier (e.g. "pkg" in "pkg.Func()") against
-    // imports BEFORE falling back to the bare trailing name — see RawCall.qualifier's own doc
-    // comment for why `callee` alone ("Func") would never match an import bound as "pkg".
-    // Undefined for every other language, and for a Go receiver-qualified call whose qualifier
-    // isn't an import (e.g. "c" in "c.Method()"), so this never changes existing behavior there.
-    if (call.qualifier) {
-      const qualifiedImport = importsByName.get(call.qualifier);
-      if (qualifiedImport) {
-        qualifiedImport.usedBy.push(symbol.qualifiedName);
-        continue;
-      }
-    }
-    if (declaredNames.has(call.callee)) {
-      symbol.localCalls.push(call.callee);
-      continue;
-    }
-    const matchingImport = importsByName.get(call.callee);
-    if (matchingImport) {
-      matchingImport.usedBy.push(symbol.qualifiedName);
-    }
-    // else: unresolvable bare name — silently dropped, no relationship invented (Phase 2).
-  }
-
-  const units: CodeUnit[] = [];
-  if (sorted.length === 0) {
-    const whole = content.trim();
-    if (whole !== "") units.push({ content: whole });
-  } else {
-    const preamble = content.slice(0, sorted[0].node.startIndex).trim();
-    if (preamble !== "") units.push({ content: preamble });
-    for (const decl of sorted) {
-      units.push({ content: decl.node.text, symbol: symbolsByDecl.get(decl)! });
-    }
-  }
+  const importsByName = indexImportsByName(rawImports);
+  attributeCalls(sorted, calls, symbolsByDecl, importsByName);
+  const units = buildUnits(sorted, symbolsByDecl, content);
 
   return { units, imports: [...importsByName.values()] };
 }
@@ -937,7 +919,7 @@ export class TreeSitterCodeParser implements CodeParser {
 
   constructor(options: TreeSitterCodeParserOptions = {}) {
     this.guards = { ...CODE_PARSER_GUARD_DEFAULTS, ...options.guards };
-    this.onParseFailure = options.onParseFailure ?? (() => {});
+    this.onParseFailure = options.onParseFailure ?? (() => undefined);
 
     // `lazyAsync` (`@knowhow/lazy-load`) owns the "cache the load, but never cache a rejection"
     // fix — Phase 2's own reused primitive (docs/plans/plan-code-ast-analysis.md Phase 2: "the
@@ -958,72 +940,36 @@ export class TreeSitterCodeParser implements CodeParser {
           tsx: buildGrammarSet(tsxLanguage, TS_DECLARATIONS_QUERY, TS_CALLS_QUERY, TS_IMPORTS_QUERY, extractTypeScriptDeclarations, extractGenericCalls, extractTypeScriptImports),
         };
       }),
-      php: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-php/tree-sitter-php.wasm"));
-        this.phpGrammar = buildGrammarSet(language, PHP_DECLARATIONS_QUERY, PHP_CALLS_QUERY, PHP_IMPORTS_QUERY, extractPhpDeclarations, extractPhpCalls, extractPhpImports);
-      }),
-      go: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-go/tree-sitter-go.wasm"));
-        this.goGrammar = buildGrammarSet(language, GO_DECLARATIONS_QUERY, GO_CALLS_QUERY, GO_IMPORTS_QUERY, extractGoDeclarations, extractGoCalls, extractGoImports);
-      }),
-      python: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-python/tree-sitter-python.wasm"));
-        this.pythonGrammar = buildGrammarSet(language, PYTHON_DECLARATIONS_QUERY, PYTHON_CALLS_QUERY, PYTHON_IMPORTS_QUERY, extractPythonDeclarations, extractPythonCalls, extractPythonImports);
-      }),
+            php: this.lazyGrammar("tree-sitter-php/tree-sitter-php.wasm", (language) => { this.phpGrammar = buildGrammarSet(language, PHP_DECLARATIONS_QUERY, PHP_CALLS_QUERY, PHP_IMPORTS_QUERY, extractPhpDeclarations, extractPhpCalls, extractPhpImports); }),
+            go: this.lazyGrammar("tree-sitter-go/tree-sitter-go.wasm", (language) => { this.goGrammar = buildGrammarSet(language, GO_DECLARATIONS_QUERY, GO_CALLS_QUERY, GO_IMPORTS_QUERY, extractGoDeclarations, extractGoCalls, extractGoImports); }),
+            python: this.lazyGrammar("tree-sitter-python/tree-sitter-python.wasm", (language) => { this.pythonGrammar = buildGrammarSet(language, PYTHON_DECLARATIONS_QUERY, PYTHON_CALLS_QUERY, PYTHON_IMPORTS_QUERY, extractPythonDeclarations, extractPythonCalls, extractPythonImports); }),
       // Tier 2 (Phase 6) — same lazy-load mechanism, no imports query for any of these (see
       // LanguageGrammarSet's own comment and each queries/<lang>.ts file's header).
-      ruby: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-ruby/tree-sitter-ruby.wasm"));
-        this.rubyGrammar = buildGrammarSet(language, RUBY_DECLARATIONS_QUERY, RUBY_CALLS_QUERY, undefined, extractRubyDeclarations, extractGenericCalls, undefined);
-      }),
-      java: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-java/tree-sitter-java.wasm"));
-        this.javaGrammar = buildGrammarSet(language, JAVA_DECLARATIONS_QUERY, JAVA_CALLS_QUERY, JAVA_IMPORTS_QUERY, extractJavaDeclarations, extractJavaCalls, extractJavaImports);
-      }),
-      rust: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-rust/tree-sitter-rust.wasm"));
-        this.rustGrammar = buildGrammarSet(language, RUST_DECLARATIONS_QUERY, RUST_CALLS_QUERY, undefined, extractRustDeclarations, extractGenericCalls, undefined);
-      }),
-      c: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-c/tree-sitter-c.wasm"));
-        this.cGrammar = buildGrammarSet(language, C_DECLARATIONS_QUERY, C_CALLS_QUERY, undefined, extractCDeclarations, extractGenericCalls, undefined);
-      }),
-      cpp: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        const language = await Language.load(require.resolve("tree-sitter-cpp/tree-sitter-cpp.wasm"));
-        this.cppGrammar = buildGrammarSet(language, CPP_DECLARATIONS_QUERY, CPP_CALLS_QUERY, undefined, extractCppDeclarations, extractGenericCalls, undefined);
-      }),
-      csharp: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        // Package name (tree-sitter-c-sharp) and .wasm filename (tree-sitter-c_sharp.wasm) differ
-        // by separator — an upstream naming quirk of this specific npm package (csharp.ts's own
-        // header comment), not a typo here.
-        const language = await Language.load(require.resolve("tree-sitter-c-sharp/tree-sitter-c_sharp.wasm"));
-        this.csharpGrammar = buildGrammarSet(language, CSHARP_DECLARATIONS_QUERY, CSHARP_CALLS_QUERY, undefined, extractCsharpDeclarations, extractGenericCalls, undefined);
-      }),
-      kotlin: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        // `@tree-sitter-grammars/tree-sitter-kotlin`, NOT the plain `tree-sitter-kotlin` package
-        // — see kotlin.ts's own header comment for why (the plain package ships no `.wasm`).
-        const language = await Language.load(require.resolve("@tree-sitter-grammars/tree-sitter-kotlin/tree-sitter-kotlin.wasm"));
-        this.kotlinGrammar = buildGrammarSet(language, KOTLIN_DECLARATIONS_QUERY, KOTLIN_CALLS_QUERY, KOTLIN_IMPORTS_QUERY, extractKotlinDeclarations, extractKotlinCalls, extractKotlinImports);
-      }),
-      swift: lazyAsync(async () => {
-        await this.ensureRuntimeInitialized();
-        // `tree-sitter-wasms`'s bundled Swift grammar, NOT a single-language `tree-sitter-swift`
-        // package — see swift.ts's own header comment for why (no legitimate single-language
-        // Swift-WASM package exists on npm at the time this was written).
-        const language = await Language.load(require.resolve("tree-sitter-wasms/out/tree-sitter-swift.wasm"));
-        this.swiftGrammar = buildGrammarSet(language, SWIFT_DECLARATIONS_QUERY, SWIFT_CALLS_QUERY, undefined, extractSwiftDeclarations, extractGenericCalls, undefined);
-      }),
+            ruby: this.lazyGrammar("tree-sitter-ruby/tree-sitter-ruby.wasm", (language) => { this.rubyGrammar = buildGrammarSet(language, RUBY_DECLARATIONS_QUERY, RUBY_CALLS_QUERY, undefined, extractRubyDeclarations, extractGenericCalls, undefined); }),
+            java: this.lazyGrammar("tree-sitter-java/tree-sitter-java.wasm", (language) => { this.javaGrammar = buildGrammarSet(language, JAVA_DECLARATIONS_QUERY, JAVA_CALLS_QUERY, JAVA_IMPORTS_QUERY, extractJavaDeclarations, extractJavaCalls, extractJavaImports); }),
+            rust: this.lazyGrammar("tree-sitter-rust/tree-sitter-rust.wasm", (language) => { this.rustGrammar = buildGrammarSet(language, RUST_DECLARATIONS_QUERY, RUST_CALLS_QUERY, undefined, extractRustDeclarations, extractGenericCalls, undefined); }),
+            c: this.lazyGrammar("tree-sitter-c/tree-sitter-c.wasm", (language) => { this.cGrammar = buildGrammarSet(language, C_DECLARATIONS_QUERY, C_CALLS_QUERY, undefined, extractCDeclarations, extractGenericCalls, undefined); }),
+            cpp: this.lazyGrammar("tree-sitter-cpp/tree-sitter-cpp.wasm", (language) => { this.cppGrammar = buildGrammarSet(language, CPP_DECLARATIONS_QUERY, CPP_CALLS_QUERY, undefined, extractCppDeclarations, extractGenericCalls, undefined); }),
+            // Package name (tree-sitter-c-sharp) and .wasm filename (tree-sitter-c_sharp.wasm) differ
+      // by separator — an upstream naming quirk of this specific npm package (csharp.ts's own
+      // header comment), not a typo here.
+      csharp: this.lazyGrammar("tree-sitter-c-sharp/tree-sitter-c_sharp.wasm", (language) => { this.csharpGrammar = buildGrammarSet(language, CSHARP_DECLARATIONS_QUERY, CSHARP_CALLS_QUERY, undefined, extractCsharpDeclarations, extractGenericCalls, undefined); }),
+            // `@tree-sitter-grammars/tree-sitter-kotlin`, NOT the plain `tree-sitter-kotlin` package
+      // — see kotlin.ts's own header comment for why (the plain package ships no `.wasm`).
+      kotlin: this.lazyGrammar("@tree-sitter-grammars/tree-sitter-kotlin/tree-sitter-kotlin.wasm", (language) => { this.kotlinGrammar = buildGrammarSet(language, KOTLIN_DECLARATIONS_QUERY, KOTLIN_CALLS_QUERY, KOTLIN_IMPORTS_QUERY, extractKotlinDeclarations, extractKotlinCalls, extractKotlinImports); }),
+            // `tree-sitter-wasms`'s bundled Swift grammar, NOT a single-language `tree-sitter-swift`
+      // package — see swift.ts's own header comment for why (no legitimate single-language
+      // Swift-WASM package exists on npm at the time this was written).
+      swift: this.lazyGrammar("tree-sitter-wasms/out/tree-sitter-swift.wasm", (language) => { this.swiftGrammar = buildGrammarSet(language, SWIFT_DECLARATIONS_QUERY, SWIFT_CALLS_QUERY, undefined, extractSwiftDeclarations, extractGenericCalls, undefined); }),
     };
+  }
+
+  /** Memoized loader for one single-WASM language: init the runtime, load the grammar, hand it to `assign`. */
+  private lazyGrammar(wasmPath: string, assign: (language: Language) => void): () => Promise<void> {
+    return lazyAsync(async () => {
+      await this.ensureRuntimeInitialized();
+      assign(await Language.load(require.resolve(wasmPath)));
+    });
   }
 
   supports(language: string): boolean {
@@ -1058,9 +1004,7 @@ export class TreeSitterCodeParser implements CodeParser {
     }
 
     // (a) byte/line pre-check — rejects before any parse attempt.
-    const byteLength = Buffer.byteLength(content, "utf8");
-    const lineCount = content === "" ? 0 : content.split("\n").length;
-    if (byteLength > this.guards.maxFileBytes || lineCount > this.guards.maxFileLines) {
+    if (this.exceedsSizeGuard(content)) {
       this.onParseFailure("guard-size", { path, language });
       return null;
     }
@@ -1124,30 +1068,29 @@ export class TreeSitterCodeParser implements CodeParser {
     }
   }
 
+  private exceedsSizeGuard(content: string): boolean {
+    const lineCount = content === "" ? 0 : content.split("\n").length;
+    return Buffer.byteLength(content, "utf8") > this.guards.maxFileBytes || lineCount > this.guards.maxFileLines;
+  }
+
   private resolveGrammarSet(family: SupportedFamily, path: string): LanguageGrammarSet | undefined {
     if (family === "typescript") {
       if (!this.typescriptGrammars) return undefined;
       return isJsxLikePath(path) ? this.typescriptGrammars.tsx : this.typescriptGrammars.ts;
     }
-    if (family === "php") return this.phpGrammar;
-    if (family === "go") return this.goGrammar;
-    if (family === "python") return this.pythonGrammar;
-    // Tier 2 (Phase 6).
-    if (family === "ruby") return this.rubyGrammar;
-    if (family === "java") return this.javaGrammar;
-    if (family === "rust") return this.rustGrammar;
-    if (family === "c") return this.cGrammar;
-    if (family === "cpp") return this.cppGrammar;
-    if (family === "csharp") return this.csharpGrammar;
-    if (family === "kotlin") return this.kotlinGrammar;
-    if (family === "swift") return this.swiftGrammar;
-    // Exhaustiveness check, not a runtime-reachable branch: if `SupportedFamily` ever gains a
-    // member without a matching `if` above, this line fails to COMPILE (not silently falls
-    // through to whichever grammar happened to be last) — the previous unconditional
-    // `return this.csharpGrammar` catch-all here silently returned the wrong grammar for any
-    // language the branches above didn't cover.
-    const exhaustive: never = family;
-    throw new Error(`TreeSitterCodeParser.resolveGrammarSet: unhandled language family "${exhaustive}"`);
+    switch (family) {
+      case "php": return this.phpGrammar;
+      case "go": return this.goGrammar;
+      case "python": return this.pythonGrammar;
+      case "ruby": return this.rubyGrammar;
+      case "java": return this.javaGrammar;
+      case "rust": return this.rustGrammar;
+      case "c": return this.cGrammar;
+      case "cpp": return this.cppGrammar;
+      case "csharp": return this.csharpGrammar;
+      case "kotlin": return this.kotlinGrammar;
+      case "swift": return this.swiftGrammar;
+    }
   }
 }
 

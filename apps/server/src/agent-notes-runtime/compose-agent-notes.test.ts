@@ -17,9 +17,11 @@ function deps(over: Partial<AgentNotesComposeDeps> & { enabled?: boolean } = {})
   const docs = new Map<string, { title: string; updatedAt: string }>();
   const ingested: unknown[][] = [];
   const catalog: DocumentCatalog = {
-    count: async (_t, _s, _viewer, prefix) => [...docs.keys()].filter((k) => !prefix || k.startsWith(prefix)).length,
+    count: async (_t, _s, _viewer, _groups, prefix) => [...docs.keys()].filter((k) => !prefix || k.startsWith(prefix)).length,
+    countByVisibility: async () => ({ org: 0, private: 0, group: 0 }),
     countAll: async (_t, _s, prefix) => [...docs.keys()].filter((k) => !prefix || k.startsWith(prefix)).length,
     listExpired: async () => ({ items: [] }),
+    listGroupNotes: async () => ({ items: [] }),
     exists: async (_t, _s, id) => docs.has(id),
     find: async (_t, _s, id) => (docs.has(id) ? { sourceId: id, title: docs.get(id)!.title, updatedAt: docs.get(id)!.updatedAt, visibility: "org" as const } : null),
     findContent: async () => null,
@@ -30,6 +32,7 @@ function deps(over: Partial<AgentNotesComposeDeps> & { enabled?: boolean } = {})
     ingest: { execute: async (...args: unknown[]) => void ingested.push(args) } as never,
     inboxStatus: { pendingCount: async () => 0, statusOf: async () => ({ state: "none" as const }) },
     documentCatalog: catalog,
+    groupMembership: { groupIdsFor: async () => [], isMember: async () => false, groupsOf: async () => [] },
     agentKeyResolver: {
       resolve: async (c) =>
         c.kind === "agent_note_key" && c.token === "knk_ok"
@@ -153,7 +156,7 @@ describe("flag on: real use cases and adapters over fake ports", () => {
 
   it("composeAgentNotesUseCases passes the tenant settings through to remember (tenant ttl stamps expiresAt)", async () => {
     const { d, ingested } = deps();
-    const useCases = composeAgentNotesUseCases({ ...d, tenantSettings: { defaultTtlDays: async () => 3 } });
+    const useCases = composeAgentNotesUseCases({ ...d, tenantSettings: { defaultTtlDays: async () => 3, captureAllowed: async () => true } });
     const r = await useCases.remember.execute({ tenantId: TENANT, authorUuid: ME, authorDisplayName: "Ada", key: "k", payload: { title: "t", body: "b" } });
     expect(r.ok && r.value.expiresAt).toBeTruthy();
     expect(ingested).toHaveLength(1);

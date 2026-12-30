@@ -162,21 +162,9 @@ export class ReconciliationSweep {
     const startedAtMs = Date.now();
     const onDegrade = this.deps.onDegrade ?? defaultOnDegrade;
 
-    const summary: SweepSummary = {
-      tenantId,
-      durationMs: 0,
-      candidatesGenerated: 0,
-      candidatesAboveThreshold: 0,
-      judgmentsRun: 0,
-      dispositionCounts: emptyDispositionCounts(),
-      judgeFailures: 0,
-    };
+    const summary: SweepSummary = { tenantId, durationMs: 0, candidatesGenerated: 0, candidatesAboveThreshold: 0, judgmentsRun: 0, dispositionCounts: emptyDispositionCounts(), judgeFailures: 0 };
 
-    // Step 1: tenant usability — skip, never throw, matching how the
-    // scheduler itself degrades per-tenant (spec-reconciliation.md's own
-    // "same shape as RAPTOR/community-detection" precedent, applied one
-    // level up: a single unusable tenant must never even attempt a sweep,
-    // let alone abort the process).
+    // Step 1: an unusable tenant is skipped, never thrown.
     const resolution = await this.deps.tenantResolver.resolve(tenantId);
     if (!resolution.ok) {
       summary.durationMs = Date.now() - startedAtMs;
@@ -184,15 +172,9 @@ export class ReconciliationSweep {
     }
 
     // Step 2: one bounded page of seed fact ids (design note above).
-    const seedPage = await this.deps.reconciliationSource.listFactIds({
-      tenantId,
-      limit: this.deps.listFactIdsPageSize,
-    });
+    const seedPage = await this.deps.reconciliationSource.listFactIds({ tenantId, limit: this.deps.listFactIdsPageSize });
 
-    // Step 3: candidate generation + pre-filter scoring, per seed. Each
-    // seed's own candidate-generation/scoring is independently degraded —
-    // one bad seed (or one bad candidate within a seed) must never prevent
-    // the rest of this run's seeds from being processed.
+    // Step 3: per-seed candidate generation + scoring, each seed degraded independently.
     const scored: ScoredCandidate[] = [];
 
     for (const seedId of seedPage.items) {
@@ -201,27 +183,17 @@ export class ReconciliationSweep {
 
     summary.candidatesAboveThreshold = scored.length;
 
-    // Step 4: order by score descending, cap at maxJudgmentsPerRun
-    // (Non-functional requirements' cost guardrail). Candidates beyond the
-    // cap are left for the next sweep — they were already counted above in
-    // candidatesAboveThreshold.
+    // Step 4: best score first, capped at maxJudgmentsPerRun; the rest wait for the next sweep.
     const toJudge = [...scored].sort((a, b) => b.score - a.score).slice(0, Math.max(0, this.deps.maxJudgmentsPerRun));
 
-    // Step 5: judge + dispatch. Seed facts are fetched lazily and cached —
-    // many candidates can share one seed within a run.
+    // Seed facts are fetched lazily and cached across candidates.
     const seedFactCache = new Map<string, FactWithContent | null>();
 
     for (const candidate of toJudge) {
       try {
         await this.judgeAndDispatch(tenantId, candidate, seedFactCache, summary, onDegrade);
       } catch (error) {
-        // Defense in depth: judgeAndDispatch already catches every failure
-        // mode it knows about (judge-call, judgment-validation,
-        // narrow-scope) — this outer catch exists only so a genuinely
-        // unanticipated error (e.g. recordSupersession/flagConflict itself
-        // throwing) still degrades this ONE pair rather than aborting the
-        // rest of the run, same shape as detect-communities.ts's
-        // per-community try/catch.
+        // Defense in depth: an unanticipated error degrades this ONE pair, not the run.
         onDegrade({ stage: "pair-processing", tenantId, seedId: candidate.seedId, candidateId: candidate.candidateFact.id, error });
       }
     }

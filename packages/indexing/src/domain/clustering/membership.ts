@@ -20,30 +20,26 @@
  * anywhere would be a worse outcome than one slightly-looser assignment.
  */
 export function membershipToClusters(membership: number[][], threshold: number): number[][] {
-  const n = membership.length;
-  if (n === 0) {
-    return [];
-  }
-  const k = membership[0]!.length;
+  const k = membership[0]?.length ?? 0;
   const clusters: number[][] = Array.from({ length: k }, () => []);
 
-  for (let i = 0; i < n; i++) {
-    const row = membership[i]!;
-    let assignedAny = false;
-    let bestCluster = 0;
-    for (let c = 0; c < k; c++) {
-      if (row[c]! >= threshold) {
-        clusters[c]!.push(i);
-        assignedAny = true;
-      }
-      if (row[c]! > row[bestCluster]!) {
-        bestCluster = c;
-      }
+  membership.forEach((row, i) => {
+    const assigned = row.flatMap((p, c) => (p >= threshold ? [c] : []));
+    for (const c of assigned.length > 0 ? assigned : [argmax(row)]) {
+      clusters[c]?.push(i);
     }
-    if (!assignedAny) {
-      clusters[bestCluster]!.push(i);
-    }
-  }
+  });
 
   return clusters.filter((cluster) => cluster.length > 0);
+}
+
+/** First index of the maximum (ties keep the lowest index). */
+function argmax(row: number[]): number {
+  let best = 0;
+  row.forEach((p, c) => {
+    if (p > (row[best] ?? 0)) {
+      best = c;
+    }
+  });
+  return best;
 }

@@ -32,6 +32,17 @@ import type { GetConfluencePageReport } from "../../app/get-confluence-page-repo
 import type { GetActivity } from "../../app/get-activity.js";
 import type { GetConnectorFailingDocuments } from "../../app/get-connector-failing-documents.js";
 import type { GetConnectorHealth } from "../../app/get-connector-health.js";
+import {
+  handleAddGroupMember,
+  handleCreateGroup,
+  handleDeleteGroup,
+  handleListGroupMembers,
+  handleListGroups,
+  handleRemoveGroupMember,
+  handleRenameGroup,
+  type GroupHandlerDeps,
+  type GroupRouteContext,
+} from "./group-handlers.js";
 import { handleGetMemoryCosting, handleGetMemoryCostingSpend, handleUpdateMemoryCosting, type MemoryCostingHandlerDeps, type MemoryCostingRouteContext } from "./memory-costing-handlers.js";
 import type { GetEnrichmentLayerConfig } from "../../app/get-enrichment-layer-config.js";
 import type { GetLlmTotalCost } from "../../app/get-llm-total-cost.js";
@@ -385,6 +396,9 @@ export interface AccountsServerDeps {
   /** docs/plans/plan-agent-memory.md Phase 4 - `/api/accounts/memory-costing*`. One optional group: the composition root wires it only when
    * shared-memory observations are enabled; absent => those routes 404 and `GET /session` reports `observationsEnabled: false`. */
   memoryCosting?: Omit<MemoryCostingHandlerDeps, "resolveSession">;
+  /** docs/plans/plan-memory-groups.md G1 - `/api/accounts/groups*`. One optional group: the composition root always wires it (owner decision 2026-12-29);
+   * absent (an embedding that omits it) => those routes 404. */
+  groups?: Omit<GroupHandlerDeps, "resolveSession">;
   /** Reported on `GET /session` so the admin nav shows Agent keys only when the notes endpoint is on (AGENT_NOTES_ENABLED). Routes stay wired so keys remain revocable. */
   agentNotesEnabled?: boolean;
   /** docs/plans/plan-project-onboarding.md Phase 5 — `/api/accounts/projects*` and `/project-repo-candidates`.
@@ -522,56 +536,48 @@ export function emptyToUndefined(value: string | null): string | undefined {
   return value === null || value === "" ? undefined : value;
 }
 
-export function createAccountsServer(deps: AccountsServerDeps, options: AccountsHttpServerOptions = {}): { server: Server; close: () => Promise<void> } {
-  const readinessCheck = options.readinessCheck ?? (() => Promise.resolve(true));
+type Bucket = RateLimiter;
 
-  // Resolved ONCE per server instance (not per request) — mirrors
-  // `createWikiServer`'s own `const rateLimiter = deps.rateLimiter ?? new
-  // TokenBucketRateLimiter(...)`. `deps.now` is the "clock seam for
-  // deterministic tests" this file's own `AccountsServerDeps` doc comment
-  // promises; threading it through here is what makes that promise real for
-  // the two buckets WP3 actually consumes (`AUTH_IP_LIMIT`/
-  // `AUTH_EMAIL_LIMIT`) when a test doesn't override `rateLimiters` directly.
-  const clock = deps.now ?? (() => Date.now());
-  const authRateLimiters = {
-    authIp: deps.rateLimiters?.authIp ?? new TokenBucketRateLimiter(AUTH_IP_LIMIT, clock),
-    authEmail: deps.rateLimiters?.authEmail ?? new TokenBucketRateLimiter(AUTH_EMAIL_LIMIT, clock),
+/** Every rate-limit bucket, resolved ONCE per server instance (not per request): a test override wins,
+ * otherwise a real `TokenBucketRateLimiter` on the injected clock (`deps.now`) — never a no-op stub. */
+function buildBuckets(deps: AccountsServerDeps, clock: () => number) {
+  const o = deps.rateLimiters;
+  const mk = (override: Bucket | undefined, limit: ConstructorParameters<typeof TokenBucketRateLimiter>[0]): Bucket => override ?? new TokenBucketRateLimiter(limit, clock);
+  return {
+    authIp: mk(o?.authIp, AUTH_IP_LIMIT),
+    authEmail: mk(o?.authEmail, AUTH_EMAIL_LIMIT),
+    inviteTenant: mk(o?.inviteTenant, INVITE_TENANT_LIMIT),
+    joinIp: mk(o?.joinIp, JOIN_IP_LIMIT),
+    apiKeyIssueTenant: mk(o?.apiKeyIssueTenant, APIKEY_ISSUE_TENANT_LIMIT),
+    webhookTokenIssueTenant: mk(o?.webhookTokenIssueTenant, WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT),
+    projectDiscovery: mk(o?.projectDiscovery, PROJECT_DISCOVERY_LIMIT),
+    agentKeyIssueTenant: mk(o?.agentKeyIssueTenant, AGENT_KEY_ISSUE_TENANT_LIMIT),
+    // ONE shared tenant-scoped bucket for connector retry + webhook redeliver (Decision 3).
+    connectorActionTenant: mk(o?.connectorActionTenant, CONNECTOR_ACTION_TENANT_LIMIT),
+    // A different threat model than connectorActionTenant (see LLM_USAGE_EXPORT_TENANT_LIMIT's doc comment).
+    llmUsageExportTenant: mk(o?.llmUsageExportTenant, LLM_USAGE_EXPORT_TENANT_LIMIT),
+    ssoConfigTenant: mk(o?.ssoConfigTenant, SSO_CONFIG_TENANT_LIMIT),
+    loginMethodIp: mk(o?.loginMethodIp, LOGIN_METHOD_IP_LIMIT),
+    loginMethodEmail: mk(o?.loginMethodEmail, LOGIN_METHOD_EMAIL_LIMIT),
   };
-  // WP4's own bucket — the IP/email buckets above are shared with
-  // member-handlers.ts (rate-limiter.ts's own header comment: AUTH_IP_LIMIT
-  // is "shared across ... /password-reset/*, /invitations/accept"), so only
-  // this one is new here.
-  const inviteTenantRateLimiter = deps.rateLimiters?.inviteTenant ?? new TokenBucketRateLimiter(INVITE_TENANT_LIMIT, clock);
-  // WP5's own bucket — api-key-handlers.ts's `POST /api-keys` issuance limit.
-  const joinIpRateLimiter = deps.rateLimiters?.joinIp ?? new TokenBucketRateLimiter(JOIN_IP_LIMIT, clock);
-  const apiKeyIssueTenantRateLimiter = deps.rateLimiters?.apiKeyIssueTenant ?? new TokenBucketRateLimiter(APIKEY_ISSUE_TENANT_LIMIT, clock);
-  // webhook-handlers.ts's own bucket — `POST /webhook-tokens` issuance limit.
-  const webhookTokenIssueTenantRateLimiter = deps.rateLimiters?.webhookTokenIssueTenant ?? new TokenBucketRateLimiter(WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT, clock);
-  // connector-action-handlers.ts's own bucket — shared by `POST .../retry`
-  // (WP5) and (WP6) `POST /webhook-containers/{id}/redeliver`; Decision 3's
-  // ONE shared tenant-scoped bucket, not two.
-  const projectDiscoveryRateLimiter = deps.rateLimiters?.projectDiscovery ?? new TokenBucketRateLimiter(PROJECT_DISCOVERY_LIMIT, clock);
-  const agentKeyIssueTenantRateLimiter = deps.rateLimiters?.agentKeyIssueTenant ?? new TokenBucketRateLimiter(AGENT_KEY_ISSUE_TENANT_LIMIT, clock);
-  const connectorActionTenantRateLimiter = deps.rateLimiters?.connectorActionTenant ?? new TokenBucketRateLimiter(CONNECTOR_ACTION_TENANT_LIMIT, clock);
-  // llm-usage-handlers.ts's own bucket — `GET /llm-usage/entries/
-  // export.csv`'s repeated-request resource-exhaustion limit
-  // (docs/specs/spec-llm-usage-dashboard.md Decision 3; Assumption A5) — a
-  // DIFFERENT threat model than connectorActionTenantRateLimiter above (see
-  // rate-limiter.ts's own doc comment on LLM_USAGE_EXPORT_TENANT_LIMIT).
-  const llmUsageExportTenantRateLimiter = deps.rateLimiters?.llmUsageExportTenant ?? new TokenBucketRateLimiter(LLM_USAGE_EXPORT_TENANT_LIMIT, clock);
+}
+type Buckets = ReturnType<typeof buildBuckets>;
 
-  // D13: "Counters, created once in createAccountsServer when deps.meter is
-  // present" — never per-request (OTel's own SDK dedupes repeated
-  // createCounter calls with the same name, but there is no reason to pay
-  // that lookup on every call either, same reasoning as
-  // InstrumentedChatModel's histograms).
-  const authMetrics = {
-    loginFailures: deps.meter?.createCounter("knowhow.accounts.login.failures"),
-    rateLimitRejections: deps.meter?.createCounter("knowhow.accounts.rate_limit.rejections"),
-    claimRefusals: deps.meter?.createCounter("knowhow.accounts.install.claim.refusals"),
-    joinOutcomes: deps.meter?.createCounter("knowhow.accounts.invite_link.join.outcomes"),
+/** D13: counters are created once here when `deps.meter` is present — never per request. */
+function buildMetrics(deps: AccountsServerDeps) {
+  const counter = (name: string) => deps.meter?.createCounter(name);
+  return {
+    loginFailures: counter("knowhow.accounts.login.failures"),
+    rateLimitRejections: counter("knowhow.accounts.rate_limit.rejections"),
+    claimRefusals: counter("knowhow.accounts.install.claim.refusals"),
+    joinOutcomes: counter("knowhow.accounts.invite_link.join.outcomes"),
+    ssoLoginFailures: counter("knowhow.accounts.sso.login.failures"),
+    ssoCallbackErrors: counter("knowhow.accounts.sso.callback.errors"),
   };
+}
+type Metrics = ReturnType<typeof buildMetrics>;
 
+function buildSsoContext(deps: AccountsServerDeps, b: Buckets, m: Metrics): SsoRouteContext {
   const noopAdmin = { admin: NoOpSsoAdminPort };
   const sso = deps.sso ?? {
     resolveLoginMethod: new ResolveLoginMethod(),
@@ -583,143 +589,91 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
     redirectBaseUrl: null,
     available: false,
   };
-  const ssoRouteContext: SsoRouteContext = {
+  return {
     deps: { ...sso, resolveSession: deps.resolveSession, sessionTtlMs: deps.sessionTtlMs, trustedProxyHops: deps.trustedProxyHops },
-    rateLimiters: {
-      authIp: authRateLimiters.authIp,
-      ssoConfigTenant: deps.rateLimiters?.ssoConfigTenant ?? new TokenBucketRateLimiter(SSO_CONFIG_TENANT_LIMIT, clock),
-      loginMethodIp: deps.rateLimiters?.loginMethodIp ?? new TokenBucketRateLimiter(LOGIN_METHOD_IP_LIMIT, clock),
-      loginMethodEmail: deps.rateLimiters?.loginMethodEmail ?? new TokenBucketRateLimiter(LOGIN_METHOD_EMAIL_LIMIT, clock),
-    },
-    metrics: {
-      rateLimitRejections: authMetrics.rateLimitRejections,
-      ssoLoginFailures: deps.meter?.createCounter("knowhow.accounts.sso.login.failures"),
-      ssoCallbackErrors: deps.meter?.createCounter("knowhow.accounts.sso.callback.errors"),
-    },
+    rateLimiters: { authIp: b.authIp, ssoConfigTenant: b.ssoConfigTenant, loginMethodIp: b.loginMethodIp, loginMethodEmail: b.loginMethodEmail },
+    metrics: { rateLimitRejections: m.rateLimitRejections, ssoLoginFailures: m.ssoLoginFailures, ssoCallbackErrors: m.ssoCallbackErrors },
   };
+}
 
-  const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined, agentNotesEnabled: deps.agentNotesEnabled === true, observationsEnabled: deps.memoryCosting !== undefined }, rateLimiters: authRateLimiters, metrics: authMetrics };
-  // The SAME rate-limit-rejections counter as authRouteContext's own
-  // metrics (D13 — one counter, every 429 site increments it) and the SAME
-  // authIp/authEmail bucket instances — only inviteTenant is member-
-  // handlers-specific.
-  const memberRouteContext: MemberRouteContext = {
-    deps,
-    rateLimiters: { authIp: authRateLimiters.authIp, authEmail: authRateLimiters.authEmail, inviteTenant: inviteTenantRateLimiter, joinIp: joinIpRateLimiter },
-    metrics: { rateLimitRejections: authMetrics.rateLimitRejections, joinOutcomes: authMetrics.joinOutcomes },
+/** Route contexts that always exist. Every 429 site increments the SAME rate-limit-rejections counter (D13). */
+function buildCoreContexts(deps: AccountsServerDeps, b: Buckets, m: Metrics) {
+  const rejections = { rateLimitRejections: m.rateLimitRejections };
+  return {
+    auth: {
+      deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined, agentNotesEnabled: deps.agentNotesEnabled === true, observationsEnabled: deps.memoryCosting !== undefined },
+      rateLimiters: { authIp: b.authIp, authEmail: b.authEmail },
+      metrics: { loginFailures: m.loginFailures, rateLimitRejections: m.rateLimitRejections, claimRefusals: m.claimRefusals },
+    } satisfies AuthRouteContext,
+    member: {
+      deps,
+      rateLimiters: { authIp: b.authIp, authEmail: b.authEmail, inviteTenant: b.inviteTenant, joinIp: b.joinIp },
+      metrics: { ...rejections, joinOutcomes: m.joinOutcomes },
+    } satisfies MemberRouteContext,
+    apiKey: { deps, rateLimiters: { apiKeyIssueTenant: b.apiKeyIssueTenant }, metrics: rejections } satisfies ApiKeyRouteContext,
+    webhook: { deps, rateLimiters: { webhookTokenIssueTenant: b.webhookTokenIssueTenant }, metrics: rejections } satisfies WebhookRouteContext,
+    connectorAction: { deps, rateLimiters: { connectorActionTenant: b.connectorActionTenant }, metrics: rejections } satisfies ConnectorActionRouteContext,
+    llmUsage: { deps, rateLimiters: { llmUsageExportTenant: b.llmUsageExportTenant }, metrics: rejections } satisfies LlmUsageRouteContext,
+    // No rate limiter/metrics of their own: reads with no request body, no dedicated bucket needed.
+    oauthClient: { deps, oauthResolutionEnabled: deps.oauthResolutionEnabled ?? false } satisfies OAuthClientRouteContext,
+    conflict: { deps } satisfies ConflictRouteContext,
+    connectorHealth: { deps } satisfies ConnectorHealthRouteContext,
+    confluencePage: { deps } satisfies ConfluencePageRouteContext,
+    enrichmentConfig: { deps } satisfies EnrichmentConfigRouteContext,
   };
-  // The SAME rate-limit-rejections counter as the two contexts above (D13)
-  // — only apiKeyIssueTenant is api-key-handlers-specific.
-  const apiKeyRouteContext: ApiKeyRouteContext = {
-    deps,
-    rateLimiters: { apiKeyIssueTenant: apiKeyIssueTenantRateLimiter },
-    metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
-  };
-  // No rate limiter/metrics of its own — a read with no request body, same
-  // as `GET /members`'s own no-bucket treatment.
-  // No rate limiter/metrics of its own — a `plan-review` finding removed an
-  // earlier draft's dedicated tenant-scoped bucket here (oauth-client-
-  // handlers.ts's own header comment); same "no bucket needed" treatment as
-  const oauthClientRouteContext: OAuthClientRouteContext = { deps, oauthResolutionEnabled: deps.oauthResolutionEnabled ?? false };
-  // No rate limiter/metrics of its own — same "no bucket needed" treatment
-  const conflictRouteContext: ConflictRouteContext = { deps };
-  // No rate limiter/metrics of its own — same "no bucket needed" treatment
-  const connectorHealthRouteContext: ConnectorHealthRouteContext = { deps };
-  // No rate limiter/metrics of its own — same "no bucket needed" treatment
-  // as connectorHealthRouteContext above.
-  const confluencePageRouteContext: ConfluencePageRouteContext = { deps };
-  // No rate limiter/metrics of its own — same "no bucket needed" treatment
-  // as connectorHealthRouteContext/confluencePageRouteContext above.
-  const enrichmentConfigRouteContext: EnrichmentConfigRouteContext = { deps };
-  const indexingPolicyRouteContext: IndexingPolicyRouteContext | undefined = deps.indexingPolicy
-    ? { deps: { ...deps.indexingPolicy, resolveSession: deps.resolveSession } }
+}
+
+/** Route contexts that exist only when the corresponding optional feature deps are wired; `undefined` makes
+ * `handleRequest` 404 those routes. */
+function buildOptionalContexts(deps: AccountsServerDeps, b: Buckets, m: Metrics) {
+  const session = { resolveSession: deps.resolveSession };
+  const projects: ProjectRouteContext | undefined = deps.projects
+    ? { deps: { ...deps.projects, ...session }, rateLimiters: { projectDiscovery: b.projectDiscovery }, metrics: { rateLimitRejections: m.rateLimitRejections } }
     : undefined;
-  const memoryCostingRouteContext: MemoryCostingRouteContext | undefined = deps.memoryCosting ? { deps: { ...deps.memoryCosting, resolveSession: deps.resolveSession } } : undefined;
-  const conventionRuleRouteContext: ConventionRuleRouteContext | undefined = deps.conventionRules ? { deps: { ...deps.conventionRules, resolveSession: deps.resolveSession } } : undefined;
-  const projectRouteContext: ProjectRouteContext | undefined = deps.projects
-    ? {
-        deps: { ...deps.projects, resolveSession: deps.resolveSession },
-        rateLimiters: { projectDiscovery: projectDiscoveryRateLimiter },
-        metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
-      }
+  const agentKeys: AgentKeyRouteContext | undefined = deps.agentKeys
+    ? { deps: { ...deps.agentKeys, ...session }, rateLimiters: { agentKeyIssueTenant: b.agentKeyIssueTenant }, metrics: { rateLimitRejections: m.rateLimitRejections } }
     : undefined;
-  // The SAME rate-limit-rejections counter as every other context above
-  // (D13) — only webhookTokenIssueTenant is webhook-handlers-specific.
-  const webhookRouteContext: WebhookRouteContext = {
-    deps,
-    rateLimiters: { webhookTokenIssueTenant: webhookTokenIssueTenantRateLimiter },
-    metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
+  const indexingPolicy: IndexingPolicyRouteContext | undefined = deps.indexingPolicy ? { deps: { ...deps.indexingPolicy, ...session } } : undefined;
+  const memoryCosting: MemoryCostingRouteContext | undefined = deps.memoryCosting ? { deps: { ...deps.memoryCosting, ...session } } : undefined;
+  const groups: GroupRouteContext | undefined = deps.groups ? { deps: { ...deps.groups, ...session } } : undefined;
+  const conventionRules: ConventionRuleRouteContext | undefined = deps.conventionRules ? { deps: { ...deps.conventionRules, ...session } } : undefined;
+  return { projects, agentKeys, indexingPolicy, memoryCosting, groups, conventionRules };
+}
+
+/** Built ONLY when every wiki Confluence-export-config use case (plus `confluenceExportIntervalMs`) is present
+ * — see `AccountsServerDeps.createWikiConfluenceExportConfig`. No dedicated bucket. */
+function buildWikiExportContext(deps: AccountsServerDeps): WikiExportRouteContext | undefined {
+  if (!deps.createWikiConfluenceExportConfig || !deps.updateWikiConfluenceExportConfig || !deps.disableWikiConfluenceExportConfig || deps.confluenceExportIntervalMs === undefined) {
+    return undefined;
+  }
+  return {
+    deps: {
+      createWikiConfluenceExportConfig: deps.createWikiConfluenceExportConfig,
+      updateWikiConfluenceExportConfig: deps.updateWikiConfluenceExportConfig,
+      disableWikiConfluenceExportConfig: deps.disableWikiConfluenceExportConfig,
+      resolveSession: deps.resolveSession,
+      exportIntervalMs: deps.confluenceExportIntervalMs,
+    },
   };
-  const agentKeyRouteContext: AgentKeyRouteContext | undefined = deps.agentKeys
-    ? {
-        deps: { ...deps.agentKeys, resolveSession: deps.resolveSession },
-        rateLimiters: { agentKeyIssueTenant: agentKeyIssueTenantRateLimiter },
-        metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
-      }
-    : undefined;
-  // The SAME rate-limit-rejections counter as every other context above
-  // (D13) — only connectorActionTenant is connector-action-handlers-specific.
-  const connectorActionRouteContext: ConnectorActionRouteContext = {
-    deps,
-    rateLimiters: { connectorActionTenant: connectorActionTenantRateLimiter },
-    metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
+}
+
+function buildRouteContexts(deps: AccountsServerDeps): RouteContexts {
+  const buckets = buildBuckets(deps, deps.now ?? (() => Date.now()));
+  const metrics = buildMetrics(deps);
+  return {
+    ...buildCoreContexts(deps, buckets, metrics),
+    ...buildOptionalContexts(deps, buckets, metrics),
+    sso: buildSsoContext(deps, buckets, metrics),
+    wikiExport: buildWikiExportContext(deps),
   };
-  // The SAME rate-limit-rejections counter as every other context above
-  // (D13) — only llmUsageExportTenant is llm-usage-handlers-specific, and
-  // only handleExportLlmUsageCsv consumes it (the other three llm-usage
-  // routes carry no bucket of their own, same "no bucket needed" treatment
-  // as connectorHealthRouteContext above).
-  const llmUsageRouteContext: LlmUsageRouteContext = {
-    deps,
-    rateLimiters: { llmUsageExportTenant: llmUsageExportTenantRateLimiter },
-    metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
-  };
-  // Built ONLY when every one of the three wiki Confluence-export-config use
-  // cases (plus the plain `confluenceExportIntervalMs` config value) is
-  // present — see `AccountsServerDeps.createWikiConfluenceExportConfig`'s
-  // own doc comment. `undefined` when the export feature's encryption key
-  // isn't provisioned (WIKI_CONFLUENCE_EXPORT_ENABLED=false), so
-  // `handleRequest`'s three wiki/confluence-export-config route branches can
-  // 404 rather than call a handler with a missing dependency. No rate
-  // limiter/metrics of its own (these three routes carry no dedicated
-  // tenant-scoped bucket, unlike webhook-tokens).
-  const wikiExportRouteContext: WikiExportRouteContext | undefined =
-    deps.createWikiConfluenceExportConfig &&
-    deps.updateWikiConfluenceExportConfig &&
-    deps.disableWikiConfluenceExportConfig &&
-    deps.confluenceExportIntervalMs !== undefined
-      ? {
-          deps: {
-            createWikiConfluenceExportConfig: deps.createWikiConfluenceExportConfig,
-            updateWikiConfluenceExportConfig: deps.updateWikiConfluenceExportConfig,
-            disableWikiConfluenceExportConfig: deps.disableWikiConfluenceExportConfig,
-            resolveSession: deps.resolveSession,
-            exportIntervalMs: deps.confluenceExportIntervalMs,
-          },
-        }
-      : undefined;
+}
+
+export function createAccountsServer(deps: AccountsServerDeps, options: AccountsHttpServerOptions = {}): { server: Server; close: () => Promise<void> } {
+  const readinessCheck = options.readinessCheck ?? (() => Promise.resolve(true));
+  const contexts = buildRouteContexts(deps);
 
   const httpServer = createServer((req, res) => {
-    handleRequest(req, res, deps, readinessCheck, {
-      auth: authRouteContext,
-      sso: ssoRouteContext,
-      member: memberRouteContext,
-      apiKey: apiKeyRouteContext,
-      oauthClient: oauthClientRouteContext,
-      webhook: webhookRouteContext,
-      agentKeys: agentKeyRouteContext,
-      conflict: conflictRouteContext,
-      connectorHealth: connectorHealthRouteContext,
-      confluencePage: confluencePageRouteContext,
-      enrichmentConfig: enrichmentConfigRouteContext,
-      indexingPolicy: indexingPolicyRouteContext,
-      projects: projectRouteContext,
-      conventionRules: conventionRuleRouteContext,
-      memoryCosting: memoryCostingRouteContext,
-      connectorAction: connectorActionRouteContext,
-      llmUsage: llmUsageRouteContext,
-      wikiExport: wikiExportRouteContext,
-    }).catch((cause: unknown) => {
+    handleRequest(req, res, deps, readinessCheck, contexts).catch((cause: unknown) => {
       // A malformed %-escape in a path segment is the caller's mistake, not a server fault.
       if (cause instanceof URIError && !res.headersSent) {
         sendJson(res, 404, { error: "not_found" });
@@ -762,6 +716,7 @@ interface RouteContexts {
   projects: ProjectRouteContext | undefined;
   conventionRules: ConventionRuleRouteContext | undefined;
   memoryCosting: MemoryCostingRouteContext | undefined;
+  groups: GroupRouteContext | undefined;
   connectorAction: ConnectorActionRouteContext;
   llmUsage: LlmUsageRouteContext;
   wikiExport: WikiExportRouteContext | undefined;
@@ -794,6 +749,7 @@ async function handleRequest(
     projects: projectRouteContext,
     conventionRules: conventionRuleRouteContext,
     memoryCosting: memoryCostingRouteContext,
+    groups: groupRouteContext,
     connectorAction: connectorActionRouteContext,
     llmUsage: llmUsageRouteContext,
     wikiExport: wikiExportRouteContext,
@@ -862,6 +818,9 @@ async function handleRequest(
   if (memoryCostingRouteContext !== undefined && (await routeMemoryCostingRoutes(req, res, url, method, memoryCostingRouteContext))) {
     return;
   }
+  if (groupRouteContext !== undefined && (await routeGroupRoutes(req, res, url, method, groupRouteContext))) {
+    return;
+  }
   if (await routeWikiExportRoutes(req, res, url, method, wikiExportRouteContext)) {
     return;
   }
@@ -925,30 +884,19 @@ async function routeMemberCoreRoutes(
   method: string,
   memberRouteContext: MemberRouteContext,
 ): Promise<boolean> {
-  if (url.pathname === "/api/accounts/invitations/accept" && method === "POST") {
-    await handleAcceptInvitation(req, res, memberRouteContext);
+  const exact = new Map([
+    ["POST /api/accounts/invitations/accept", handleAcceptInvitation],
+    ["POST /api/accounts/password-reset/request", handleRequestPasswordReset],
+    ["POST /api/accounts/password-reset/confirm", handleResetPasswordConfirm],
+    ["GET /api/accounts/members", handleListMembers],
+    ["POST /api/accounts/members/invite", handleInviteMember],
+  ]);
+  const handler = exact.get(`${method} ${url.pathname}`);
+  if (handler) {
+    await handler(req, res, memberRouteContext);
     return true;
   }
-  if (await routeInviteLinkRoutes(req, res, url, method, memberRouteContext)) {
-    return true;
-  }
-  if (url.pathname === "/api/accounts/password-reset/request" && method === "POST") {
-    await handleRequestPasswordReset(req, res, memberRouteContext);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/password-reset/confirm" && method === "POST") {
-    await handleResetPasswordConfirm(req, res, memberRouteContext);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/members" && method === "GET") {
-    await handleListMembers(req, res, memberRouteContext);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/members/invite" && method === "POST") {
-    await handleInviteMember(req, res, memberRouteContext);
-    return true;
-  }
-  return false;
+  return routeInviteLinkRoutes(req, res, url, method, memberRouteContext);
 }
 
 /** plan-first-run.md Phase 3's invite-link routes. */
@@ -989,17 +937,17 @@ async function routeMemberMutationRoutes(
 ): Promise<boolean> {
   const changeRoleMatch = /^\/api\/accounts\/members\/([^/]+)\/role$/.exec(url.pathname);
   if (changeRoleMatch && method === "PATCH") {
-    await handleChangeRole(req, res, memberRouteContext, decodeURIComponent(changeRoleMatch[1]!));
+    await handleChangeRole(req, res, memberRouteContext, decodeURIComponent(changeRoleMatch[1]));
     return true;
   }
   const removeMemberMatch = /^\/api\/accounts\/members\/([^/]+)$/.exec(url.pathname);
   if (removeMemberMatch && method === "DELETE") {
-    await handleRemoveMember(req, res, memberRouteContext, decodeURIComponent(removeMemberMatch[1]!));
+    await handleRemoveMember(req, res, memberRouteContext, decodeURIComponent(removeMemberMatch[1]));
     return true;
   }
   const revokeInvitationMatch = /^\/api\/accounts\/invitations\/([^/]+)$/.exec(url.pathname);
   if (revokeInvitationMatch && method === "DELETE") {
-    await handleRevokeInvitation(req, res, memberRouteContext, decodeURIComponent(revokeInvitationMatch[1]!));
+    await handleRevokeInvitation(req, res, memberRouteContext, decodeURIComponent(revokeInvitationMatch[1]));
     return true;
   }
   return false;
@@ -1022,7 +970,7 @@ async function routeApiKeyRoutes(
   }
   const revokeApiKeyMatch = /^\/api\/accounts\/api-keys\/([^/]+)$/.exec(url.pathname);
   if (revokeApiKeyMatch && method === "DELETE") {
-    await handleRevokeApiKey(req, res, apiKeyRouteContext, decodeURIComponent(revokeApiKeyMatch[1]!));
+    await handleRevokeApiKey(req, res, apiKeyRouteContext, decodeURIComponent(revokeApiKeyMatch[1]));
     return true;
   }
   return false;
@@ -1054,27 +1002,18 @@ async function routeManagementReadRoutes(
   if (await routeOAuthClientRoutes(req, res, url, method, oauthClient)) {
     return true;
   }
-  // docs/specs/spec-connector-health.md Decision 1/2's read routes.
-  if (url.pathname === "/api/accounts/connectors/health" && method === "GET") {
-    await handleGetConnectorHealth(req, res, connectorHealth);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/connectors/failing-documents" && method === "GET") {
-    await handleGetConnectorFailingDocuments(req, res, connectorHealth);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/activity" && method === "GET") {
-    await handleGetActivity(req, res, activity);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/connectors/webhook-health" && method === "GET") {
-    await handleGetWebhookHealth(req, res, connectorHealth);
-    return true;
-  }
-  // docs/specs/spec-manage-confluence-index.md Decision 3's read route
-  // (plan-manage-confluence-index.md WP3).
-  if (url.pathname === "/api/accounts/confluence-pages" && method === "GET") {
-    await handleGetConfluencePageReport(req, res, confluencePage);
+  // spec-connector-health.md Decision 1/2's read routes, the activity route and
+  // spec-manage-confluence-index.md Decision 3's read route.
+  const exact = new Map<string, () => Promise<void>>([
+    ["/api/accounts/connectors/health", () => handleGetConnectorHealth(req, res, connectorHealth)],
+    ["/api/accounts/connectors/failing-documents", () => handleGetConnectorFailingDocuments(req, res, connectorHealth)],
+    ["/api/accounts/activity", () => handleGetActivity(req, res, activity)],
+    ["/api/accounts/connectors/webhook-health", () => handleGetWebhookHealth(req, res, connectorHealth)],
+    ["/api/accounts/confluence-pages", () => handleGetConfluencePageReport(req, res, confluencePage)],
+  ]);
+  const handler = method === "GET" ? exact.get(url.pathname) : undefined;
+  if (handler) {
+    await handler();
     return true;
   }
   return routeLlmUsageRoutes(req, res, url, method, llmUsage);
@@ -1100,7 +1039,7 @@ async function routeOAuthClientRoutes(
   }
   const revokeOAuthClientMatch = /^\/api\/accounts\/oauth-clients\/([^/]+)$/.exec(url.pathname);
   if (revokeOAuthClientMatch && method === "DELETE") {
-    await handleRevokeOAuthClient(req, res, oauthClientRouteContext, decodeURIComponent(revokeOAuthClientMatch[1]!));
+    await handleRevokeOAuthClient(req, res, oauthClientRouteContext, decodeURIComponent(revokeOAuthClientMatch[1]));
     return true;
   }
   return false;
@@ -1163,17 +1102,17 @@ async function routeWebhookContainerRoutes(
   }
   const updateWebhookContainerMatch = /^\/api\/accounts\/webhook-containers\/([^/]+)$/.exec(url.pathname);
   if (updateWebhookContainerMatch && method === "PUT") {
-    await handleUpdateWebhookContainer(req, res, webhookRouteContext, decodeURIComponent(updateWebhookContainerMatch[1]!));
+    await handleUpdateWebhookContainer(req, res, webhookRouteContext, decodeURIComponent(updateWebhookContainerMatch[1]));
     return true;
   }
   const disableWebhookContainerMatch = /^\/api\/accounts\/webhook-containers\/([^/]+)\/disable$/.exec(url.pathname);
   if (disableWebhookContainerMatch && method === "POST") {
-    await handleDisableWebhookContainer(req, res, webhookRouteContext, decodeURIComponent(disableWebhookContainerMatch[1]!));
+    await handleDisableWebhookContainer(req, res, webhookRouteContext, decodeURIComponent(disableWebhookContainerMatch[1]));
     return true;
   }
   const webhookContainerHealthMatch = /^\/api\/accounts\/webhook-containers\/([^/]+)\/health$/.exec(url.pathname);
   if (webhookContainerHealthMatch && method === "GET") {
-    await handleGetWebhookContainerHealth(req, res, webhookRouteContext, decodeURIComponent(webhookContainerHealthMatch[1]!));
+    await handleGetWebhookContainerHealth(req, res, webhookRouteContext, decodeURIComponent(webhookContainerHealthMatch[1]));
     return true;
   }
   return false;
@@ -1196,7 +1135,7 @@ async function routeWebhookTokenRoutes(
   }
   const revokeWebhookTokenMatch = /^\/api\/accounts\/webhook-tokens\/([^/]+)$/.exec(url.pathname);
   if (revokeWebhookTokenMatch && method === "DELETE") {
-    await handleRevokeWebhookToken(req, res, webhookRouteContext, decodeURIComponent(revokeWebhookTokenMatch[1]!));
+    await handleRevokeWebhookToken(req, res, webhookRouteContext, decodeURIComponent(revokeWebhookTokenMatch[1]));
     return true;
   }
   return false;
@@ -1269,12 +1208,12 @@ async function routeConflictRoutes(
   }
   const dismissConflictMatch = /^\/api\/accounts\/conflicts\/([^/]+)\/dismiss$/.exec(url.pathname);
   if (dismissConflictMatch && method === "POST") {
-    await handleDismissConflict(req, res, conflictRouteContext, decodeURIComponent(dismissConflictMatch[1]!));
+    await handleDismissConflict(req, res, conflictRouteContext, decodeURIComponent(dismissConflictMatch[1]));
     return true;
   }
   const revertConflictMatch = /^\/api\/accounts\/conflicts\/([^/]+)\/revert$/.exec(url.pathname);
   if (revertConflictMatch && method === "POST") {
-    await handleRevertResolution(req, res, conflictRouteContext, decodeURIComponent(revertConflictMatch[1]!));
+    await handleRevertResolution(req, res, conflictRouteContext, decodeURIComponent(revertConflictMatch[1]));
     return true;
   }
   return false;
@@ -1297,8 +1236,8 @@ async function routeConnectorActionRoutes(
       req,
       res,
       connectorActionRouteContext,
-      decodeURIComponent(retryConnectorSyncMatch[1]!),
-      decodeURIComponent(retryConnectorSyncMatch[2]!),
+      decodeURIComponent(retryConnectorSyncMatch[1]),
+      decodeURIComponent(retryConnectorSyncMatch[2]),
     );
     return true;
   }
@@ -1308,14 +1247,14 @@ async function routeConnectorActionRoutes(
       req,
       res,
       connectorActionRouteContext,
-      decodeURIComponent(clearConnectorQuarantineMatch[1]!),
-      decodeURIComponent(clearConnectorQuarantineMatch[2]!),
+      decodeURIComponent(clearConnectorQuarantineMatch[1]),
+      decodeURIComponent(clearConnectorQuarantineMatch[2]),
     );
     return true;
   }
   const redeliverParkedEventsMatch = /^\/api\/accounts\/webhook-containers\/([^/]+)\/redeliver$/.exec(url.pathname);
   if (redeliverParkedEventsMatch && method === "POST") {
-    await handleRedeliverParkedEvents(req, res, connectorActionRouteContext, decodeURIComponent(redeliverParkedEventsMatch[1]!));
+    await handleRedeliverParkedEvents(req, res, connectorActionRouteContext, decodeURIComponent(redeliverParkedEventsMatch[1]));
     return true;
   }
   return false;
@@ -1348,6 +1287,22 @@ async function routeEnrichmentConfigRoutes(
 }
 
 /** docs/plans/plan-project-onboarding.md Phase 5's project routes (unmatched method/path falls through to 404). */
+const PROJECT_PATH_PREFIX = "/api/accounts/projects/";
+const PROJECT_TAILS: ReadonlySet<string> = new Set(["disable", "purge", "sources"]);
+
+/** Splits `<id>[/<tail>[/<sid>[/policy]]]` after the prefix; undefined when the path is not a project-item path. */
+function parseProjectPath(path: string): { rawId: string; tail?: string; rawSid?: string; policy?: string } | undefined {
+  if (!path.startsWith(PROJECT_PATH_PREFIX)) return undefined;
+  const parts = path.slice(PROJECT_PATH_PREFIX.length).split("/");
+  if (parts.length > 4 || parts.some((p) => p === "")) return undefined;
+  /* eslint-disable @typescript-eslint/no-unnecessary-condition -- Codacy lacks noUncheckedIndexedAccess, so it thinks the destructured parts are never undefined */
+  const [rawId, tail, rawSid, policy]: (string | undefined)[] = parts;
+  if (rawId === undefined || (tail !== undefined && !PROJECT_TAILS.has(tail))) return undefined;
+  if (policy !== undefined && policy !== "policy") return undefined;
+  return { rawId, tail, rawSid, policy: policy === undefined ? undefined : "/policy" };
+  /* eslint-enable @typescript-eslint/no-unnecessary-condition */
+}
+
 async function routeProjectRoutes(
   req: IncomingMessage,
   res: ServerResponse,
@@ -1357,44 +1312,67 @@ async function routeProjectRoutes(
 ): Promise<boolean> {
   const path = url.pathname;
   if (ctx.deps.github !== undefined && (await routeGithubRoutes(req, res, url, method, ctx))) return true;
+  const collection = await routeProjectCollection(req, res, path, method, ctx);
+  if (collection !== undefined) return collection;
+  const m = parseProjectPath(path);
+  if (m === undefined) return false;
+  const { rawId, tail, rawSid, policy } = m;
+  const id = decodeURIComponent(rawId);
+  if (tail === undefined) return routeProjectItem(req, res, url, method, ctx, id);
+  const handler = PROJECT_SUB_ROUTES.get(projectSubRouteKey(method, tail, rawSid, policy));
+  if (handler === undefined) return false;
+  await handler(req, res, ctx, id, decodeURIComponent(rawSid ?? ""));
+  return true;
+}
+
+function projectSubRouteKey(method: string, tail: string, sid: string | undefined, policy: string | undefined): string {
+  return `${method} ${tail}${sid === undefined ? "" : ":sid"}${policy === undefined ? "" : ":policy"}`;
+}
+
+async function routeProjectCollection(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string,
+  method: string,
+  ctx: ProjectRouteContext,
+): Promise<boolean | undefined> {
   if (path === "/api/accounts/project-repo-candidates" && method === "GET") {
     await handleListRepoCandidates(req, res, ctx);
     return true;
   }
-  if (path === "/api/accounts/projects") {
-    if (method === "GET") await handleListProjects(req, res, ctx);
-    else if (method === "POST") await handleCreateProject(req, res, ctx);
-    else return false;
-    return true;
-  }
-  const m = /^\/api\/accounts\/projects\/([^/]+)(?:\/(disable|purge|sources)(?:\/([^/]+)(\/policy)?)?)?$/.exec(path);
-  if (!m) return false;
-  const [, rawId, tail, rawSid, policy] = m;
-  const id = decodeURIComponent(rawId!);
-  const sid = rawSid === undefined ? undefined : decodeURIComponent(rawSid);
-  if (tail === undefined) {
-    if (method === "GET") await handleGetProject(req, res, ctx, id);
-    else if (method === "PUT") await handleUpdateProject(req, res, ctx, id);
-    else if (method === "DELETE") await handleDeleteProject(req, res, ctx, id, url.searchParams.get("purge") === "true");
-    else return false;
-  } else if (tail === "disable" && sid === undefined && method === "POST") {
-    await handleDisableProject(req, res, ctx, id);
-  } else if (tail === "purge" && sid === undefined && method === "POST") {
-    await handlePurgeProject(req, res, ctx, id);
-  } else if (tail === "sources" && sid === undefined && method === "POST") {
-    await handleAddProjectSource(req, res, ctx, id);
-  } else if (tail === "sources" && sid !== undefined && policy === undefined && method === "PUT") {
-    await handleUpdateProjectSource(req, res, ctx, id, sid);
-  } else if (tail === "sources" && sid !== undefined && policy === undefined && method === "DELETE") {
-    await handleRemoveProjectSource(req, res, ctx, id, sid);
-  } else if (tail === "sources" && sid !== undefined && policy !== undefined && method === "PUT") {
-    await handleSetProjectSourcePolicy(req, res, ctx, id, sid);
-  } else {
-    return false;
-  }
+  if (path !== "/api/accounts/projects") return undefined;
+  if (method === "GET") await handleListProjects(req, res, ctx);
+  else if (method === "POST") await handleCreateProject(req, res, ctx);
+  else return false;
   return true;
 }
 
+async function routeProjectItem(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  method: string,
+  ctx: ProjectRouteContext,
+  id: string,
+): Promise<boolean> {
+  if (method === "GET") await handleGetProject(req, res, ctx, id);
+  else if (method === "PUT") await handleUpdateProject(req, res, ctx, id);
+  else if (method === "DELETE") await handleDeleteProject(req, res, ctx, id, url.searchParams.get("purge") === "true");
+  else return false;
+  return true;
+}
+
+type ProjectSubHandler = (req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext, id: string, sid: string) => Promise<void>;
+
+/** Keyed "METHOD tail[:sid][:policy]"; unmatched combinations fall through to 404. */
+const PROJECT_SUB_ROUTES = new Map<string, ProjectSubHandler>([
+  ["POST disable", (req, res, ctx, id) => handleDisableProject(req, res, ctx, id)],
+  ["POST purge", (req, res, ctx, id) => handlePurgeProject(req, res, ctx, id)],
+  ["POST sources", (req, res, ctx, id) => handleAddProjectSource(req, res, ctx, id)],
+  ["PUT sources:sid", handleUpdateProjectSource],
+  ["DELETE sources:sid", handleRemoveProjectSource],
+  ["PUT sources:sid:policy", handleSetProjectSourcePolicy],
+]);
 /** docs/plans/plan-conventions-sourced-rules.md Phase 3's routes (unmatched method/path falls through to 404). */
 async function routeConventionRuleRoutes(req: IncomingMessage, res: ServerResponse, url: URL, method: string, ctx: ConventionRuleRouteContext): Promise<boolean> {
   const path = url.pathname;
@@ -1408,8 +1386,33 @@ async function routeConventionRuleRoutes(req: IncomingMessage, res: ServerRespon
   }
   const m = /^\/api\/accounts\/convention-rules\/([^/]+)\/decision$/.exec(path);
   if (m && method === "POST") {
-    await handleDecideConventionRule(req, res, ctx, decodeURIComponent(m[1]!));
+    await handleDecideConventionRule(req, res, ctx, decodeURIComponent(m[1]));
     return true;
+  }
+  return false;
+}
+
+type GroupRouteHandler = (req: IncomingMessage, res: ServerResponse, ctx: GroupRouteContext, ids: string[]) => Promise<void>;
+// First match wins; a method/path pair matching no row falls through to 404.
+const GROUP_ROUTES: readonly (readonly [method: string, pattern: RegExp, handler: GroupRouteHandler])[] = [
+  ["GET", /^\/api\/accounts\/groups$/, (req, res, ctx) => handleListGroups(req, res, ctx, false)],
+  ["POST", /^\/api\/accounts\/groups$/, (req, res, ctx) => handleCreateGroup(req, res, ctx)],
+  ["GET", /^\/api\/accounts\/groups\/mine$/, (req, res, ctx) => handleListGroups(req, res, ctx, true)],
+  ["PATCH", /^\/api\/accounts\/groups\/([^/]+)$/, (req, res, ctx, [id]) => handleRenameGroup(req, res, ctx, id)],
+  ["DELETE", /^\/api\/accounts\/groups\/([^/]+)$/, (req, res, ctx, [id]) => handleDeleteGroup(req, res, ctx, id)],
+  ["GET", /^\/api\/accounts\/groups\/([^/]+)\/members$/, (req, res, ctx, [id]) => handleListGroupMembers(req, res, ctx, id)],
+  ["POST", /^\/api\/accounts\/groups\/([^/]+)\/members$/, (req, res, ctx, [id]) => handleAddGroupMember(req, res, ctx, id)],
+  ["DELETE", /^\/api\/accounts\/groups\/([^/]+)\/members\/([^/]+)$/, (req, res, ctx, [id, userId]) => handleRemoveGroupMember(req, res, ctx, id, userId)],
+];
+
+/** plan-memory-groups.md G1's group routes (unmatched method/path falls through to 404). */
+async function routeGroupRoutes(req: IncomingMessage, res: ServerResponse, url: URL, method: string, ctx: GroupRouteContext): Promise<boolean> {
+  for (const [routeMethod, pattern, handler] of GROUP_ROUTES) {
+    const hit = routeMethod === method ? pattern.exec(url.pathname) : null;
+    if (hit) {
+      await handler(req, res, ctx, hit.slice(1).map((part) => decodeURIComponent(part)));
+      return true;
+    }
   }
   return false;
 }
@@ -1430,14 +1433,17 @@ async function routeGithubRoutes(req: IncomingMessage, res: ServerResponse, url:
   else if (path === "/api/accounts/github/connections/start" && method === "POST") await handleStartGithubConnection(req, res, ctx);
   else if (path === "/api/accounts/github/manifest-callback" && method === "GET") await handleGithubManifestCallback(req, res, ctx, url);
   else if (path === "/api/accounts/github/setup-callback" && method === "GET") await handleGithubSetupCallback(req, res, ctx, url);
-  else {
-    const m = /^\/api\/accounts\/github\/connections\/([^/]+)(\/repositories)?$/.exec(path);
-    if (!m || m[1] === "start") return false;
-    const id = decodeURIComponent(m[1]!);
-    if (m[2] === undefined && method === "DELETE") await handleDisconnectGithub(req, res, ctx, id);
-    else if (m[2] !== undefined && method === "GET") await handleListGithubRepositories(req, res, ctx, id);
-    else return false;
-  }
+  else return routeGithubConnectionRoutes(req, res, path, method, ctx);
+  return true;
+}
+
+async function routeGithubConnectionRoutes(req: IncomingMessage, res: ServerResponse, path: string, method: string, ctx: ProjectRouteContext): Promise<boolean> {
+  const m = /^\/api\/accounts\/github\/connections\/([^/]+)(\/repositories)?$/.exec(path);
+  if (!m || m[1] === "start") return false;
+  const id = decodeURIComponent(m[1]);
+  if (m[2] === undefined && method === "DELETE") await handleDisconnectGithub(req, res, ctx, id);
+  else if (m[2] !== undefined && method === "GET") await handleListGithubRepositories(req, res, ctx, id);
+  else return false;
   return true;
 }
 

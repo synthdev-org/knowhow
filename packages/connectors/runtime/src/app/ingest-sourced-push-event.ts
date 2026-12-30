@@ -9,7 +9,7 @@ import type { PushInboxStore, PushVisibility } from "../domain/push-inbox-store.
 import type { SourcedPushSource } from "../domain/sourced-push-source.js";
 import type { SyncEvent } from "../domain/spi.js";
 
-export type SourcedPushRejectReason = "unregistered_source" | "container_mismatch" | "scopes_rejected" | "visibility_missing";
+export type SourcedPushRejectReason = "unregistered_source" | "container_mismatch" | "scopes_rejected" | "visibility_missing" | "group_invalid";
 
 export class SourcedPushRejectedError extends Error {
   constructor(readonly reason: SourcedPushRejectReason) {
@@ -29,6 +29,8 @@ export interface SourcedPushOptions {
   scopes?: readonly string[];
   visibility?: PushVisibility;
   ownerSubject?: string | null;
+  /** Required with `visibility: "group"`, rejected otherwise. */
+  groupId?: string | null;
   /** Share stamp (sharer subject and ISO time); only meaningful on an org upsert. */
   sharedBy?: string | null;
   sharedAt?: string | null;
@@ -36,15 +38,32 @@ export interface SourcedPushOptions {
   expiresAt?: string | null;
 }
 
+/** Fail closed: no checker, a throwing checker or a false answer all reject (the owner is a validated `user:<uuid>` by now). */
+function groupMembershipAllowed(tenantId: string, registered: SourcedPushSource, options?: SourcedPushOptions): Promise<boolean> {
+  const check = registered.groupAllowed;
+  if (check === undefined) return Promise.resolve(false);
+  // `.then` also turns a synchronous throw into a rejection, so every failure lands in `.catch`.
+  return Promise.resolve()
+    .then(() => check(tenantId, options?.ownerSubject ?? "", options?.groupId ?? ""))
+    .catch(() => false);
+}
+
+/** The visibility the source gates, or a rejection. */
+function requireVisibility(allowed: NonNullable<SourcedPushSource["visibilityAllowed"]>, sourceId: string, options: SourcedPushOptions = {}): PushVisibility {
+  const { visibility = null, ownerSubject = null, sharedBy = null, groupId = null } = options;
+  if (visibility === null || !allowed(visibility, ownerSubject, sourceId, sharedBy, groupId)) {
+    throw new SourcedPushRejectedError("visibility_missing");
+  }
+  return visibility;
+}
+
 /** An upsert must carry allowed scopes and (when the source gates it) an allowed visibility; a delete needs neither. */
-function assertUpsertAllowed(registered: SourcedPushSource, event: SyncEvent, scopes: readonly string[] | null, options?: SourcedPushOptions): void {
+async function assertUpsertAllowed(tenantId: string, registered: SourcedPushSource, event: SyncEvent, scopes: readonly string[] | null, options?: SourcedPushOptions): Promise<void> {
   if (event.type !== "upsert") return;
   if (scopes === null || !registered.scopesAllowed(scopes)) throw new SourcedPushRejectedError("scopes_rejected");
   if (!registered.visibilityAllowed) return;
-  const visibility = options?.visibility ?? null;
-  if (visibility === null || !registered.visibilityAllowed(visibility, options?.ownerSubject ?? null, event.document.sourceId, options?.sharedBy ?? null)) {
-    throw new SourcedPushRejectedError("visibility_missing");
-  }
+  const visibility = requireVisibility((...args) => registered.visibilityAllowed?.(...args) ?? false, event.document.sourceId, options);
+  if (visibility === "group" && !(await groupMembershipAllowed(tenantId, registered, options))) throw new SourcedPushRejectedError("group_invalid");
 }
 
 function upsertExtras(event: SyncEvent, options?: SourcedPushOptions): Record<string, unknown> {
@@ -52,7 +71,7 @@ function upsertExtras(event: SyncEvent, options?: SourcedPushOptions): Record<st
   const visibility = options?.visibility ?? null;
   const expiresAt = options?.expiresAt ?? null;
   return {
-    ...(visibility !== null ? { visibility, ownerSubject: options?.ownerSubject ?? null, sharedBy: options?.sharedBy ?? null, sharedAt: options?.sharedAt ?? null } : {}),
+    ...(visibility !== null ? { visibility, ownerSubject: options?.ownerSubject ?? null, groupId: options?.groupId ?? null, sharedBy: options?.sharedBy ?? null, sharedAt: options?.sharedAt ?? null } : {}),
     ...(expiresAt !== null ? { expiresAt } : {}),
   };
 }
@@ -106,7 +125,7 @@ export class IngestSourcedPushEvent {
     if (registered.containerRef !== containerRef) throw new SourcedPushRejectedError("container_mismatch");
 
     const scopes = options?.scopes ?? null;
-    assertUpsertAllowed(registered, event, scopes, options);
+    await assertUpsertAllowed(tenantId, registered, event, scopes, options);
 
     await this.deps.pushInboxStore.enqueue({
       tenantId,

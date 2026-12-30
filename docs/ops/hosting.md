@@ -406,6 +406,19 @@ queued notes still index after a rollback.
   `GET /v1/notes/{key}` (`state: parked`). `push_inbox_parked_purged_total{source="agent-notes"}` counts rows aged out at
   7 days. `agent_notes_note_count{visibility}` is summed over every tenant (each scrape reads at most 200; a truncation is logged as `agent_notes.gauge_tenants_truncated`, past that the sums are a lower bound). A sustained
   `agent_notes_rate_limited_total{scope="ip"}` is a brute-force signal; `scope` is `credential` (notes listener, per key), `member` (MCP memory tools, per member), `tenant` or `ip`.
+- **Memory groups (plan-memory-groups.md G1-G3; always on, no flag since 2026-12-29).** The composition-root bridge always returns a member's live groups, the group
+  routes, admin screen and tool arguments are always present, and a lookup failure or timeout still yields an empty group set (fail closed). Knobs: `MEMORY_MAX_GROUPS_PER_MEMBER` (default 50, hard max 200), `AGENT_NOTES_GROUP_RECONCILE_INTERVAL_MS` (default 300000) and
+  `AGENT_NOTES_GROUP_RECONCILE_BATCH` (default 200 notes per tenant per tick; also bounded by the inbox room). The reconcile job starts with
+  `AGENT_NOTES_ENABLED`; it rewrites the notes of a deleted group to private (never org), and a failed run leaves
+  them unreadable by everyone but their author, never wider. Metrics (closed enums, seeded at 0, no tenant, group, member or note label):
+  `memory_group_lookup_total{outcome=ok|empty|error|invalid|timeout}` plus `memory_group_lookup_duration_seconds` and the rate-limited WARN `identity.group_lookup_failed` (a sustained `error`, `invalid` or `timeout` means members lose group notes until accounts recovers: reads fail closed),
+  `agent_notes_group_reconcile_total{outcome=ok|partial|error}`, `agent_notes_group_reconcile_last_tick_timestamp_seconds` (stale = wedged), `agent_notes_group_reconcile_scheduler_info{state=running|idle_listener_off}`, `agent_notes_group_orphans_pending` (orphaned group notes seen by each tenant's latest run and not reverted; sustained non-zero means reverts are failing), WARN `agent_notes.group_reconcile_failed_notes` `{tenantId, failed, scanned}` whenever a run failed to revert a note (class-only `agent_notes.group_reconcile_revert_failed`), `agent_notes_group_reconcile_ticks_total{outcome=ok|list_failed|skipped_overlap}`,
+  `memory_group_notes_reverted_total`, `memory_share_total{direction}` with `share_group|unshare_group|retarget_group`, `memory_observations_evidence_dropped_total{reason=group_gone}`.
+  Nothing here is verified against a live agent client or a production-size tenant.
+- **Directory group mapping (plan-memory-groups.md G5; no flag).** Inert unless an SSO plugin exposes a `directory` port (`docs/tenant-guides/sso-directory-plugin.md`). Knob:
+  `KNOWHOW_GROUP_DIRECTORY_MAX_STALENESS_HOURS` (default 24; `0` disables expiry; a non-integer or negative value, or one above 8760, aborts boot). A directory membership older than the limit grants nothing.
+  Metrics (closed enums, seeded at 0, no tenant, user, group or claim label): `accounts_group_directory_sync_total{outcome=synced|unavailable|timeout|malformed|error|skipped_inactive}`,
+  `accounts_group_directory_last_success_timestamp_seconds` (gauge, 0 until the first success; alert when it lags the limit), `accounts_group_changes_total{source=directory}`. Not verified against a real IdP.
 - **Observability additions (2026-12-28; closed labels, no tenant label, seeded at 0).** `indexing_policy_stamp_errors_total{scope=container|tenant_default}`:
   a policy re-stamp stopped early, so documents may keep a stale `llm_enrichment` until the next ingest or edit (the `indexing: policy stamping incomplete`
   log carries tenant and container). `search_cursor_rejected_total` gains `has_viewer`; `filter_hash` with `has_viewer=true` points at a viewer change between
@@ -603,6 +616,23 @@ environment; retained for reference, not active.**
 - ~~**Backup target** — B2 vs R2 (both ≈ pennies/mo); picked when the `backup` role lands.~~
   **Moot 2026-09-10 — the `backup` role's only planned consumer (managed) is dropped**; would
   only resurface if `backup` is later repurposed for dogfood (Rollout order step 2's note).
+
+## Memory reflect (`knowhow_reflect`, built 2026-12-29, off for every tenant)
+
+`docs/specs/spec-shared-memory.md` "Reflect decisions", `docs/plans/plan-memory-reflect.md`. **There is no env flag.** The tool is registered with the memory tools
+(`AGENT_NOTES_ENABLED` plus the MCP write wiring); every call is refused (`reflect_disabled`, no retrieval, no model call) until a tenant admin turns on
+`reflectEnabled` in the memory settings screen. Egress: a call sends the asking member's own private notes, group notes and shared notes (up to the top results)
+to the configured chat model; with a hosted provider that is data leaving the host. The consent text in the admin screen says so. Enabling needs a reflect spend limit
+(micro-USD per period, counted from call site `memory_reflect` only); the per-member rate defaults to 6 calls a minute (an hourly cap of 10 times that is fixed). Answers are
+never stored. **Metrics** (closed labels, seeded at 0, no tenant, member, key, query or note label): `memory_reflect_calls_total{outcome}` (answered, abstained, no_results, denied, invalid,
+rate_limited, budget_exhausted, disabled, error), `memory_reflect_abstained_total{reason}` (restricted_sources, insufficient_sources, synthesis_unavailable: a model outage reads apart from a content gap), `memory_reflect_duration_seconds{outcome}`, `memory_reflect_sources_used`, and `memory_budget_stop_total{job="reflect",reason}`.
+Logs: INFO `mcp.reflect_call` (WARN when the reason is `budget_exhausted`; tenant and member ids, query length, status, reason, citation count; never text), WARN `mcp.reflect_failed` and WARN `memory.reflect_policy_failed` (tenant id and error class only). The per-member rate limit is in memory per process (N replicas allow N times the rate) and the budget is checked once before each call, so concurrent calls can overshoot it by the in-flight calls' cost (`spec-shared-memory.md` RF-D11).
+**Enablement checklist (nothing is enabled automatically; the owner decides each step):**
+1. The chat model for the instance is the one you accept the egress to (LM Studio on the host keeps it local).
+2. An admin sets a reflect spend limit, then switches `reflectEnabled` on for the tenant; tell members (`docs/tenant-guides/agent-notes.md` "Reflect").
+3. Watch `memory_reflect_calls_total` for `error` and `budget_exhausted`, and the usage screen for call site `memory_reflect`.
+4. To stop: switch `reflectEnabled` off (effective on the next call, no restart).
+**Measured:** one real-model run on a fixed 16-note set, `tools/bench/results/2026-12-29-memory-reflect/README.md` (positive on that set only; not real notes, not the real embedder).
 
 ## Non-goals
 

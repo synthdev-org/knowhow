@@ -71,12 +71,12 @@ export function seedPage(state: FakeStructureStoreState, tenantId: string, overr
   const record: PageRecord = {
     id: randomUUID(),
     tenantId,
-    slug: overrides.slug ?? `page-${state.pages.length}`,
-    title: overrides.title ?? "Untitled",
-    memberEntityIds: overrides.memberEntityIds ?? [],
-    sidebarPath: overrides.sidebarPath ?? "",
-    status: overrides.status ?? "published",
-    origin: overrides.origin ?? "reconciled",
+    slug: `page-${state.pages.length}`,
+    title: "Untitled",
+    memberEntityIds: [],
+    sidebarPath: "",
+    status: "published",
+    origin: "reconciled",
     createdAt: NOW,
     updatedAt: NOW,
     ...overrides,
@@ -124,7 +124,7 @@ export function createFakeStructureStore(): FakeStructureStore {
     if (write.id !== undefined) {
       const existingIndex = state.pages.findIndex((page) => page.id === write.id && page.tenantId === tenantId);
       if (existingIndex !== -1) {
-        const existing = state.pages[existingIndex]!;
+        const existing = state.pages[existingIndex];
         const updated: PageRecord = { ...existing, ...write, id: existing.id, tenantId, updatedAt: NOW };
         state.pages[existingIndex] = updated;
         return updated;
@@ -254,7 +254,7 @@ export function createFakeStructureStore(): FakeStructureStore {
         }
       }
       const updated: StructureChangeProposalRecord = {
-        ...state.proposals[index]!,
+        ...state.proposals[index],
         status: "approved",
         reviewedBy: input.reviewedBy,
         reviewedAt: NOW,
@@ -268,7 +268,7 @@ export function createFakeStructureStore(): FakeStructureStore {
       if (index === -1) {
         throw new Error(`fake StructureStore: no proposal "${proposalId}" for tenant "${tenantId}"`);
       }
-      const updated: StructureChangeProposalRecord = { ...state.proposals[index]!, status: "rejected", reviewedBy, reviewedAt: NOW };
+      const updated: StructureChangeProposalRecord = { ...state.proposals[index], status: "rejected", reviewedBy, reviewedAt: NOW };
       state.proposals[index] = updated;
       return updated;
     }),
@@ -276,7 +276,7 @@ export function createFakeStructureStore(): FakeStructureStore {
     writeObservation: vi.fn(async (tenantId: string, observation: StructureObservationWrite): Promise<StructureObservationRecord> => {
       const existingIndex = state.observations.findIndex((o) => o.tenantId === tenantId && o.rerunRef === observation.rerunRef);
       const record: StructureObservationRecord = {
-        id: existingIndex === -1 ? randomUUID() : state.observations[existingIndex]!.id,
+        id: existingIndex === -1 ? randomUUID() : state.observations[existingIndex].id,
         tenantId,
         observedAt: NOW,
         rerunRef: observation.rerunRef,

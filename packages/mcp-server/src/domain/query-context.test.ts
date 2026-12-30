@@ -163,7 +163,7 @@ describe("buildQueryContext — components (Decision D2, wire REJECT-on-invalid)
 describe("buildQueryContext — viewer (spec-shared-memory.md finding 10)", () => {
   const base = { tenantId: "t", accessLevel: "public" as const };
 
-  it.each(["viewer", "owner", "visibility"] as const)("rejects wire %s with INVALID_ARGUMENT", (key) => {
+  it.each(["viewer", "owner", "visibility", "groups", "group_id", "groupIds", "group"] as const)("rejects wire %s with INVALID_ARGUMENT", (key) => {
     for (const value of ["user:x", null, 1, {}]) {
       expect(() => buildQueryContext(base, { [key]: value } as never)).toThrow(expect.objectContaining({ code: "INVALID_ARGUMENT" }));
     }
@@ -171,6 +171,37 @@ describe("buildQueryContext — viewer (spec-shared-memory.md finding 10)", () =
 
   it("sets viewer from the principal's memberId only", () => {
     expect(buildQueryContext({ ...base, memberId: "m1" }, undefined).viewer).toBe("user:m1");
+  });
+
+  it("takes the group set from the principal only, as a copy, and gives [] without one", () => {
+    const groups = ["11111111-1111-1111-1111-111111111111"];
+    const ctx = buildQueryContext({ ...base, memberId: "m1", groupIds: groups }, undefined);
+    expect(ctx.viewerGroups).toEqual(groups);
+    expect(ctx.viewerGroups).not.toBe(groups);
+    expect(buildQueryContext({ ...base, memberId: "m1" }, undefined).viewerGroups).toEqual([]);
+  });
+
+  it("drops a group set that has no member behind it (viewer null, groups empty) and counts groups_without_member", () => {
+    const calls: unknown[][] = [];
+    const ctx = buildObservedQueryContext("search", { ...base, groupIds: ["11111111-1111-1111-1111-111111111111"] }, undefined, true, {
+      onViewerMissing: (...a: unknown[]) => calls.push(["missing", ...a]),
+      onVisibilityRead: (...a: unknown[]) => calls.push(["read", ...a]),
+    });
+    expect(ctx.viewer).toBeNull();
+    expect(ctx.viewerGroups).toEqual([]);
+    expect(calls).toEqual([["read", "search", "none"], ["missing", "search", "groups_without_member"]]);
+  });
+
+  it.each(["groups", "group_id", "groupIds", "group"] as const)("counts a rejected wire %s as wire_viewer_rejected", (key) => {
+    const calls: unknown[][] = [];
+    expect(() => buildObservedQueryContext("fetch", { ...base, memberId: "m1", groupIds: ["11111111-1111-1111-1111-111111111111"] }, { [key]: ["x"] } as never, false, { onViewerMissing: (...a: unknown[]) => calls.push(a) })).toThrow();
+    expect(calls).toEqual([["fetch", "wire_viewer_rejected"]]);
+  });
+
+  it("a member with groups reports viewer kind member_with_groups", () => {
+    const calls: unknown[][] = [];
+    buildObservedQueryContext("related", { ...base, memberId: "m1", groupIds: ["11111111-1111-1111-1111-111111111111"] }, undefined, false, { onVisibilityRead: (...a: unknown[]) => calls.push(a) });
+    expect(calls).toEqual([["related", "member_with_groups"]]);
   });
 
   it("gives a null viewer when there is no memberId", () => {
@@ -188,7 +219,7 @@ describe("buildQueryContext — viewer (spec-shared-memory.md finding 10)", () =
     buildObservedQueryContext("related", base, undefined, false, hooks);
     expect(calls).toEqual([
       ["missing", "fetch", "wire_viewer_rejected"],
-      ["read", "search", "member"],
+      ["read", "search", "member_no_groups"],
       ["read", "related", "none"],
     ]);
   });

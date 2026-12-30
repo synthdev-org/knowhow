@@ -48,6 +48,12 @@ export interface ConfluenceCursor {
 
 const INITIAL_CURSOR: ConfluenceCursor = { since: null, start: 0, runMaxSeen: null };
 
+function hasCursorCore(parsed: unknown): boolean {
+  if (typeof parsed !== "object" || parsed === null || !("since" in parsed) || !("start" in parsed)) return false;
+  const { since, start } = parsed as { since: unknown; start: unknown };
+  return (typeof since === "string" || since === null) && typeof start === "number";
+}
+
 export function decodeCursor(cursor: string | null): ConfluenceCursor {
   if (cursor === null) return INITIAL_CURSOR;
 
@@ -58,14 +64,7 @@ export function decodeCursor(cursor: string | null): ConfluenceCursor {
     throw new Error(`confluence connector: unparseable cursor ${JSON.stringify(cursor)}`);
   }
 
-  if (
-    typeof parsed === "object" &&
-    parsed !== null &&
-    "since" in parsed &&
-    "start" in parsed &&
-    (typeof (parsed as { since: unknown }).since === "string" || (parsed as { since: unknown }).since === null) &&
-    typeof (parsed as { start: unknown }).start === "number"
-  ) {
+  if (hasCursorCore(parsed)) {
     // `runMaxSeen` didn't exist before this field was added — a
     // previously-persisted cursor (or one missing/malformed on this field
     // alone) decodes to `null` (meaning "no in-progress run to resume a
@@ -129,24 +128,15 @@ export interface ConfluenceContainerConfig {
 
 function buildScopeClause(container: ConfluenceContainerConfig): string {
   if (container.mode === "page_subtree") {
-    // Config-layer validation (apps/server/src/config/connectors.config.ts)
-    // fails fast at boot when a page_subtree container has no rootPageId,
-    // so this is unreachable in practice — but `rootPageId` is typed
-    // optional (it genuinely doesn't exist for a `space` container), so a
-    // loud failure here is cheap insurance against a future caller
-    // bypassing that validation, rather than silently building a broken
-    // CQL query.
+    // Config validation already rejects a page_subtree container without a
+    // rootPageId; `rootPageId` is typed optional, so fail loudly if bypassed.
     if (!container.rootPageId) {
       throw new Error(
         `confluence connector: page_subtree container "${container.containerKey}" has no rootPageId (config validation should have prevented this)`,
       );
     }
-    // `ancestor` returns descendants but not the root page itself
-    // (spec-manage-confluence-index.md Decision 1), so the root's own id is
-    // OR'd in explicitly. Both interpolations are escaped exactly like the
-    // `space` branch's `containerKey` below — an unescaped `rootPageId`
-    // would let a crafted/compromised config value break out of the CQL
-    // literal and alter the query's logic.
+    // `ancestor` excludes the root page itself, so OR its id in; both values
+    // are escaped so a crafted config value cannot break out of the CQL literal.
     const rootPageId = escapeCqlLiteral(container.rootPageId);
     return `(ancestor = "${rootPageId}" or id = "${rootPageId}")`;
   }

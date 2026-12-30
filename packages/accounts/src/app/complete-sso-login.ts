@@ -25,6 +25,9 @@ export interface CompleteSsoLoginDeps {
   secureTokenGenerator: SecureTokenGenerator;
   clock: Clock;
   sessionTtlMs: number;
+  /** Optional directory-group sink (G5). Never throws; its failure never blocks the sign-in. */
+  // eslint-disable-next-line no-unused-vars -- parameter name in a type signature
+  directorySync?: { execute(input: { tenantId: string; userId: string }): Promise<unknown> };
   metrics?: { loginFailures?: MetricCounter; loginSuccesses?: MetricCounter; jitProvisioned?: MetricCounter };
 }
 
@@ -82,6 +85,7 @@ export class CompleteSsoLogin {
 
     const { token, session } = await mintSession(user, this.deps);
     this.deps.metrics?.loginSuccesses?.add(1);
+    await this.deps.directorySync?.execute({ tenantId: user.tenantId, userId: user.id });
     return { ok: true, token, session };
   }
 

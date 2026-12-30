@@ -1,3 +1,4 @@
+import { MEMORY_ORIGINS } from "@knowhow/search";
 import { describe, expect, it } from "vitest";
 
 import { bucketResultSource, loadUnverifiedSources, RESULT_SOURCE_LABELS, recordResultsReturned, seedCursorRejectedLabels, seedResultSourceLabels } from "./search-result-source-observability.js";
@@ -66,5 +67,14 @@ describe("SEARCH_UNVERIFIED_SOURCES", () => {
   });
   it("turns marking off for an explicitly empty value", () => {
     expect([...loadUnverifiedSources({ SEARCH_UNVERIFIED_SOURCES: "" })]).toEqual([["agent-beliefs", "agent_belief"]]);
+  });
+  // plan-memory-reflect.md Phase 0 (a): reflect keys memory eligibility on these server-set labels (search/ cannot import them).
+  it("assigns exactly the origin labels search/'s MEMORY_ORIGINS recognises to the two memory sources, under every override", () => {
+    for (const env of [{}, { SEARCH_UNVERIFIED_SOURCES: "" }, { SEARCH_UNVERIFIED_SOURCES: "other" }]) {
+      const origins = loadUnverifiedSources(env);
+      expect(MEMORY_ORIGINS.has(origins.get("agent-beliefs") ?? "")).toBe(true);
+    }
+    expect(MEMORY_ORIGINS.has(loadUnverifiedSources({}).get("agent-notes") ?? "")).toBe(true);
+    expect(new Set([loadUnverifiedSources({}).get("agent-notes"), loadUnverifiedSources({}).get("agent-beliefs")])).toEqual(MEMORY_ORIGINS);
   });
 });

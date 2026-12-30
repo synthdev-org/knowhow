@@ -43,26 +43,24 @@ function clampExpand(expand: number | undefined): number {
 // plan-workstream-6.md A4 — untrusted model output: strings only, trimmed,
 // 1-300 chars, case-insensitive dedupe, equal-to-question dropped, capped at
 // `limit`. Malformed => undefined, never throws.
+const squash = (t: string): string => t.trim().replace(/\s+/g, " ").toLowerCase();
+
+function isUsableRewrite(candidate: string): boolean {
+  return candidate !== "" && candidate.length <= MAX_REWRITE_LENGTH;
+}
+
 function normalizeRewrites(raw: unknown, question: string | undefined, limit: number): string[] | undefined {
   if (limit < 1 || !Array.isArray(raw)) {
     return undefined;
   }
-  const squash = (t: string): string => t.trim().replace(/\s+/g, " ").toLowerCase();
-  const asked = question === undefined ? undefined : squash(question);
-  const seen = new Set<string>();
+  // Seeding `seen` with the question drops equal-to-question rewrites in the same check.
+  const seen = new Set<string>(question === undefined ? [] : [squash(question)]);
   const out: string[] = [];
   for (const entry of raw) {
-    if (out.length >= limit) {
-      break;
-    }
-    if (typeof entry !== "string") {
-      continue;
-    }
-    const candidate = entry.trim();
+    if (out.length >= limit) break;
+    const candidate = typeof entry === "string" ? entry.trim() : "";
     const key = squash(candidate);
-    if (candidate === "" || candidate.length > MAX_REWRITE_LENGTH || key === asked || seen.has(key)) {
-      continue;
-    }
+    if (!isUsableRewrite(candidate) || seen.has(key)) continue;
     seen.add(key);
     out.push(candidate);
   }
@@ -158,6 +156,35 @@ function replaceOrThrow(text: string, anchor: string, replacement: string): stri
   return text.replace(anchor, () => replacement);
 }
 
+const L5_PLAIN_HEAD = `Generate a short hypothetical passage that looks like it could be a correct answer to the question below. It does not need to be factually correct — it only needs to be shaped like a real answer passage (matching the vocabulary and level of detail a real answer would use), so it can be compared to real passages by meaning.
+
+Respond with JSON only, no prose before or after, in exactly this shape:
+{"answer": "..."}
+
+Question: `;
+
+// Decision D3 — the SAME call, widened: infer components/temporal intent from the
+// question itself (never the fictional answer); both optional, omitted when no signal.
+const L5_INFER_HEAD = `Generate a short hypothetical passage that looks like it could be a correct answer to the question below. It does not need to be factually correct — it only needs to be shaped like a real answer passage (matching the vocabulary and level of detail a real answer would use), so it can be compared to real passages by meaning.
+
+Also examine the QUESTION ITSELF (not your hypothetical answer) for two optional signals:
+- "components" (optional): an array of short, lowercase, free-form tags naming which
+  subsystem/component/aspect of the project the question is asking about (e.g. "auth",
+  "billing", "pricing-engine") — include ONLY if the question clearly names or clearly implies
+  one; omit entirely for general questions.
+- "historical" (optional): the literal boolean true — include ONLY if the question is asking
+  about something in the PAST (e.g. "what were the December promotion rules", "what was the
+  old policy") rather than the current/ongoing state of things. Omit entirely for a
+  current-state question.
+
+Respond with JSON only, no prose before or after, in exactly this shape:
+{"answer": "...", "inferredContext": {"components": ["..."], "historical": true}}
+
+Omit "inferredContext" entirely (or omit its "components"/"historical" keys individually) when
+the question gives no signal for them — never guess.
+
+Question: `;
+
 export function buildLayer5Prompt(question: string, opts?: { infer?: boolean; expand?: number }): string {
   const expand = clampExpand(opts?.expand);
   if (expand > 0) {
@@ -176,39 +203,14 @@ export function buildLayer5Prompt(question: string, opts?: { infer?: boolean; ex
     );
     return replaceOrThrow(withShape, "Respond with JSON only", `${rewritesBlock}Respond with JSON only`);
   }
-  if (!opts?.infer) {
-    return `Generate a short hypothetical passage that looks like it could be a correct answer to the question below. It does not need to be factually correct — it only needs to be shaped like a real answer passage (matching the vocabulary and level of detail a real answer would use), so it can be compared to real passages by meaning.
-
-Respond with JSON only, no prose before or after, in exactly this shape:
-{"answer": "..."}
-
-Question: ${question}`;
-  }
+  if (!opts?.infer) return `${L5_PLAIN_HEAD}${question}`;
 
   // Decision D3 — the SAME call, widened: also infer components/temporal
   // intent from the question text itself (never from the hypothetical
   // answer, which is fictional). Both additions are optional and should be
   // omitted entirely when the question gives no signal, same "omit rather
   // than guess" instruction every other enrichment/ prompt already uses.
-  return `Generate a short hypothetical passage that looks like it could be a correct answer to the question below. It does not need to be factually correct — it only needs to be shaped like a real answer passage (matching the vocabulary and level of detail a real answer would use), so it can be compared to real passages by meaning.
-
-Also examine the QUESTION ITSELF (not your hypothetical answer) for two optional signals:
-- "components" (optional): an array of short, lowercase, free-form tags naming which
-  subsystem/component/aspect of the project the question is asking about (e.g. "auth",
-  "billing", "pricing-engine") — include ONLY if the question clearly names or clearly implies
-  one; omit entirely for general questions.
-- "historical" (optional): the literal boolean true — include ONLY if the question is asking
-  about something in the PAST (e.g. "what were the December promotion rules", "what was the
-  old policy") rather than the current/ongoing state of things. Omit entirely for a
-  current-state question.
-
-Respond with JSON only, no prose before or after, in exactly this shape:
-{"answer": "...", "inferredContext": {"components": ["..."], "historical": true}}
-
-Omit "inferredContext" entirely (or omit its "components"/"historical" keys individually) when
-the question gives no signal for them — never guess.
-
-Question: ${question}`;
+  return `${L5_INFER_HEAD}${question}`;
 }
 
 export function parseLayer5Response(

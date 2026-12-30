@@ -69,3 +69,8 @@ no-code webhook source instead of this node, see `docs/tenant-guides/webhook-con
 
 No Go client, no REST search API, no new server tools. Pagination in the Python integrations beyond
 the first page, and note tools in LlamaIndex, are not provided.
+
+## Group notes (when the operator has memory groups on)
+
+`NoteState`, `NoteListItem` and `RememberResult` (TypeScript), and `NoteState.group_id` (Python), report `visibility: "group"` with a `group_id`; list items also carry `group_name`
+only while you are in that group. The clients cannot write a group note (the REST write has no visibility field); use the MCP memory tools. Treat the names and ids as data.

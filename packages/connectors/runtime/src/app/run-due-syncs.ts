@@ -105,6 +105,25 @@ const CONTAINER_FETCH_GUARD_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
  * three separate try/catch boundaries, because each level's own batched read
  * can independently throw before ever reaching the next level's isolation.
  */
+/**
+ * A blocked container can't drive sweep due-ness: the sweep would only skip
+ * it, never advance its lastSweepAt, so its stale timestamp would re-trigger
+ * the sweep every tick and hammer the source's healthy containers.
+ */
+function isSweepDue(
+  refs: ReturnType<typeof listSourceContainers>,
+  stateByRef: ReadonlyMap<string, SyncState>,
+  now: Date,
+  sweepIntervalMs: number,
+): boolean {
+  return refs.some((ref) => {
+    const state = stateByRef.get(refKey(ref.connectorInstance, ref.containerKey)) ?? null;
+    if (isExcludedFromScheduling(state, now)) return false;
+    if (!state?.lastSweepAt) return true; // never swept -> due
+    return now.getTime() - new Date(state.lastSweepAt).getTime() >= sweepIntervalMs;
+  });
+}
+
 export class RunDueSyncs {
   private readonly syncContainer: SyncContainer;
   /** Defense-in-depth + observability for the dogfood incident this class's
@@ -317,57 +336,26 @@ export class RunDueSyncs {
         const streakKey = JSON.stringify(["source", tenantId, source]);
 
         try {
-          // ONE batched read per (tenant, instance) for this pass, taken
-          // AFTER the fetch pass completed — a fetch this same tick may have
-          // set nextAttemptAt/quarantined on a container, and the sweep-due
-          // decision must see that fresh state, never a pre-fetch snapshot.
-          // Inside the same try as `runWholeSourceSweep` below (not just
-          // wrapping the sweep call) — `readStatesByRef` calls
-          // `listByInstance` per distinct instance among `refs` and can throw
-          // the identical "tenant ... is not_found" error `listByInstance`
-          // throws in the fetch pass above, for the identical reason
-          // (`runDuePerContainerFetches`'s doc comment above): left
-          // uncaught, it would reject this whole (tenant, source) pair's
-          // promise and starve every OTHER source's sweep this tick.
+          // ONE batched read per (tenant, instance), AFTER the fetch pass, so
+          // sweep-due sees fresh state. Inside the try: it can throw the same
+          // "tenant ... is not_found" as the fetch pass and must not starve
+          // other sources' sweeps.
           const stateByRef = await readStatesByRef(this.deps.syncStateStore, tenantId, refs);
 
-          const isDue = refs.some((ref) => {
-            const state = stateByRef.get(refKey(ref.connectorInstance, ref.containerKey)) ?? null;
-            // A blocked container can't drive sweep due-ness: the sweep would
-            // only skip it (recording 'quarantined'/'deferred' — see
-            // runWholeSourceSweep), never advance its lastSweepAt, so its stale
-            // timestamp would otherwise re-trigger the sweep on every tick and
-            // hammer the source's healthy containers with full fetchAlls.
-            if (isExcludedFromScheduling(state, now)) return false;
-            if (!state?.lastSweepAt) return true; // never swept -> due
-            return now.getTime() - new Date(state.lastSweepAt).getTime() >= sweepIntervalMs;
-          });
+          const isDue = isSweepDue(refs, stateByRef, now, sweepIntervalMs);
           if (!isDue) {
             this.clearFailureStreak(streakKey);
             return;
           }
 
-          // Pass this pass's own `stateByRef` straight through — it's the
-          // identical (tenantId, refs) batch runWholeSourceSweep would
-          // otherwise re-read itself, and nothing between the read above and
-          // this call mutates sync state, so the snapshot is still exactly as
-          // fresh (see runWholeSourceSweep's `preloadedGateStates` doc
-          // comment). Avoids a second, fully redundant round of
-          // listByInstance calls to Postgres on every sweep that fires.
+          // Reuse this pass's snapshot: nothing mutated sync state since the
+          // read, so it is as fresh as a re-read (see `preloadedGateStates`).
           await runWholeSourceSweep(tenantId, source, this.deps, stateByRef);
           this.clearFailureStreak(streakKey);
         } catch (error) {
-          // Same isolation guarantee as the per-container/per-instance loops
-          // above — and the same observability requirement. Label covers
-          // BOTH failure sources inside this try: the batched
-          // `readStatesByRef` read above and `runWholeSourceSweep` itself —
-          // don't rename this back to something sweep-specific without also
-          // narrowing the try, or an on-call engineer chasing a state-read
-          // failure (e.g. "tenant ... is not_found") gets misdirected into
-          // debugging sweep-diff logic that was never reached. Never touches
-          // `connector_sync_state` (see `failureStreaks`'s doc comment) —
-          // `consecutiveFailureStreak` is the only signal that distinguishes
-          // a one-off blip from a persistently-broken source.
+          // Same isolation as the loops above. The label covers both the
+          // batched state read and the sweep; `consecutiveFailureStreak`
+          // separates a blip from a persistently-broken source.
           console.error("connectors/runtime: whole-source sweep pass failed", {
             tenantId,
             source,

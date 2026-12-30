@@ -2,9 +2,9 @@
 // Derived and never destructive: it reads notes, writes and deletes only belief documents (source `agent-beliefs`), never a note.
 // Model replies are untrusted data (validated before anything is written). Visibility and owner come from the partition, never from a reply.
 import { evidenceFilter, evidenceHash, sameEvidenceHash, beliefSourceId, type EvidenceNote } from "../domain/belief-evidence.js";
-import { partitionGroups, ownerOfSourceId, type BeliefGroupCandidate } from "../domain/belief-groups.js";
+import { audienceOf, partitionGroups, ownerOfSourceId, type BeliefGroupCandidate } from "../domain/belief-groups.js";
 import { noopObservationMetrics, type ObservationMetrics, type ObservationRunOutcome, type ObservationStage } from "../domain/notes-metrics.js";
-import type { BeliefModel, BeliefStore, BudgetGate, CorpusNote, GateRun, NoteCorpus, ObservationSettings, ObservationSettingsSource, RunRecorder, StoredBelief } from "../domain/ports.js";
+import type { BeliefModel, BeliefStore, BudgetGate, CorpusNote, GateRun, GroupDirectory, NoteCorpus, ObservationSettings, ObservationSettingsSource, RunRecorder, StoredBelief } from "../domain/ports.js";
 import { MAX_BELIEF_EVIDENCE, renderBelief } from "../domain/render-belief.js";
 import { validateBeliefOutput } from "../domain/validate-belief-output.js";
 import { DEFAULT_NOTE_CAPS, type NoteCaps } from "../domain/grammar.js";
@@ -21,6 +21,8 @@ export interface ObserveNotesDeps {
   metrics?: ObservationMetrics;
   logger?: NotesLogger;
   caps?: NoteCaps;
+  /** Which groups still exist (plan-memory-groups.md D6). Absent: group notes never enter a belief (the groups feature is off). */
+  groups?: GroupDirectory;
   now?: () => Date;
   /** Monotonic-enough ms clock for the duration metric only. */
   clock?: () => number;
@@ -57,17 +59,29 @@ interface Snapshot {
   byId: Map<string, CorpusNote>;
   read: Map<string, EvidenceNote>;
   nowMs: number;
-  /** Live (not expired, not disputed by anyone the audience can see) refs with their updatedAt; audience is `org` or an owner uuid. */
+  /** Group ids of group notes in the corpus that still exist; a group note of any other group is treated as absent. */
+  liveGroups: ReadonlySet<string>;
+  /** Live (not expired, not disputed by anyone the audience can see) refs with their updatedAt; audience is `audienceOf(...)`: `org`, an owner uuid or `group:<id>`. */
   live(audience: string): Map<string, string>;
 }
 
-/** Whose `Disputes:` header may drop evidence for a belief: org notes always, a private note only for its own owner's belief. */
-const audienceDisputes = (byId: Map<string, CorpusNote>, audience: string) => (id: string): boolean => byId.get(id)?.visibility === "org" || (audience !== "org" && ownerOfSourceId(id) === audience);
+/** Whose `Disputes:` header may drop evidence for a belief: org notes always, a private note only for its own owner's belief, a group note only for that group's belief. */
+const audienceDisputes = (byId: Map<string, CorpusNote>, audience: string) => (id: string): boolean => {
+  const n = byId.get(id);
+  if (n?.visibility === "org") return true;
+  if (n?.visibility === "group") return audience === `group:${n.groupId}`;
+  return audience !== "org" && !audience.startsWith("group:") && ownerOfSourceId(id) === audience;
+};
 
 interface Cluster {
   visibility: NoteVisibility;
   ownerUuid?: string;
+  groupId?: string;
   refs: string[];
+}
+
+function clocksOf(deps: ObserveNotesDeps): { now: () => Date; clock: () => number } {
+  return { now: deps.now ?? (() => new Date()), clock: deps.clock ?? Date.now };
 }
 
 export class ObserveNotes {
@@ -79,8 +93,7 @@ export class ObserveNotes {
   constructor(private readonly deps: ObserveNotesDeps) {
     this.metrics = deps.metrics ?? noopObservationMetrics;
     this.logger = deps.logger ?? noopLogger;
-    this.now = deps.now ?? (() => new Date());
-    this.clock = deps.clock ?? Date.now;
+    ({ now: this.now, clock: this.clock } = clocksOf(deps));
     this.caps = deps.caps ?? DEFAULT_NOTE_CAPS;
   }
 
@@ -157,12 +170,17 @@ export class ObserveNotes {
   private async snapshot(tenantId: string, nowMs: number, ctx: { stage: ObservationStage }): Promise<Snapshot> {
     ctx.stage = "corpus";
     const all = await this.readCorpus(tenantId);
-    const notes = all.filter((n) => n.visibility !== "private" || n.ownerSubject === undefined || n.ownerSubject === `user:${ownerOfSourceId(n.sourceId)}`);
+    // plan-memory-groups.md D6: a group note enters only a belief of its own group. One whose group is gone (or whose group id is missing) is absent
+    // everywhere, so a stored belief resting on it loses its evidence. A directory failure throws: never read as "gone" (that would delete beliefs).
+    const liveGroups = await this.existingGroups(tenantId, all);
+    const notes = all
+      .filter((n) => n.visibility !== "group" || (n.groupId !== undefined && liveGroups.has(n.groupId)))
+      .filter((n) => n.visibility !== "private" || n.ownerSubject === undefined || n.ownerSubject === `user:${ownerOfSourceId(n.sourceId)}`);
     const byId = new Map(notes.map((n) => [n.sourceId, n]));
     const read = new Map<string, EvidenceNote>(notes.map((n) => [n.sourceId, { updatedAt: n.updatedAt, content: n.content, ...(n.expiresAt !== undefined && { expiresAt: n.expiresAt }) }]));
     const lives = new Map<string, Map<string, string>>();
     return {
-      total: all.length, notes, byId, read, nowMs,
+      total: all.length, notes, byId, read, nowMs, liveGroups,
       live: (audience) => {
         let m = lives.get(audience);
         if (m === undefined) {
@@ -172,6 +190,11 @@ export class ObserveNotes {
         return m;
       },
     };
+  }
+
+  private async existingGroups(tenantId: string, all: readonly CorpusNote[]): Promise<ReadonlySet<string>> {
+    const ids = [...new Set(all.flatMap((n) => (n.visibility === "group" && n.groupId !== undefined ? [n.groupId] : [])))];
+    return ids.length === 0 || this.deps.groups === undefined ? new Set() : await this.deps.groups.existing(tenantId, ids);
   }
 
   private async dropBelief(tenantId: string, b: StoredBelief, snap: Snapshot, nowMs: number, out: ObserveOutcome): Promise<void> {
@@ -201,7 +224,7 @@ export class ObserveNotes {
     for (const b of stored) {
       if (!this.isValid(b, snap) || !this.hashMatches(b, snap)) continue;
       keep.add(b.sourceId);
-      const audience = b.ownerUuid ?? "org";
+      const audience = audienceOf(b);
       const set = claimed.get(audience) ?? new Set<string>();
       for (const r of b.evidenceRefs) set.add(r);
       claimed.set(audience, set);
@@ -215,7 +238,7 @@ export class ObserveNotes {
     const snap = await this.snapshot(tenantId, nowMs, ctx);
     out.notesProcessed = snap.total;
     this.metrics.corpusSize(snap.total);
-    const candidates = partitionGroups(snap.notes).map((c) => ({ ...c, notes: c.notes.filter((n) => snap.live(c.ownerUuid ?? "org").has(n.sourceId)) }));
+    const candidates = partitionGroups(snap.notes).map((c) => ({ ...c, notes: c.notes.filter((n) => snap.live(audienceOf(c)).has(n.sourceId)) }));
 
     ctx.stage = "beliefs_list";
     const stored = await this.deps.beliefs.list(tenantId);
@@ -229,8 +252,8 @@ export class ObserveNotes {
     });
 
     await this.pool(clusters, s.llmConcurrency, async (cluster) => {
-      const sourceId = beliefSourceId(cluster.ownerUuid ?? "org", cluster.refs);
-      const liveItems = snap.live(cluster.ownerUuid ?? "org");
+      const sourceId = beliefSourceId(audienceOf(cluster), cluster.refs);
+      const liveItems = snap.live(audienceOf(cluster));
       const hash = evidenceHash(cluster.refs.map((r) => ({ sourceId: r, updatedAt: must(liveItems, r) })));
       if (sameEvidenceHash(storedById.get(sourceId)?.evidenceHash, hash)) {
         keep.add(sourceId);
@@ -251,47 +274,82 @@ export class ObserveNotes {
     }
   }
 
-  /** The belief's evidence is all live (for its audience), in the right visibility class, and its private owner still has a note. */
+  /** The belief's evidence is all live (for its audience), in the right visibility class, and a private belief still rests on a private note of its owner (not merely any note the owner has: a belief whose own private notes were all shared has nothing private left). A group belief needs its group alive and at least one note still in it. */
   private isValid(b: StoredBelief, snap: Snapshot): boolean {
-    const live = snap.live(b.ownerUuid ?? "org");
+    if (this.groupGone(b, snap)) return false;
+    const live = snap.live(audienceOf(b));
     if (b.evidenceRefs.length === 0 || !b.evidenceRefs.every((r) => live.has(r))) return false;
     if (b.evidenceRefs.some((r) => this.visibilityChanged(b, must(snap.byId, r), r))) return false;
-    if (b.visibility === "private") {
-      if (b.ownerUuid === undefined || ![...live.keys()].some((id) => must(snap.byId, id).visibility === "private" && ownerOfSourceId(id) === b.ownerUuid)) return false;
-    }
-    return true;
+    if (b.visibility === "private") return b.ownerUuid !== undefined && this.privateEvidence(b, snap);
+    return b.visibility !== "group" || this.groupEvidence(b, snap);
+  }
+
+  /** A group belief whose group no longer exists. */
+  private groupGone(b: StoredBelief, snap: Snapshot): boolean {
+    return b.visibility === "group" && (b.groupId === undefined || !snap.liveGroups.has(b.groupId));
+  }
+
+  /** An evidence note that is still a private note of the belief's owner (a missing note is not). */
+  private privateEvidence(b: StoredBelief, snap: Snapshot): boolean {
+    return b.evidenceRefs.some((id) => snap.byId.get(id)?.visibility === "private" && ownerOfSourceId(id) === b.ownerUuid);
+  }
+
+  /** An evidence note that is still a note of the belief's group. */
+  private groupEvidence(b: StoredBelief, snap: Snapshot): boolean {
+    return b.evidenceRefs.some((id) => {
+      const n = snap.byId.get(id);
+      return n?.visibility === "group" && n.groupId === b.groupId;
+    });
   }
 
   /** Unchanged since it was written. */
   private hashMatches(b: StoredBelief, snap: Snapshot): boolean {
-    const live = snap.live(b.ownerUuid ?? "org");
+    const live = snap.live(audienceOf(b));
     return evidenceHash(b.evidenceRefs.map((r) => ({ sourceId: r, updatedAt: must(live, r) }))) === b.evidenceHash;
   }
 
+  /**
+   * The intersection rule (D6): an org belief rests on org notes only; a group belief on org notes and notes of ITS group only; a private belief on
+   * org notes and its owner's own private notes only (never a group note, never another owner's private note).
+   */
   private visibilityChanged(b: StoredBelief, n: CorpusNote, ref: string): boolean {
-    return b.visibility === "org" ? n.visibility !== "org" : n.visibility === "private" && ownerOfSourceId(ref) !== b.ownerUuid;
+    if (b.visibility === "org") return n.visibility !== "org";
+    if (b.visibility === "group") return n.visibility === "private" || (n.visibility === "group" && n.groupId !== b.groupId);
+    return n.visibility === "group" || (n.visibility === "private" && ownerOfSourceId(ref) !== b.ownerUuid);
   }
 
   /** One count per (belief, evidence note) at the moment the belief is removed, so the counter answers how many beliefs lost evidence. */
   private countDrops(b: StoredBelief, snap: Snapshot, nowMs: number): void {
-    const live = snap.live(b.ownerUuid ?? "org");
-    const r = evidenceFilter(b.evidenceRefs, snap.read, nowMs, audienceDisputes(snap.byId, b.ownerUuid ?? "org"));
+    if (this.groupGone(b, snap)) {
+      this.metrics.evidenceDropped("group_gone", 1); // one count: its notes are absent because the group is, not individually forgotten
+      return;
+    }
+    const live = snap.live(audienceOf(b));
+    const r = evidenceFilter(b.evidenceRefs, snap.read, nowMs, audienceDisputes(snap.byId, audienceOf(b)));
     for (const [reason, count] of Object.entries(r.dropped)) if (count > 0) this.metrics.evidenceDropped(reason as "forgotten", count);
     const changed = b.evidenceRefs.filter((ref) => live.has(ref) && this.visibilityChanged(b, must(snap.byId, ref), ref)).length;
     if (changed > 0) this.metrics.evidenceDropped("visibility_changed", changed);
-    if (b.visibility === "private" && ![...live.keys()].some((id) => must(snap.byId, id).visibility === "private" && ownerOfSourceId(id) === b.ownerUuid)) this.metrics.evidenceDropped("owner_gone", 1);
+    this.countAudienceLoss(b, snap);
+  }
+
+  /** The belief's own audience (its private owner, its group) no longer has any evidence note. */
+  private countAudienceLoss(b: StoredBelief, snap: Snapshot): void {
+    if (b.visibility === "private" && !this.privateEvidence(b, snap)) this.metrics.evidenceDropped("owner_gone", 1);
+    if (b.visibility === "group" && !this.groupEvidence(b, snap)) this.metrics.evidenceDropped("group_gone", 1);
   }
 
   /** Candidate pools minus refs an unchanged belief already covers, cut into grouping batches. A private batch needs a private note. */
   private batches(c: BeliefGroupCandidate, claimed: Map<string, Set<string>>): BeliefGroupCandidate[] {
-    const done = claimed.get(c.ownerUuid ?? "org") ?? new Set<string>();
+    const done = claimed.get(audienceOf(c)) ?? new Set<string>();
     const pool = c.notes.filter((n) => !done.has(n.sourceId));
     const out: BeliefGroupCandidate[] = [];
     for (let i = 0; i < pool.length; i += GROUPING_BATCH) {
       const notes = pool.slice(i, i + GROUPING_BATCH);
       if (notes.length < 2) continue;
       if (c.visibility === "org") out.push({ visibility: "org", notes });
-      else if (notes.some((n) => n.visibility === "private")) out.push({ visibility: "private", ownerUuid: c.ownerUuid, notes });
+      else if (c.visibility === "group") {
+        if (notes.some((n) => n.visibility === "group")) out.push({ visibility: "group", groupId: c.groupId, notes });
+      } else if (notes.some((n) => n.visibility === "private")) out.push({ visibility: "private", ownerUuid: c.ownerUuid, notes });
     }
     return out;
   }
@@ -314,25 +372,33 @@ export class ObserveNotes {
       this.logger.warn("observations.reply_rejected", { tenantId, callSite: "observations_grouping", reason: "schema", visibility: batch.visibility, groupSize: batch.notes.length });
       return [];
     }
-    const privateIds = new Set(batch.notes.filter((n) => n.visibility === "private").map((n) => n.sourceId));
+    // The notes that make a batch non-org: a private batch needs one private note, a group batch one group note.
+    const ownIds = new Set(batch.notes.filter((n) => n.visibility === batch.visibility).map((n) => n.sourceId));
     const cap = Math.min(s.clusterSizeCap, MAX_BELIEF_EVIDENCE);
     const clusters: Cluster[] = [];
     for (const refs of parsed) {
-      const cut = refs.slice(0, cap);
-      if (cut.length < refs.length) this.metrics.group("truncated");
-      if (cut.length < 2) {
-        this.metrics.group("discarded");
-        continue;
-      }
-      if (batch.visibility === "private" && !cut.some((r) => privateIds.has(r))) {
-        // The model broke the visibility partition: a model-misbehaviour or bug signal.
-        this.metrics.group("refused_visibility");
-        this.logger.warn("observations.group_refused", { tenantId, visibility: batch.visibility, groupSize: cut.length });
-        continue;
-      }
-      clusters.push({ visibility: batch.visibility, ...(batch.ownerUuid !== undefined && { ownerUuid: batch.ownerUuid }), refs: cut.sort() });
+      const cut = this.acceptRefs(tenantId, batch, refs, ownIds, cap);
+      if (cut === null) continue;
+      clusters.push({ visibility: batch.visibility, ...(batch.ownerUuid !== undefined && { ownerUuid: batch.ownerUuid }), ...(batch.visibility === "group" && { groupId: batch.groupId }), refs: cut.sort() });
     }
     return clusters;
+  }
+
+  /** The capped refs of one proposed cluster, or null when it is too small or breaks the visibility partition. */
+  private acceptRefs(tenantId: string, batch: BeliefGroupCandidate, refs: string[], ownIds: Set<string>, cap: number): string[] | null {
+    const cut = refs.slice(0, cap);
+    if (cut.length < refs.length) this.metrics.group("truncated");
+    if (cut.length < 2) {
+      this.metrics.group("discarded");
+      return null;
+    }
+    if (batch.visibility !== "org" && !cut.some((r) => ownIds.has(r))) {
+      // The model broke the visibility partition: a model-misbehaviour or bug signal.
+      this.metrics.group("refused_visibility");
+      this.logger.warn("observations.group_refused", { tenantId, visibility: batch.visibility, groupSize: cut.length });
+      return null;
+    }
+    return cut;
   }
 
   private async write(tenantId: string, gate: GateRun, c: Cluster, sourceId: string, hash: string, byId: Map<string, CorpusNote>, out: ObserveOutcome): Promise<boolean> {
@@ -359,7 +425,7 @@ export class ObserveNotes {
     // The group's refs are the stored evidence (what the belief was built from), so any change in the group invalidates it.
     const doc = renderBelief({ title: v.value.title, body: v.value.body, visibility: c.visibility, evidenceRefs: c.refs, evidenceHash: hash });
     if (!doc.ok) return reject("size");
-    await this.deps.beliefs.upsert(tenantId, { sourceId, title: doc.value.title, content: doc.value.content, visibility: c.visibility, ...(c.ownerUuid !== undefined && { ownerUuid: c.ownerUuid }) });
+    await this.deps.beliefs.upsert(tenantId, { sourceId, title: doc.value.title, content: doc.value.content, visibility: c.visibility, ...(c.ownerUuid !== undefined && { ownerUuid: c.ownerUuid }), ...(c.groupId !== undefined && { groupId: c.groupId }) });
     out.written++;
     this.metrics.group("written");
     return true;

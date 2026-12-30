@@ -44,7 +44,7 @@ import { withTenantScopedConnection } from "./tenant-scoped.js";
 // container_key is btrim'd here, the ONE choke point (review pass 2 #3), so ' foo ' is stored as 'foo'
 // and matches a 'foo' policy in the guard below, resolve() and the stamp SQL; '' becomes NULL (key-less).
 const UPSERT_DOCUMENT_SQL = `
-  INSERT INTO documents (tenant_id, source, source_id, source_url, title, content, metadata, ingest_fingerprint, container_key, llm_enrichment, visibility, owner_subject, shared_by, shared_at, expires_at)
+  INSERT INTO documents (tenant_id, source, source_id, source_url, title, content, metadata, ingest_fingerprint, container_key, llm_enrichment, visibility, owner_subject, shared_by, shared_at, expires_at, group_id)
   -- Monotonic toward off (insert AND update): an in-flight ingest that resolved the policy before a
   -- concurrent set(llmEnrichment=false) / tenant-default flip must not stamp the row true. Authority is
   -- the container policy row, else the tenant default, else true.
@@ -52,7 +52,7 @@ const UPSERT_DOCUMENT_SQL = `
     (SELECT p.llm_enrichment FROM container_indexing_policy p WHERE p.tenant_id = $1 AND p.source = $2 AND p.container_key = NULLIF(btrim($9::text), '')),
     (SELECT t.llm_enrichment_default FROM tenant_indexing_default t WHERE t.tenant_id = $1),
     true
-  ), $12, $13, $14, $15::timestamptz, $16::timestamptz)
+  ), $12, $13, $14, $15::timestamptz, $16::timestamptz, $17::uuid)
   ON CONFLICT (tenant_id, source, source_id)
   DO UPDATE SET
     source_url = EXCLUDED.source_url,
@@ -68,6 +68,7 @@ const UPSERT_DOCUMENT_SQL = `
     llm_enrichment = CASE WHEN $11::boolean THEN documents.llm_enrichment WHEN EXCLUDED.container_key IS NULL AND documents.container_key IS NOT NULL THEN documents.llm_enrichment AND EXCLUDED.llm_enrichment ELSE EXCLUDED.llm_enrichment END,
     visibility = EXCLUDED.visibility,
     owner_subject = EXCLUDED.owner_subject,
+    group_id = EXCLUDED.group_id,
     -- A content rewrite of an already-org row sends no stamp: keep the first one (a private-to-org move still stamps; anything else clears).
     shared_by = CASE WHEN EXCLUDED.visibility = 'org' AND documents.visibility = 'org' AND EXCLUDED.shared_by IS NULL THEN documents.shared_by ELSE EXCLUDED.shared_by END,
     shared_at = CASE WHEN EXCLUDED.visibility = 'org' AND documents.visibility = 'org' AND EXCLUDED.shared_at IS NULL THEN documents.shared_at ELSE EXCLUDED.shared_at END,
@@ -164,7 +165,7 @@ const SELECT_DOCUMENT_SOURCE_IDS_SQL = `
 `;
 
 const SELECT_STORED_DOCUMENT_SQL = `
-  SELECT content, title, source_url, metadata, container_key, llm_enrichment, visibility, owner_subject, shared_by, shared_at
+  SELECT content, title, source_url, metadata, container_key, llm_enrichment, visibility, owner_subject, group_id::text AS group_id, shared_by, shared_at
   FROM documents
   WHERE tenant_id = $1 AND source = $2 AND source_id = $3
 `;
@@ -277,7 +278,8 @@ const SELECT_DEDUP_STATE_SQL = `
            AND d.source_url IS NOT DISTINCT FROM $6
            AND d.metadata = $7::jsonb
            AND d.visibility = $8
-           AND d.owner_subject IS NOT DISTINCT FROM $9) AS row_matches,
+           AND d.owner_subject IS NOT DISTINCT FROM $9
+           AND d.group_id IS NOT DISTINCT FROM $10::uuid) AS row_matches,
          (SELECT count(*) FROM chunks c WHERE c.document_id = d.id)::int AS chunk_count
   FROM documents d
   WHERE d.tenant_id = $1 AND d.source = $2 AND d.source_id = $3
@@ -316,8 +318,9 @@ interface StoredDocumentRow {
   metadata: Record<string, unknown>;
   container_key: string | null;
   llm_enrichment: boolean;
-  visibility: "org" | "private";
+  visibility: "org" | "private" | "group";
   owner_subject: string | null;
+  group_id: string | null;
   shared_by: string | null;
   shared_at: Date | string | null;
 }
@@ -380,19 +383,21 @@ async function insertFactContextRow(
     factContext.scopes,
     factContext.scopeSource,
     factContext.assertedAt,
-    factContext.effectiveFrom ?? null,
-    factContext.effectiveUntil ?? null,
-    factContext.recurrence ?? null,
+    orNull(factContext.effectiveFrom),
+    orNull(factContext.effectiveUntil),
+    orNull(factContext.recurrence),
     factContext.trustTier,
     factContext.sensitivity,
     factContext.epistemicStatus,
-    factContext.environment ?? null,
-    factContext.region ?? null,
+    orNull(factContext.environment),
+    orNull(factContext.region),
     JSON.stringify(factContext.recurrenceHint ? { recurrence_hint: factContext.recurrenceHint } : {}),
     factContext.components,
   ]);
   return rows[0]!.id;
 }
+
+const orNull = <T>(v: T | undefined): T | null => v ?? null;
 
 function documentParams(tenantID: string, doc: DocumentWrite): unknown[] {
   return [
@@ -403,15 +408,16 @@ function documentParams(tenantID: string, doc: DocumentWrite): unknown[] {
     doc.title,
     doc.content,
     JSON.stringify(doc.metadata),
-    doc.ingestFingerprint ?? null,
-    doc.containerKey ?? null,
+    orNull(doc.ingestFingerprint),
+    orNull(doc.containerKey),
     doc.llmEnrichment ?? true,
     doc.keepStoredStamp ?? false,
     doc.visibility ?? "org",
-    doc.ownerSubject ?? null,
-    doc.sharedBy ?? null,
-    doc.sharedAt ?? null,
-    doc.expiresAt ?? null,
+    orNull(doc.ownerSubject),
+    orNull(doc.sharedBy),
+    orNull(doc.sharedAt),
+    orNull(doc.expiresAt),
+    orNull(doc.groupId),
   ];
 }
 
@@ -508,6 +514,7 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
         JSON.stringify(incoming.metadata),
         incoming.visibility ?? "org",
         incoming.ownerSubject ?? null,
+        incoming.groupId ?? null,
       ]);
       const row = rows[0];
       if (row === undefined) {
@@ -618,6 +625,7 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
         llmEnrichment: row.llm_enrichment,
         visibility: row.visibility,
         ownerSubject: row.owner_subject,
+        groupId: row.group_id,
         sharedBy: row.shared_by,
         sharedAt: row.shared_at === null ? null : new Date(row.shared_at).toISOString(),
       };

@@ -19,41 +19,47 @@ const plain = (parts: unknown): string => (parts as { plain_text: string }[]).ma
 const named = (item: unknown): string => (item as Named).name ?? (item as Named).id ?? "";
 const list = (items: unknown, render: (item: unknown) => string): string => (items as unknown[]).map(render).filter(Boolean).join(", ");
 
+// `never` parameter: each formatter declares its own value shape; formatValue narrows by property type.
+type Formatter = (value: never) => string;
+
+const formatNamed = (value: unknown): string => named(value);
+const formatList = (value: unknown): string => list(value, named);
+const formatNested = (value: unknown): string => formatValue(value as NotionProperty);
+
+function formatDate(value: { start: string; end?: string | null; time_zone?: string | null }): string {
+  return [value.end ? `${value.start} to ${value.end}` : value.start, value.time_zone].filter(Boolean).join(" ");
+}
+
+function formatUniqueId(value: { prefix?: string | null; number: number | null }): string {
+  return value.number === null ? "" : [value.prefix, value.number].filter((part) => part !== null && part !== undefined).join("-");
+}
+
+const FORMATTERS = new Map<string, Formatter>([
+  ["title", plain],
+  ["rich_text", plain],
+  ["select", formatNamed],
+  ["status", formatNamed],
+  ["created_by", formatNamed],
+  ["last_edited_by", formatNamed],
+  ["multi_select", formatList],
+  ["people", formatList],
+  ["files", formatList],
+  ["relation", (value: unknown) => list(value, (item) => (item as { id: string }).id)],
+  ["date", formatDate],
+  ["formula", formatNested],
+  ["rollup", (value: { type: string; array?: unknown }) => (value.type === "array" ? list(value.array, formatNested) : formatNested(value))],
+  ["unique_id", formatUniqueId],
+  ["verification", (value: { state: unknown }) => (value.state === "unverified" ? "" : String(value.state))],
+  ["place", (value: { name?: string | null; address?: string | null; lat: number; lon: number }) => value.name ?? value.address ?? `${value.lat}, ${value.lon}`],
+  ["button", () => ""],
+]);
+
 function formatValue(property: NotionProperty): string {
-  const value = property[property.type] as any;
+  const value = property[property.type];
   if (value === null || value === undefined) return "";
-  switch (property.type) {
-    case "title":
-    case "rich_text":
-      return plain(value);
-    case "select":
-    case "status":
-    case "created_by":
-    case "last_edited_by":
-      return named(value);
-    case "multi_select":
-    case "people":
-    case "files":
-      return list(value, named);
-    case "relation":
-      return list(value, (item) => (item as { id: string }).id);
-    case "date":
-      return [value.end ? `${value.start} to ${value.end}` : value.start, value.time_zone].filter(Boolean).join(" ");
-    case "formula":
-      return formatValue(value as NotionProperty);
-    case "rollup":
-      return value.type === "array" ? list(value.array, (item) => formatValue(item as NotionProperty)) : formatValue(value as NotionProperty);
-    case "unique_id":
-      return value.number === null ? "" : [value.prefix, value.number].filter((part) => part !== null && part !== undefined).join("-");
-    case "verification":
-      return value.state === "unverified" ? "" : String(value.state);
-    case "place":
-      return value.name ?? value.address ?? `${value.lat}, ${value.lon}`;
-    case "button":
-      return "";
-    default:
-      return typeof value === "object" ? JSON.stringify(value) : String(value);
-  }
+  const formatter = FORMATTERS.get(property.type);
+  if (formatter) return formatter(value as never);
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
 /** One `Name: value` line per non-empty property. */

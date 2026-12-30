@@ -440,3 +440,8 @@ scope here. See `spec-mcp-server.md`, amendment 2026-12-25.
   boolean `has_more` signal, since `indexing/`'s `IndexQuery.searchCandidates` has no cheap
   `COUNT(*)` available and an exact count would itself violate AXI principle 4's own "cheap-only"
   rationale (see Non-goals).
+
+## `knowhow_reflect` (`plan-memory-reflect.md` Phase 3, built 2026-12-29)
+
+`knowhow_reflect` follows the same tool-description requirement (example invocation, ref-prefix guidance) and takes `response_format` (json|toon);
+`has_more` and the cursor do not apply (no pagination).

@@ -1,6 +1,6 @@
 // lexlegis law (plan-agent-memory.md Phase 2 law HL7): the shared-memory feature is inert with its remaining flags off.
 // (The private-notes and observations flags were removed on 2026-12-28, owner decision: those features are always on; the
-// per-tenant `observationsEnabled` setting, default off, is the beliefs job's opt-in.)
+// per-tenant `observationsEnabled` setting, default off, is the beliefs job's opt-in. The groups flag was removed 2026-12-29, same decision: groups are always on.)
 //  - config: AGENT_NOTES_MCP_WRITE_ENABLED / AGENT_NOTES_ENABLED are on only for the literal "true", whatever else the
 //    environment holds ("1", "TRUE", " true", "yes", ...), and independent of each other;
 //  - registry: with no MemoryWritePort bound (what the composition root does with the MCP flag off) none of the four memory
@@ -17,6 +17,7 @@ import { RememberNote } from "../packages/agent-notes/src/app/remember-note.ts";
 import { composeAgentNotesExpiryScheduler } from "../apps/server/src/agent-notes-runtime/compose-agent-notes.ts";
 import { createAccountsServer } from "../packages/accounts/src/adapters/http/accounts-http-server.ts";
 import { buildDeps } from "../packages/accounts/src/adapters/http/http-test-support.ts";
+import { composeGroupReconcileScheduler } from "../apps/server/src/agent-notes-runtime/compose-agent-notes.ts";
 import { composeObservationsScheduler } from "../apps/server/src/agent-notes-runtime/compose-observations.ts";
 import { toonEncoder } from "../packages/mcp-server/src/index.ts";
 import { registerTools } from "../packages/mcp-server/src/adapters/http/tool-registrations.ts";
@@ -28,6 +29,7 @@ const ME = AUTHORS[0]!;
 const expiry = { idle: 0, running: 0 };
 // Same for the observations scheduler: idle (listener flag off) and running (on).
 const observations = { idle: 0, running: 0 };
+const reconcile = { idle: 0, running: 0 };
 
 class MemoryFlagsOffLaw extends Law {
   problems: string[] = [];
@@ -91,6 +93,22 @@ class MemoryFlagsOffLaw extends Law {
         if (listed !== 1 || recorded !== 0) this.problems.push(`tick with the tenant switch off listed ${listed} tenants and recorded ${recorded} runs`);
         scheduler!.stop();
       }),
+      // Group reconcile (G3): built only with AGENT_NOTES_ENABLED literally "true" (groups are always on, owner decision 2026-12-29); off means no timer, no tenant list, no catalog read.
+      action("group_reconcile_flag", { a: Gen.int(0, VALUES.length - 1), on1: Gen.bool() }, async ({ a, on1 }) => {
+        const ai = on1 ? 1 : a;
+        const env = { ...(VALUES[ai] !== undefined && { AGENT_NOTES_ENABLED: VALUES[ai] }) } as NodeJS.ProcessEnv;
+        const config = loadAgentNotesConfig(env);
+        const on = VALUES[ai] === "true";
+        let timers = 0;
+        let listed = 0;
+        const trap = new Proxy({}, { get: () => { throw new Error("touched"); } }) as never;
+        const scheduler = composeGroupReconcileScheduler({ config, ingest: trap, inboxStatus: trap, documentCatalog: trap, groupMembership: trap, groupDirectory: trap, metrics: { run: () => undefined, reverted: () => undefined, tick: () => undefined }, listActiveTenantIds: async () => (listed++, [TENANT]), scheduleTick: () => (timers++, { cancel: () => undefined }) } as never);
+        reconcile[on ? "running" : "idle"]++;
+        if ((scheduler !== undefined) !== on) return void this.problems.push(`group reconcile scheduler built=${scheduler !== undefined} for ${JSON.stringify(env)}`);
+        scheduler?.start();
+        if (!on && (timers !== 0 || listed !== 0)) this.problems.push(`reconcile flag off scheduled ${timers} timers / listed ${listed} tenants for ${JSON.stringify(env)}`);
+        scheduler?.stop();
+      }),
       action("registry", { cap: Gen.choice<boolean | undefined>([true, false, undefined]) }, async ({ cap }) => {
         const names: string[] = [];
         const server = { registerTool: (n: string) => void names.push(n), registerResource: () => undefined };
@@ -134,6 +152,10 @@ afterAll(() => {
   if (expiry.idle + expiry.running > 0) {
     expect(expiry.idle).toBeGreaterThan(0);
     expect(expiry.running).toBeGreaterThan(0);
+  }
+  if (reconcile.idle + reconcile.running > 0) {
+    expect(reconcile.idle).toBeGreaterThan(0);
+    expect(reconcile.running).toBeGreaterThan(0);
   }
   if (observations.idle + observations.running > 0) {
     expect(observations.idle).toBeGreaterThan(0);

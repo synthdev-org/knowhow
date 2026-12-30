@@ -21,13 +21,16 @@ import type { McpServerDeps } from "./ports.js";
 export interface WireRememberInput extends MemoryNoteFields {
   key: string;
   visibility?: MemoryVisibility;
+  /** One of the caller's own groups (an id or its name); only with `visibility: "group"`. */
+  group?: string;
   /** Per-note lifetime in days; the server validates the upper bound. */
   ttl_days?: number;
 }
 export interface WireShareInput {
   key: string;
-  /** `org` shares (default); `private` unshares. */
+  /** `org` shares (default); `private` unshares; `group` shares with one of the caller's own groups (needs `group`). */
   visibility?: MemoryVisibility;
+  group?: string;
 }
 /** Exactly one shape: one key, or `all` + `confirm` (the schema enforces it; the handler re-checks). */
 export interface WireForgetInput {
@@ -48,6 +51,12 @@ function callerOf(identity: ResolvedIdentityForQuery, needsWrite: boolean): Memo
   if (identity.memberId === undefined || identity.displayName === undefined) throw denied("no_member");
   if (needsWrite && identity.memoryWrite !== true) throw denied("no_capability");
   return { tenantId: identity.tenantId, memberId: identity.memberId, displayName: identity.displayName };
+}
+
+/** `group` goes with `visibility: "group"` and nothing else; caught here so the port never sees a half-specified audience. */
+function checkGroupArgs(visibility: MemoryVisibility | undefined, group: string | undefined): void {
+  if (visibility === "group" && group === undefined) throw invalidArgument("visibility group needs group: the id or name of one of your groups");
+  if (visibility !== "group" && group !== undefined) throw invalidArgument('group is only valid with visibility: "group"');
 }
 
 function unwrap<T>(result: MemoryResult<T>): T {
@@ -97,12 +106,14 @@ function portOf(deps: MemoryDeps): NonNullable<McpServerDeps["memoryWrite"]> {
 export function handleRememberTool(input: WireRememberInput, identity: ResolvedIdentityForQuery, deps: MemoryDeps) {
   return observed("knowhow_remember", identity, deps, async () => {
     const caller = callerOf(identity, true);
-    const { key, visibility, ttl_days: ttlDays, ...fields } = input;
-    const ack = unwrap(await portOf(deps).remember(caller, { key, fields, ...(visibility !== undefined && { visibility }), ...(ttlDays !== undefined && { ttlDays }) }));
+    const { key, visibility, group, ttl_days: ttlDays, ...fields } = input;
+    checkGroupArgs(visibility, group);
+    const ack = unwrap(await portOf(deps).remember(caller, { key, fields, ...(visibility !== undefined && { visibility }), ...(group !== undefined && { group }), ...(ttlDays !== undefined && { ttlDays }) }));
     return {
       status: ack.status,
       key: ack.key,
       visibility: ack.visibility,
+      ...(ack.groupId !== undefined && { group_id: ack.groupId }),
       replaced: ack.replaced,
       expected_searchable_within_s: EXPECTED_SEARCHABLE_WITHIN_S,
       suggested_next: [NEXT_CHECK, ...(ack.visibility === "private" ? [{ action: "knowhow_share", reason: "make it visible to your team" }] : [])],
@@ -113,10 +124,11 @@ export function handleRememberTool(input: WireRememberInput, identity: ResolvedI
 export function handleShareTool(input: WireShareInput, identity: ResolvedIdentityForQuery, deps: MemoryDeps) {
   return observed("knowhow_share", identity, deps, async () => {
     // Unsharing only reduces exposure, so it is allowed to a read-only key (S4); sharing needs the capability.
+    checkGroupArgs(input.visibility, input.group);
     const caller = callerOf(identity, input.visibility !== "private");
     const port = portOf(deps);
-    const ack = unwrap(await (input.visibility === "private" ? port.unshare(caller, { key: input.key }) : port.share(caller, { key: input.key })));
-    return { status: ack.status, key: ack.key, visibility: ack.visibility, expected_searchable_within_s: EXPECTED_SEARCHABLE_WITHIN_S };
+    const ack = unwrap(await (input.visibility === "private" ? port.unshare(caller, { key: input.key }) : port.share(caller, { key: input.key, ...(input.group !== undefined && { group: input.group }) })));
+    return { status: ack.status, key: ack.key, visibility: ack.visibility, ...(ack.groupId !== undefined && { group_id: ack.groupId }), expected_searchable_within_s: EXPECTED_SEARCHABLE_WITHIN_S };
   });
 }
 
@@ -149,7 +161,7 @@ export function handleMyMemoriesTool(input: WireMyMemoriesInput, identity: Resol
     const listing = unwrap(await portOf(deps).list(caller, { ...(input.limit !== undefined && { limit: input.limit }), ...(input.cursor !== undefined && { cursor: input.cursor }) }));
     return {
       scope: "mine",
-      items: listing.items.map((i) => ({ key: i.key, title: i.title, visibility: i.visibility, state: i.state, updated_at: i.updatedAt })),
+      items: listing.items.map((i) => ({ key: i.key, title: i.title, visibility: i.visibility, ...(i.group !== undefined && { group: i.group }), state: i.state, updated_at: i.updatedAt })),
       has_more: listing.hasMore,
       ...(listing.cursor !== undefined && { next_cursor: listing.cursor }),
       count_mine: listing.countMine,

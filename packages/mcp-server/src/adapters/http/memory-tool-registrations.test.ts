@@ -95,8 +95,8 @@ describe("memory tool registration", () => {
   it("pins the exact argument names per tool, so a bulk or wildcard parameter cannot be added unnoticed (T6)", async () => {
     const { client, close } = await connect(deps({ memoryWrite: fakePort() as unknown as MemoryWritePort }));
     const props = Object.fromEntries((await client.listTools()).tools.map((t) => [t.name, Object.keys(t.inputSchema.properties ?? {}).sort()]));
-    expect(props.knowhow_remember).toEqual(["body", "commit", "disputes", "key", "paths", "repo", "response_format", "tags", "title", "ttl_days", "visibility"]);
-    expect(props.knowhow_share).toEqual(["key", "response_format", "visibility"]);
+    expect(props.knowhow_remember).toEqual(["body", "commit", "disputes", "group", "key", "paths", "repo", "response_format", "tags", "title", "ttl_days", "visibility"]);
+    expect(props.knowhow_share).toEqual(["group", "key", "response_format", "visibility"]);
     expect(props.knowhow_forget).toEqual(["all", "confirm", "key", "response_format"]);
     expect(props.knowhow_my_memories).toEqual(["cursor", "limit", "response_format"]);
     await close();
@@ -326,6 +326,70 @@ describe("memory tool calls", () => {
     expect(() => JSON.parse(textOf(toon))).toThrow();
     expect(decode(textOf(toon))).toMatchObject({ scope: "mine", has_more: true });
     expect(jsonOf(await client.callTool({ name: "knowhow_my_memories", arguments: {} }))).toMatchObject({ scope: "mine" });
+    await close();
+  });
+});
+
+// plan-memory-groups.md G3: descriptions state exactly where a group memory is readable (review finding f).
+describe("memory tools with groups", () => {
+  const G = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const on = (port: ReturnType<typeof fakePort>) => deps({ memoryWrite: port as unknown as MemoryWritePort });
+
+  it("descriptions say who can read a group memory, on which surface, and what a member key does not return", async () => {
+    const { client, close } = await connect(on(fakePort()));
+    const by = Object.fromEntries((await client.listTools()).tools.map((t) => [t.name, t.description ?? ""]));
+    for (const n of ["knowhow_remember", "knowhow_share"]) {
+      expect(by[n]).toContain("CURRENT member");
+      expect(by[n]).toContain("and by you as its author");
+      expect(by[n]).toContain("notes API");
+      expect(by[n]).toContain("knowhow_search, knowhow_fetch and knowhow_related on a personal agent key do not return memories");
+      expect(by[n]).toContain("never to org");
+    }
+    expect(by.knowhow_share).toContain("Example:");
+    expect(by.knowhow_my_memories).toContain("group id");
+    await close();
+  });
+
+  it("remember with visibility group passes the group through and echoes the group id", async () => {
+    const port = fakePort();
+    port.remember.mockImplementationOnce(async (_c, i) => ({ ok: true, value: { status: "accepted", key: i.key, visibility: "group", groupId: G, replaced: false } }));
+    const { client, close } = await connect(on(port));
+    const r = jsonOf(await client.callTool({ name: "knowhow_remember", arguments: { key: "k", title: "t", body: "b", visibility: "group", group: "platform", response_format: "json" } }));
+    expect(port.remember.mock.calls[0]![1]).toMatchObject({ key: "k", visibility: "group", group: "platform" });
+    expect(r).toMatchObject({ visibility: "group", group_id: G });
+    await close();
+  });
+
+  it("share with visibility group needs a group, and a group with any other visibility is refused before the port", async () => {
+    const port = fakePort();
+    const { client, close } = await connect(on(port));
+    for (const arguments_ of [{ key: "k", visibility: "group" }, { key: "k", group: "g" }, { key: "k", visibility: "org", group: "g" }, { key: "k", visibility: "private", group: "g" }]) {
+      const r = (await client.callTool({ name: "knowhow_share", arguments: arguments_ }).catch((e: unknown) => e)) as { isError?: boolean };
+      expect(r instanceof Error || r.isError === true).toBe(true);
+    }
+    expect(port.share).not.toHaveBeenCalled();
+    expect(port.unshare).not.toHaveBeenCalled();
+    await close();
+  });
+
+  it("share to a group calls share (not unshare) with the group ref and echoes the group id; visibility private still unshares", async () => {
+    const port = fakePort();
+    port.share.mockImplementationOnce(async (_c, i) => ({ ok: true, value: { status: "accepted", key: i.key, visibility: "group", groupId: G } }));
+    const { client, close } = await connect(on(port));
+    expect(jsonOf(await client.callTool({ name: "knowhow_share", arguments: { key: "k", visibility: "group", group: "platform", response_format: "json" } }))).toMatchObject({ visibility: "group", group_id: G });
+    expect(port.share.mock.calls[0]![1]).toEqual({ key: "k", group: "platform" });
+    await client.callTool({ name: "knowhow_share", arguments: { key: "k", visibility: "private" } });
+    expect(port.unshare).toHaveBeenCalledTimes(1);
+    await close();
+  });
+
+  it("my_memories shows a group memory's group id and, when the port supplies it, the name", async () => {
+    const port = fakePort();
+    port.list.mockImplementationOnce(async () => ({ ok: true, value: { items: [{ key: "a", title: "A", visibility: "group", group: { id: G, name: "platform" }, state: "indexed", updatedAt: "2026-12-29T00:00:00Z" }, { key: "b", title: "B", visibility: "group", group: { id: G }, state: "indexed", updatedAt: "2026-12-29T00:00:00Z" }], hasMore: false, countMine: 2, capAuthor: 500 } }));
+    const { client, close } = await connect(on(port));
+    const r = jsonOf(await client.callTool({ name: "knowhow_my_memories", arguments: { response_format: "json" } })) as { items: Array<{ group?: { id: string; name?: string } }> };
+    expect(r.items[0]!.group).toEqual({ id: G, name: "platform" });
+    expect(r.items[1]!.group).toEqual({ id: G });
     await close();
   });
 });

@@ -230,7 +230,7 @@ async function main(): Promise<void> {
     resolveContextDefaults: async () => ({ scopes: ["global"], trustTier: 2, sensitivity: "internal" }),
     clock: { now: () => new Date() },
     randomSource: { next: () => 0.5 },
-    onInboxDrainTick: () => {},
+    onInboxDrainTick: () => { /* noop */ },
     onRowParked: () => {},
     // Awaited by DeliverPushEvents — return the promise (don't fire-and-
     // forget) so a caller polling parkedCount/lastError can't observe the
@@ -337,7 +337,9 @@ async function main(): Promise<void> {
         },
       },
     );
-    child.on("close", (code) => resolve(code ?? 1));
+    child.on("close", (code) => {
+      resolve(code ?? 1);
+    });
   });
 
   console.log(`wp7-smoke: tools/smoke-connector-health.mjs exited with code ${exitCode}`);

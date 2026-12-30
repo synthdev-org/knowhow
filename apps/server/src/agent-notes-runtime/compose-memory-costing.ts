@@ -8,6 +8,7 @@ import type { TenantResolver } from "@knowhow/tenancy";
 import type { Meter } from "@opentelemetry/api";
 
 import type { AgentNotesConfig } from "../config/agent-notes.config.js";
+import { createReflectPolicy, MemberRateLimiter } from "./compose-reflect.js";
 import { createMemoryCostingInstruments, type CostingStoreOp, type MemoryCostingInstruments } from "./agent-notes-metrics.js";
 
 type Pools = ConstructorParameters<typeof PgMemoryCostingStore>[0];
@@ -57,13 +58,16 @@ export function composeMemoryCosting(deps: MemoryCostingDeps) {
   const now = deps.now ?? (() => new Date());
   // eslint-disable-next-line no-console
   console.info("memory_costing.composed", { expiryEnabled: deps.config.expiryEnabled });
+  const logger = { info: log("info"), warn: log("warn"), error: log("error") };
   return {
+    /** Reflect's policy (consent, per-member rate, tenant budget; plan-memory-reflect.md Phase 2); handed to `Reflect` at the composition root. */
+    reflectPolicy: createReflectPolicy({ settings: store, budgetGuard: new BudgetGuard(deps.usageQuery, now, instruments, "reflect", logger), limiter: new MemberRateLimiter(() => now().getTime()) }),
     store: pg,
     /** Phase 5 job: writes the read-only last-run fields. */
     runRecorder: pg,
     /** agent-notes' per-tenant default TTL seam; env stays the fallback inside RememberNote. */
     tenantNoteSettings: new MemoryCostingTtl(store),
-    budgetGuard: new BudgetGuard(deps.usageQuery, now, instruments, "observations", { info: log("info"), warn: log("warn"), error: log("error") }),
+    budgetGuard: new BudgetGuard(deps.usageQuery, now, instruments, "observations", logger),
     http: {
       metrics: instruments,
       logger: { warn: log("warn") },

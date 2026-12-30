@@ -238,27 +238,39 @@ export async function handleCsrf(req: IncomingMessage, res: ServerResponse, ctx:
 
 // --- POST /api/accounts/register --------------------------------------------
 
-export async function handleRegister(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext): Promise<void> {
+/** Pre-checks for /register; returns true (response already sent) when the request was refused. */
+function refuseRegisterEarly(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext, ip: string): boolean {
   // D5: checked BEFORE rate limiting/parsing — the disabled route must be
   // indistinguishable from a missing one, including in its side effects.
   if (!ctx.deps.publicSignupEnabled) {
     sendJson(res, 404, { error: "not_found" } satisfies ErrorResponse);
-    return;
+    return true;
   }
-
   // Same double-submit check as /login. Without it any web page could claim an
   // unclaimed install on a private network with a text/plain POST
   // (plan-first-run.md Phase 1).
   if (!csrfTokenMatches(parseCookieValue(req.headers.cookie, CSRF_COOKIE_NAME), headerValue(req.headers[CSRF_HEADER_NAME]))) {
     sendJson(res, 403, { error: "csrf" } satisfies ErrorResponse);
-    return;
+    return true;
   }
-
-  const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
   if (!ctx.rateLimiters.authIp.tryConsume(ip)) {
     rejectRateLimited(res, ctx, "register", ip);
-    return;
+    return true;
   }
+  return false;
+}
+
+function logClaimRefusal(ctx: AuthRouteContext, error: unknown, ip: string): void {
+  if (!(error instanceof InstallClaimedError || error instanceof InstallUnavailableError)) return;
+  const reason = error instanceof InstallUnavailableError ? error.reason : error.stage === "race" ? "race_lost" : "claimed";
+  ctx.metrics.claimRefusals?.add(1, { reason });
+  // eslint-disable-next-line no-console
+  console.warn("accounts: claim refused", { reason, ip });
+}
+
+export async function handleRegister(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext): Promise<void> {
+  const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
+  if (refuseRegisterEarly(req, res, ctx, ip)) return;
 
   const parsed = await readBodyOrFail(req);
   if ("failure" in parsed) {
@@ -283,17 +295,11 @@ export async function handleRegister(req: IncomingMessage, res: ServerResponse, 
   console.info("accounts: registration attempt", { companyKey: input.companyKey });
 
   try {
-    // §3.4: "POST /register composes two use cases: RegisterAccount.execute
-    // then Login.execute with the same credentials, because RegisterAccount
-    // does not mint a session." Pure composition — no business logic added.
+    // §3.4: compose RegisterAccount then Login (RegisterAccount mints no session).
     const registerResult = await ctx.deps.registerAccount.execute(input);
     const loginResult = await ctx.deps.login.execute({ email: input.adminEmail, password: input.adminPassword }, { skipSsoCheck: true });
     if (!loginResult.ok) {
-      // RegisterAccount just created this exact user, active, with the
-      // password we're about to log in with — an immediate Login miss here
-      // is not a credentials problem, it's the same class of "something
-      // beneath the use-case layer is broken" as any other unrecognized
-      // rejection (§3.6 "Postgres down/slow"), so it is routed there too.
+      // An immediate Login miss is not a credentials problem: something beneath the use-case layer is broken (§3.6).
       throw new Error("accounts: Login rejected immediately after RegisterAccount created the same user");
     }
 
@@ -305,12 +311,7 @@ export async function handleRegister(req: IncomingMessage, res: ServerResponse, 
     const responseBody: RegisterResponse = { userId: registerResult.userId, tenantId: registerResult.tenantId, role: "admin" };
     sendJson(res, 201, responseBody, { "set-cookie": serializeSessionCookie(loginResult.token, ctx.deps.sessionTtlMs) });
   } catch (error) {
-    if (error instanceof InstallClaimedError || error instanceof InstallUnavailableError) {
-      const reason = error instanceof InstallUnavailableError ? error.reason : error.stage === "race" ? "race_lost" : "claimed";
-      ctx.metrics.claimRefusals?.add(1, { reason });
-      // eslint-disable-next-line no-console
-      console.warn("accounts: claim refused", { reason, ip });
-    }
+    logClaimRefusal(ctx, error, ip);
     respondForUseCaseError(res, "register", error);
   }
 }

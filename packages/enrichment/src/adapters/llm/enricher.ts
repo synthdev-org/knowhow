@@ -155,7 +155,11 @@ export class LlmEnricher implements Enricher, QueryRewriter, PageSynthesizer, Co
 
   async synthesizeAnswer(input: AnswerSynthesisInput, tenantID: string): Promise<AnswerSynthesisResult> {
     const prompt = buildAnswerSynthesisPrompt(input);
-    const raw = await this.chatModel.generateJSON<unknown>(prompt, this.callContext("search_answer_synthesis", tenantID));
+    // Two literal call sites (not a ternary inside callContext): the policy-guard source scan reads them.
+    const raw = await this.chatModel.generateJSON<unknown>(
+      prompt,
+      input.purpose === "reflect" ? this.callContext("memory_reflect", tenantID) : this.callContext("search_answer_synthesis", tenantID),
+    );
     // parseAnswerSynthesisResponse throws (never returns a sentinel) on a
     // malformed response, OR an "answered" response whose citedKeys
     // references a key that isn't among input.sources' own citation keys —

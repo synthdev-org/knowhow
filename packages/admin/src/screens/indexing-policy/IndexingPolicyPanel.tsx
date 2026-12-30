@@ -244,7 +244,6 @@ function DefaultRow({ container, tenantDefaultOn, showAdvanced, disabled, onSave
 }
 
 function PolicyRow({ policy, tenantDefaultOn, showAdvanced, warnNoMatch, disabled, onSave, onRemove }: { policy: IndexingPolicyDto; tenantDefaultOn: boolean; showAdvanced: boolean; warnNoMatch: boolean; disabled: boolean; onSave: IndexingPolicyPanelProps["onSave"]; onRemove: IndexingPolicyPanelProps["onRemove"] }) {
-  const [confirming, setConfirming] = useState(false);
   const name = `${policy.source} / ${policy.containerKey}`;
   const llmOn = policy.llmEnrichment ?? tenantDefaultOn;
   const save = (patch: PolicyPatch) => onSave(policy.source, policy.containerKey, patch);
@@ -265,35 +264,44 @@ function PolicyRow({ policy, tenantDefaultOn, showAdvanced, warnNoMatch, disable
       </TableCell>
       <TableCell>
         <Stack gap="2xs" align="start">
-          <SwitchRow id={`${id}-llm`} label={`LLM enrichment for ${name}`} checked={llmOn} disabled={disabled} onChange={(c) => save({ llmEnrichment: c })} />
+          <SwitchRow id={`${id}-llm`} label={`LLM enrichment for ${name}`} checked={llmOn} disabled={disabled} onChange={(c) => { save({ llmEnrichment: c }); }} />
           {policy.llmEnrichment === null ? <FieldHint className="whitespace-nowrap">Inherits the default</FieldHint> : null}
         </Stack>
       </TableCell>
       {showAdvanced ? <TableCell>
-        <TriStateSelect id={`${id}-l2`} label={`Propositions for ${name}`} value={policy.layer2Enabled} disabled={disabled || !llmOn} onChange={(v) => save({ layer2Enabled: v })} />
+        <TriStateSelect id={`${id}-l2`} label={`Propositions for ${name}`} value={policy.layer2Enabled} disabled={disabled || !llmOn} onChange={(v) => { save({ layer2Enabled: v }); }} />
       </TableCell> : null}
       {showAdvanced ? <TableCell>
-        <TriStateSelect id={`${id}-l4`} label={`Entity graph for ${name}`} value={policy.layer4Enabled} disabled={disabled || !llmOn} onChange={(v) => save({ layer4Enabled: v })} />
+        <TriStateSelect id={`${id}-l4`} label={`Entity graph for ${name}`} value={policy.layer4Enabled} disabled={disabled || !llmOn} onChange={(v) => { save({ layer4Enabled: v }); }} />
       </TableCell> : null}
-      <TableCell align="end">
-        {confirming ? (
-          <div className="flex gap-xs justify-end">
-            <Button intent="secondary" disabled={disabled} onClick={() => { setConfirming(false); onRemove(policy.source, policy.containerKey); }}>
-              Confirm reset
-            </Button>
-            <Button intent="ghost" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
-          </div>
-        ) : (
-          <Button intent="secondary" disabled={disabled} aria-label={`Reset ${name} to default`} onClick={() => {
+      <ResetCell name={name} disabled={disabled} onConfirm={() => {
+          onRemove(policy.source, policy.containerKey);
+        }} />
+    </TableRow>
+  );
+}
+
+function ResetCell({ name, disabled, onConfirm }: { name: string; disabled: boolean; onConfirm: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <TableCell align="end">
+      {confirming ? (
+        <div className="flex gap-xs justify-end">
+          <Button intent="secondary" disabled={disabled} onClick={() => { setConfirming(false); onConfirm(); }}>
+            Confirm reset
+          </Button>
+          <Button intent="ghost" onClick={() => { setConfirming(false); }}>
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <Button intent="secondary" disabled={disabled} aria-label={`Reset ${name} to default`} onClick={() => {
             setConfirming(true);
           }}>
-            Reset to default
-          </Button>
-        )}
-      </TableCell>
-    </TableRow>
+          Reset to default
+        </Button>
+      )}
+    </TableCell>
   );
 }
 
@@ -324,7 +332,7 @@ function SwitchRow({ id, label, labelledBy, describedBy, checked, disabled, onCh
   return (
     <label className="inline-flex items-center gap-xs w-fit">
       <span className="relative inline-flex">
-        <Switch id={`${id}-switch`} aria-label={label} aria-labelledby={labelledBy} aria-describedby={describedBy} checked={checked} state={checked ? "on" : undefined} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        <Switch id={`${id}-switch`} aria-label={label} aria-labelledby={labelledBy} aria-describedby={describedBy} checked={checked} state={checked ? "on" : undefined} disabled={disabled} onChange={(e) => { onChange(e.target.checked); }} />
         <SwitchThumb state={checked ? "on" : undefined} className="absolute top-2xs left-2xs pointer-events-none" />
       </span>
       <Text>{checked ? "Enabled" : "Disabled"}</Text>

@@ -35,10 +35,12 @@ const BYSTANDER = `${OTHER}/k9`;
 /** Note ids are `<authorUuid>/<key>`, as the real catalog and the forget-all prefix drop assume. */
 const sid = (key: string): string => `${AUTHOR}/${key}`;
 const HOUR = 3_600_000;
-type Vis = "private" | "org";
+type Vis = "private" | "org" | "group";
+const GROUP = "aaaaaaaa-0000-4000-8000-000000000001"; // every owner is a member (the harness registers the real group-aware source)
 type State = { tag: string; visibility: Vis } | null;
 
 let sharesDelivered = 0;
+let groupDelivered = 0;
 let runsChecked = 0;
 const lifecycle = { expire: 0, forgetAll: 0, removal: 0, pendingDropped: 0, bystanderChecked: 0 };
 
@@ -51,7 +53,7 @@ class AgentNotesShareForgetOrderingLaw extends Law {
 
   given() {
     this.bystander = undefined;
-    this.h = new AgentNotesHarness(true);
+    this.h = new AgentNotesHarness(true, true);
     this.n = 0;
     this.model = new Map();
     this.last = new Map();
@@ -64,14 +66,14 @@ class AgentNotesShareForgetOrderingLaw extends Law {
   }
 
   private push = async (key: string, tag: string, visibility: Vis) => {
-    await this.h.ingestSourced.execute(TENANT, SRC, REF, upsertEvent(sid(key), tag), { scopes: ["note:_"], visibility, ownerSubject: OWNER });
+    await this.h.ingestSourced.execute(TENANT, SRC, REF, upsertEvent(sid(key), tag), { scopes: ["note:_"], visibility, ownerSubject: OWNER, ...(visibility === "group" && { groupId: GROUP }) });
     this.last.set(key, { tag, visibility });
   };
   private hasRow = (key: string) => this.h.rowsFor(REF, sid(key)).length > 0;
 
   actions() {
     const key = Gen.choice([...KEYS]);
-    const vis = Gen.choice<Vis>(["private", "org"]);
+    const vis = Gen.choice<Vis>(["private", "org", "group"]);
     return [
       action("remember", { key, vis }, ({ key, vis }) => this.push(key, `t${this.n++}`, vis)),
       // ShareNote/unshare: refused (pending) while a row waits, not_found when absent, noop when already there, else re-push the same tag.
@@ -180,6 +182,9 @@ class AgentNotesShareForgetOrderingLaw extends Law {
     }
     runsChecked++;
     sharesDelivered += h.applied.filter((a) => a.visibility === "org").length;
+    groupDelivered += h.applied.filter((a) => a.visibility === "group" && a.groupId === GROUP).length;
+    // A group document is never delivered without its group id, and a non-group one never carries one.
+    c.verify(h.applied.every((a) => (a.visibility === "group") === (a.groupId !== undefined)), "a delivered document's group id does not match its visibility");
   }
 }
 
@@ -190,6 +195,7 @@ afterAll(() => {
   // Skipped when a --law filter kept this law from running at all.
   if (runsChecked > 0) {
     expect(sharesDelivered).toBeGreaterThan(0);
+    expect(groupDelivered).toBeGreaterThan(0);
     // Each lifecycle path ran, a pending upsert was dropped by forget-all, and the bystander assertion was exercised.
     expect(lifecycle.expire).toBeGreaterThan(0);
     expect(lifecycle.forgetAll).toBeGreaterThan(0);

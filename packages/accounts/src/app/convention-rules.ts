@@ -26,8 +26,12 @@ interface Acting {
   tenantId: string;
 }
 
-const canRead = (role: Role) => assertCan(defineAbilityFor(role), "read", "ConventionRule");
-const canManage = (role: Role) => assertCan(defineAbilityFor(role), "manage", "ConventionRule");
+const canRead = (role: Role): void => {
+  assertCan(defineAbilityFor(role), "read", "ConventionRule");
+};
+const canManage = (role: Role): void => {
+  assertCan(defineAbilityFor(role), "manage", "ConventionRule");
+};
 
 export class ListAccountConventionRules {
   constructor(private readonly deps: { admin: Pick<ConventionRuleAdmin, "list"> }) {}

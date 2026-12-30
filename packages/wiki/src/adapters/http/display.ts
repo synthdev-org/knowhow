@@ -131,8 +131,8 @@ export function renderMarkdownToHtml(markdown: string, credential?: IngressCrede
     if (headingMatch?.groups) {
       flushParagraph();
       flushList();
-      const level = headingMatch.groups.hashes!.length;
-      htmlParts.push(`<h${level}>${renderInline(headingMatch.groups.content!, credential)}</h${level}>`);
+      const level = (headingMatch.groups.hashes ?? "#").length;
+      htmlParts.push(`<h${level}>${renderInline(headingMatch.groups.content ?? "", credential)}</h${level}>`);
       continue;
     }
     if (listMatch?.groups) {

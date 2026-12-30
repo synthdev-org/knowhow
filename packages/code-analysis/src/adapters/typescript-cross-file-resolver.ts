@@ -406,14 +406,13 @@ function buildPathAliasMatcher(repoFiles: RepoFile[]): MatchPath | undefined {
   } catch {
     return undefined;
   }
-  if (typeof parsed !== "object" || parsed === null) return undefined;
-  const compilerOptions = (parsed as Record<string, unknown>).compilerOptions;
-  if (typeof compilerOptions !== "object" || compilerOptions === null) return undefined;
-  const paths = (compilerOptions as Record<string, unknown>).paths;
-  if (typeof paths !== "object" || paths === null) return undefined;
+  const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+  if (!isObject(parsed) || !isObject(parsed.compilerOptions)) return undefined;
+  const { compilerOptions } = parsed;
+  const paths = compilerOptions.paths;
+  if (!isObject(paths)) return undefined;
 
-  const baseUrlRaw = (compilerOptions as Record<string, unknown>).baseUrl;
-  const baseUrl = typeof baseUrlRaw === "string" ? baseUrlRaw : ".";
+  const baseUrl = typeof compilerOptions.baseUrl === "string" ? compilerOptions.baseUrl : ".";
   const tsconfigDir = posix.dirname(tsconfigFile.path);
   const absoluteBaseUrl = posix.normalize(posix.join(FAKE_ROOT, tsconfigDir === "." ? "" : tsconfigDir, baseUrl));
 

@@ -27,7 +27,7 @@ import { MemoryViewerWorld, WHOS } from "./support/memory-viewer-world.ts";
 // "Expired" is relative to the sweep clock (2100): a date in the real future, because reads now hide a note once the DATABASE clock passes expires_at.
 const PAST = "2099-01-01T00:00:00Z";
 const FUTURE = "2200-01-01T00:00:00Z";
-const totals = { expire: 0, forgetAll: 0, removal: 0, noops: 0, probesAfterDelete: 0, runs: 0 };
+const totals = { expire: 0, forgetAll: 0, removal: 0, noops: 0, groupNotes: 0, probesAfterDelete: 0, runs: 0 };
 
 class ExpiryForgetRetrievalLaw extends Law {
   tx?: Tx;
@@ -61,6 +61,15 @@ class ExpiryForgetRetrievalLaw extends Law {
       action("write", { owner, visibility: Gen.choice(["private", "org"] as const), chunks: Gen.int(1, 2), props: Gen.bool(), expired: Gen.bool(), who }, ({ owner, visibility, chunks, props, expired, who }) =>
         this.step(who, () => this.world.ingest(owner, visibility, chunks, props, expired ? PAST : FUTURE)),
       ),
+      // Group notes (plan-memory-groups.md; the lifecycle paths run over them too): written by a current member, expired or not, with live
+      // membership changes in between. Expiry and forget-all delete them for every reader; the member-removal purge (privateOnly) leaves them
+      // readable by the group's CURRENT members only, never by a removed one or a non-member (the world's group-aware oracle and probes).
+      action("writeGroup", { owner, group: Gen.choice(["X", "Y"] as const), chunks: Gen.int(1, 2), props: Gen.bool(), expired: Gen.bool(), who }, ({ owner, group, chunks, props, expired, who }) =>
+        this.step(who, async () => { await this.world.ingestGroup(owner, group, chunks, props, expired ? PAST : FUTURE); }),
+      ),
+      action("membership", { member: Gen.choice(["A", "B", "C", "D", "E"] as const), group: Gen.choice(["X", "Y"] as const), on: Gen.bool(), who }, ({ member, group, on, who }) =>
+        this.step(who, async () => { await this.world.setMember(member, group, on); await this.world.probeAll(member); }),
+      ),
       action("foreignWrite", { owner, visibility: Gen.choice(["private", "org"] as const), who }, ({ owner, visibility, who }) => this.step(who, () => this.world.ingestForeign(owner, visibility))),
       // A sweep before the future date expires only the PAST notes; after it, everything.
       action("expire", { late: Gen.bool(), who }, ({ late, who }) => this.step(who, () => this.world.expire(late ? "2300-01-01T00:00:00Z" : "2100-01-01T00:00:00Z"))),
@@ -78,7 +87,7 @@ class ExpiryForgetRetrievalLaw extends Law {
     const problems = [...this.world.problems, ...this.world.liveness()];
     c.verify(problems.length === 0, problems.slice(0, 5).join(" | "));
     totals.runs++;
-    for (const k of ["expire", "forgetAll", "removal", "noops"] as const) totals[k] += this.world.deleted[k];
+    for (const k of ["expire", "forgetAll", "removal", "noops", "groupNotes"] as const) totals[k] += this.world.deleted[k];
     totals.probesAfterDelete += (this.world.ran.get("gone:fetch") ?? 0) + (this.world.ran.get("gone:catalog") ?? 0);
   }
 }
@@ -94,6 +103,7 @@ if (gate.ok) {
       expect(totals.forgetAll).toBeGreaterThan(0);
       expect(totals.removal).toBeGreaterThan(0);
       expect(totals.noops).toBeGreaterThan(0);
+      expect(totals.groupNotes, "no group note was ever deleted by a lifecycle path").toBeGreaterThan(0);
       expect(totals.probesAfterDelete).toBeGreaterThan(0);
     }
   });

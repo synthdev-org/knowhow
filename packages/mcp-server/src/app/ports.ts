@@ -14,7 +14,7 @@
 // these three interfaces ARE this module's "Query port", matching
 // spec-mcp-server.md's naming, without requiring a change to search/'s
 // already-frozen barrel (a JUDGMENT CALL — see this stage's final report).
-import type { GetRelated, QueryContext, SearchOpts, SearchResult } from "@knowhow/search";
+import type { GetRelated, QueryContext, ReflectOutcome, SearchOpts, SearchResult } from "@knowhow/search";
 import type { AccessLevel, IdentityResolver } from "@knowhow/identity";
 
 import type { DetailResult } from "../domain/detail-types.js";
@@ -98,14 +98,22 @@ export type ProjectsResourceOutcome = "ok" | "denied" | "unavailable";
  * from the resolved principal only; no method takes an owner, viewer or tenant argument.
  */
 export interface MemoryWritePort {
-  remember(caller: MemoryCaller, input: { key: string; fields: MemoryNoteFields; visibility?: MemoryVisibility; ttlDays?: number }): Promise<MemoryResult<MemoryWriteAck>>;
-  share(caller: MemoryCaller, input: { key: string }): Promise<MemoryResult<MemoryShareAck>>;
+  remember(caller: MemoryCaller, input: { key: string; fields: MemoryNoteFields; visibility?: MemoryVisibility; group?: string; ttlDays?: number }): Promise<MemoryResult<MemoryWriteAck>>;
+  share(caller: MemoryCaller, input: { key: string; group?: string }): Promise<MemoryResult<MemoryShareAck>>;
   unshare(caller: MemoryCaller, input: { key: string }): Promise<MemoryResult<MemoryShareAck>>;
   forget(caller: MemoryCaller, input: { key: string }): Promise<MemoryResult<MemoryForgetAck>>;
   /** Every note the caller owns, never anyone else's; the caller is the only input. */
   forgetAll(caller: MemoryCaller, input: { confirm: true }): Promise<MemoryResult<MemoryForgetAllAck>>;
   /** The caller's own namespace only. */
   list(caller: MemoryCaller, input: { limit?: number; cursor?: string }): Promise<MemoryResult<MemoryListing>>;
+}
+
+/**
+ * plan-memory-reflect.md Phase 3: search/app's `Reflect` use case, as a narrow port. The member id is the resolved principal's,
+ * the QueryContext carries the viewer and group set; nothing in the call is caller-supplied.
+ */
+export interface ReflectPort {
+  execute(query: string, scope: "memory" | "all", memberId: string, queryContext: QueryContext): Promise<ReflectOutcome>;
 }
 
 export interface McpServerDeps {
@@ -214,6 +222,14 @@ export interface McpServerDeps {
   onVisibilityRead?: MemoryReadHooks["onVisibilityRead"];
   /** Phase 3: audit trail, one info record per read (subject, outcome, result count; never names or tags). */
   auditLog?: (event: "projects_resource_read", fields: { subject: string; outcome: ProjectsResourceOutcome; count: number }) => void;
+  /** plan-memory-reflect.md Phase 3: absent = `knowhow_reflect` is not registered. There is no env switch; the tenant's `reflectEnabled` setting is the gate inside `Reflect`. */
+  reflect?: ReflectPort;
+  /** Feeds `memory_reflect_calls_total{outcome="denied"}`: a reflect call with no member behind the credential. Every other outcome is counted inside `Reflect`. */
+  onReflectDenied?: () => void;
+  /** Feeds `memory_reflect_calls_total{outcome="invalid"}`: a bad query or a not-configured denial (keeps the outcome denominator complete). */
+  onReflectInvalid?: () => void;
+  /** Structured sink: tenant and member ids, query LENGTH, status and counts. Never the query, the answer or any note text. `warn` for a budget denial and failures, default info. */
+  reflectLog?: (event: string, fields: Record<string, unknown>, level?: "info" | "warn") => void;
   /** Phase 2: absent = the four memory tools are not registered. */
   memoryWrite?: MemoryWritePort;
   /** Feeds `mcp_memory_tool_calls_total{tool,outcome,denied_reason}`; one call per memory tool call. */

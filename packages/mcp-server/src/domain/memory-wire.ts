@@ -3,7 +3,10 @@
 // results without importing it: the edge is realised by an adapter at the composition root (decision 11, rule 10).
 import { capabilityRequired, notesFailure, notFound, type McpToolError } from "./errors.js";
 
-export type MemoryVisibility = "private" | "org";
+/** `group` is one of the caller's own groups (plan-memory-groups.md G3); it is writable only when the server has groups on. */
+export type MemoryVisibility = "private" | "org" | "group";
+/** What a read or ack may report; the same set. */
+export type MemoryReadVisibility = MemoryVisibility;
 
 /** Taken from the resolved principal only, never from tool arguments. */
 export interface MemoryCaller {
@@ -27,6 +30,7 @@ export type MemoryFailure =
   | { kind: "validation" | "too_large"; field: string; message: string }
   | { kind: "unknown_field"; field: string }
   | { kind: "possible_secret"; field: string; pattern: string }
+  | { kind: "capture_disabled" }
   | { kind: "disputed_not_found"; field: string; ref: string }
   | { kind: "limit_reached"; code: string; forgetCandidates: string[] }
   | { kind: "inbox_backlog"; retryAfterS: number }
@@ -39,19 +43,22 @@ export type MemoryResult<T> = { ok: true; value: T } | { ok: false; error: Memor
 export interface MemoryWriteAck {
   status: "accepted";
   key: string;
-  visibility: MemoryVisibility;
+  visibility: MemoryReadVisibility;
+  /** Set iff `visibility` is `group`. */
+  groupId?: string;
   /** True when the key already had a note and this write replaced it. */
   replaced: boolean;
 }
 export interface MemoryShareAck {
   status: "accepted" | "noop";
   key: string;
-  visibility: MemoryVisibility;
+  visibility: MemoryReadVisibility;
+  groupId?: string;
 }
 export interface MemoryForgetAck {
   status: "accepted";
   key: string;
-  visibility: MemoryVisibility | "unknown";
+  visibility: MemoryReadVisibility | "unknown";
 }
 export interface MemoryForgetAllAck {
   status: "accepted";
@@ -65,7 +72,9 @@ export interface MemoryForgetAllAck {
 export interface MemoryListItem {
   key: string;
   title: string;
-  visibility: MemoryVisibility;
+  visibility: MemoryReadVisibility;
+  /** Set iff `group`: the group id, and its name only when the caller is currently in that group. Never anyone else's. */
+  group?: { id: string; name?: string };
   state: "indexed" | "pending" | "parked";
   updatedAt: string;
 }
@@ -87,19 +96,29 @@ export type MemoryToolOutcome = "ok" | "denied" | "not_found" | "invalid" | "una
 /** `not_configured`: the write port is not wired (a deployment fault), distinct from a real read-only key. */
 export type MemoryDeniedReason = "no_capability" | "no_member" | "not_owner" | "not_configured";
 
+const TRANSIENT_MESSAGES = {
+  pending: "the memory's last write is still being indexed; retry shortly",
+  rate_limited: "too many memory calls; slow down and retry",
+  unavailable: "memory service unavailable; retry shortly",
+} as const;
+
 /** The structured, model-actionable error for a failed notes use case. Never echoes note text (only field names and pattern ids). */
 export function memoryFailureToToolError(failure: MemoryFailure): McpToolError {
+  if (failure.kind === "confirm_required") return notesFailure("INVALID_ARGUMENT", "confirm_required", "confirm must be true to forget all your memories", { field: "confirm" });
+  if (failure.kind === "capture_disabled") return notesFailure("INVALID_ARGUMENT", "capture_disabled", "capture notes (key prefix capture/) are turned off for this organisation by an admin", {});
+  return memoryDetailFailureToToolError(failure);
+}
+
+function memoryDetailFailureToToolError(failure: Exclude<MemoryFailure, { kind: "confirm_required" | "capture_disabled" }>): McpToolError {
   switch (failure.kind) {
     case "not_found":
       return notFound("no memory with that key");
     case "unavailable":
     case "pending":
     case "rate_limited":
-      return notesFailure("INVALID_ARGUMENT", failure.kind, failure.kind === "pending" ? "the memory's last write is still being indexed; retry shortly" : failure.kind === "rate_limited" ? "too many memory calls; slow down and retry" : "memory service unavailable; retry shortly", {
+      return notesFailure("INVALID_ARGUMENT", failure.kind, TRANSIENT_MESSAGES[failure.kind], {
         retry_after_s: failure.retryAfterS,
       });
-    case "confirm_required":
-      return notesFailure("INVALID_ARGUMENT", "confirm_required", "confirm must be true to forget all your memories", { field: "confirm" });
     case "inbox_backlog":
       return notesFailure("INVALID_ARGUMENT", "inbox_backlog", "the memory inbox is backed up; retry later", { retry_after_s: failure.retryAfterS });
     case "limit_reached":

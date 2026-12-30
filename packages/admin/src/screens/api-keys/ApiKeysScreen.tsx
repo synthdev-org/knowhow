@@ -109,7 +109,7 @@ export function ApiKeysScreen({ apiDeps = {} }: ApiKeysScreenProps) {
   }, []);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   async function handleIssued(): Promise<void> {
@@ -126,7 +126,7 @@ export function ApiKeysScreen({ apiDeps = {} }: ApiKeysScreenProps) {
         <Heading size="xl" as="h1">
           API keys
         </Heading>
-        <Button intent="primary" onClick={() => setIssueModalOpen(true)}>
+        <Button intent="primary" onClick={() => { setIssueModalOpen(true); }}>
           Issue new key
         </Button>
       </Stack>
@@ -179,7 +179,7 @@ export function ApiKeysScreen({ apiDeps = {} }: ApiKeysScreenProps) {
       ) : null}
 
       {issueModalOpen ? (
-        <IssueApiKeyModal apiDeps={apiDeps} onClose={() => setIssueModalOpen(false)} onIssued={handleIssued} />
+        <IssueApiKeyModal apiDeps={apiDeps} onClose={() => { setIssueModalOpen(false); }} onIssued={handleIssued} />
       ) : null}
     </Stack>
   );
@@ -276,7 +276,7 @@ function IssueApiKeyModal({ apiDeps, onClose, onIssued }: IssueApiKeyModalProps)
             </Heading>
           </ModalHeader>
           <ModalBody>
-            <form onSubmit={handleSubmit} noValidate>
+            <form onSubmit={(e) => { void handleSubmit(e); }} noValidate>
               <Stack gap="md">
                 <Field>
                   <FieldLabel id="issue-subject-label">Subject</FieldLabel>
@@ -286,7 +286,7 @@ function IssueApiKeyModal({ apiDeps, onClose, onIssued }: IssueApiKeyModalProps)
                     type="text"
                     required
                     value={subject}
-                    onChange={(event) => setSubject(event.target.value)}
+                    onChange={(event) => { setSubject(event.target.value); }}
                   />
                 </Field>
                 <Field>
@@ -296,7 +296,7 @@ function IssueApiKeyModal({ apiDeps, onClose, onIssued }: IssueApiKeyModalProps)
                       id="issue-access-level"
                       aria-labelledby="issue-access-level-label"
                       value={accessLevel}
-                      onChange={(event) => setAccessLevel(event.target.value as AccessLevelDto)}
+                      onChange={(event) => { setAccessLevel(event.target.value as AccessLevelDto); }}
                     >
                       {ACCESS_LEVELS.map((level) => (
                         <option key={level} value={level}>

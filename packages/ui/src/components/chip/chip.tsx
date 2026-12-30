@@ -28,7 +28,7 @@ type ChipProps = ComponentPropsWithoutRef<"div"> & {
 export function Chip({ active, disabled, className, ...props }: ChipProps) {
   return (
     <div
-      aria-disabled={disabled || undefined}
+      aria-disabled={disabled ? true : undefined}
       className={[BASE, active ? ACTIVE : "", disabled ? DISABLED : "", className].filter(Boolean).join(" ")}
       {...props}
     />

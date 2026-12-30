@@ -61,7 +61,7 @@ export function RuleRow({ rule, busy, onAction }: RuleRowProps) {
         {(ACTIONS[rule.status] ?? []).length > 0 ? (
           <div className="flex flex-wrap gap-xs">
             {ACTIONS[rule.status]!.map(({ action, label, intent }) => (
-              <Button key={action} type="button" intent={intent} disabled={busy} aria-busy={busy || undefined} aria-label={`${label}: ${words}`} onClick={() => onAction(rule, action)}>
+              <Button key={action} type="button" intent={intent} disabled={busy} aria-busy={busy || undefined} aria-label={`${label}: ${words}`} onClick={() => { onAction(rule, action); }}>
                 {label}
               </Button>
             ))}

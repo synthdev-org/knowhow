@@ -79,7 +79,7 @@ export class CodeConnector implements Connector {
     return this.fetch(req, "all");
   }
 
-  private async fetch(req: FetchRequest, mode: "changes" | "all"): Promise<FetchResponse> {
+  private async resolveContainer(req: FetchRequest): Promise<CodeContainerConfig> {
     let resolved: CodeContainerConfig | undefined;
     try {
       resolved = await this.containers.resolve(req.tenantId, req.containerKey);
@@ -92,131 +92,25 @@ export class CodeConnector implements Connector {
         `CodeConnector: no configured container for tenant "${req.tenantId}" key "${req.containerKey}"`,
       );
     }
-    const { repo, repoPath, branch, include, exclude, defaultExcludes } = resolved;
+    return resolved;
+  }
+
+  private async fetch(req: FetchRequest, mode: "changes" | "all"): Promise<FetchResponse> {
+    const resolved = await this.resolveContainer(req);
 
     const cursor = decodeCursor(req.cursor);
     // Resolved ONCE per run — see cursor.ts's module doc for why this must
     // be frozen across every page of the same run rather than re-resolved
     // per page.
-    const targetSha = cursor.targetSha ?? (await this.git.resolveRef(repoPath, branch));
+    const targetSha = cursor.targetSha ?? (await this.git.resolveRef(resolved.repoPath, resolved.branch));
 
-    const plan = await this.buildPlan(mode, repoPath, targetSha, cursor.sinceSha);
+    const plan = await this.buildPlan(mode, resolved.repoPath, targetSha, cursor.sinceSha);
     const page = plan.slice(cursor.offset, cursor.offset + req.limit);
 
     const events: SyncEvent[] = [];
     for (const item of page) {
-      if (item.status === "D") {
-        events.push({ type: "delete", sourceId: `${repo}:${branch}:${item.path}` });
-        continue;
-      }
-      if (item.status === "T") {
-        // A typechange (e.g. a previously-indexed regular file replaced by
-        // a symlink or submodule, or the reverse) needs its *new* mode
-        // resolved before deciding upsert vs. delete — `--name-status`
-        // reports only the `T` letter, never old/new modes. If the new mode
-        // isn't a plain file, whatever was indexed under this path before
-        // (if anything) is now stale and must be removed; if it IS a plain
-        // file, fall through to the normal upsert path below exactly like
-        // an "A"/"M" entry.
-        const mode = await this.git.statMode(repoPath, targetSha, item.path);
-        if (!isRegularFileMode(mode)) {
-          events.push({ type: "delete", sourceId: `${repo}:${branch}:${item.path}` });
-          continue;
-        }
-      }
-      // Operator-configured include/exclude path filtering (this
-      // connector's own long-documented gap, now closed — path-filter.ts).
-      // Checked before the data-file check below (and before ever reading
-      // file content) so a path-filtered file never even reaches the
-      // byte-length/data-extension check, or costs a git read at all.
-      // Own reason for secrets: unlike default_excluded it applies even with
-      // `defaultExcludes: false`, and a spike means credentials are being committed.
-      const excludeReason = matchesSecretExclude(item.path)
-        ? "secret_excluded"
-        : defaultExcludes !== false && matchesDefaultExclude(item.path)
-          ? "default_excluded"
-          : shouldSkipPath(item.path, include, exclude)
-            ? "path_filtered"
-            : null;
-      if (excludeReason !== null) {
-        this.skippedDataFiles?.add(1, { reason: excludeReason });
-        console.log("connectors/code: skipping excluded file", {
-          repo,
-          branch,
-          path: item.path,
-          reason: excludeReason,
-        });
-        // Same "status M -> emit delete" rule as the data-file check below:
-        // a brand-new file (status "A") was never indexed, so skipping it
-        // emits nothing further. A MODIFIED file (status "M") may have been
-        // indexed before an exclude pattern started matching it (e.g. an
-        // operator added `vendor/**` after `vendor/` was already indexed) —
-        // emit a delete so it doesn't leave a stale, now-excluded document
-        // orphaned in the index forever. Idempotent/safe when nothing was
-        // actually indexed for this path yet.
-        if (item.status === "M") {
-          events.push({ type: "delete", sourceId: `${repo}:${branch}:${item.path}` });
-        }
-        continue;
-      }
-      let content = "";
-      let assertedAt = "";
-      let oversize = false;
-      try {
-        [content, assertedAt] = await Promise.all([
-          this.git.readFile(repoPath, targetSha, item.path),
-          this.git.lastAuthorDate(repoPath, targetSha, item.path),
-        ]);
-      } catch (error) {
-        // A blob past GitCli's maxBuffer is a property of that one file, not a
-        // transient failure: rethrowing would fail and retry the whole page
-        // forever. Skip it like any other unindexable file.
-        if (!isOversizeBlobError(error)) throw error;
-        oversize = true;
-      }
-      // Low-value structured-data files (README.md "Known gap") — a size
-      // cap on a curated set of "data" extensions, plus an always-excluded
-      // lockfile list (data-file-filter.ts). Consumes this plan slot (the
-      // page/cursor math is unaffected) but emits no upsert.
-      const contentByteLength = Buffer.byteLength(content, "utf8");
-      // A NUL byte means a binary blob (image, wasm, zip...) that slipped past
-      // the extension-based excludes. `git show` output is decoded as UTF-8
-      // and Postgres text columns reject U+0000, so indexing it would only
-      // fail the insert ("invalid byte sequence for encoding UTF8: 0x00").
-      const skipReason = oversize ? "too_large" : content.includes("\0") ? "binary" : dataFileSkipReason(item.path, contentByteLength);
-      if (skipReason !== null) {
-        // This is a brand-new heuristic (data-file-filter.ts) with a
-        // documented judgment-call size cap — the aggregate counter lets an
-        // operator notice a skip-rate spike (e.g. a mistuned extension list,
-        // or a growing reference file quietly crossing the cap) without
-        // correlating per-sync log lines by hand.
-        this.skippedDataFiles?.add(1, { reason: skipReason });
-        console.log("connectors/code: skipping data file", {
-          repo,
-          branch,
-          path: item.path,
-          // content is "" for an oversize blob, so its real size is unknown.
-          bytes: oversize ? undefined : contentByteLength,
-          reason: skipReason,
-        });
-        // A brand-new file (status "A", including every entry from a full
-        // fetchAll enumeration — buildPlan synthesizes "A" for all of them)
-        // was never indexed, so skipping it emits nothing further. A
-        // MODIFIED file (status "M") may have been indexed under an
-        // earlier, under-cap version — emit a delete so a file that grows
-        // past the cap (or gets renamed to an always-excluded lockfile
-        // basename) doesn't leave a stale, now-excluded document orphaned
-        // in the index forever. Idempotent/safe when nothing was actually
-        // indexed for this path yet.
-        if (item.status === "M") {
-          events.push({ type: "delete", sourceId: `${repo}:${branch}:${item.path}` });
-        }
-        continue;
-      }
-      events.push({
-        type: "upsert",
-        document: mapCodeFileToSourceDocument({ repo, branch, path: item.path, content, assertedAt }),
-      });
+      const event = await this.eventFor(item, resolved, targetSha);
+      if (event) events.push(event);
     }
 
     const hasMore = cursor.offset + req.limit < plan.length;
@@ -225,6 +119,63 @@ export class CodeConnector implements Connector {
       : { sinceSha: targetSha, targetSha: null, offset: 0 };
 
     return { events, cursor: encodeCursor(nextCursor), hasMore };
+  }
+
+  /** At most one event per plan slot; `undefined` means the slot is consumed with nothing to emit. */
+  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy cannot resolve this type, which makes the union collapse to any
+  private async eventFor(item: DiffEntry, container: CodeContainerConfig, targetSha: string): Promise<SyncEvent | undefined> {
+    const { repo, repoPath, branch } = container;
+    const del: SyncEvent = { type: "delete", sourceId: `${repo}:${branch}:${item.path}` };
+    if (item.status === "D") return del;
+    // A typechange needs its *new* mode resolved before deciding upsert vs.
+    // delete — `--name-status` reports only the `T` letter. A non-plain-file
+    // mode means whatever was indexed under this path is now stale.
+    if (item.status === "T" && !isRegularFileMode(await this.git.statMode(repoPath, targetSha, item.path))) return del;
+
+    // Checked before reading content so a path-filtered file costs no git read.
+    const excludeReason = pathExcludeReason(item.path, container);
+    if (excludeReason !== null) {
+      this.logSkip(excludeReason, "skipping excluded file", container, item.path);
+      // A MODIFIED file may have been indexed before an exclude pattern started
+      // matching it — emit a delete so no stale document is orphaned.
+      return item.status === "M" ? del : undefined;
+    }
+
+    const { content, assertedAt, oversize } = await this.readBlob(repoPath, targetSha, item.path);
+    const contentByteLength = Buffer.byteLength(content, "utf8");
+    const skipReason = blobSkipReason(item.path, content, oversize);
+    if (skipReason !== null) {
+      // content is "" for an oversize blob, so its real size is unknown.
+      this.logSkip(skipReason, "skipping data file", container, item.path, oversize ? undefined : contentByteLength);
+      // A MODIFIED file may have grown past the cap after being indexed.
+      return item.status === "M" ? del : undefined;
+    }
+    return { type: "upsert", document: mapCodeFileToSourceDocument({ repo, branch, path: item.path, content, assertedAt }) };
+  }
+
+  private async readBlob(
+    repoPath: string,
+    sha: string,
+    path: string,
+  ): Promise<{ content: string; assertedAt: string; oversize: boolean }> {
+    try {
+      const [content, assertedAt] = await Promise.all([
+        this.git.readFile(repoPath, sha, path),
+        this.git.lastAuthorDate(repoPath, sha, path),
+      ]);
+      return { content, assertedAt, oversize: false };
+    } catch (error) {
+      // A blob past GitCli's maxBuffer is a property of that one file, not a
+      // transient failure: rethrowing would retry the whole page forever.
+      if (!isOversizeBlobError(error)) throw error;
+      return { content: "", assertedAt: "", oversize: true };
+    }
+  }
+
+  private logSkip(reason: string, message: string, container: CodeContainerConfig, path: string, bytes?: number): void {
+    this.skippedDataFiles?.add(1, { reason });
+    const { repo, branch } = container;
+    console.log(`connectors/code: ${message}`, { repo, branch, path, bytes, reason });
   }
 
   /**
@@ -251,6 +202,22 @@ export class CodeConnector implements Connector {
     const diff = await this.git.diffNameStatus(repoPath, sinceSha, targetSha);
     return [...diff].sort(byPath);
   }
+}
+
+// Own reason for secrets: unlike default_excluded it applies even with
+// `defaultExcludes: false`, and a spike means credentials are being committed.
+function pathExcludeReason(path: string, c: CodeContainerConfig): string | null {
+  if (matchesSecretExclude(path)) return "secret_excluded";
+  if (c.defaultExcludes !== false && matchesDefaultExclude(path)) return "default_excluded";
+  return shouldSkipPath(path, c.include, c.exclude) ? "path_filtered" : null;
+}
+
+// A NUL byte means a binary blob that slipped past the extension excludes;
+// Postgres text columns reject U+0000.
+function blobSkipReason(path: string, content: string, oversize: boolean): string | null {
+  if (oversize) return "too_large";
+  if (content.includes("\0")) return "binary";
+  return dataFileSkipReason(path, Buffer.byteLength(content, "utf8"));
 }
 
 function byPath(a: { path: string }, b: { path: string }): number {

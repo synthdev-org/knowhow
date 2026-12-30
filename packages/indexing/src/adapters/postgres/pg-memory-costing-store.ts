@@ -20,6 +20,7 @@ import { withTenantScopedConnection } from "./tenant-scoped.js";
 // Column names are a closed constant list, never caller input.
 const COLUMN: Record<keyof MemoryCostingSettings, string> = {
   observationsEnabled: "observations_enabled",
+  captureAllowed: "capture_allowed",
   spendLimitMicroUsd: "spend_limit_micro_usd",
   period: "spend_period",
   perRunTokenCap: "per_run_token_cap",
@@ -31,6 +32,9 @@ const COLUMN: Record<keyof MemoryCostingSettings, string> = {
   defaultTtlDays: "default_note_ttl_days",
   llmConcurrency: "llm_concurrency",
   alertPct: "alert_percent",
+  reflectEnabled: "reflect_enabled",
+  reflectSpendLimitMicroUsd: "reflect_spend_limit_micro_usd",
+  reflectMemberRatePerMin: "reflect_member_rate_per_min",
 };
 const COLUMN_OF: ReadonlyMap<string, string> = new Map(Object.entries(COLUMN));
 const RETURNING = [...Object.values(COLUMN), "last_run_at", "last_stop_reason", "last_run_notes_processed"].join(", ");
@@ -46,7 +50,7 @@ function toView(row: Row | undefined): MemoryCostingView {
     return { ...DEFAULT_MEMORY_COSTING, lastRunAt: null, lastStopReason: null, lastRunNotesProcessed: null, isDefault: true };
   }
   const cells = new Map(Object.entries(row));
-  const out = Object.fromEntries([...COLUMN_OF].map(([f, col]) => [f, f === "spendLimitMicroUsd" && cells.get(col) !== null ? Number(cells.get(col)) : cells.get(col)])); // BIGINT arrives as a string
+  const out = Object.fromEntries([...COLUMN_OF].map(([f, col]) => [f, (f === "spendLimitMicroUsd" || f === "reflectSpendLimitMicroUsd") && cells.get(col) !== null ? Number(cells.get(col)) : cells.get(col)])); // BIGINT arrives as a string
   const at = row.last_run_at;
   return {
     ...(out as unknown as MemoryCostingSettings),
@@ -72,7 +76,7 @@ export class PgMemoryCostingStore implements MemoryCostingResolver, MemoryCostin
       return settingsOf(await this.get(tenantId));
     } catch (err) {
       this.onResolveError?.(err); // fail open: defaults keep observations off
-      return { ...DEFAULT_MEMORY_COSTING };
+      return { ...DEFAULT_MEMORY_COSTING, captureAllowed: false }; // capture fails closed (D5)
     }
   }
 

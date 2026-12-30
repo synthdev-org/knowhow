@@ -53,6 +53,8 @@ import type { TenantResolution, TenantResolver } from "@knowhow/tenancy";
 import type { GraphStore } from "../../domain/ports.js";
 import { RECURRING_WINDOW_FIXTURES } from "../../domain/recurring-window-fixtures.js";
 import { pgVectorLiteral } from "./embedding-row.js";
+import { PgDocumentCatalog } from "./pg-document-catalog.js";
+import { PgHitSourceLookup } from "./pg-hit-source-lookup.js";
 import { PgIndexQuery, SEARCH_CANDIDATES_ANN_SQL } from "./pg-index-query.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 
@@ -97,6 +99,9 @@ const MIGRATIONS = [
   // spec-shared-memory.md R1: documents.visibility / owner_subject (the viewer predicate reads them).
   "migrations/0027_documents_visibility.sql",
   "migrations/0028_documents_expires_at.sql",
+  // plan-memory-groups.md G2: documents.group_id and the widened visibility CHECKs (the group arm of the viewer predicate).
+  "migrations/0029_create_memory_costing_settings.sql", "migrations/0030_memory_costing_capture_allowed.sql", // 0032 alters memory_costing_settings
+  "migrations/0031_documents_group_visibility.sql", "migrations/0032_memory_costing_reflect.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
 // Depth > 1 delegates to GraphStore — never exercised by this suite (the AGE
@@ -453,7 +458,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("returns DocumentSummary shapes for the tenant's documents", async () => {
-      const page = await indexQuery.listDocuments({ viewer: null, tenantId, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listDocuments({ viewer: null, viewerGroups: [], tenantId, accessLevel: "confidential", asOf: ASOF, limit: 50 });
       const found = page.items.find((d) => d.id === newDocumentId);
       expect(found).toMatchObject({ id: newDocumentId, source: "fixture" });
       // toIso must convert node-pg's real `Date` object (this file's own
@@ -465,7 +470,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("updatedSince filters out a document updated before the given timestamp", async () => {
       const page = await indexQuery.listDocuments({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         accessLevel: "confidential",
         asOf: ASOF,
@@ -478,12 +483,12 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("pages via nextCursor — a limit of 1 returns exactly one item plus a cursor that yields the rest", async () => {
-      const firstPage = await indexQuery.listDocuments({ viewer: null, tenantId, accessLevel: "confidential", asOf: ASOF, limit: 1 });
+      const firstPage = await indexQuery.listDocuments({ viewer: null, viewerGroups: [], tenantId, accessLevel: "confidential", asOf: ASOF, limit: 1 });
       expect(firstPage.items).toHaveLength(1);
       expect(firstPage.nextCursor).toBeDefined();
 
       const secondPage = await indexQuery.listDocuments({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         accessLevel: "confidential",
         asOf: ASOF,
@@ -498,7 +503,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("a full-limit page (no more rows) carries no nextCursor", async () => {
-      const page = await indexQuery.listDocuments({ viewer: null, tenantId, accessLevel: "confidential", asOf: ASOF, limit: 1000 });
+      const page = await indexQuery.listDocuments({ viewer: null, viewerGroups: [], tenantId, accessLevel: "confidential", asOf: ASOF, limit: 1000 });
       expect(page.nextCursor).toBeUndefined();
     });
   });
@@ -518,13 +523,13 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("returns EntitySummary shapes for the tenant's entities", async () => {
-      const page = await indexQuery.listEntities({ viewer: null, tenantId, accessLevel: "public", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listEntities({ viewer: null, viewerGroups: [], tenantId, accessLevel: "public", asOf: ASOF, limit: 50 });
       expect(page.items).toContainEqual({ id: entityId, name: "Inventory Alice", type: "person" });
     });
 
     it("updatedSince filters out an entity created before the given timestamp", async () => {
       const page = await indexQuery.listEntities({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         accessLevel: "public",
         asOf: ASOF,
@@ -537,12 +542,12 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("pages via nextCursor — a limit of 1 returns exactly one item plus a cursor that yields the rest", async () => {
-      const firstPage = await indexQuery.listEntities({ viewer: null, tenantId, accessLevel: "public", asOf: ASOF, limit: 1 });
+      const firstPage = await indexQuery.listEntities({ viewer: null, viewerGroups: [], tenantId, accessLevel: "public", asOf: ASOF, limit: 1 });
       expect(firstPage.items).toHaveLength(1);
       expect(firstPage.nextCursor).toBeDefined();
 
       const secondPage = await indexQuery.listEntities({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         accessLevel: "public",
         asOf: ASOF,
@@ -585,14 +590,14 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("applies the narrow-only sensitivity hard filter, read from metadata", async () => {
-      const page = await indexQuery.listSummaries({ viewer: null, tenantId, accessLevel: "internal", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listSummaries({ viewer: null, viewerGroups: [], tenantId, accessLevel: "internal", asOf: ASOF, limit: 50 });
       const ids = page.items.map((s) => s.id);
       expect(ids).toContain(publicSummaryId);
       expect(ids).not.toContain(confidentialSummaryId);
     });
 
     it("returns SummaryArtifactSummary shapes with chunkIDs", async () => {
-      const page = await indexQuery.listSummaries({ viewer: null, tenantId, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listSummaries({ viewer: null, viewerGroups: [], tenantId, accessLevel: "confidential", asOf: ASOF, limit: 50 });
       const found = page.items.find((s) => s.id === publicSummaryId)!;
       expect(found).toMatchObject({ id: publicSummaryId, level: 1, content: "an inventory-visible summary" });
       expect(found.chunkIDs).toEqual([]);
@@ -600,7 +605,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("updatedSince filters out a summary created before the given timestamp", async () => {
       const page = await indexQuery.listSummaries({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         accessLevel: "confidential",
         asOf: ASOF,
@@ -614,7 +619,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("pages via nextCursor — a limit of 1 returns exactly one item plus a cursor that yields the rest", async () => {
       const firstPage = await indexQuery.listSummaries({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         accessLevel: "confidential",
         asOf: ASOF,
@@ -624,7 +629,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(firstPage.nextCursor).toBeDefined();
 
       const secondPage = await indexQuery.listSummaries({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         accessLevel: "confidential",
         asOf: ASOF,
@@ -665,14 +670,14 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("applies the narrow-only sensitivity hard filter, read from metadata", async () => {
-      const page = await indexQuery.listCommunities({ viewer: null, tenantId, accessLevel: "internal", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listCommunities({ viewer: null, viewerGroups: [], tenantId, accessLevel: "internal", asOf: ASOF, limit: 50 });
       const ids = page.items.map((c) => c.id);
       expect(ids).toContain(publicCommunityId);
       expect(ids).not.toContain(confidentialCommunityId);
     });
 
     it("returns CommunitySummary shapes with title/entityIDs", async () => {
-      const page = await indexQuery.listCommunities({ viewer: null, tenantId, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listCommunities({ viewer: null, viewerGroups: [], tenantId, accessLevel: "confidential", asOf: ASOF, limit: 50 });
       const found = page.items.find((c) => c.id === publicCommunityId)!;
       expect(found).toMatchObject({ id: publicCommunityId, title: "Billing domain" });
       expect(found.entityIDs).toEqual([]);
@@ -680,7 +685,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("updatedSince filters out a community created before the given timestamp", async () => {
       const page = await indexQuery.listCommunities({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         accessLevel: "confidential",
         asOf: ASOF,
@@ -694,7 +699,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("pages via nextCursor — a limit of 1 returns exactly one item plus a cursor that yields the rest", async () => {
       const firstPage = await indexQuery.listCommunities({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         accessLevel: "confidential",
         asOf: ASOF,
@@ -704,7 +709,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(firstPage.nextCursor).toBeDefined();
 
       const secondPage = await indexQuery.listCommunities({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         accessLevel: "confidential",
         asOf: ASOF,
@@ -756,7 +761,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("returns LinkSummary shapes with fromRef/toRef/rel/weight/factContext", async () => {
-      const page = await indexQuery.listLinks({ viewer: null, tenantId, accessLevel: "public", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listLinks({ viewer: null, viewerGroups: [], tenantId, accessLevel: "public", asOf: ASOF, limit: 50 });
       const found = page.items.find((l) => l.id === publicLinkId)!;
       expect(found).toMatchObject({
         id: publicLinkId,
@@ -770,14 +775,14 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("applies the narrow-only sensitivity hard filter to the link's own factContext", async () => {
-      const page = await indexQuery.listLinks({ viewer: null, tenantId, accessLevel: "public", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listLinks({ viewer: null, viewerGroups: [], tenantId, accessLevel: "public", asOf: ASOF, limit: 50 });
       const ids = page.items.map((l) => l.id);
       expect(ids).toContain(publicLinkId);
       expect(ids).not.toContain(confidentialLinkId);
     });
 
     it("applies the temporal-window hard filter vs. asOf (ListReq has no includeExpired — always excluded)", async () => {
-      const page = await indexQuery.listLinks({ viewer: null, tenantId, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listLinks({ viewer: null, viewerGroups: [], tenantId, accessLevel: "confidential", asOf: ASOF, limit: 50 });
       const ids = page.items.map((l) => l.id);
       expect(ids).toContain(publicLinkId);
       expect(ids).not.toContain(expiredLinkId);
@@ -785,7 +790,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("updatedSince filters out a link created before the given timestamp", async () => {
       const page = await indexQuery.listLinks({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         accessLevel: "confidential",
         asOf: ASOF,
@@ -802,12 +807,12 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       // confidentialLinkId pass the sensitivity hard filter (expiredLinkId
       // is excluded regardless — the temporal-window filter always applies)
       // — exactly 2 eligible rows for this tenant.
-      const firstPage = await indexQuery.listLinks({ viewer: null, tenantId, accessLevel: "confidential", asOf: ASOF, limit: 1 });
+      const firstPage = await indexQuery.listLinks({ viewer: null, viewerGroups: [], tenantId, accessLevel: "confidential", asOf: ASOF, limit: 1 });
       expect(firstPage.items).toHaveLength(1);
       expect(firstPage.nextCursor).toBeDefined();
 
       const secondPage = await indexQuery.listLinks({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         accessLevel: "confidential",
         asOf: ASOF,
@@ -829,7 +834,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       await insertDocument(tenantA, `doc-a-${randomUUID()}`);
       const otherDocId = await insertDocument(tenantB, `doc-b-${randomUUID()}`);
 
-      const page = await indexQuery.listDocuments({ viewer: null, tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listDocuments({ viewer: null, viewerGroups: [], tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
       expect(page.items.map((d) => d.id)).not.toContain(otherDocId);
     });
 
@@ -837,7 +842,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       await insertEntity({ tenantId: tenantA, type: "person", name: "Tenant A Only" });
       const otherEntityId = await insertEntity({ tenantId: tenantB, type: "person", name: "Tenant B Only" });
 
-      const page = await indexQuery.listEntities({ viewer: null, tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listEntities({ viewer: null, viewerGroups: [], tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
       expect(page.items.map((e) => e.id)).not.toContain(otherEntityId);
     });
 
@@ -850,7 +855,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
         sensitivity: "public",
       });
 
-      const page = await indexQuery.listSummaries({ viewer: null, tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listSummaries({ viewer: null, viewerGroups: [], tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
       expect(page.items.map((s) => s.id)).not.toContain(otherSummaryId);
     });
 
@@ -858,7 +863,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       await insertCommunity({ tenantId: tenantA, content: "tenant a community", sensitivity: "public" });
       const otherCommunityId = await insertCommunity({ tenantId: tenantB, content: "tenant b community", sensitivity: "public" });
 
-      const page = await indexQuery.listCommunities({ viewer: null, tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listCommunities({ viewer: null, viewerGroups: [], tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
       expect(page.items.map((c) => c.id)).not.toContain(otherCommunityId);
     });
 
@@ -871,7 +876,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       const bTo = await insertEntity({ tenantId: tenantB, type: "person", name: "B To" });
       const otherLinkId = await insertLink({ tenantId: tenantB, fromId: bFrom, toId: bTo, rel: "tenant-b-inventory-rel" });
 
-      const page = await indexQuery.listLinks({ viewer: null, tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listLinks({ viewer: null, viewerGroups: [], tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
       expect(page.items.map((l) => l.id)).not.toContain(otherLinkId);
     });
   });
@@ -930,7 +935,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("excludes a confidential chunk when the caller's accessLevel is internal, and includes a public one", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(1),
         queryText: "",
@@ -946,9 +951,21 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(ids).not.toContain(confidentialChunkId);
     });
 
+    it("the internal source allowlist narrows before the limit: a matching source keeps its rows, another source or [] returns none, absent is unrestricted", async () => {
+      const search = (sources?: readonly string[]) =>
+        indexQuery.searchCandidates({
+          viewer: null, viewerGroups: [], tenantId, vector: fixtureEmbedding(1), queryText: "", sourceTypes: ["chunk"], accessLevel: "internal",
+          asOf: ASOF, includeSuperseded: false, includeExpired: false, limit: 50, ...(sources !== undefined ? { sources } : {}),
+        });
+      expect((await search(["fixture"])).map((h) => h.ref.id)).toContain(publicChunkId);
+      expect(await search(["agent-notes"])).toEqual([]);
+      expect(await search([])).toEqual([]);
+      expect((await search()).map((h) => h.ref.id)).toContain(publicChunkId);
+    });
+
     it("searchCandidates includes the chunk's Layer 1 summary prefix, read from metadata", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(1),
         queryText: "",
@@ -965,7 +982,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("excludes a chunk outside its effective window unless includeExpired covers it", async () => {
       const excluded = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(3),
         queryText: "",
@@ -982,7 +999,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(excludedIds).toContain(currentWindowChunkId);
 
       const included = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(3),
         queryText: "",
@@ -1003,7 +1020,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     // (ground truth: `include_expired` bypasses both bounds).
     it("includePastExpired admits a past-expired chunk but never a not-yet-effective (future) one", async () => {
       const withPastExpired = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(3),
         queryText: "",
@@ -1023,7 +1040,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("includePastExpired defaults to false when omitted from the request (backward compatible with every pre-D3 caller)", async () => {
       const withoutField = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(3),
         queryText: "",
@@ -1067,7 +1084,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       );
 
       const excluded = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(6),
         queryText: "",
@@ -1084,7 +1101,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(excluded.map((h) => h.ref.id)).toContain(supersedingChunkId);
 
       const included = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(6),
         queryText: "",
@@ -1128,7 +1145,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       );
 
       const filtered = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: supersededChunkId },
         accessLevel: "confidential",
@@ -1137,7 +1154,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
         includeExpired: false,
       });
       const absent = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: randomUUID() },
         accessLevel: "confidential",
@@ -1149,7 +1166,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(filtered).toBeNull();
 
       const revealed = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: supersededChunkId },
         accessLevel: "confidential",
@@ -1162,7 +1179,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("getDetail returns null for a filtered (over-sensitive) chunk, indistinguishable from an absent ref", async () => {
       const filtered = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: confidentialChunkId },
         accessLevel: "internal",
@@ -1171,7 +1188,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
         includeExpired: false,
       });
       const absent = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: randomUUID() },
         accessLevel: "internal",
@@ -1188,7 +1205,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("getDetail returns the chunk detail when hard filters pass", async () => {
       const detail = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: publicChunkId },
         accessLevel: "public",
@@ -1211,7 +1228,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       const emptyDocId = await insertDocument(tenantId, `doc-${randomUUID()}`);
       const get = (id: string, accessLevel: "public" | "internal" | "restricted" | "confidential") =>
         indexQuery.getDetail({
-          viewer: null,
+          viewer: null, viewerGroups: [],
           tenantId,
           ref: { type: "document", id },
           accessLevel,
@@ -1231,7 +1248,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("getDetail returns null for an absent document id, indistinguishable from an absent chunk ref", async () => {
       const filtered = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "document", id: randomUUID() },
         accessLevel: "public",
@@ -1240,7 +1257,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
         includeExpired: false,
       });
       const absent = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: randomUUID() },
         accessLevel: "public",
@@ -1260,7 +1277,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("getDetail excludes a chunk that fails ONLY the temporal-window check (sensitivity: public) unless includeExpired covers it", async () => {
       const excluded = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: expiredChunkId },
         accessLevel: "public",
@@ -1271,7 +1288,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(excluded).toBeNull();
 
       const excludedFuture = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: futureChunkId },
         accessLevel: "public",
@@ -1282,7 +1299,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(excludedFuture).toBeNull();
 
       const included = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: expiredChunkId },
         accessLevel: "public",
@@ -1295,7 +1312,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("getDetail degrades to null for an absent proposition ref (Layer 2 real query — no row, not an error)", async () => {
       const detail = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "proposition", id: randomUUID() },
         accessLevel: "confidential",
@@ -1351,7 +1368,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
           await setupClient.query("SET LOCAL enable_bitmapscan = off");
           await setupClient.query("SET LOCAL enable_sort = off");
         }
-        const params = [pgVectorLiteral(fixtureEmbedding(1)), 3, false, ASOF, 10, tenant, ["chunk", "proposition"], false, true, false, 101, null, null];
+        const params = [pgVectorLiteral(fixtureEmbedding(1)), 3, false, ASOF, 10, tenant, ["chunk", "proposition"], false, true, false, 101, null, null, [], null];
         const { rows } = await setupClient.query<Record<string, string>>(`EXPLAIN ${sql}`, params);
         return rows.map((r) => r["QUERY PLAN"]).join("\n");
       } finally {
@@ -1390,7 +1407,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
         );
         const request = {
           tenantId: tenantA,
-          viewer: null,
+          viewer: null, viewerGroups: [],
           vector: fixtureEmbedding(7),
           queryText: "",
           accessLevel: "public" as const,
@@ -1421,7 +1438,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
           { efSearch: 123, iterativeScan: "relaxed_order" },
         );
         await q.searchCandidates({
-          viewer: null,
+          viewer: null, viewerGroups: [],
           tenantId: randomUUID(),
           vector: fixtureEmbedding(1),
           queryText: "",
@@ -1473,7 +1490,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       async (label, fixture, i) => {
         const chunkId = fixtureChunkIds.get(label)!;
         const hits = await indexQuery.searchCandidates({
-          viewer: null,
+          viewer: null, viewerGroups: [],
           tenantId,
           vector: fixtureEmbedding(1000 + i),
           queryText: "",
@@ -1493,7 +1510,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       const inSeason = RECURRING_WINDOW_FIXTURES.find((f) => f.label === "mid-window-in")!;
       const i = RECURRING_WINDOW_FIXTURES.indexOf(inSeason);
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(1000 + i),
         queryText: "",
@@ -1512,7 +1529,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       const outOfSeason = RECURRING_WINDOW_FIXTURES.find((f) => f.label === "out-of-window")!;
       const i = RECURRING_WINDOW_FIXTURES.indexOf(outOfSeason);
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(1000 + i),
         queryText: "",
@@ -1534,7 +1551,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       // The anchor's OWN literal year (2026-12-*) — still matches as a plain
       // one-time window even with recurrence support disabled.
       const withinLiteralYear = await indexQueryFlagOff.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(1000 + i),
         queryText: "",
@@ -1551,7 +1568,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       // on this is in-season (asserted above); with the flag off it must be
       // excluded, since plain fixed-window semantics never repeat annually.
       const laterYearFlagOff = await indexQueryFlagOff.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(1000 + i),
         queryText: "",
@@ -1643,7 +1660,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       });
 
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(2000),
         queryText: "",
@@ -1669,7 +1686,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       });
 
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(2010),
         queryText: "",
@@ -1696,7 +1713,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       });
 
       const detail = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: chunkId },
         accessLevel: "public",
@@ -1747,7 +1764,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("searchCandidates returns proposition candidates when 'proposition' is requested, with their own factContext", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(501),
         queryText: "",
@@ -1769,7 +1786,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("searchCandidates applies the narrow-only sensitivity hard filter to propositions too", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(501),
         queryText: "",
@@ -1788,7 +1805,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("searchCandidates requesting both chunk and proposition returns candidates of both ref types", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(501),
         queryText: "",
@@ -1807,7 +1824,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("getDetail returns PropositionDetail (no summary field) when hard filters pass", async () => {
       const detail = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "proposition", id: publicPropositionId },
         accessLevel: "public",
@@ -1827,7 +1844,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("getDetail returns null for an over-sensitive proposition, indistinguishable from an absent one", async () => {
       const filtered = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "proposition", id: confidentialPropositionId },
         accessLevel: "internal",
@@ -1836,7 +1853,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
         includeExpired: false,
       });
       const absent = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "proposition", id: randomUUID() },
         accessLevel: "internal",
@@ -1881,7 +1898,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("searchCandidates returns summary candidates when 'summary' is requested, with a null factContext", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(600),
         queryText: "",
@@ -1904,7 +1921,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("applies the max-member-sensitivity hard filter to summaries, read from metadata", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(600),
         queryText: "",
@@ -1924,7 +1941,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     const searchSummaries = (seed: number, accessLevel: "public" | "internal" | "restricted" | "confidential") =>
       indexQuery
         .searchCandidates({
-          viewer: null,
+          viewer: null, viewerGroups: [],
           tenantId,
           vector: fixtureEmbedding(seed),
           queryText: "",
@@ -1995,7 +2012,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       });
 
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(600),
         queryText: "",
@@ -2022,7 +2039,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     const request = (id: string, accessLevel: "public" | "internal" | "restricted" | "confidential" = "internal", tenant = tenantId) => ({
       tenantId: tenant,
-      viewer: null,
+      viewer: null, viewerGroups: [],
       ref: { type: "summary" as const, id },
       accessLevel,
     });
@@ -2168,7 +2185,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     it("returns no summary candidates when 'summary' is not requested", async () => {
       await insertSummary({ tenantId, content: "present", embeddingSeed: 712, sensitivity: "public" });
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(712),
         queryText: "",
@@ -2189,7 +2206,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       await insertSummary({ tenantId, content: "present-r4", embeddingSeed: 713, sensitivity: "public" });
       const run = (tid: string, sourceTypes: ("chunk" | "proposition" | "summary")[]) =>
         indexQuery.searchCandidates({
-          viewer: null,
+          viewer: null, viewerGroups: [],
           tenantId: tid,
           vector: fixtureEmbedding(713),
           queryText: "",
@@ -2225,13 +2242,13 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("0 matches -> empty array for an absent id", async () => {
-      const resolved = await indexQuery.resolveEntity({ viewer: null, tenantId, selector: { id: randomUUID() }, accessLevel: "public" });
+      const resolved = await indexQuery.resolveEntity({ viewer: null, viewerGroups: [], tenantId, selector: { id: randomUUID() }, accessLevel: "public" });
       expect(resolved).toEqual([]);
     });
 
     it("0 matches -> empty array for an absent bare name", async () => {
       const resolved = await indexQuery.resolveEntity({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         selector: { name: "nobody-by-this-name" },
         accessLevel: "public",
@@ -2240,24 +2257,24 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("exactly 1 match -> single-element array, by id", async () => {
-      const resolved = await indexQuery.resolveEntity({ viewer: null, tenantId, selector: { id: aliceId }, accessLevel: "public" });
+      const resolved = await indexQuery.resolveEntity({ viewer: null, viewerGroups: [], tenantId, selector: { id: aliceId }, accessLevel: "public" });
       expect(resolved).toEqual([{ id: aliceId, name: "Alice", type: "person", metadata: {} }]);
     });
 
     it("exactly 1 match -> single-element array, by unambiguous bare name", async () => {
-      const resolved = await indexQuery.resolveEntity({ viewer: null, tenantId, selector: { name: "Alice" }, accessLevel: "public" });
+      const resolved = await indexQuery.resolveEntity({ viewer: null, viewerGroups: [], tenantId, selector: { name: "Alice" }, accessLevel: "public" });
       expect(resolved).toEqual([{ id: aliceId, name: "Alice", type: "person", metadata: {} }]);
     });
 
     it(">1 match -> every match, for a bare name ambiguous across entities.type", async () => {
-      const resolved = await indexQuery.resolveEntity({ viewer: null, tenantId, selector: { name: "Bob" }, accessLevel: "public" });
+      const resolved = await indexQuery.resolveEntity({ viewer: null, viewerGroups: [], tenantId, selector: { name: "Bob" }, accessLevel: "public" });
       expect(resolved).toHaveLength(2);
       expect(resolved.map((e) => e.id).sort()).toEqual([personBobId, conceptBobId].sort());
     });
 
     it("a disambiguating type narrows an otherwise-ambiguous bare name to exactly 1 match", async () => {
       const resolved = await indexQuery.resolveEntity({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         selector: { name: "Bob", type: "concept" },
         accessLevel: "public",
@@ -2299,7 +2316,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("finds a neighbor reachable via EITHER side of the links row (undirected)", async () => {
       const edges = await indexQuery.neighbors({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         entityID: aliceId,
         depth: 1,
@@ -2313,7 +2330,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("returns the OTHER side's entity with its own name/type, the link's rel/weight, and the link's real factContext", async () => {
       const edges = await indexQuery.neighbors({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         entityID: bobId,
         depth: 1,
@@ -2335,7 +2352,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("applies relFilter, excluding a real edge whose rel is not in the allowed set", async () => {
       const filtered = await indexQuery.neighbors({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         entityID: bobId,
         depth: 1,
@@ -2351,7 +2368,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("an empty relFilter behaves like no filter at all (never excludes every edge)", async () => {
       const edges = await indexQuery.neighbors({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         entityID: bobId,
         depth: 1,
@@ -2368,7 +2385,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("applies the narrow-only sensitivity hard filter to the link's own factContext", async () => {
       const atPublic = await indexQuery.neighbors({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         entityID: bobId,
         depth: 1,
@@ -2380,7 +2397,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(atPublic.map((e) => e.entity.id)).not.toContain(confidentialLinkNeighborId);
 
       const atConfidential = await indexQuery.neighbors({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         entityID: bobId,
         depth: 1,
@@ -2395,7 +2412,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     it("returns [] for an entity with no links, never throws", async () => {
       const lonelyId = await insertEntity({ tenantId, type: "person", name: "Nobody Links To Me" });
       const edges = await indexQuery.neighbors({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         entityID: lonelyId,
         depth: 1,
@@ -2444,7 +2461,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("returns the linked entity for a chunk ref, and an explicit empty array for a proposition ref with none", async () => {
       const result = await indexQuery.relatedEntitiesFor({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         refs: [
           { type: "chunk", id: chunkId },
@@ -2463,7 +2480,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       // own assertion so the batching guarantee has a dedicated test, not
       // just an implicit side effect of the case above.
       const result = await indexQuery.relatedEntitiesFor({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         refs: [
           { type: "chunk", id: chunkId },
@@ -2536,7 +2553,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("searchCandidates populates conflictFlag for both sides of an active unresolved conflict", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(800),
         queryText: "",
@@ -2568,7 +2585,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("searchCandidates leaves conflictFlag null for a fact with no active unresolved conflict", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(802),
         queryText: "",
@@ -2585,7 +2602,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("getDetail populates conflictFlag on ChunkDetail for both sides", async () => {
       const detailA = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: chunkAId },
         accessLevel: "public",
@@ -2594,7 +2611,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
         includeExpired: false,
       });
       const detailB = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: chunkBId },
         accessLevel: "public",
@@ -2616,7 +2633,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("getDetail populates conflictFlag on PropositionDetail", async () => {
       const detail = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "proposition", id: propositionId },
         accessLevel: "public",
@@ -2631,7 +2648,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("getDetail leaves conflictFlag null for a fact with no active unresolved conflict", async () => {
       const detail = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "chunk", id: unconflictedChunkId },
         accessLevel: "public",
@@ -2644,7 +2661,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("getDetail leaves conflictFlag null for a document ref unconditionally (documents carry no fact_context)", async () => {
       const detail = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         ref: { type: "document", id: documentId },
         accessLevel: "confidential",
@@ -2683,7 +2700,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       });
 
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(100),
         queryText: "",
@@ -2738,7 +2755,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("returns exactly `limit` candidates (not fewer) when strictly more matching rows exist in Postgres than were requested", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         // Close to the first seeded fixture's embedding so ordering doesn't
         // matter for this assertion — every seeded row is an equally valid
@@ -2762,7 +2779,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("returns every matching candidate (fewer than `limit`) when the real candidate set is smaller than what was requested — the hasMore: false counterpart", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(3000),
         queryText: "",
@@ -2855,7 +2872,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("PgIndexQuery.searchCandidates never returns another tenant's chunk even when it matches the vector query", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId: tenantA,
         vector: fixtureEmbedding(201),
         queryText: "",
@@ -2871,7 +2888,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("PgIndexQuery.getDetail never returns another tenant's chunk even by id", async () => {
       const detail = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId: tenantA,
         ref: { type: "chunk", id: chunkBId },
         accessLevel: "confidential",
@@ -2901,7 +2918,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("PgIndexQuery.searchCandidates never returns another tenant's proposition even when it matches the vector query", async () => {
       const hits = await indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId: tenantA,
         vector: fixtureEmbedding(211),
         queryText: "",
@@ -2917,7 +2934,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("PgIndexQuery.getDetail never returns another tenant's proposition even by id", async () => {
       const detail = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId: tenantA,
         ref: { type: "proposition", id: propositionBId },
         accessLevel: "confidential",
@@ -2930,7 +2947,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("PgIndexQuery.getDetail never returns another tenant's document even by id", async () => {
       const detail = await indexQuery.getDetail({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId: tenantA,
         ref: { type: "document", id: docBId },
         accessLevel: "confidential",
@@ -2983,13 +3000,13 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("PgIndexQuery.resolveEntity never resolves another tenant's entity by id, even a valid id in that other tenant", async () => {
-      const resolved = await indexQuery.resolveEntity({ viewer: null, tenantId: tenantA, selector: { id: entityBId }, accessLevel: "public" });
+      const resolved = await indexQuery.resolveEntity({ viewer: null, viewerGroups: [], tenantId: tenantA, selector: { id: entityBId }, accessLevel: "public" });
       expect(resolved).toEqual([]);
     });
 
     it("PgIndexQuery.resolveEntity by bare name returns ONLY the calling tenant's entity, never the other tenant's identically-named one", async () => {
       const resolved = await indexQuery.resolveEntity({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId: tenantA,
         selector: { name: "Shared Name" },
         accessLevel: "public",
@@ -2997,7 +3014,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(resolved).toEqual([{ id: entityAId, name: "Shared Name", type: "person", metadata: {} }]);
 
       const resolvedB = await indexQuery.resolveEntity({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId: tenantB,
         selector: { name: "Shared Name" },
         accessLevel: "public",
@@ -3015,7 +3032,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       // neighbor, and that neighbor's tenant-A-only entity id never leaks
       // into a tenantB-scoped call for any entity.
       const edgesForTenantA = await indexQuery.neighbors({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId: tenantA,
         entityID: entityAId,
         depth: 1,
@@ -3027,7 +3044,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(edgesForTenantA.map((e) => e.entity.id)).toContain(entityANeighborId);
 
       const edgesForTenantB = await indexQuery.neighbors({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId: tenantB,
         entityID: entityAId,
         depth: 1,
@@ -3069,6 +3086,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
         includeSuperseded: false,
         includeExpired: false,
         limit: 50,
+        viewerGroups: [],
         ...overrides,
       };
     }
@@ -3267,7 +3285,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     const search = (seed: number, sourceTypes: Array<"chunk" | "proposition" | "summary">) =>
       indexQuery.searchCandidates({
-        viewer: null,
+        viewer: null, viewerGroups: [],
         tenantId,
         vector: fixtureEmbedding(seed),
         queryText: "",
@@ -3295,8 +3313,8 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(stampOf(hits, flagged)).toBe(false);
 
       const detailArgs = { tenantId, accessLevel: "confidential" as const, asOf: ASOF, includeSuperseded: false, includeExpired: false };
-      expect((await indexQuery.getDetail({ viewer: null, ...detailArgs, ref: { type: "chunk", id: open } }))).toMatchObject({ llmEnrichment: true });
-      expect((await indexQuery.getDetail({ viewer: null, ...detailArgs, ref: { type: "chunk", id: flagged } }))).toMatchObject({ llmEnrichment: false });
+      expect((await indexQuery.getDetail({ viewer: null, viewerGroups: [], ...detailArgs, ref: { type: "chunk", id: open } }))).toMatchObject({ llmEnrichment: true });
+      expect((await indexQuery.getDetail({ viewer: null, viewerGroups: [], ...detailArgs, ref: { type: "chunk", id: flagged } }))).toMatchObject({ llmEnrichment: false });
     });
 
     it("stamps proposition candidates and detail from the proposition's own document", async () => {
@@ -3309,15 +3327,15 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(stampOf(hits, flagged)).toBe(false);
 
       const detailArgs = { tenantId, accessLevel: "confidential" as const, asOf: ASOF, includeSuperseded: false, includeExpired: false };
-      expect((await indexQuery.getDetail({ viewer: null, ...detailArgs, ref: { type: "proposition", id: flagged } }))).toMatchObject({ llmEnrichment: false });
+      expect((await indexQuery.getDetail({ viewer: null, viewerGroups: [], ...detailArgs, ref: { type: "proposition", id: flagged } }))).toMatchObject({ llmEnrichment: false });
     });
 
     it("stamps a document detail from documents.llm_enrichment", async () => {
       await insertChunk({ tenantId, documentId: openDoc, content: "doc chunk a", embeddingSeed: 8120, sensitivity: "public" });
       await insertChunk({ tenantId, documentId: flaggedDoc, content: "doc chunk b", embeddingSeed: 8121, sensitivity: "public" });
       const detailArgs = { tenantId, accessLevel: "confidential" as const, asOf: ASOF, includeSuperseded: false, includeExpired: false };
-      expect(await indexQuery.getDetail({ viewer: null, ...detailArgs, ref: { type: "document", id: openDoc } })).toMatchObject({ llmEnrichment: true });
-      expect(await indexQuery.getDetail({ viewer: null, ...detailArgs, ref: { type: "document", id: flaggedDoc } })).toMatchObject({ llmEnrichment: false });
+      expect(await indexQuery.getDetail({ viewer: null, viewerGroups: [], ...detailArgs, ref: { type: "document", id: openDoc } })).toMatchObject({ llmEnrichment: true });
+      expect(await indexQuery.getDetail({ viewer: null, viewerGroups: [], ...detailArgs, ref: { type: "document", id: flaggedDoc } })).toMatchObject({ llmEnrichment: false });
     });
 
     it("a summary carries the most restrictive stamp of its member chunks, and fails closed on unresolved members", async () => {
@@ -3336,7 +3354,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(stampOf(hits, empty)).toBe(false);
       expect(stampOf(hits, dangling)).toBe(false);
 
-      const detail = (id: string) => indexQuery.getAggregateDetail({ viewer: null, tenantId, ref: { type: "summary", id }, accessLevel: "confidential" });
+      const detail = (id: string) => indexQuery.getAggregateDetail({ viewer: null, viewerGroups: [], tenantId, ref: { type: "summary", id }, accessLevel: "confidential" });
       expect(await detail(allOpen)).toMatchObject({ llmEnrichment: true });
       expect(await detail(mixed)).toMatchObject({ llmEnrichment: false });
       expect(await detail(dangling)).toMatchObject({ llmEnrichment: false });
@@ -3374,10 +3392,11 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       includeSuperseded: false,
       includeExpired: false,
       limit: 50,
+      viewerGroups: [],
       ...over,
     });
     const detail = (viewer: string | null, type: "document" | "chunk" | "proposition", id: string) =>
-      indexQuery.getDetail({ tenantId: tenant, viewer, ref: { type, id }, accessLevel: "public", asOf: "2026-06-01T00:00:00Z", includeSuperseded: false, includeExpired: false });
+      indexQuery.getDetail({ tenantId: tenant, viewer, viewerGroups: [], ref: { type, id }, accessLevel: "public", asOf: "2026-06-01T00:00:00Z", includeSuperseded: false, includeExpired: false });
 
     beforeAll(async () => {
       for (const [key, owner] of [["org", undefined], ["a", A], ["b", B]] as const) {
@@ -3430,7 +3449,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("getAggregateDetail lists only member chunks the viewer may read", async () => {
       const members = async (viewer: string | null) =>
-        (await indexQuery.getAggregateDetail({ tenantId: tenant, viewer, ref: { type: "summary", id: summaryId }, accessLevel: "public" }))?.memberRefs.map((m) => m.id).sort();
+        (await indexQuery.getAggregateDetail({ tenantId: tenant, viewer, viewerGroups: [], ref: { type: "summary", id: summaryId }, accessLevel: "public" }))?.memberRefs.map((m) => m.id).sort();
       expect(await members(null)).toEqual([ids.org.chunk]);
       expect(await members(B)).toEqual([ids.org.chunk]);
       expect(await members(A)).toEqual([ids.org.chunk, ids.a.chunk].sort());
@@ -3438,7 +3457,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("relatedEntitiesFor with a guessed private chunk ref returns nothing for another viewer", async () => {
       const related = (viewer: string | null) =>
-        indexQuery.relatedEntitiesFor({ tenantId: tenant, viewer, refs: [{ type: "chunk", id: ids.a.chunk }], accessLevel: "public" });
+        indexQuery.relatedEntitiesFor({ tenantId: tenant, viewer, viewerGroups: [], refs: [{ type: "chunk", id: ids.a.chunk }], accessLevel: "public" });
       const entitiesOf = async (viewer: string | null) => Object.values(await related(viewer)).flat().map((e) => e.entity.id);
       expect(await entitiesOf(A)).toEqual([entityId]);
       expect(await entitiesOf(B)).toEqual([]);
@@ -3447,10 +3466,130 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
 
     it("listDocuments (wiki inventory) is viewer-filtered, and a null viewer lists org only", async () => {
       const list = async (viewer: string | null) =>
-        (await indexQuery.listDocuments({ tenantId: tenant, viewer, accessLevel: "public", asOf: "2026-06-01T00:00:00Z", limit: 50 })).items.map((d) => d.id).sort();
+        (await indexQuery.listDocuments({ tenantId: tenant, viewer, viewerGroups: [], accessLevel: "public", asOf: "2026-06-01T00:00:00Z", limit: 50 })).items.map((d) => d.id).sort();
       expect(await list(null)).toEqual([ids.org.doc]);
       expect(await list(A)).toEqual([ids.org.doc, ids.a.doc].sort());
       expect(await list(B)).toEqual([ids.org.doc, ids.b.doc].sort());
+    });
+  });
+
+  describe("group visibility (plan-memory-groups.md G2): the predicate on every read arm, against real Postgres", () => {
+    const GX = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const GY = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const OWNER = "user:author";
+    const MEMBER = "user:member";
+    const OUTSIDER = "user:outsider";
+    let tenantId: string;
+    let docX: string; let chunkX: string; let docY: string; let chunkY: string; let docOrg: string;
+
+    async function groupDoc(sourceId: string, groupId: string, owner: string | null): Promise<string> {
+      const { rows } = await setupClient.query<{ id: string }>(
+        `INSERT INTO documents (tenant_id, source, source_id, content, visibility, owner_subject, group_id)
+         VALUES ($1, 'agent-notes', $2, 'group doc', 'group', $3, $4) RETURNING id;`,
+        [tenantId, sourceId, owner, groupId],
+      );
+      return rows[0]!.id;
+    }
+
+    beforeAll(async () => {
+      tenantId = randomUUID();
+      docX = await groupDoc(`agent-notes:${tenantId}/gx`, GX, OWNER);
+      chunkX = await insertChunk({ tenantId, documentId: docX, content: "groupneedle alpha", embeddingSeed: 1, sensitivity: "public" });
+      docY = await groupDoc(`agent-notes:${tenantId}/gy`, GY, "user:other");
+      chunkY = await insertChunk({ tenantId, documentId: docY, content: "groupneedle beta", embeddingSeed: 2, sensitivity: "public" });
+      docOrg = await insertDocument(tenantId, "org-doc");
+      await insertChunk({ tenantId, documentId: docOrg, content: "groupneedle org", embeddingSeed: 3, sensitivity: "public" });
+    });
+
+    const q = (viewer: string | null, viewerGroups: string[]) => ({ tenantId, viewer, viewerGroups, accessLevel: "confidential" as const, asOf: ASOF });
+
+    it("rejects a group row without a group id, a group id on a non-group row, and an unknown visibility (CHECKs)", async () => {
+      const ins = (vis: string, group: string | null, owner: string | null) =>
+        setupClient.query("INSERT INTO documents (tenant_id, source, source_id, content, visibility, owner_subject, group_id) VALUES ($1,'s',$2,'x',$3,$4,$5)", [tenantId, randomUUID(), vis, owner, group]);
+      await expect(ins("group", null, "user:a")).rejects.toThrow();
+      await expect(ins("org", GX, null)).rejects.toThrow();
+      await expect(ins("private", GX, "user:a")).rejects.toThrow();
+      await expect(ins("team", null, null)).rejects.toThrow();
+      await expect(ins("group", GX, null)).resolves.toBeDefined(); // an ownerless group belief is allowed (D6)
+    });
+
+    it("listDocuments: a member of GX sees the GX document; an outsider, a no-groups member and a viewer-less read do not; GY is invisible to a GX-only member", async () => {
+      const ids = async (v: string | null, g: string[]) => (await indexQuery.listDocuments({ ...q(v, g), limit: 100 })).items.map((i) => i.id);
+      expect(await ids(MEMBER, [GX])).toEqual(expect.arrayContaining([docX, docOrg]));
+      expect(await ids(MEMBER, [GX])).not.toContain(docY);
+      expect(await ids(MEMBER, [GX, GY])).toEqual(expect.arrayContaining([docX, docY]));
+      for (const [v, g] of [[OUTSIDER, []], [MEMBER, []], [null, [GX]], [MEMBER, [randomUUID()]]] as const) {
+        const got = await ids(v, [...g]);
+        expect(got).not.toContain(docX);
+        expect(got).not.toContain(docY);
+      }
+      expect(await ids(OWNER, [])).toContain(docX); // the author reads their own note with no group at all
+    });
+
+    it("searchCandidates (dense and lexical): the same truth table", async () => {
+      const refs = async (v: string | null, g: string[], hybrid: boolean) => {
+        const iq = hybrid ? new PgIndexQuery(pools, tenantResolver, poisonedGraphStore(), true, { hybridRetrieval: true }) : indexQuery;
+        const out = await iq.searchCandidates({ ...q(v, g), accessLevel: "internal", vector: fixtureEmbedding(1), queryText: "groupneedle", sourceTypes: ["chunk"], includeSuperseded: false, includeExpired: false, limit: 50 });
+        return out.map((c) => c.ref.id);
+      };
+      for (const hybrid of [false, true]) {
+        expect(await refs(MEMBER, [GX], hybrid)).toContain(chunkX);
+        expect(await refs(MEMBER, [GX], hybrid)).not.toContain(chunkY);
+        expect(await refs(OUTSIDER, [], hybrid)).not.toContain(chunkX);
+        expect(await refs(null, [GX], hybrid)).not.toContain(chunkX);
+      }
+    });
+
+    it("getDetail: a hidden group chunk or document answers exactly like an absent ref (null)", async () => {
+      const detail = (v: string | null, g: string[], ref: { type: "chunk" | "document"; id: string }) => indexQuery.getDetail({ ...q(v, g), ref, includeSuperseded: false, includeExpired: true });
+      expect(await detail(MEMBER, [GX], { type: "chunk", id: chunkX })).not.toBeNull();
+      expect(await detail(MEMBER, [GX], { type: "document", id: docX })).not.toBeNull();
+      for (const ref of [{ type: "chunk" as const, id: chunkX }, { type: "document" as const, id: docX }]) {
+        expect(await detail(OUTSIDER, [], ref)).toBeNull();
+        expect(await detail(MEMBER, [GY], ref)).toBeNull();
+      }
+      expect(await detail(OUTSIDER, [], { type: "chunk", id: randomUUID() })).toBeNull();
+    });
+
+    it("relatedEntitiesFor: no edge hangs off a hidden group chunk", async () => {
+      const ent = await setupClient.query<{ id: string }>("INSERT INTO entities (tenant_id, type, name, metadata) VALUES ($1, 'concept', 'grp-ent', '{}'::jsonb) RETURNING id", [tenantId]);
+      const link = await setupClient.query<{ id: string }>("INSERT INTO links (tenant_id, from_type, from_id, to_type, to_id, rel, weight) VALUES ($1, 'chunk', $2, 'entity', $3, 'mentions', 1) RETURNING id", [tenantId, chunkX, ent.rows[0]!.id]);
+      await setupClient.query("INSERT INTO fact_context (tenant_id, subject_type, subject_id, sensitivity, asserted_at) VALUES ($1, 'link', $2, 'public', '2026-01-01T00:00:00Z')", [tenantId, link.rows[0]!.id]);
+      const rel = (v: string | null, g: string[]) => indexQuery.relatedEntitiesFor({ tenantId, viewer: v, viewerGroups: g, refs: [{ type: "chunk", id: chunkX }], accessLevel: "confidential" });
+      expect((await rel(MEMBER, [GX]))[chunkX]?.length).toBe(1);
+      expect((await rel(OUTSIDER, []))[chunkX] ?? []).toEqual([]);
+      expect((await rel(MEMBER, [GY]))[chunkX] ?? []).toEqual([]);
+    });
+
+    it("PgDocumentCatalog count/exists/find/findContent/list and countByVisibility", async () => {
+      const catalog = new PgDocumentCatalog(pools, tenantResolver);
+      const sid = `agent-notes:${tenantId}/gx`;
+      expect(await catalog.exists(tenantId, "agent-notes", sid, MEMBER, [GX])).toBe(true);
+      expect(await catalog.exists(tenantId, "agent-notes", sid, OUTSIDER, [])).toBe(false);
+      expect(await catalog.exists(tenantId, "agent-notes", sid, MEMBER, [GY])).toBe(false);
+      expect(await catalog.find(tenantId, "agent-notes", sid, OUTSIDER, [])).toBeNull();
+      expect(await catalog.findContent(tenantId, "agent-notes", sid, OUTSIDER, [])).toBeNull();
+      expect((await catalog.find(tenantId, "agent-notes", sid, MEMBER, [GX]))?.groupId).toBe(GX);
+      expect(await catalog.count(tenantId, "agent-notes", MEMBER, [GX])).toBe(1); // only gx: gy is another group, the CHECK test row is source 's'
+      const listed = async (v: string | null, g: string[]) => (await catalog.list(tenantId, "agent-notes", { viewer: v, viewerGroups: g, order: "newest", limit: 50 })).items.map((i) => i.sourceId);
+      expect(await listed(MEMBER, [GX])).toEqual([sid]);
+      expect(await listed(OUTSIDER, [])).toEqual([]);
+      const byVis = await catalog.countByVisibility(tenantId, "agent-notes");
+      expect(byVis).toEqual({ org: 0, private: 0, group: 2 }); // tenant-wide, independent of any viewer
+    });
+
+    it("PgHitSourceLookup: a hidden group chunk is absent from the answer for a non-member", async () => {
+      const lookup = new PgHitSourceLookup(pools, tenantResolver);
+      const refs = [{ type: "chunk" as const, id: chunkX }];
+      expect((await lookup.lookup({ tenantId, viewer: MEMBER, viewerGroups: [GX], refs })).map((r) => r.ref.id)).toEqual([chunkX]);
+      expect(await lookup.lookup({ tenantId, viewer: OUTSIDER, viewerGroups: [], refs })).toEqual([]);
+      expect(await lookup.lookup({ tenantId, viewer: null, viewerGroups: [GX], refs })).toEqual([]);
+    });
+
+    it("a malformed group id is dropped at the bound parameter and never reaches the uuid cast", async () => {
+      const got = (await indexQuery.listDocuments({ ...q(MEMBER, ["not-a-uuid", `${GX}'; DROP TABLE documents; --`]), limit: 100 })).items.map((i) => i.id);
+      expect(got).not.toContain(docX);
+      expect((await setupClient.query("SELECT count(*)::int AS n FROM documents")).rows[0].n).toBeGreaterThan(0);
     });
   });
 

@@ -136,7 +136,7 @@ export function harvestRules(input: readonly HarvestFile[], opts: HarvestOptions
     if (r.grammarExcluded > 0) grammarExcluded[c.id] = (grammarExcluded[c.id] ?? 0) + r.grammarExcluded;
     if (r.nonNormative > 0) bump(c.id, "historical_or_nonnormative", r.nonNormative);
     if (r.tooLong > 0) bump(c.id, "too_long", r.tooLong);
-    if ((r.scoped ?? 0) > 0) bump(c.id, "scoped_config", r.scoped!);
+    if ((r.scoped ?? 0) > 0) bump(c.id, "scoped_config", r.scoped ?? 0);
     let raws: RawUnit[] = r.units;
     if (r.tooBroad || (CONFIG_RULE_SET.has(c.id) && raws.length > MAX_UNITS_PER_FILE)) { bump(c.id, "file_too_broad"); unfinished.add(f.path); continue; }
     if (raws.length > MAX_UNITS_PER_FILE) { bump(c.id, "file_too_broad"); unfinished.add(f.path); raws = raws.slice(0, MAX_UNITS_PER_FILE); }
@@ -185,7 +185,7 @@ export function harvestRules(input: readonly HarvestFile[], opts: HarvestOptions
 /** Cluster and cut priority (R17 text: enforced config, then docs/rules and ADRs, then agent files, then other contributor docs). The class table's `prio`
  *  column puts agent files below contributor docs, which contradicts R17's own order; the text wins and the plan records it. */
 export function rankOf(u: Pick<RuleUnit, "sourceClass" | "path">): number {
-  const cls = RULE_CLASSES.find((c) => c.id === u.sourceClass)!;
+  const cls = RULE_CLASSES.find((c) => c.id === u.sourceClass) ?? RULE_CLASSES[0];
   if (cls.kind === "config") return cls.prio;
   if (u.sourceClass === "adr") return 3;
   if (u.sourceClass === "contributor-doc") return /^docs?\//.test(u.path) ? 3 : 5;

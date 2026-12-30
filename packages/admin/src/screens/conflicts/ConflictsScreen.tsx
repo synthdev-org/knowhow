@@ -110,8 +110,8 @@ export function ConflictsScreen({ apiDeps = {} }: ConflictsScreenProps) {
     if (toast === null) {
       return;
     }
-    const timer = setTimeout(() => setToast(null), TOAST_DURATION_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => { setToast(null); }, TOAST_DURATION_MS);
+    return () => { clearTimeout(timer); };
   }, [toast]);
 
   const isAdmin = session?.role === "admin";
@@ -184,14 +184,14 @@ export function ConflictsScreen({ apiDeps = {} }: ConflictsScreenProps) {
       conflicts={conflicts}
       isAdmin={isAdmin}
       nextCursor={nextCursor}
-      onNextPage={() => load(nextCursor)}
-      onRetry={() => load(cursor)}
+      onNextPage={() => { void load(nextCursor); }}
+      onRetry={() => { void load(cursor); }}
       actionTarget={actionTarget}
       actionSubmitting={actionSubmitting}
       actionError={actionError}
       onOpenAction={handleOpenAction}
       onCloseAction={handleCloseAction}
-      onConfirmAction={handleConfirmAction}
+      onConfirmAction={(n) => { void handleConfirmAction(n); }}
       toast={toast}
     />
   );

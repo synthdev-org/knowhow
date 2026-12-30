@@ -150,8 +150,8 @@ export function extractFootnoteMarkers(text: string): FootnoteMarkers {
   const definitionKeys = new Set<string>();
 
   for (const match of text.matchAll(FOOTNOTE_MARKER_PATTERN)) {
-    const key = match[1]!;
-    const matchStart = match.index!;
+    const key = match[1] ?? "";
+    const matchStart = match.index ?? 0;
     const afterMarker = text.slice(matchStart + match[0].length);
     const isDefinition = afterMarker.startsWith(":") && isFootnoteDefinitionPosition(text, matchStart);
 

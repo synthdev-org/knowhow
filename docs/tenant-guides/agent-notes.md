@@ -107,6 +107,28 @@ authors* of all notes with `knowhow-axi notes --team`, whatever their search lev
 facts are accepted by design; if they do not suit your team, ask your admin before turning
 the feature on.
 
+### Groups (shared with some teammates, not the whole team)
+
+Only when your operator has switched groups on. An admin creates groups and adds members on the **Groups** page; members see only their own groups.
+A note is `private` until you share it, and you can share it with the whole team (`org`) or with **one** of your groups.
+
+- **Who can read a group note:** every *current* member of that group, and you, its author. Nobody else, and no admin, can read it. A teammate who joins
+  the group later reads its earlier notes too. A teammate who is removed from the group, or leaves, stops seeing the group's notes on their very next
+  request.
+- **Share it:** ask your agent to remember or share a note with `visibility: group` and the group's name or id. You must be a current member of the group.
+  A group you are not in is refused exactly like a group that does not exist. Moving a note from private, or from one group, to the whole team, or to
+  another group, checks it again for secrets. Moving it back to `private` takes it away from the group at once. Only you can move or delete your own note.
+- **Where you can read a group note:** `knowhow-axi notes` (list and open) and `knowhow_my_memories`. Search with a personal agent key does **not**
+  return notes (a personal key is at the `public` level and notes are `internal`, see the visibility floor above). A credential that belongs to no
+  member (a plain search key, the wiki) never sees a group note.
+- **If you leave the group:** your notes stay in it. You can still read, unshare and delete them, but you can no longer put new notes into that group.
+- **If the group is deleted:** nobody can read its notes at once except you. Within a few minutes a background job turns them into your private notes.
+  They are never made public to the team.
+- **Summaries (beliefs):** a summary written from a group's notes is readable by that group only and never includes your private notes; a summary of
+  team notes never includes group notes. When a group is deleted its summaries are deleted on the next run.
+- **Deletion wording is unchanged:** a deleted or expired group note is absent from every read path; its bytes may persist until the database vacuums
+  and backups rotate. The `knowhow-axi` command line cannot yet put a note in a group; use your agent's memory tools.
+
 ### A note is searchable about two minutes later
 
 A saved note goes into a queue, and the queue is processed once a minute. Expect a note to
@@ -152,6 +174,7 @@ with the same key, or `forget` it.
 | Key unknown, revoked or expired | `key unknown, revoked or expired; check the Agent keys page` | 11 |
 | Field too long, bad key or field format, empty body | `validation` with the field name | 3 |
 | Looks like a secret | `possible_secret` with the pattern name | 3 |
+| A `capture/` note while an admin has capture turned off | `capture_disabled` (HTTP 403) | 3 |
 | You or the team reached the note cap | `author_limit_reached` or `note_limit_reached` with `forget_candidates` | 3 |
 | Too many requests or a busy queue | `rate_limited` or `inbox_backlog`, `retry_after_s` | 10 |
 | Service down, disabled or unreachable | `unreachable` / `unavailable` | 10 |
@@ -159,6 +182,13 @@ with the same key, or `forget` it.
 
 ## For admins
 
+- **Capture notes switch.** Members who opt in to capture (`knowhow-axi install ... --capture`) review proposals on their own
+  machine and accept them one by one; an accepted proposal is an ordinary private note whose key starts with `capture/`. On the
+  **Memory costing** page, the switch "Allow capture notes" (on by default) turns that off for your whole organisation: the server
+  then refuses `capture/` keys with `capture_disabled`. Notes already saved stay (delete them with the usual admin delete). If the
+  setting cannot be read, the server refuses too (and counts it in `agent_notes_capture_setting_failures_total`, so you can tell a fault from your own switch).
+  The switch only gates keys that start with `capture/`: a client can still save the same text under another key, so it is a kill switch, not a content filter.
+  The server counts accepted capture notes only; it never learns how many proposals members saw (proposals stay on their machines), so it cannot report an acceptance rate. Members can also turn capture off themselves (`KNOWHOW_CAPTURE=0`, or uninstall).
 - Members see and revoke their own keys on the **Agent keys** page; admins see all keys with
   their expiry dates. Removing a member revokes all of their keys.
 - When you remove a member, their private notes are deleted and the notes they shared with the
@@ -172,6 +202,16 @@ with the same key, or `forget` it.
   Members can read these settings but cannot change them. Refinement is off until an admin turns it on.
 - The feature is controlled by the operator (`AGENT_NOTES_ENABLED`). Turning it off leaves
   existing notes searchable; it only stops new ones.
+
+## Reflect (ask your notes a question, off until an admin turns it on)
+
+`knowhow_reflect` answers a question from the notes you are allowed to read: your own private notes, notes shared with a group you are in, and notes shared with
+the whole organisation. It cites the notes it used, and the answer is marked unverified, because the notes are. It never saves the answer.
+Each call sends those notes to the model the operator configured, so an admin has to switch it on first (a separate switch in the memory settings, with its own
+spend limit and a per-person rate). A call can be refused with `reflect_disabled`, `rate_limited` or `budget_exhausted`; use `knowhow_search` then. If the answer says
+`contains_restricted: true`, it used a private or group note: do not paste it into a shared place without checking. Notes that look like instructions are treated as data
+and the model may decline to use them. In a measurement on a small fixed set (16 made-up notes, one model) it answered 8 of 8 answerable questions with the right note cited and
+declined all 3 unsupported ones; that says nothing about your own notes yet.
 
 ## Beliefs (automatic summaries, off until an admin turns them on)
 

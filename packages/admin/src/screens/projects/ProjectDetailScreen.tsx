@@ -135,14 +135,14 @@ export function ProjectDetailScreen({ project, isAdmin, apiDeps = {}, onUpdated,
         <FieldLabel>
           <label htmlFor="project-name">Project name</label>
         </FieldLabel>
-        <Input id="project-name" value={name} disabled={!isAdmin || busy} onChange={(e) => setName(e.target.value)} />
+        <Input id="project-name" value={name} disabled={!isAdmin || busy} onChange={(e) => { setName(e.target.value); }} />
       </Field>
       <Field>
         <FieldLabel>
           <label htmlFor="project-llm">LLM enrichment ({policySummary(project.policy)})</label>
         </FieldLabel>
         <div className="relative inline-block">
-          <Select id="project-llm" value={llm ? "on" : "off"} disabled={!isAdmin || busy} onChange={(e) => setLlm(e.target.value === "on")}>
+          <Select id="project-llm" value={llm ? "on" : "off"} disabled={!isAdmin || busy} onChange={(e) => { setLlm(e.target.value === "on"); }}>
             <option value="off">Off - content stays on your server</option>
             <option value="on">On - content may be sent to the LLM provider</option>
           </Select>
@@ -182,9 +182,9 @@ export function ProjectDetailScreen({ project, isAdmin, apiDeps = {}, onUpdated,
                       <FieldLabel>
                         <label htmlFor={`cred-${s.id}`}>New access token for {s.containerKey}</label>
                       </FieldLabel>
-                      <Input id={`cred-${s.id}`} type="password" autoComplete="off" value={newToken} disabled={busy} onChange={(e) => setNewToken(e.target.value)} />
+                      <Input id={`cred-${s.id}`} type="password" autoComplete="off" value={newToken} disabled={busy} onChange={(e) => { setNewToken(e.target.value); }} />
                       <div className="flex gap-xs">
-                        <Button type="button" intent="primary" disabled={busy || newToken.trim() === ""} onClick={() => void replaceCredential(s)}>
+                        <Button type="button" intent="primary" disabled={busy || newToken.trim() === ""} onClick={() => { void replaceCredential(s); }}>
                           Save token
                         </Button>
                         <Button type="button" intent="ghost" disabled={busy} onClick={() => { setReplacing(null); setNewToken(""); }}>
@@ -206,7 +206,7 @@ export function ProjectDetailScreen({ project, isAdmin, apiDeps = {}, onUpdated,
                 </TableCell>
                 <TableCell>
                   <div className="relative inline-block">
-                    <Select aria-label={`LLM override for ${s.containerKey}`} defaultValue="inherit" disabled={!isAdmin || busy} onChange={(e) => void override(s, e.target.value as Tri)}>
+                    <Select aria-label={`LLM override for ${s.containerKey}`} defaultValue="inherit" disabled={!isAdmin || busy} onChange={(e) => { void override(s, e.target.value as Tri); }}>
                       <option value="inherit">Inherit project</option>
                       <option value="on">On</option>
                       <option value="off">Off</option>
@@ -220,7 +220,7 @@ export function ProjectDetailScreen({ project, isAdmin, apiDeps = {}, onUpdated,
                       Replace credential
                     </Button>
                   ) : null}
-                  <Button type="button" intent="secondary" disabled={!isAdmin || busy || s.status !== "active"} onClick={() => void syncNow(s)}>
+                  <Button type="button" intent="secondary" disabled={!isAdmin || busy || s.status !== "active"} onClick={() => { void syncNow(s); }}>
                     Sync now
                   </Button>
                 </TableCell>
@@ -232,13 +232,13 @@ export function ProjectDetailScreen({ project, isAdmin, apiDeps = {}, onUpdated,
 
       {isAdmin ? (
         <div className="flex gap-xs">
-          <Button type="button" intent="primary" disabled={busy || name.trim() === ""} onClick={() => void save()}>
+          <Button type="button" intent="primary" disabled={busy || name.trim() === ""} onClick={() => { void save(); }}>
             Save changes
           </Button>
-          <Button type="button" intent="secondary" disabled={busy || project.status !== "active"} onClick={() => void disable()}>
+          <Button type="button" intent="secondary" disabled={busy || project.status !== "active"} onClick={() => { void disable(); }}>
             Disable project
           </Button>
-          <Button type="button" intent="secondary" disabled={busy} onClick={() => setConfirmDelete(true)}>
+          <Button type="button" intent="secondary" disabled={busy} onClick={() => { setConfirmDelete(true); }}>
             Delete project
           </Button>
         </div>
@@ -254,7 +254,7 @@ export function ProjectDetailScreen({ project, isAdmin, apiDeps = {}, onUpdated,
             setConfirmDelete(false);
             setPurge(false);
           }}
-          onConfirm={() => void remove()}
+          onConfirm={() => { void remove(); }}
         />
       ) : null}
     </Stack>
@@ -278,7 +278,7 @@ function DeleteModal({ name, purge, busy, onPurge, onCancel, onConfirm }: { name
             <Stack gap="sm">
               <Text>The project and its sources are removed and syncing stops. Documents already indexed stay searchable unless you purge them.</Text>
               <label className="flex items-center gap-xs">
-                <Checkbox checked={purge} onChange={(e) => onPurge(e.target.checked)} />
+                <Checkbox checked={purge} onChange={(e) => { onPurge(e.target.checked); }} />
                 <Text>Also permanently delete all indexed data from this project</Text>
               </label>
               {purge ? (

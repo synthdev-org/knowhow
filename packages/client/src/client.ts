@@ -51,6 +51,48 @@ function expect<T>(payload: unknown, ok: (r: Record<string, unknown>) => boolean
   return payload as T;
 }
 
+type NotesApi = Pick<KnowhowClient, "remember" | "forget" | "forgetAll" | "getNote" | "listNotes">;
+
+function notesApi(needNotes: () => ReturnType<typeof createNotesTransport>): NotesApi {
+  return {
+    async remember(key, input, opts) {
+      return expect<RememberResult>(await needNotes().request("PUT", `/v1/notes/${encodeKey(key)}`, { ...opts, json: input }), (r) => r.status === "accepted", "remember response");
+    },
+    async forget(key, opts) {
+      return expect<ForgetResult>(await needNotes().request("DELETE", `/v1/notes/${encodeKey(key)}`, opts), (r) => r.status === "accepted", "forget response");
+    },
+    async forgetAll(opts) {
+      const r = await needNotes().request("DELETE", "/v1/notes", { ...opts, query: { confirm: "true" } });
+      return expect<ForgetAllResult>(r, (x) => x.status === "accepted" && typeof x.requested === "number", "forget-all response");
+    },
+    async getNote(key, opts) {
+      return expect<NoteState>(await needNotes().request("GET", `/v1/notes/${encodeKey(key)}`, opts), (r) => typeof r.state === "string", "note state response");
+    },
+    async listNotes(input = {}, opts) {
+      const query: Record<string, string> = {};
+      if (input.scope) query.scope = input.scope;
+      if (input.limit !== undefined) query.limit = String(input.limit);
+      if (input.cursor) query.cursor = input.cursor;
+      return expect<NoteList>(await needNotes().request("GET", "/v1/notes", { ...opts, query }), (r) => Array.isArray(r.items), "list response lacks items");
+    },
+  };
+}
+
+async function* paginate(
+  search: KnowhowClient["search"],
+  input: Omit<SearchInput, "cursor">,
+  opts: PageOptions = {},
+): AsyncGenerator<SearchResponse, void, void> {
+    let cursor: string | undefined;
+    for (let page = 0; opts.maxPages === undefined || page < opts.maxPages; page++) {
+      const res = await search({ ...input, ...(cursor !== undefined && { cursor }) }, opts);
+      yield res;
+      // A has_more page with no usable cursor would otherwise refetch page one forever.
+      if (!res.has_more || typeof res.next_cursor !== "string" || res.next_cursor === "") return;
+      cursor = res.next_cursor;
+    }
+  }
+
 export function createClient(options: ClientOptions): KnowhowClient {
   const url = parseServiceUrl(options.baseUrl, "baseUrl");
   const bearer = options.apiKey ?? options.token;
@@ -72,16 +114,7 @@ export function createClient(options: ClientOptions): KnowhowClient {
       "search response lacks results/has_more",
     );
 
-  async function* searchPages(input: Omit<SearchInput, "cursor">, opts: PageOptions = {}): AsyncGenerator<SearchResponse, void, void> {
-    let cursor: string | undefined;
-    for (let page = 0; opts.maxPages === undefined || page < opts.maxPages; page++) {
-      const res = await search({ ...input, ...(cursor !== undefined && { cursor }) }, opts);
-      yield res;
-      // A has_more page with no usable cursor would otherwise refetch page one forever.
-      if (!res.has_more || typeof res.next_cursor !== "string" || res.next_cursor === "") return;
-      cursor = res.next_cursor;
-    }
-  }
+  const searchPages = (input: Omit<SearchInput, "cursor">, opts?: PageOptions) => paginate(search, input, opts);
 
   return {
     search,
@@ -106,25 +139,6 @@ export function createClient(options: ClientOptions): KnowhowClient {
     async projects(opts) {
       return expect<ProjectsResource>(await mcp.readResource("knowhow://projects", opts), (r) => typeof r.status === "string", "projects resource lacks status");
     },
-    async remember(key, input, opts) {
-      return expect<RememberResult>(await needNotes().request("PUT", `/v1/notes/${encodeKey(key)}`, { ...opts, json: input }), (r) => r.status === "accepted", "remember response");
-    },
-    async forget(key, opts) {
-      return expect<ForgetResult>(await needNotes().request("DELETE", `/v1/notes/${encodeKey(key)}`, opts), (r) => r.status === "accepted", "forget response");
-    },
-    async forgetAll(opts) {
-      const r = await needNotes().request("DELETE", "/v1/notes", { ...opts, query: { confirm: "true" } });
-      return expect<ForgetAllResult>(r, (x) => x.status === "accepted" && typeof x.requested === "number", "forget-all response");
-    },
-    async getNote(key, opts) {
-      return expect<NoteState>(await needNotes().request("GET", `/v1/notes/${encodeKey(key)}`, opts), (r) => typeof r.state === "string", "note state response");
-    },
-    async listNotes(input = {}, opts) {
-      const query: Record<string, string> = {};
-      if (input.scope) query.scope = input.scope;
-      if (input.limit !== undefined) query.limit = String(input.limit);
-      if (input.cursor) query.cursor = input.cursor;
-      return expect<NoteList>(await needNotes().request("GET", "/v1/notes", { ...opts, query }), (r) => Array.isArray(r.items), "list response lacks items");
-    },
+    ...notesApi(needNotes),
   };
 }

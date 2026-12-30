@@ -143,7 +143,7 @@ export class GetTenantIndexingDefault {
 
   async execute(input: { actingRole: Role; tenantId: string }): Promise<{ llmEnrichmentDefault: boolean }> {
     assertCan(defineAbilityFor(input.actingRole), "read", "IndexingPolicy");
-    return this.deps.admin.getTenantDefault(input.tenantId);
+    return await this.deps.admin.getTenantDefault(input.tenantId);
   }
 }
 

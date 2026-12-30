@@ -15,11 +15,12 @@ export interface ListSummariesDeps {
 export class ListSummaries {
   constructor(private readonly deps: ListSummariesDeps) {}
 
-  async execute(queryContext: QueryContext, listOpts: ListOpts): Promise<Page<SummaryArtifactSummary>> {
+  execute(queryContext: QueryContext, listOpts: ListOpts): Promise<Page<SummaryArtifactSummary>> {
     return this.deps.indexQuery.listSummaries({
       tenantId: queryContext.tenantId,
       accessLevel: queryContext.accessLevel,
       viewer: queryContext.viewer ?? null,
+      viewerGroups: queryContext.viewerGroups ?? [],
       asOf: queryContext.asOf,
       updatedSince: listOpts.updatedSince,
       limit: listOpts.limit,

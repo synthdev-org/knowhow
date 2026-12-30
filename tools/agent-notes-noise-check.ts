@@ -81,11 +81,17 @@ export function recallAtK(tops: readonly (readonly string[])[], answers: readonl
   return tops.filter((top, i) => top.slice(0, k).some((id) => answers[i]!.includes(id))).length / tops.length;
 }
 
-/** Deterministic stand-in belief model: one entry per duplicate cluster and per conflict pair (the newer note speaks for the pair). */
-export function applyBeliefs(ranked: readonly string[], set: NoiseSet): string[] {
+export interface BeliefGroup { id: string; notes: readonly string[] }
+
+/** The fixture's own groups: what the deterministic stand-in model would write (an upper bound). */
+export function fixtureGroups(set: NoiseSet): BeliefGroup[] {
+  return [...set.duplicateClusters.map((c) => ({ id: c.id, notes: c.notes })), ...set.conflicts.map((c) => ({ id: c.notes.join("+"), notes: c.notes }))];
+}
+
+/** Collapses a ranked note list into belief entries: one `belief:<id>` per group (a note in several groups goes to the first), other notes stay. */
+export function applyBeliefs(ranked: readonly string[], set: NoiseSet, groups: readonly BeliefGroup[] = fixtureGroups(set)): string[] {
   const group = new Map<string, string>();
-  for (const c of set.duplicateClusters) for (const n of c.notes) group.set(n, `belief:${c.id}`);
-  for (const c of set.conflicts) for (const n of c.notes) group.set(n, `belief:${c.notes.join("+")}`);
+  for (const g of groups) for (const n of g.notes) if (!group.has(n)) group.set(n, `belief:${g.id}`);
   const seen = new Set<string>();
   const out: string[] = [];
   for (const id of ranked) {
@@ -101,34 +107,48 @@ export function checkFixture(set: NoiseSet): string[] {
   const bad: string[] = [];
   if (ids.size !== set.notes.length) bad.push("duplicate note id");
   const need = (id: string, where: string): void => { if (!ids.has(id)) bad.push(`${where}: unknown note ${id}`); };
-  for (const c of set.duplicateClusters) c.notes.forEach((n) => need(n, `cluster ${c.id}`));
-  for (const c of set.conflicts) { c.notes.forEach((n) => need(n, "conflict")); if (!c.notes.includes(c.newer)) bad.push(`conflict newer ${c.newer} not in pair`); }
-  for (const q of set.questions) { if (q.answer.length === 0) bad.push(`no answer: ${q.q}`); q.answer.forEach((n) => need(n, `question ${q.q}`)); }
+  for (const c of set.duplicateClusters) for (const n of c.notes) need(n, `cluster ${c.id}`);
+  for (const c of set.conflicts) { for (const n of c.notes) need(n, "conflict"); if (!c.notes.includes(c.newer)) bad.push(`conflict newer ${c.newer} not in pair`); }
+  for (const q of set.questions) { if (q.answer.length === 0) bad.push(`no answer: ${q.q}`); for (const n of q.answer) need(n, `question ${q.q}`); }
   return bad;
 }
 
 // #lizard forgives
-export function summarize(set: NoiseSet, ranked: readonly (readonly string[])[], k: number) {
+export function summarize(set: NoiseSet, ranked: readonly (readonly string[])[], k: number, groups: readonly BeliefGroup[] = fixtureGroups(set)) {
   const clusterOf = new Map(set.duplicateClusters.flatMap((c) => c.notes.map((n) => [n, c.id] as const)));
   const pairs = set.conflicts.map((c) => c.notes);
   const off = ranked.map((r) => r.slice(0, k));
   // Beliefs on: collapse, then take the top-k entries; a belief covers every note of its group.
-  const on = ranked.map((r) => applyBeliefs(r, set).slice(0, k));
-  const covers = (entry: string, ans: readonly string[]): boolean => ans.includes(entry) || [...set.duplicateClusters.map((c) => ["belief:" + c.id, c.notes] as const), ...set.conflicts.map((c) => ["belief:" + c.notes.join("+"), c.notes] as const)].some(([b, ms]) => b === entry && ms.some((m) => ans.includes(m)));
+  const on = ranked.map((r) => applyBeliefs(r, set, groups).slice(0, k));
+  const covered = new Map(groups.map((g) => [`belief:${g.id}`, g.notes] as const));
+  const cover = (entry: string): readonly string[] => covered.get(entry) ?? [entry];
   const answers = set.questions.map((q) => q.answer);
   const dupOff = duplicateRate(off, clusterOf);
   const conOff = conflictRate(off, pairs);
+  // Duplicate rate on: a slot is redundant when every fixture cluster it covers is already shown earlier in the list.
+  const dupOn = on.length === 0 ? 0 : on.reduce((sum, top) => {
+    const seen = new Set<string>();
+    let redundant = 0;
+    for (const e of top) {
+      const cs = cover(e).map((n) => clusterOf.get(n)).filter((c): c is string => c !== undefined);
+      if (cs.length > 0 && cs.every((c) => seen.has(c))) redundant += 1;
+      cs.forEach((c) => seen.add(c));
+    }
+    return sum + (top.length === 0 ? 0 : redundant / top.length);
+  }, 0) / on.length;
+  // Conflict rate on: both sides of a pair still present as separate entries.
+  const conOn = on.length === 0 ? 0 : on.filter((top) => pairs.some(([a, b]) => top.some((e) => cover(e).includes(a)) && top.some((e) => cover(e).includes(b)) && !top.some((e) => cover(e).includes(a) && cover(e).includes(b)))).length / on.length;
   return {
     k,
     off: { duplicateRate: dupOff, conflictRate: conOff, recallAtK: recallAtK(off, answers, k) },
-    on: { duplicateRate: 0, conflictRate: 0, recallAtK: on.filter((top, i) => top.some((e) => covers(e, answers[i]!))).length / on.length },
+    on: { duplicateRate: dupOn, conflictRate: conOn, recallAtK: on.filter((top, i) => top.some((e) => cover(e).some((n) => answers[i]!.includes(n)))).length / on.length },
     rankingAlreadyCollapsesDuplicates: dupOff === 0,
     justifiesBeliefs: dupOff >= JUSTIFY_AT || conOff >= JUSTIFY_AT,
   };
 }
 
 /** Seeds the set into a fresh tenant, ranks every question, deletes the seeded rows and returns the summary. Caller owns the pool. */
-export async function measureNoise(pool: Pool, set: NoiseSet, k: number) {
+export async function measureNoise(pool: Pool, set: NoiseSet, k: number, groups?: readonly BeliefGroup[]) {
   const pools = { default: pool };
   const resolver = new PgTenantResolver(pool);
   const store = new PgDocumentStore(pools, resolver);
@@ -157,7 +177,7 @@ export async function measureNoise(pool: Pool, set: NoiseSet, k: number) {
       const hits = await query.searchCandidates({ tenantId: tenant, viewer: null, vector: hashVector(q.q), queryText: q.q, sourceTypes: ["chunk"], accessLevel: "internal", asOf: new Date().toISOString(), includeSuperseded: false, includeExpired: false, limit: 50 });
       ranked.push([...new Set(hits.map((h) => noteOfChunk.get(h.ref.id)).filter((x): x is string => x !== undefined))]);
     }
-    return summarize(set, ranked, k);
+    return summarize(set, ranked, k, groups);
   } finally {
     if (tenant !== undefined) for (const id of seeded) await store.deleteDocument(tenant, "agent-notes", sourceId(id));
   }

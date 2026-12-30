@@ -23,7 +23,12 @@
 
 import type { Meter, Tracer } from "@opentelemetry/api";
 import { SpanStatusCode } from "@opentelemetry/api";
-import type { LlmCallContext, RecordUsage, RecordUsageInput, TokenUsage } from "@knowhow/llm-usage";
+import type {
+  LlmCallContext,
+  RecordUsage,
+  RecordUsageInput,
+  TokenUsage,
+} from "@knowhow/llm-usage";
 
 import type { ChatModel } from "../domain/chat-model.js";
 import type { RawChatModel, RawCompletion } from "../domain/raw-chat-model.js";
@@ -73,7 +78,11 @@ function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
     a.cachedInputTokens !== undefined || b.cachedInputTokens !== undefined
       ? (a.cachedInputTokens ?? 0) + (b.cachedInputTokens ?? 0)
       : undefined;
-  return { inputTokens: a.inputTokens + b.inputTokens, outputTokens: a.outputTokens + b.outputTokens, cachedInputTokens };
+  return {
+    inputTokens: a.inputTokens + b.inputTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    cachedInputTokens,
+  };
 }
 
 /**
@@ -87,9 +96,16 @@ function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
  * catch-all.
  */
 function classifyProviderError(error: unknown): ErrorType {
-  const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
-  if (message.includes("timeout") || message.includes("timed out")) return "timeout";
-  if (message.includes("rate limit") || message.includes("429") || message.includes("throttl")) {
+  const message = (
+    error instanceof Error ? error.message : String(error)
+  ).toLowerCase();
+  if (message.includes("timeout") || message.includes("timed out"))
+    return "timeout";
+  if (
+    message.includes("rate limit") ||
+    message.includes("429") ||
+    message.includes("throttl")
+  ) {
     return "rate_limited";
   }
   return "provider_error";
@@ -102,7 +118,9 @@ export class InstrumentedChatModel implements ChatModel {
   private readonly maxAttempts: number;
   private readonly scopeLabel: string | undefined;
   private readonly tokenUsageHistogram: ReturnType<Meter["createHistogram"]>;
-  private readonly operationDurationHistogram: ReturnType<Meter["createHistogram"]>;
+  private readonly operationDurationHistogram: ReturnType<
+    Meter["createHistogram"]
+  >;
 
   constructor(
     private readonly raw: RawChatModel,
@@ -120,14 +138,20 @@ export class InstrumentedChatModel implements ChatModel {
     // Created once, in the constructor (not per-call) — cheap, since OTel's
     // own SDK deduplicates repeated createHistogram calls with the same
     // name/kind, but there is no reason to pay that lookup on every call.
-    this.tokenUsageHistogram = meter.createHistogram("gen_ai.client.token.usage", {
-      description: "Number of tokens used per GenAI client operation.",
-      unit: "{token}",
-    });
-    this.operationDurationHistogram = meter.createHistogram("gen_ai.client.operation.duration", {
-      description: "Duration of GenAI client operations.",
-      unit: "s",
-    });
+    this.tokenUsageHistogram = meter.createHistogram(
+      "gen_ai.client.token.usage",
+      {
+        description: "Number of tokens used per GenAI client operation.",
+        unit: "{token}",
+      },
+    );
+    this.operationDurationHistogram = meter.createHistogram(
+      "gen_ai.client.operation.duration",
+      {
+        description: "Duration of GenAI client operations.",
+        unit: "s",
+      },
+    );
   }
 
   async generateJSON<T>(prompt: string, context: LlmCallContext, opts?: { maxTokens?: number }): Promise<T> {
@@ -148,7 +172,7 @@ export class InstrumentedChatModel implements ChatModel {
         latencyMs += Date.now() - startedAt;
         lastError = error;
         errorType = classifyProviderError(error);
-        break; // a raw provider error is terminal — not retried at this layer
+        break; // provider errors are terminal
       }
 
       latencyMs += Date.now() - startedAt;
@@ -161,17 +185,12 @@ export class InstrumentedChatModel implements ChatModel {
       } catch (error) {
         lastError = error;
         errorType = "malformed_json";
-        // fall through and retry (give the model another attempt), unless
-        // this was already the last allowed attempt
+        // fall through and retry unless this was the last attempt
       }
     }
 
     const status: CallStatus = succeeded ? "success" : "error";
 
-    // Steps 3 — either way, never skipped, never conditional on success —
-    // and both emissions are individually best-effort (see the two private
-    // methods below): neither a broken usage recorder nor a broken exporter
-    // may fail this call.
     // A success after a malformed attempt must not carry that attempt's errorType.
     if (succeeded) errorType = undefined;
     await this.safeRecordUsage(context, usage, latencyMs, status, errorType);
@@ -213,6 +232,32 @@ export class InstrumentedChatModel implements ChatModel {
     }
   }
 
+  private recordMetrics(
+    context: LlmCallContext,
+    usage: TokenUsage,
+    latencyMs: number,
+  ): void {
+    const sharedAttributes = {
+      "gen_ai.system": this.provider,
+      "gen_ai.request.model": this.model,
+      "knowhow.tenant_id": context.tenantId,
+      "knowhow.call_site": context.callSite,
+      ...(this.scopeLabel !== undefined
+        ? { "knowhow.llm_scope": this.scopeLabel }
+        : {}),
+    };
+
+    this.tokenUsageHistogram.record(usage.inputTokens, {
+      ...sharedAttributes,
+      "gen_ai.token.type": "input",
+    });
+    this.tokenUsageHistogram.record(usage.outputTokens, {
+      ...sharedAttributes,
+      "gen_ai.token.type": "output",
+    });
+    this.operationDurationHistogram.record(latencyMs / 1000, sharedAttributes);
+  }
+
   private safeEmit(
     context: LlmCallContext,
     usage: TokenUsage,
@@ -221,16 +266,8 @@ export class InstrumentedChatModel implements ChatModel {
     errorType: ErrorType | undefined,
   ): void {
     try {
-      // Span attributes per spec-llm-observability.md's "OTel emission"
-      // table. `knowhow.cost_usd` is deliberately OMITTED here — see
-      // README note in this file's header comment / the module's report:
-      // the frozen `RecordUsage.execute(): Promise<void>` return type
-      // (llm-usage/app/record-usage.ts) never surfaces the computed cost
-      // back to this caller, so there is no cost figure available at the
-      // point this span is emitted. This is a known gap versus the spec's
-      // attribute table, not an oversight — treated the same as the spec's
-      // own "omitted entirely if the pricing lookup returned NULL" case,
-      // since from here the cost is equally unknown.
+      // Span attributes per spec-llm-observability.md; `knowhow.cost_usd` is omitted because
+      // RecordUsage.execute() returns void, so no cost is available here.
       const span = this.tracer.startSpan("gen_ai.chat", {
         attributes: {
           "gen_ai.system": this.provider,
@@ -240,43 +277,27 @@ export class InstrumentedChatModel implements ChatModel {
           "gen_ai.usage.output_tokens": usage.outputTokens,
           "knowhow.tenant_id": context.tenantId,
           "knowhow.call_site": context.callSite,
-          ...(this.scopeLabel !== undefined ? { "knowhow.llm_scope": this.scopeLabel } : {}),
+          ...(this.scopeLabel !== undefined
+            ? { "knowhow.llm_scope": this.scopeLabel }
+            : {}),
         },
       });
 
       if (status === "success") {
         span.setStatus({ code: SpanStatusCode.OK });
       } else {
-        // "span status Error (+error_type) on failure" — error_type
-        // recorded as both a span attribute and the status message so it
-        // is queryable either way a backend surfaces it. `errorType` is
-        // always set on this path in practice (status is only 'error' when
-        // one of the two catch branches in generateJSON ran), but the
-        // fallback keeps this defensible against the wider static type.
+        // errorType is recorded as attribute and status message; the fallback guards the wider static type.
         const resolvedErrorType = errorType ?? "provider_error";
         span.setAttribute("error.type", resolvedErrorType);
-        span.setStatus({ code: SpanStatusCode.ERROR, message: resolvedErrorType });
+        span.setStatus({
+          code: SpanStatusCode.ERROR,
+          message: resolvedErrorType,
+        });
       }
 
       span.end();
 
-      const sharedAttributes = {
-        "gen_ai.system": this.provider,
-        "gen_ai.request.model": this.model,
-        "knowhow.tenant_id": context.tenantId,
-        "knowhow.call_site": context.callSite,
-        ...(this.scopeLabel !== undefined ? { "knowhow.llm_scope": this.scopeLabel } : {}),
-      };
-
-      this.tokenUsageHistogram.record(usage.inputTokens, {
-        ...sharedAttributes,
-        "gen_ai.token.type": "input",
-      });
-      this.tokenUsageHistogram.record(usage.outputTokens, {
-        ...sharedAttributes,
-        "gen_ai.token.type": "output",
-      });
-      this.operationDurationHistogram.record(latencyMs / 1000, sharedAttributes);
+      this.recordMetrics(context, usage, latencyMs);
     } catch (error) {
       // Best-effort, per spec-llm-observability.md "OTel emission": a
       // broken exporter/instrumentation must never block or fail the

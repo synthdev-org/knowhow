@@ -15,7 +15,10 @@ import {
   createObservationInstruments,
   observationsSchedulerState,
   createMemoryToolInstruments,
-  createMemoryVisibilityInstruments,
+  createGroupLookupCounter,
+  createGroupLookupDuration, registerGroupReconcileSchedulerInfo, createMemoryVisibilityInstruments, createGroupReconcileInstruments,
+  createReflectInstruments,
+  REFLECT_OUTCOMES,
   MAX_SAMPLED_TENANTS,
   registerAgentNotesConfigInfo,
   registerAgentNotesGauges,
@@ -25,6 +28,8 @@ import {
   createAccountsMemberCounters,
   createAgentKeyRevokedCounter,
   createPolicyStampErrorHandler,
+  createGroupDirectoryInstruments,
+  DIRECTORY_SYNC_METRIC_OUTCOMES,
 } from "./agent-notes-metrics.js";
 
 type Add = { name: string; value: number; attrs?: Record<string, unknown> };
@@ -74,8 +79,10 @@ describe("agent-notes counters", () => {
     ["agent_notes_limit_reached_total{scope=author}", (m) => m.limitReached("author"), { name: "agent_notes_limit_reached_total", value: 1, attrs: { scope: "author" } }],
     ["agent_notes_inbox_backlog_total", (m) => m.inboxBacklog(), { name: "agent_notes_inbox_backlog_total", value: 1 }],
     ["agent_notes_secret_rejected_total", (m) => m.secretRejected(), { name: "agent_notes_secret_rejected_total", value: 1 }],
+    ["agent_notes_capture_accepted_total", (m) => m.captureAccepted(), { name: "agent_notes_capture_accepted_total", value: 1 }],
     ["agent_notes_push_error_total{source=request}", (m) => m.pushError(), { name: "agent_notes_push_error_total", value: 1, attrs: { source: "request" } }],
     ["agent_notes_push_error_total{source=sweep}", (m) => m.pushError("sweep"), { name: "agent_notes_push_error_total", value: 1, attrs: { source: "sweep" } }],
+    ["agent_notes_capture_setting_failures_total", (m) => m.captureSettingFailed(), { name: "agent_notes_capture_setting_failures_total", value: 1 }],
     ["agent_notes_tenant_ttl_fallback_total{reason}", (m) => m.ttlFallback("out_of_range"), { name: "agent_notes_tenant_ttl_fallback_total", value: 1, attrs: { reason: "out_of_range" } }],
     ["agent_notes_ttl_applied_total{source}", (m) => m.ttlApplied("default"), { name: "agent_notes_ttl_applied_total", value: 1, attrs: { source: "default" } }],
     ["agent_notes_expiry_ticks_total{outcome}", (m) => m.expiryTick("skipped_overlap"), { name: "agent_notes_expiry_ticks_total", value: 1, attrs: { outcome: "skipped_overlap" } }],
@@ -96,8 +103,8 @@ describe("agent-notes counters", () => {
     const r = recordingMeter();
     createAgentNotesTelemetry(r.meter);
     const zeros = (name: string) => r.adds.filter((a) => a.name === name && a.value === 0).map((a) => (a.attrs as { visibility: string }).visibility).sort();
-    expect(zeros("agent_notes_accepted_total")).toEqual(["org", "private"]);
-    expect(zeros("agent_notes_forgotten_total")).toEqual(["org", "private", "unknown"]);
+    expect(zeros("agent_notes_accepted_total")).toEqual(["group", "org", "private"]);
+    expect(zeros("agent_notes_forgotten_total")).toEqual(["group", "org", "private", "unknown"]);
   });
 
   it.each([
@@ -114,11 +121,12 @@ describe("agent-notes counters", () => {
     expect(r.created).not.toContain("agent_notes_share_transitions_total");
   });
 
-  it("memory_share_total is zero-initialised over direction x outcome (12 series)", () => {
+  it("memory_share_total is zero-initialised over direction x outcome (30 series, five directions)", () => {
     const r = recordingMeter();
     createAgentNotesTelemetry(r.meter);
     const zeros = r.adds.filter((a) => a.name === "memory_share_total" && a.value === 0).map((a) => `${(a.attrs as { direction: string }).direction}/${(a.attrs as { outcome: string }).outcome}`);
-    expect(zeros).toHaveLength(12);
+    expect(zeros).toHaveLength(30);
+    for (const d of ["share_group", "unshare_group", "retarget_group"]) expect(zeros).toContain(`${d}/applied`);
     expect(zeros).toContain("unshare/refused");
     expect(zeros).toContain("share/unavailable");
   });
@@ -146,7 +154,7 @@ describe("agent-notes counters", () => {
     const r = recordingMeter();
     createAgentNotesTelemetry(r.meter);
     const zeros = (name: string, key: string) => r.adds.filter((a) => a.name === name && a.value === 0).map((a) => (a.attrs as Record<string, string>)[key]).sort();
-    expect(zeros("agent_notes_expired_total", "visibility")).toEqual(["org", "private"]);
+    expect(zeros("agent_notes_expired_total", "visibility")).toEqual(["group", "org", "private"]);
     expect(zeros("agent_notes_expiry_sweep_total", "outcome")).toEqual(["error", "ok", "partial"]);
     expect(zeros("agent_notes_forget_all_total", "outcome")).toEqual(["denied", "denied", "error", "error", "ok", "ok", "partial", "partial"]);
     expect(zeros("agent_notes_forget_all_total", "source")).toEqual(["member_removal", "member_removal", "member_removal", "member_removal", "user", "user", "user", "user"]);
@@ -242,11 +250,28 @@ describe("phase 1 visibility metrics", () => {
     expect(r.adds.every((a) => a.value === 0)).toBe(true);
     const reads = r.adds.filter((a) => a.name === "memory_visibility_reads_total");
     const missing = r.adds.filter((a) => a.name === "memory_viewer_missing_total");
-    expect(reads).toHaveLength(16); // 8 surfaces x 2 viewer kinds
-    expect(missing).toHaveLength(16); // 8 surfaces x 2 reasons
-    expect(new Set(reads.map((a) => a.attrs!.viewer_kind))).toEqual(new Set(["member", "none"]));
-    expect(new Set(missing.map((a) => a.attrs!.reason))).toEqual(new Set(["member_credential_without_member_id", "wire_viewer_rejected"]));
+    expect(reads).toHaveLength(32); // 8 surfaces x 4 viewer kinds
+    expect(missing).toHaveLength(24); // 8 surfaces x 3 reasons
+    expect(new Set(reads.map((a) => a.attrs!.viewer_kind))).toEqual(new Set(["member", "none", "member_with_groups", "member_no_groups"]));
+    expect(new Set(missing.map((a) => a.attrs!.reason))).toEqual(new Set(["member_credential_without_member_id", "wire_viewer_rejected", "groups_without_member"]));
     expect(new Set(reads.map((a) => a.attrs!.surface))).toEqual(new Set(["search", "fetch", "related", "list", "count", "wiki", "export", "admin"]));
+  });
+
+  it("memory_group_lookup_total seeds its five outcomes at 0 and carries no tenant, member or group label", () => {
+    const r = recordingMeter();
+    const c = createGroupLookupCounter(r.meter);
+    const seeded = r.adds.filter((a) => a.name === "memory_group_lookup_total");
+    expect(seeded.map((a) => a.attrs)).toEqual([{ outcome: "ok" }, { outcome: "empty" }, { outcome: "error" }, { outcome: "invalid" }, { outcome: "timeout" }]);
+    expect(seeded.every((a) => a.value === 0)).toBe(true);
+    c.add(1, { outcome: "ok" });
+    expect(r.adds.at(-1)).toMatchObject({ name: "memory_group_lookup_total", value: 1, attrs: { outcome: "ok" } });
+  });
+
+  it("memory_group_lookup_duration_seconds is a seconds histogram with a 0.25 s and a 0.5 s bucket and no labels", () => {
+    const r = recordingMeter();
+    createGroupLookupDuration(r.meter).record(0.01);
+    expect(r.histograms[0]).toMatchObject({ name: "memory_group_lookup_duration_seconds", opts: { unit: "s", advice: { explicitBucketBoundaries: expect.arrayContaining([0.25, 0.5]) } } });
+    expect(r.records[0]).toMatchObject({ name: "memory_group_lookup_duration_seconds", value: 0.01, attrs: undefined });
   });
 
   it("no new metric carries a per-member, owner, ref, key or source_id label, and no fetch/related denial counter exists", () => {
@@ -256,6 +281,17 @@ describe("phase 1 visibility metrics", () => {
     bump("agent-notes");
     for (const a of r.adds) for (const k of Object.keys(a.attrs ?? {})) expect(["member", "owner", "ref", "key", "source_id", "tenant_id"]).not.toContain(k);
     expect(r.created.filter((n) => /denied|denial/.test(n))).toEqual([]);
+  });
+
+  it("agent_notes_capture_accepted_total is seeded at 0, takes no labels, and every agent-notes counter label stays out of the forbidden set", () => {
+    const r = recordingMeter();
+    const t = createAgentNotesTelemetry(r.meter);
+    expect(r.adds.filter((x) => x.name === "agent_notes_capture_accepted_total")).toEqual([{ name: "agent_notes_capture_accepted_total", value: 0 }]);
+    expect(r.adds.filter((x) => x.name === "agent_notes_capture_setting_failures_total")).toEqual([{ name: "agent_notes_capture_setting_failures_total", value: 0 }]);
+    t.metrics.captureAccepted();
+    expect(r.adds.filter((x) => x.name === "agent_notes_capture_accepted_total" && x.value > 0)).toEqual([{ name: "agent_notes_capture_accepted_total", value: 1 }]);
+    for (const x of r.adds) for (const k of Object.keys(x.attrs ?? {})) expect(["member", "author", "owner", "ref", "key", "source_id", "tenant_id", "title", "body"]).not.toContain(k);
+    expect(r.created.filter((n) => /proposal|propose|reject.*capture/.test(n))).toEqual([]);
   });
 
   it("indexing_enrichment_blocked_total seeds both sources at 0 and counts by source", () => {
@@ -333,7 +369,7 @@ describe("mcp memory tool instruments", () => {
 });
 
 describe("agent-notes gauges", () => {
-  const none = { sampleInbox: async () => [], listTenantIds: async () => [] as string[], expiredBacklog: async () => ({ count: 0, oldestAgeSeconds: 0 }), noteCount: async () => ({ org: 0, private: 0 }) };
+  const none = { sampleInbox: async () => [], listTenantIds: async () => [] as string[], expiredBacklog: async () => ({ count: 0, oldestAgeSeconds: 0 }), noteCount: async () => ({ org: 0, private: 0, group: 0 }) };
 
   it("inbox gauges are fleet aggregates (sum pending, max oldest age) with no tenant label", async () => {
     const r = recordingMeter();
@@ -364,7 +400,7 @@ describe("agent-notes gauges", () => {
       listTenantIds: async () => ["a", "b", "bad"],
       noteCount: async (t) => {
         if (t === "bad") throw new Error("db");
-        return { org: 12, private: 3 };
+        return { org: 12, private: 3, group: 0 };
       },
       onSampleFailed: (g) => failed.push(g),
     });
@@ -372,6 +408,7 @@ describe("agent-notes gauges", () => {
     expect(r.observations.filter((o) => o.gauge === "agent_notes_note_count")).toEqual([
       { gauge: "agent_notes_note_count", value: 24, attrs: { visibility: "org" } },
       { gauge: "agent_notes_note_count", value: 6, attrs: { visibility: "private" } },
+      { gauge: "agent_notes_note_count", value: 0, attrs: { visibility: "group" } },
     ]);
     expect(failed).toEqual(["note_count"]);
   });
@@ -416,7 +453,7 @@ describe("expiry lifecycle observability", () => {
     registerAgentNotesGauges(r.meter, {
       sampleInbox: async () => [],
       listTenantIds: async () => ["ok", "ok2", "bad"],
-      noteCount: async () => ({ org: 0, private: 0 }),
+      noteCount: async () => ({ org: 0, private: 0, group: 0 }),
       expiredBacklog: async (t) => {
         if (t === "bad") throw new Error("db");
         return t === "ok" ? { count: 7, oldestAgeSeconds: 90 } : { count: 2, oldestAgeSeconds: 300 };
@@ -481,8 +518,8 @@ describe("createMemoryCostingInstruments", () => {
     expect(r.adds.every((a) => a.value === 0)).toBe(true);
     expect(r.created).not.toContain("memory_spend_limit_reached_total");
     expect(r.created).not.toContain("memory_costing_settings_denied_total");
-    expect(r.adds.filter((a) => a.name === "memory_budget_stop_total").every((a) => (a.attrs as { job: string }).job === "observations")).toBe(true);
-    expect(r.adds.filter((a) => a.name === "memory_budget_stop_total").map((a) => (a.attrs as { reason: string }).reason).sort()).toEqual(["period_limit", "run_token_cap", "spend_unreadable", "unpriced_limit", "unpriced_no_cap"]);
+    expect(r.adds.filter((a) => a.name === "memory_budget_stop_total").every((a) => ["observations", "reflect"].includes((a.attrs as { job: string }).job))).toBe(true);
+    expect(r.adds.filter((a) => a.name === "memory_budget_stop_total" && (a.attrs as { job: string }).job === "observations").map((a) => (a.attrs as { reason: string }).reason).sort()).toEqual(["period_limit", "run_token_cap", "spend_unreadable", "unpriced_limit", "unpriced_no_cap"]);
     const fields = r.adds.filter((a) => a.name === "memory_settings_changed_total").map((a) => (a.attrs as { field: string }).field);
     expect(fields).toContain("observationsEnabled");
     expect(fields).toContain("defaultTtlDays");
@@ -530,12 +567,17 @@ describe("createObservationInstruments", () => {
     const labels = (n: string, k: string) => r.adds.filter((a) => a.name === n).map((a) => (a.attrs as Record<string, string>)[k]).sort();
     expect(labels("memory_observations_runs_total", "outcome")).toEqual(["error", "ok", "skipped_disabled", "skipped_interval", "stopped_budget"]);
     expect(labels("memory_observations_groups_total", "result")).toEqual(["deleted", "discarded", "refused_visibility", "rejected", "skipped_unchanged", "truncated", "written"]);
-    expect(labels("memory_observations_evidence_dropped_total", "reason")).toEqual(["disputed", "expired", "forgotten", "owner_gone", "visibility_changed"]);
+    expect(labels("memory_observations_evidence_dropped_total", "reason")).toEqual(["disputed", "expired", "forgotten", "group_gone", "owner_gone", "visibility_changed"]);
     expect(r.created).not.toContain("memory_observations_llm_errors_total");
     expect(r.created).not.toContain("memory_observations_notes_processed_total");
     expect(r.adds.filter((a) => a.name === "memory_observations_llm_calls_total")).toHaveLength(4 * MODEL_TIERS.length);
     expect(labels("memory_observations_stage_errors_total", "stage")).toEqual(["beliefs_list", "corpus", "delete", "grouping", "recorder", "settings", "upsert"]);
     for (const a of r.adds) expect(Object.keys(a.attrs ?? {}).filter((k) => /tenant|owner|ref|note|member/.test(k))).toEqual([]);
+  });
+  it("evidenceDropped adds its count to the reason label, owner_gone included", () => {
+    const r = recordingMeter();
+    createObservationInstruments(r.meter).evidenceDropped("owner_gone", 2);
+    expect(r.adds.filter((a) => a.value > 0)).toEqual([{ name: "memory_observations_evidence_dropped_total", value: 2, attrs: { reason: "owner_gone" } }]);
   });
   it("hooks add with closed labels and map the run outcome names", () => {
     const r = recordingMeter();
@@ -594,5 +636,144 @@ describe("createObservationInstruments", () => {
   it("scheduler state is running only with the listener flag on", () => {
     expect(observationsSchedulerState({ enabled: true })).toBe("running");
     expect(observationsSchedulerState({ enabled: false })).toBe("idle_listener_off");
+  });
+});
+
+describe("createGroupReconcileInstruments", () => {
+  it("seeds every closed-enum series at 0 and counts runs, ticks and reverted notes with no tenant, group, author or note label", () => {
+    const r = recordingMeter();
+    const m = createGroupReconcileInstruments(r.meter);
+    const seeded = r.adds.filter((a) => a.value === 0).map((a) => `${a.name}${a.attrs ? JSON.stringify(a.attrs) : ""}`).sort();
+    expect(seeded).toEqual([
+      'agent_notes_group_reconcile_ticks_total{"outcome":"list_failed"}',
+      'agent_notes_group_reconcile_ticks_total{"outcome":"ok"}',
+      'agent_notes_group_reconcile_ticks_total{"outcome":"skipped_overlap"}',
+      'agent_notes_group_reconcile_total{"outcome":"error"}',
+      'agent_notes_group_reconcile_total{"outcome":"ok"}',
+      'agent_notes_group_reconcile_total{"outcome":"partial"}',
+      "memory_group_notes_reverted_total",
+    ]);
+    m.run("partial");
+    m.reverted(3);
+    m.tick("ok");
+    const live = r.adds.filter((a) => a.value > 0);
+    expect(live).toEqual([
+      { name: "agent_notes_group_reconcile_total", value: 1, attrs: { outcome: "partial" } },
+      { name: "memory_group_notes_reverted_total", value: 3 },
+      { name: "agent_notes_group_reconcile_ticks_total", value: 1, attrs: { outcome: "ok" } },
+    ]);
+    for (const a of r.adds) for (const k of Object.keys(a.attrs ?? {})) expect(["outcome"]).toContain(k);
+  });
+
+  it("exports the last-tick gauge and a tenant-free orphan gauge that sums the tenants' latest readings", async () => {
+    const r = recordingMeter();
+    const m = createGroupReconcileInstruments(r.meter);
+    expect(r.gauges.has("agent_notes_group_reconcile_last_tick_timestamp_seconds")).toBe(true);
+    m.orphansPending("t1", 2);
+    m.orphansPending("t2", 3);
+    m.orphansPending("t1", 1);
+    const obs: unknown[] = [];
+    await r.gauges.get("agent_notes_group_orphans_pending")!.callbacks[0]!({ observe: (v: number, a?: unknown) => obs.push([v, a]) });
+    expect(obs).toEqual([[4, undefined]]);
+  });
+});
+
+describe("agent_notes_group_reconcile_scheduler_info", () => {
+  it.each([[true, "running"], [false, "idle_listener_off"]] as const)("enabled=%s observes 1 with only state=%s", async (enabled, state) => {
+    const r = recordingMeter();
+    registerGroupReconcileSchedulerInfo(r.meter, { enabled });
+    const obs: unknown[] = [];
+    await r.gauges.get("agent_notes_group_reconcile_scheduler_info")!.callbacks[0]!({ observe: (v: number, a: unknown) => obs.push([v, a]) });
+    expect(obs).toEqual([[1, { state }]]);
+  });
+});
+
+describe("createReflectInstruments (plan-memory-reflect.md Phase 3)", () => {
+  it("seeds every outcome at 0, names the three instruments, and uses the outcome label only", () => {
+    const r = recordingMeter();
+    createReflectInstruments(r.meter);
+    expect(r.created).toEqual(["memory_reflect_calls_total", "memory_reflect_duration_seconds", "memory_reflect_sources_used", "memory_reflect_abstained_total"]);
+    expect(r.adds.every((a) => a.value === 0)).toBe(true);
+    const calls = r.adds.filter((a) => a.name === "memory_reflect_calls_total");
+    expect(calls.map((a) => (a.attrs as { outcome: string }).outcome)).toEqual([...REFLECT_OUTCOMES]);
+    expect(REFLECT_OUTCOMES).toContain("invalid");
+    for (const a of calls) expect(Object.keys(a.attrs ?? {})).toEqual(["outcome"]);
+    const abstained = r.adds.filter((a) => a.name === "memory_reflect_abstained_total");
+    expect(abstained.map((a) => (a.attrs as { reason: string }).reason)).toEqual(["restricted_sources", "insufficient_sources", "synthesis_unavailable"]);
+    for (const a of abstained) expect(Object.keys(a.attrs ?? {})).toEqual(["reason"]);
+  });
+
+  it("counts invalid calls and abstain reasons with closed single labels", () => {
+    const r = recordingMeter();
+    const i = createReflectInstruments(r.meter);
+    const seeded = r.adds.length;
+    i.onInvalid();
+    i.onAbstain("synthesis_unavailable");
+    i.onAbstain("insufficient_sources");
+    expect(r.adds.slice(seeded)).toEqual([
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "invalid" } },
+      { name: "memory_reflect_abstained_total", value: 1, attrs: { reason: "synthesis_unavailable" } },
+      { name: "memory_reflect_abstained_total", value: 1, attrs: { reason: "insufficient_sources" } },
+    ]);
+  });
+
+  it("increments the outcome counter, records duration only for outcomes that ran the gate, and sources for answers", () => {
+    const r = recordingMeter();
+    const i = createReflectInstruments(r.meter);
+    const seeded = r.adds.length;
+    i.onCall("answered", 1.5);
+    i.onCall("disabled", 0);
+    i.onCall("budget_exhausted", 0);
+    i.onSources(3);
+    i.onDenied();
+    expect(r.adds.slice(seeded)).toEqual([
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "answered" } },
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "disabled" } },
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "budget_exhausted" } },
+      { name: "memory_reflect_calls_total", value: 1, attrs: { outcome: "denied" } },
+    ]);
+    expect(r.records).toEqual([
+      { name: "memory_reflect_duration_seconds", value: 1.5, attrs: { outcome: "answered" } },
+      { name: "memory_reflect_sources_used", value: 3, attrs: undefined },
+    ]);
+  });
+
+  it("never carries a tenant, member, key, query or note label", () => {
+    const r = recordingMeter();
+    const i = createReflectInstruments(r.meter);
+    for (const o of REFLECT_OUTCOMES) i.onCall(o, 0.1);
+    i.onSources(1);
+    i.onInvalid();
+    i.onAbstain("restricted_sources");
+    const attrs = [...r.adds, ...r.records].flatMap((x) => Object.keys((x.attrs ?? {}) as object));
+    expect([...new Set(attrs)].sort()).toEqual(["outcome", "reason"]);
+  });
+});
+
+describe("group directory instruments (plan-memory-groups.md G5)", () => {
+  it("seeds every outcome at 0, increments one outcome, and carries only the closed `outcome` label (no tenant, user, group, claim)", () => {
+    const r = recordingMeter();
+    const d = createGroupDirectoryInstruments(r.meter, () => 5_000_000);
+    const seeded = r.adds.filter((a) => a.name === "accounts_group_directory_sync_total");
+    expect(seeded.map((a) => a.attrs)).toEqual(DIRECTORY_SYNC_METRIC_OUTCOMES.map((outcome) => ({ outcome })));
+    expect(seeded.every((a) => a.value === 0)).toBe(true);
+    d.outcome("timeout");
+    expect(r.adds.at(-1)).toEqual({ name: "accounts_group_directory_sync_total", value: 1, attrs: { outcome: "timeout" } });
+    for (const a of r.adds) expect(Object.keys(a.attrs ?? {})).toEqual(["outcome"]);
+  });
+
+  it("the last-success gauge reads 0 until a sync succeeds, and failed outcomes never advance it", async () => {
+    const r = recordingMeter();
+    const d = createGroupDirectoryInstruments(r.meter, () => 5_000_000);
+    const read = async () => {
+      const obs: unknown[][] = [];
+      await r.gauges.get("accounts_group_directory_last_success_timestamp_seconds")!.callbacks[0]!({ observe: (v: number, a: unknown) => obs.push([v, a]) });
+      return obs;
+    };
+    expect(await read()).toEqual([[0, undefined]]);
+    for (const o of ["unavailable", "timeout", "malformed", "error", "skipped_inactive"] as const) d.outcome(o);
+    expect(await read()).toEqual([[0, undefined]]);
+    d.outcome("synced");
+    expect(await read()).toEqual([[5000, undefined]]);
   });
 });

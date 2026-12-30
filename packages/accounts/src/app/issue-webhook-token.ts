@@ -32,7 +32,7 @@ export class IssueWebhookToken {
 
   async execute(input: IssueWebhookTokenInput): Promise<IssuedWebhookToken> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "WebhookToken");
-    return this.deps.webhookTokenIssuer.issue({
+    return await this.deps.webhookTokenIssuer.issue({
       tenantId: input.tenantId,
       containerId: input.containerId,
     });

@@ -9,7 +9,7 @@ import { projectInstanceKey } from "@knowhow/projects";
 export interface ProjectSourceStatusDeps {
   readonly store: Pick<ProjectStore, "listProjects">;
   /** connectors/runtime's `ListConnectorHealth.execute`; rows are keyed by (connectorInstance, containerKey). */
-  readonly health: (tenantId: string) => Promise<ReadonlyArray<SourceHealthInput & { connectorInstance: string; containerKey: string }>>;
+  readonly health: (tenantId: string) => Promise<readonly (SourceHealthInput & { connectorInstance: string; containerKey: string })[]>;
   readonly isShadowed: (claim: { tenantId: string; source: string; containerKey: string }) => boolean;
   readonly runtimeEnabled: boolean;
   /** Is this source type registered in this process? Absent = every type is. A row of an unregistered type shows "unavailable". */

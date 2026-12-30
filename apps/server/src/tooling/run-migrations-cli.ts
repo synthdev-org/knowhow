@@ -39,6 +39,30 @@ const POSTGRES_DB = process.env.POSTGRES_DB;
 const POSTGRES_USER = process.env.POSTGRES_USER;
 const POSTGRES_PASSWORD = process.env.POSTGRES_PASSWORD;
 
+// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy cannot resolve this type, which makes the union collapse to any
+async function connect(database: string, user: string): Promise<Client | undefined> {
+  const client = new Client({
+    host: POSTGRES_HOST,
+    port: Number(POSTGRES_PORT),
+    database,
+    user,
+    password: POSTGRES_PASSWORD,
+    // Fail fast rather than hang if the postgres service isn't reachable
+    // (wrong host/port, container not up yet, network partition, etc).
+    connectionTimeoutMillis: 5000,
+  });
+  try {
+    await client.connect();
+    return client;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(
+      `migrate:apply: could not connect to Postgres at ${POSTGRES_HOST}:${POSTGRES_PORT}/${database} — ${message}`,
+    );
+    return undefined;
+  }
+}
+
 async function main(): Promise<number> {
   if (!POSTGRES_DB || !POSTGRES_USER) {
     console.error(
@@ -49,26 +73,8 @@ async function main(): Promise<number> {
     return 1;
   }
 
-  const client = new Client({
-    host: POSTGRES_HOST,
-    port: Number(POSTGRES_PORT),
-    database: POSTGRES_DB,
-    user: POSTGRES_USER,
-    password: POSTGRES_PASSWORD,
-    // Fail fast rather than hang if the postgres service isn't reachable
-    // (wrong host/port, container not up yet, network partition, etc).
-    connectionTimeoutMillis: 5000,
-  });
-
-  try {
-    await client.connect();
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(
-      `migrate:apply: could not connect to Postgres at ${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB} — ${message}`,
-    );
-    return 1;
-  }
+  const client = await connect(POSTGRES_DB, POSTGRES_USER);
+  if (!client) return 1;
 
   try {
     // Same runMigrations main.ts calls, but WITHOUT the SSO plugin's

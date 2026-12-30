@@ -82,6 +82,15 @@ function compareConnectors(a: ConnectorHealthSummaryDto, b: ConnectorHealthSumma
   }
 }
 
+const WEBHOOK_COMPARATORS = new Map<WebhookSortColumn, (a: WebhookContainerHealthSummaryDto, b: WebhookContainerHealthSummaryDto) => number>([
+  ["name", (a, b) => a.name.localeCompare(b.name)],
+  // No backend-computed status field for webhook containers — sort by the
+  // two raw fields the Badge tone is derived from, parked count first.
+  ["status", (a, b) => a.parkedCount - b.parkedCount || Number(a.lastError !== null) - Number(b.lastError !== null)],
+  ["lastReceivedAt", (a, b) => (a.lastReceivedAt ?? "").localeCompare(b.lastReceivedAt ?? "")],
+  ["parkedCount", (a, b) => a.parkedCount - b.parkedCount],
+]);
+
 function compareWebhookContainers(
   a: WebhookContainerHealthSummaryDto,
   b: WebhookContainerHealthSummaryDto,
@@ -89,22 +98,8 @@ function compareWebhookContainers(
   direction: SortDirection,
 ): number {
   const dir = direction === "ascending" ? 1 : -1;
-  switch (column) {
-    case "name":
-      return dir * a.name.localeCompare(b.name);
-    case "status":
-      // No backend-computed status field for webhook containers (see
-      // list-webhook-container-health.ts's own header comment) — sort by
-      // the same two raw fields the Badge tone is derived from, parked
-      // count first (the more severe signal per Decision 6).
-      return dir * (a.parkedCount - b.parkedCount || Number(a.lastError !== null) - Number(b.lastError !== null));
-    case "lastReceivedAt":
-      return dir * (a.lastReceivedAt ?? "").localeCompare(b.lastReceivedAt ?? "");
-    case "parkedCount":
-      return dir * (a.parkedCount - b.parkedCount);
-    default:
-      return 0;
-  }
+  const compare = WEBHOOK_COMPARATORS.get(column);
+  return compare === undefined ? 0 : dir * compare(a, b);
 }
 
 export interface ConnectorsScreenProps {
@@ -212,8 +207,8 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
   }, []);
 
   useEffect(() => {
-    load();
-    loadWebhook();
+    void load();
+    void loadWebhook();
   }, [load, loadWebhook]);
 
   const filtered = useMemo(
@@ -276,8 +271,8 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
     if (toast === null) {
       return;
     }
-    const timer = setTimeout(() => setToast(null), TOAST_DURATION_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => { setToast(null); }, TOAST_DURATION_MS);
+    return () => { clearTimeout(timer); };
   }, [toast]);
 
   const isAdmin = session?.role === "admin";
@@ -387,7 +382,7 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
     <ConnectorsPanel
       loading={loading}
       error={loadError}
-      onRetry={() => load()}
+      onRetry={() => { void load(); }}
       allConnectorsCount={allConnectors.length}
       visibleConnectors={visibleConnectors}
       sortColumn={sortColumn}
@@ -396,20 +391,20 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
       needsAttentionOnly={needsAttentionOnly}
       onToggleNeedsAttentionOnly={handleToggleNeedsAttentionOnly}
       hasNextPage={hasNextPage}
-      onNextPage={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+      onNextPage={() => { setVisibleCount((prev) => prev + PAGE_SIZE); }}
       isAdmin={isAdmin}
       retryRowState={retryRowState}
-      onRetryConnectorSync={handleRetryConnectorSync}
+      onRetryConnectorSync={(r) => { void handleRetryConnectorSync(r); }}
       quarantineTarget={quarantineTarget}
       quarantineSubmitting={quarantineSubmitting}
       quarantineError={quarantineError}
       onOpenClearQuarantine={handleOpenClearQuarantine}
       onCloseClearQuarantine={handleCloseClearQuarantine}
-      onConfirmClearQuarantine={handleConfirmClearQuarantine}
+      onConfirmClearQuarantine={() => { void handleConfirmClearQuarantine(); }}
       toast={toast}
       webhookLoading={webhookLoading}
       webhookError={webhookLoadError}
-      onWebhookRetry={() => loadWebhook()}
+      onWebhookRetry={() => { void loadWebhook(); }}
       allWebhookContainersCount={allWebhookContainers.length}
       webhookFirst={allWebhookContainers.some(webhookNeedsAttention) && !allConnectors.some(connectorNeedsAttention)}
       visibleWebhookContainers={visibleWebhookContainers}
@@ -419,9 +414,9 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
       webhookNeedsAttentionOnly={webhookNeedsAttentionOnly}
       onToggleWebhookNeedsAttentionOnly={handleToggleWebhookNeedsAttentionOnly}
       hasWebhookNextPage={hasWebhookNextPage}
-      onWebhookNextPage={() => setWebhookVisibleCount((prev) => prev + PAGE_SIZE)}
+      onWebhookNextPage={() => { setWebhookVisibleCount((prev) => prev + PAGE_SIZE); }}
       webhookRedeliverRowState={webhookRedeliverRowState}
-      onRedeliverParkedEvents={handleRedeliverParkedEvents}
+      onRedeliverParkedEvents={(r) => { void handleRedeliverParkedEvents(r); }}
       detailRow={detailRow}
       onOpenDetails={(r) => {
         setDetailKey(connectorRowKey(r.connectorInstance, r.containerKey));

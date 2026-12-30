@@ -2,7 +2,7 @@
 // the composition root adapts these to real counters. Both arguments are closed enums, never
 // a tenant id, so the counters stay low-cardinality.
 
-export type BudgetJob = "observations";
+export type BudgetJob = "observations" | "reflect";
 
 /** Why a guard refused the next model call. `spend_unreadable` is the fail-closed answer to a
  * ledger read error (the guard never guesses that spend is fine). */
@@ -23,11 +23,11 @@ export interface BudgetMetrics {
 }
 
 export const noopBudgetMetrics: BudgetMetrics = {
-  budgetStop: () => {},
-  budgetAlert: () => {},
-  budgetCheck: () => {},
-  budgetUnpricedOk: () => {},
-  budgetCheckDuration: () => {},
+  budgetStop: () => { /* noop */ },
+  budgetAlert: () => { /* noop */ },
+  budgetCheck: () => { /* noop */ },
+  budgetUnpricedOk: () => { /* noop */ },
+  budgetCheckDuration: () => { /* noop */ },
 };
 
 /** Structured log sink; tenant ids and figures belong here, never on a metric label. Never pass free text from a tenant. */

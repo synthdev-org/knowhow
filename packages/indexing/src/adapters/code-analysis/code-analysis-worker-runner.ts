@@ -154,7 +154,7 @@ export class CodeAnalysisWorkerRunner implements CodeAnalysisWorkerRunnerPort {
 
   constructor(options: CodeAnalysisWorkerRunnerOptions = {}) {
     this.workerScriptPath = options.workerScriptPath ?? DEFAULT_WORKER_SCRIPT_PATH;
-    this.onManifestExtractionWatchdogTimeout = options.onManifestExtractionWatchdogTimeout ?? (() => {});
+    this.onManifestExtractionWatchdogTimeout = options.onManifestExtractionWatchdogTimeout ?? (() => undefined);
     this.onManifestExtractionWorkerCrash = options.onManifestExtractionWorkerCrash ?? (() => {});
   }
 

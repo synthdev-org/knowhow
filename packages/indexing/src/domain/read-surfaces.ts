@@ -24,11 +24,13 @@ export const INDEX_QUERY_SURFACE = {
 export const DOCUMENT_CATALOG_SURFACE = {
   count: "V",
   countAll: "W",
+  countByVisibility: "W",
   exists: "V",
   find: "V",
   findContent: "V",
   list: "V",
   listExpired: "W",
+  listGroupNotes: "W",
 } as const satisfies Record<keyof DocumentCatalog, ReadSurfaceClass>;
 
 export const HIT_SOURCE_LOOKUP_SURFACE = {

@@ -261,6 +261,10 @@ export function computeFilterHash(context: HardFilterContext): string {
   // spec-shared-memory.md R8 — appended after strictScopes, only for a real viewer, so viewer-less hashes are unchanged.
   if (context.viewer != null) {
     canonical.viewer = context.viewer;
+    // plan-memory-groups.md D1: a cursor is bound to the group set that minted it, so a membership change invalidates it (INV: no cross-viewer cursor).
+    if (context.viewerGroups !== undefined && context.viewerGroups.length > 0) {
+      canonical.viewerGroups = [...new Set(context.viewerGroups)].sort();
+    }
   }
   return createHash("sha256").update(JSON.stringify(canonical), "utf8").digest("hex");
 }

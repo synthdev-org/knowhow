@@ -386,7 +386,7 @@ async function upsertPageRow(client: PgConnection, tenantId: string, page: PageW
     page.status,
     page.origin,
   ]);
-  return mapPageRow(rows[0]!);
+  return mapPageRow(rows[0]);
 }
 
 async function writeRedirectRow(
@@ -399,7 +399,7 @@ async function writeRedirectRow(
     redirect.oldSlug,
     redirect.newSlug,
   ]);
-  return mapRedirectRow(rows[0]!);
+  return mapRedirectRow(rows[0]);
 }
 
 export class PgStructureStore implements StructureStore {
@@ -428,7 +428,7 @@ export class PgStructureStore implements StructureStore {
         accessLevel,
         status,
       ]);
-      return mapTenantConfigRow(rows[0]!);
+      return mapTenantConfigRow(rows[0]);
     });
   }
 
@@ -539,7 +539,7 @@ export class PgStructureStore implements StructureStore {
         tenantId,
         JSON.stringify(proposal.diff),
       ]);
-      return mapProposalRow(rows[0]!);
+      return mapProposalRow(rows[0]);
     });
   }
 
@@ -633,7 +633,7 @@ export class PgStructureStore implements StructureStore {
         JSON.stringify(observation.groupings),
         JSON.stringify(observation.signature),
       ]);
-      return mapObservationRow(rows[0]!);
+      return mapObservationRow(rows[0]);
     });
   }
 

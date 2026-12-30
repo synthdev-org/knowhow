@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ExpireOutcome } from "../../app/expire-stale-notes.js";
 import { ExpiryScheduler, type ScheduleExpiryTick } from "./expiry-scheduler.js";
 
-const OK: ExpireOutcome = { outcome: "ok", expired: { private: 0, org: 0 }, failed: 0, deferred: false };
+const OK: ExpireOutcome = { outcome: "ok", expired: { private: 0, org: 0, group: 0 }, failed: 0, deferred: false };
 
 function harness(over: { ids?: () => Promise<string[]>; execute?: (t: string) => Promise<ExpireOutcome> } = {}) {
   let fire: (() => void) | undefined;
@@ -97,7 +97,7 @@ describe("ExpiryScheduler observability", () => {
 
   it("an ok tick counts ok, sets the heartbeat, and logs one summary (not per note)", async () => {
     const h = build({
-      execute: async (t) => (t === "a" ? { ...OK, expired: { private: 2, org: 1 } } : { ...OK, failed: 1, deferred: true, deferredReason: "batch_cap" }),
+      execute: async (t) => (t === "a" ? { ...OK, expired: { private: 2, org: 1, group: 0 } } : { ...OK, failed: 1, deferred: true, deferredReason: "batch_cap" }),
     });
     await h.s.tick();
     expect(h.events).toEqual(["tick:ok", "last:1700000000"]);

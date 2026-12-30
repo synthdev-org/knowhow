@@ -121,7 +121,7 @@ async function main(): Promise<number> {
               { tenantId: tenant.id, accessLevel: "internal" },
               { search, compactFactContextEnabled: false },
             );
-            const text = successResult(output, { responseFormat: "json", toonEncodingEnabled: true }).content[0]!.text;
+            const text = successResult(output, { responseFormat: "json", toonEncodingEnabled: true }).content[0].text;
             const hits = await judgeHits(
               output.results.map((r) => {
                 const [prefix, ...rest] = r.ref.split(":");

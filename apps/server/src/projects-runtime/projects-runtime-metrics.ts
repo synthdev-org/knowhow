@@ -12,7 +12,9 @@ export function createProjectsRuntimeMetrics(meter: Meter): ProjectsRuntimeMetri
     description: "Refreshes of the project sources that failed (the last good read is served).",
   });
   return {
-    activeSources: (count) => active.record(count),
+    activeSources: (count) => {
+      active.record(count);
+    },
     refreshFailed: () => failures.add(1),
     patExpiring: createPatExpiringRecorder(meter),
   };
@@ -57,7 +59,9 @@ export function createGithubMetrics(meter: Meter): { secrets: SecretMetrics; git
     secrets: { secretOpenFailed: (kind) => openFailures.add(1, { kind }) },
     github: { tokenRequest: (outcome) => tokenRequests.add(1, { outcome }), apiRequest: (operation, outcome) => apiRequests.add(1, { operation, outcome }) },
     mirror: {
-      fetch: (outcome, served) => fetches.add(1, { outcome, served }),
+      fetch: (outcome, served) => {
+      fetches.add(1, { outcome, served });
+    },
       bytes: (tenant, n) => bytes.record(n, { tenant }),
       gitDuration: (op, outcome, ms) => gitDuration.record(ms, { op, outcome }),
       slotWaiting: (n) => slotWaiting.record(n),

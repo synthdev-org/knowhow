@@ -14,15 +14,21 @@ import {
   ForgetAllNotes,
   ForgetNote,
   GetNote,
+  GroupReconcileScheduler,
   IndexingNoteCatalog,
   type TenantNoteSettings,
   ListNotes,
+  ReconcileGroupNotes,
   RememberNote,
   RuntimeNoteInboxStatus,
   RuntimeNotePusher,
   ShareNote,
   TokenBucketRateLimiter,
+  type GroupDirectory,
+  type GroupMembership,
+  type GroupReconcileMetrics,
   type ScheduleExpiryTick,
+  type ScheduleReconcileTick,
   type NotesLimits,
   type NotesLogger,
   type NotesMetrics,
@@ -38,6 +44,8 @@ export interface AgentNotesComposeDeps {
   ingest: Pick<IngestSourcedPushEvent, "execute" | "dropUpsertsForPrefix">;
   inboxStatus: Pick<PushInboxStatus, "pendingCount" | "statusOf">;
   documentCatalog: DocumentCatalog;
+  /** Live per-call group lookup for member-facing note reads (plan-memory-groups.md D1/D3). */
+  groupMembership: GroupMembership;
   agentKeyResolver: Pick<AgentKeyResolver, "resolve">;
   metrics: NotesMetrics;
   onMemberIdMissing?: () => void;
@@ -108,15 +116,15 @@ export function composeAgentNotesUseCases(deps: Omit<AgentNotesComposeDeps, "use
   const logger = deps.logger ?? consoleNotesLogger;
   const now = deps.now ?? (() => Date.now());
   const pusher = new RuntimeNotePusher(deps.ingest, () => new Date(now()));
-  const catalog = new IndexingNoteCatalog(deps.documentCatalog);
+  const catalog = new IndexingNoteCatalog(deps.documentCatalog, deps.groupMembership, undefined, logger);
   const inbox = new RuntimeNoteInboxStatus(deps.inboxStatus);
   return {
-    remember: new RememberNote({ pusher, catalog, inbox, limits, logger, now, metrics, ...(deps.tenantSettings && { tenantSettings: deps.tenantSettings }) }),
+    remember: new RememberNote({ pusher, catalog, inbox, limits, logger, now, metrics, groups: deps.groupMembership, ...(deps.tenantSettings && { tenantSettings: deps.tenantSettings }) }),
     forget: new ForgetNote({ pusher, catalog, limits, logger }),
     forgetAll: new ForgetAllNotes({ pusher, pending: pusher, catalog, inbox, limits, metrics, logger }),
     getNote: new GetNote({ catalog, inbox, limits }),
-    listNotes: new ListNotes({ catalog, limits }),
-    share: new ShareNote({ pusher, catalog, inbox, limits, metrics, now, logger }),
+    listNotes: new ListNotes({ catalog, limits, groups: deps.groupMembership }),
+    share: new ShareNote({ pusher, catalog, inbox, limits, metrics, now, logger, groups: deps.groupMembership }),
   };
 }
 
@@ -186,7 +194,7 @@ export function composeAgentNotesExpiryScheduler(deps: AgentNotesExpiryDeps) {
   const now = deps.now ?? (() => Date.now());
   const expire = new ExpireStaleNotes({
     pusher: new RuntimeNotePusher(deps.ingest, () => new Date(now())),
-    catalog: new IndexingNoteCatalog(deps.documentCatalog),
+    catalog: new IndexingNoteCatalog(deps.documentCatalog, deps.groupMembership, undefined, logger),
     inbox: new RuntimeNoteInboxStatus(deps.inboxStatus),
     limits: notesLimitsFrom(config),
     metrics,
@@ -204,5 +212,45 @@ export function composeAgentNotesExpiryScheduler(deps: AgentNotesExpiryDeps) {
     // Class name only: String(error) can carry a connection string or SQL fragment.
     onTenantError: (tenantId, error) => logger.warn("agent_notes.expire_tenant_failed", { tenantId, error_kind: errorKind(error) }),
     onListError: (error) => logger.warn("agent_notes.expire_list_failed", { error_kind: errorKind(error) }),
+  });
+}
+
+export interface AgentNotesGroupReconcileDeps extends Omit<AgentNotesComposeDeps, "agentKeyResolver" | "onMemberIdMissing" | "useCases" | "limiters" | "metrics"> {
+  /** Which groups still exist (accounts' `ExistingGroupIds` through the composition-root bridge). */
+  groupDirectory: GroupDirectory;
+  listActiveTenantIds: () => Promise<readonly string[]>;
+  metrics: GroupReconcileMetrics;
+  scheduleTick?: ScheduleReconcileTick;
+}
+
+/**
+ * The orphaned-group-note hygiene scheduler (plan-memory-groups.md G3), or `undefined` (nothing constructed, no timer, no dependency touched)
+ * unless the listener flag is on. It is hygiene, not revocation: access ends when the membership rows go.
+ */
+export function composeGroupReconcileScheduler(deps: AgentNotesGroupReconcileDeps) {
+  const { config } = deps;
+  if (!config.enabled) return undefined;
+  const logger = deps.logger ?? consoleNotesLogger;
+  const now = deps.now ?? (() => Date.now());
+  const reconcile = new ReconcileGroupNotes({
+    pusher: new RuntimeNotePusher(deps.ingest, () => new Date(now())),
+    catalog: new IndexingNoteCatalog(deps.documentCatalog, deps.groupMembership, undefined, logger),
+    inbox: new RuntimeNoteInboxStatus(deps.inboxStatus),
+    groups: deps.groupDirectory,
+    limits: notesLimitsFrom(config),
+    metrics: deps.metrics,
+    logger,
+  });
+  return new GroupReconcileScheduler({
+    intervalMs: config.groupReconcileIntervalMs,
+    batch: config.groupReconcileBatch,
+    listActiveTenantIds: deps.listActiveTenantIds,
+    reconcile,
+    metrics: deps.metrics,
+    logger,
+    ...(deps.scheduleTick && { scheduleTick: deps.scheduleTick }),
+    // Class name only: String(error) can carry a connection string or SQL fragment.
+    onTenantError: (tenantId, error) => logger.warn("agent_notes.group_reconcile_tenant_failed", { tenantId, error_kind: errorKind(error) }),
+    onListError: (error) => logger.warn("agent_notes.group_reconcile_list_failed", { error_kind: errorKind(error) }),
   });
 }

@@ -1025,7 +1025,7 @@ list is retained as a decision log, not a gate.
    `SynthesizeAnswer` use case (backed by `enrichment/`'s new `AnswerSynthesizer` arm) returns a
    cited narrative answer or an explicit `"abstained"` result, reachable from the wiki search box
    via `POST /wiki/api/answer` behind the `WIKI_ANSWER_SYNTHESIS_ENABLED` kill switch (default
-   off). `spec-search.md`'s phasing note is updated to point at it.
+   off). `spec-search.md`'s phasing note is updated to point at it. **Note (2026-12-29, `plan-memory-reflect.md`):** the wiki's `SynthesizeAnswer` call stays viewer-less and passes no reflect options, so it can never send an agent note or belief to the model; memory sources are reachable only through `purpose: "reflect"`.
 9. **`wiki.tenant` vs. a system-wide tenant registry** — **resolved by `spec-tenancy.md`:** a new
    shared module, `tenancy/`, owns `tenancy.tenant` as the canonical, system-wide identity record.
    `wiki/`'s table is renamed `wiki.tenant_config` and keeps only wiki-specific settings

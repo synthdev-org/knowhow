@@ -139,5 +139,11 @@ export async function ensureIndexingVisibilitySchema(db: Queryable): Promise<voi
   await db.query("CREATE EXTENSION IF NOT EXISTS vector");
   if (await missing(db, "public.documents")) for (const s of sqlFiles(dir)) await db.query(s);
   const { rows } = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'visibility'");
-  if (rows.length === 0) for (const s of sqlFiles(dir, ["0027_documents_visibility.sql", "0028_documents_expires_at.sql", "0029_create_memory_costing_settings.sql"])) await db.query(s);
+  if (rows.length === 0) for (const s of sqlFiles(dir, ["0027_documents_visibility.sql", "0028_documents_expires_at.sql", "0029_create_memory_costing_settings.sql", "0030_memory_costing_capture_allowed.sql"])) await db.query(s);
+  // plan-memory-groups.md G2: idempotent; a database whose documents table predates group_id gets 0031_documents_group_visibility.sql.
+  const grp = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'documents' AND column_name = 'group_id'");
+  if (grp.rows.length === 0) for (const s of sqlFiles(dir, ["0031_documents_group_visibility.sql"])) await db.query(s);
+  // plan-memory-reflect.md Phase 2: a database whose memory_costing_settings predates reflect gets 0032_memory_costing_reflect.sql.
+  const rf = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'memory_costing_settings' AND column_name = 'reflect_enabled'");
+  if (rf.rows.length === 0) for (const s of sqlFiles(dir, ["0032_memory_costing_reflect.sql"])) await db.query(s);
 }

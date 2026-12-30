@@ -20,7 +20,7 @@ import { PgMemoryCostingStore } from "./pg-memory-costing-store.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
-const MIGRATIONS = ["migrations/0029_create_memory_costing_settings.sql"].map((p) => path.join(CURRENT_DIR, p));
+const MIGRATIONS = ["migrations/0029_create_memory_costing_settings.sql", "migrations/0030_memory_costing_capture_allowed.sql", "migrations/0032_memory_costing_reflect.sql"].map((p) => path.join(CURRENT_DIR, p));
 
 const ROLE = "indexing_memory_costing_rls_test_role";
 
@@ -59,7 +59,7 @@ describe("indexing/adapters/postgres — PgMemoryCostingStore against real Postg
   });
 
   it("applies the migration twice without error (idempotent DDL)", async () => {
-    await setupClient.query(readFileSync(MIGRATIONS[0]!, "utf-8"));
+    for (const m of MIGRATIONS) await setupClient.query(readFileSync(m, "utf-8"));
   });
 
   it("reads the defaults, observations off, when no row exists (get and resolve)", async () => {
@@ -72,9 +72,10 @@ describe("indexing/adapters/postgres — PgMemoryCostingStore against real Postg
   it("round-trips a full patch, with BIGINT money returned as a number", async () => {
     const t = randomUUID();
     const patch = {
-      observationsEnabled: true, spendLimitMicroUsd: 5_000_000, period: "daily" as const, perRunTokenCap: 50_000,
+      observationsEnabled: true, captureAllowed: false, spendLimitMicroUsd: 5_000_000, period: "daily" as const, perRunTokenCap: 50_000,
       modelTier: "general" as const, groupingModelTier: "indexing" as const, beliefModelTier: "general" as const,
       clusterSizeCap: 10, minIntervalMinutes: 60, defaultTtlDays: 90, llmConcurrency: 4, alertPct: 80,
+      reflectEnabled: true, reflectSpendLimitMicroUsd: 2_500_000, reflectMemberRatePerMin: 12,
     };
     const set = await store.set(t, patch);
     expect(set).toMatchObject({ ...patch, isDefault: false, lastRunAt: null });
@@ -118,6 +119,14 @@ describe("indexing/adapters/postgres — PgMemoryCostingStore against real Postg
     ).rejects.toThrow(/check/i);
   });
 
+  it("reflect is off by default with no limit and 6 per minute, and the reflect CHECKs hold around the validator", async () => {
+    const t = randomUUID();
+    await store.set(t, { observationsEnabled: true });
+    expect(await store.resolve(t)).toMatchObject({ reflectEnabled: false, reflectSpendLimitMicroUsd: null, reflectMemberRatePerMin: 6 });
+    await expect(setupClient.query("INSERT INTO memory_costing_settings (tenant_id, reflect_member_rate_per_min) VALUES ($1, 0)", [randomUUID()])).rejects.toThrow(/check/i);
+    await expect(setupClient.query("INSERT INTO memory_costing_settings (tenant_id, reflect_spend_limit_micro_usd) VALUES ($1, -1)", [randomUUID()])).rejects.toThrow(/check/i);
+  });
+
   it("recordRun writes only the last-run fields, shows in get, leaves a tenant without settings alone, and rejects free text", async () => {
     const t = randomUUID();
     const none = randomUUID();
@@ -132,6 +141,19 @@ describe("indexing/adapters/postgres — PgMemoryCostingStore against real Postg
     expect((await store.get(t)).lastStopReason).toBe("period_limit");
   });
 
+  it("capture is allowed by default, switches off per tenant, and a tenant with no row is unaffected by another's switch", async () => {
+    const a = randomUUID();
+    const b = randomUUID();
+    expect((await store.get(a)).captureAllowed).toBe(true);
+    await store.set(a, { captureAllowed: false });
+    expect((await store.resolve(a)).captureAllowed).toBe(false);
+    expect((await store.resolve(b)).captureAllowed).toBe(true);
+    await store.set(b, { clusterSizeCap: 5 });
+    expect((await store.resolve(b)).captureAllowed).toBe(true);
+    await store.set(a, { captureAllowed: true });
+    expect((await store.resolve(a)).captureAllowed).toBe(true);
+  });
+
   it("reset removes the row, so the tenant reads the defaults again", async () => {
     const t = randomUUID();
     await store.set(t, { observationsEnabled: true });
@@ -140,10 +162,10 @@ describe("indexing/adapters/postgres — PgMemoryCostingStore against real Postg
     expect((await store.get(t)).observationsEnabled).toBe(false);
   });
 
-  it("resolve fails open to the defaults when the read fails", async () => {
+  it("resolve falls back to the defaults (observations off) when the read fails, but capture fails closed", async () => {
     const seen: unknown[] = [];
     const broken = new PgMemoryCostingStore(pools, { resolve: async () => { throw new Error("boom"); } }, (e) => seen.push(e));
-    expect(await broken.resolve(randomUUID())).toEqual(DEFAULT_MEMORY_COSTING);
+    expect(await broken.resolve(randomUUID())).toEqual({ ...DEFAULT_MEMORY_COSTING, captureAllowed: false });
     expect(seen).toHaveLength(1);
   });
 

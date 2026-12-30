@@ -8,7 +8,7 @@ import { MAX_STRING_CHARS } from "../caps.js";
 import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { resolveSpecifier, specifierContext } from "../workspace-packages.js";
 import type { MeasureContext, MeasureModule } from "./module.js";
-import { byString, discoverable, isArchitecturalRole, isTestSupportPath, item, roleCountsFor, rolesByPackage } from "./shared.js";
+import { byString, discoverable, getOrSet, isArchitecturalRole, isTestSupportPath, item, roleCountsFor, rolesByPackage } from "./shared.js";
 
 const WITHOUT = "deps:role-files-without-external-imports:";
 const OTHER_PACKAGES = "deps:role-files-importing-other-packages:";
@@ -34,7 +34,7 @@ function externalModule(file: RepoFile, spec: string, ctx: ReturnType<typeof spe
   if (spec === "" || spec.length > MAX_SPECIFIER_CHARS || /^[./#~]|^@\//.test(spec)) return null;
   if (resolveSpecifier(file.path, spec, ctx) !== null) return null;
   const parts = spec.split("/");
-  return spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!;
+  return spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
 }
 
 interface Analysed {
@@ -44,7 +44,9 @@ interface Analysed {
   externals: string[]; // distinct, sorted
 }
 
-function measure(ctx: MeasureContext): MeasuredItem[] {
+const names = (xs: readonly string[]): string => xs.slice(0, MAX_NAMES).join(", ");
+
+function analyse(ctx: MeasureContext): Analysed[] {
   const { view } = ctx;
   const spec = specifierContext(view.files, ctx.units, ctx.workspacePackages);
   // A file whose text was not read (sensitive, oversize) or is not TS/JS has no knowable imports: excluded from M, never "pure".
@@ -61,21 +63,24 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     }
     rows.push({ file, role, pkg, externals: [...externals].sort(byString) });
   }
+  return rows;
+}
 
-  const byPackage = rolesByPackage(rows.map((r) => r.file), view);
+function selectRoles(rows: readonly Analysed[], ctx: MeasureContext): [string, Analysed[]][] {
+  const byPackage = rolesByPackage(rows.map((r) => r.file), ctx.view);
   const byRole = new Map<string, Analysed[]>();
-  for (const r of rows) if (r.role !== "." && r.role.length <= MAX_ROLE_CHARS && roleCountsFor(r.role, r.pkg, byPackage)) (byRole.get(r.role) ?? byRole.set(r.role, []).get(r.role)!).push(r);
-  const roles = [...byRole]
+  for (const r of rows) if (r.role !== "." && r.role.length <= MAX_ROLE_CHARS && roleCountsFor(r.role, r.pkg, byPackage)) getOrSet(byRole, r.role, () => []).push(r);
+  return [...byRole]
     .filter(([role, rs]) => rs.length >= MIN_ROLE_FILES && isArchitecturalRole(role, new Set(rs.map((r) => r.pkg)).size))
     .sort((a, b) => b[1].length - a[1].length || byString(a[0], b[0]))
     .slice(0, MAX_ROLES);
+}
 
+function roleItems(roles: readonly [string, Analysed[]][], ctx: MeasureContext): MeasuredItem[] {
   const crossing = new Set(ctx.workspaceImports.map((i) => i.fromPath));
   const crossTarget = new Map<string, string>();
   for (const i of ctx.workspaceImports) if (!crossTarget.has(i.fromPath)) crossTarget.set(i.fromPath, i.toPackage);
   const workspaceNames = new Set(ctx.workspacePackages.map((w) => w.name));
-  const names = (xs: readonly string[]): string => xs.slice(0, MAX_NAMES).join(", ");
-
   const out: MeasuredItem[] = [];
   for (const [role, rs] of roles) {
     const impure = rs.filter((r) => r.externals.length > 0);
@@ -90,21 +95,29 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     });
     out.push(predicted ? discoverable(crossItem) : crossItem);
   }
+  return out;
+}
 
+function confinedItem(rows: readonly Analysed[], ctx: MeasureContext): MeasuredItem {
   const roleSets = new Map<string, Set<string>>();
   const files = new Map<string, Set<string>>();
   for (const r of rows) {
     for (const m of r.externals) {
-      (roleSets.get(m) ?? roleSets.set(m, new Set()).get(m)!).add(r.role);
-      (files.get(m) ?? files.set(m, new Set()).get(m)!).add(r.file.path);
+      getOrSet(roleSets, m, () => new Set<string>()).add(r.role);
+      getOrSet(files, m, () => new Set<string>()).add(r.file.path);
     }
   }
   const declared = new Set(ctx.workspacePackages.flatMap((p) => p.dependencies));
   // P6: the sentence says "third-party modules", so a built-in is not in the population (the purity items above name both and keep them).
   const popular = [...files].filter(([m, f]) => f.size >= MIN_MODULE_IMPORTERS && !isBuiltin(m, declared)).map(([m]) => m).sort(byString);
-  const confined = popular.filter((m) => roleSets.get(m)!.size === 1);
-  const spread = popular.filter((m) => roleSets.get(m)!.size > 1);
-  out.push(item(CONFINED, "third-party modules imported by at least 3 source files that are imported from a single directory role", confined.length, popular.length, spread.map((m) => `${m} -> ${names([...roleSets.get(m)!].sort(byString))}`)));
+  const confined = popular.filter((m) => (roleSets.get(m) ?? new Set<string>()).size === 1);
+  const spread = popular.filter((m) => (roleSets.get(m) ?? new Set<string>()).size > 1);
+  return item(CONFINED, "third-party modules imported by at least 3 source files that are imported from a single directory role", confined.length, popular.length, spread.map((m) => `${m} -> ${names([...(roleSets.get(m) ?? new Set<string>())].sort(byString))}`));
+}
+
+function measure(ctx: MeasureContext): MeasuredItem[] {
+  const rows = analyse(ctx);
+  const out = [...roleItems(selectRoles(rows, ctx), ctx), confinedItem(rows, ctx)];
   return out.filter((i) => i.denominator > 0);
 }
 

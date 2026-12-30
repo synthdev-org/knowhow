@@ -14,7 +14,7 @@ const HOUR = 3_600_000;
 const NOW = Date.parse("2026-12-27T10:30:00Z");
 const SITES = ["observations_grouping", "observations_belief", "layer2_propositions", "search_answer_synthesis", "conventions_naming"];
 const PRIVATE = "PRIVATE-NOTE-TITLE-7f3a";
-const ALLOWED_KEYS = ["period", "periodStart", "spendUsd", "unpriced", "inputTokens", "outputTokens", "callCount", "lastRunAt", "lastStopReason", "lastRunNotesProcessed"].sort();
+const ALLOWED_KEYS = ["period", "periodStart", "spendUsd", "unpriced", "inputTokens", "outputTokens", "callCount", "lastRunAt", "lastStopReason", "lastRunNotesProcessed", "reflect"].sort();
 
 const view = (over: Partial<MemoryCostingView> = {}): MemoryCostingView => ({ ...DEFAULT_MEMORY_COSTING, isDefault: false, lastRunAt: null, lastStopReason: null, lastRunNotesProcessed: null, ...over });
 

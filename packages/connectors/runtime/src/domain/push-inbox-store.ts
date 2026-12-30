@@ -60,7 +60,7 @@ export const PARKED_NEXT_ATTEMPT_AT = "9999-12-31T23:59:59.999Z";
 export const CLAIM_LEASE_MS = 5 * 60 * 1000;
 
 /** Mirrors indexing's `DocumentVisibility` (not re-exported by its barrel); structurally assignable to `IndexDocumentInput.visibility`. */
-export type PushVisibility = "org" | "private";
+export type PushVisibility = "org" | "private" | "group";
 
 /**
  * The full persisted shape of one push-inbox row, as read back from storage.
@@ -102,6 +102,8 @@ export interface PushInboxRow {
   readonly visibility: PushVisibility | null;
   /** Owning subject (`user:<uuid>`) the producer pushed; `null` when none. Never copied into event metadata. */
   readonly ownerSubject: string | null;
+  /** plan-memory-groups.md: the target group of a `group` row; `null` for every other row. Re-checked against live membership at delivery. */
+  readonly groupId: string | null;
   /** Share stamp (`user:<uuid>`, the sharer) the producer pushed; `null` when never shared. */
   readonly sharedBy: string | null;
   /** ISO 8601 time of the share; `null` when never shared. */
@@ -124,6 +126,7 @@ export interface PushInboxEnqueueInput {
   /** Omitted/`null` = none pushed (the webhook path). */
   readonly visibility?: PushVisibility | null;
   readonly ownerSubject?: string | null;
+  readonly groupId?: string | null;
   readonly sharedBy?: string | null;
   readonly sharedAt?: string | null;
   readonly expiresAt?: string | null;

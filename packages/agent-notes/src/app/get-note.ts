@@ -6,7 +6,7 @@ import { fail, ok, type NoteVisibility, type Result } from "../domain/types.js";
 import { DEFAULT_NOTES_LIMITS, noteSourceId, type NotesLimits } from "./config.js";
 
 export type NoteState =
-  | { state: "indexed"; title: string; updatedAt: string; visibility: NoteVisibility }
+  | { state: "indexed"; title: string; updatedAt: string; visibility: NoteVisibility; groupId?: string }
   | { state: "pending" }
   | { state: "parked"; reason?: string }
   | { state: "absent" };
@@ -24,7 +24,7 @@ export class GetNote {
       if (inbox.state === "parked") return ok({ state: "parked", ...(inbox.reason !== undefined && { reason: inbox.reason }) });
       if (inbox.state === "pending") return ok({ state: "pending" });
       const found = await this.deps.catalog.find(input.tenantId, sourceId, input.authorUuid);
-      return ok(found ? { state: "indexed", title: found.title, updatedAt: found.updatedAt, visibility: found.visibility } : { state: "absent" });
+      return ok(found ? { state: "indexed", title: found.title, updatedAt: found.updatedAt, visibility: found.visibility, ...(found.groupId !== undefined && { groupId: found.groupId }) } : { state: "absent" });
     } catch {
       return fail({ kind: "unavailable", retryAfterS: (this.deps.limits ?? DEFAULT_NOTES_LIMITS).retryAfterS, retryable: true });
     }

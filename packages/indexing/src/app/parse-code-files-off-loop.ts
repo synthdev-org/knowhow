@@ -23,7 +23,7 @@ export class ParseCodeFilesOffLoop implements OffLoopCodeParser {
       return { parsed: [], failed: [] };
     }
     // A crash or timeout leaves the file ABSENT from the map (port contract), so the callback adds nothing.
-    const results = await this.deps.workerRunner.parseFiles(files, timeoutMicros, () => {});
+    const results = await this.deps.workerRunner.parseFiles(files, timeoutMicros, () => { /* noop */ });
 
     const parsed: OffLoopParsedFile[] = [];
     const failed: OffLoopParseFailure[] = [];

@@ -141,3 +141,20 @@ export class SsoUnavailableError extends Error {
     this.name = "SsoUnavailableError";
   }
 }
+
+/** A group id that does not exist in the caller's tenant (same answer for absent and foreign ids: no existence oracle). */
+export class GroupNotFoundError extends Error {
+  constructor() {
+    super("Group not found");
+    this.name = "GroupNotFoundError";
+  }
+}
+
+/** A group write that conflicts with current state (plan-memory-groups.md D1/D2.4/D9). `reason` is a closed enum. */
+export type GroupConflictReason = "name_taken" | "member_cap" | "user_not_active" | "directory_readonly";
+export class GroupConflictError extends Error {
+  constructor(readonly reason: GroupConflictReason) {
+    super(`Group conflict: ${reason}`);
+    this.name = "GroupConflictError";
+  }
+}

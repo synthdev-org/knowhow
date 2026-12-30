@@ -98,7 +98,7 @@ async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: 
     while (true) {
       const index = nextIndex++;
       if (index >= items.length) return;
-      results[index] = await fn(items[index]!);
+      results[index] = await fn(items[index]);
     }
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));

@@ -171,7 +171,7 @@ import { gatherHybridCandidates, guardLexicalQueryText } from "../../domain/reci
 import type { LexicalOutcome } from "../../domain/reciprocal-rank-fusion.js";
 import { groupRelatedEntitiesForResult, mapGraphNodeToRelatedEdge } from "../../domain/related-mapping.js";
 import { pgVectorLiteral } from "./embedding-row.js";
-import { VIEWER_FILTER_SQL, viewerFilterSql } from "./viewer-filter.js";
+import { SOURCE_FILTER_SQL, VIEWER_FILTER_SQL, viewerFilterSql, viewerGroupsParam } from "./viewer-filter.js";
 import type { PgPoolClient, TenantPoolMap } from "./pg-pool.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
 
@@ -476,7 +476,8 @@ const DENSE_CHUNK_ARM_SQL = `    SELECT
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
       AND ${SUPERSESSION_FILTER_SQL}
       AND ${STRICT_SCOPE_FILTER_SQL}
-      AND ${VIEWER_FILTER_SQL}`;
+      AND ${VIEWER_FILTER_SQL}
+      AND ${SOURCE_FILTER_SQL}`;
 
 const DENSE_PROPOSITION_ARM_SQL = `    SELECT
       'proposition'::text AS ref_type,
@@ -497,7 +498,8 @@ const DENSE_PROPOSITION_ARM_SQL = `    SELECT
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
       AND ${SUPERSESSION_FILTER_SQL}
       AND ${STRICT_SCOPE_FILTER_SQL}
-      AND ${VIEWER_FILTER_SQL}`;
+      AND ${VIEWER_FILTER_SQL}
+      AND ${SOURCE_FILTER_SQL}`;
 
 const DENSE_SUMMARY_ARM_SQL = `    SELECT
       'summary'::text AS ref_type,
@@ -530,6 +532,8 @@ const DENSE_SUMMARY_ARM_SQL = `    SELECT
       AND 'summary' = ANY($7::text[])
       -- Strict scope (INV-S5): a summary carries no scope tags and aggregates chunks of any scope, so strict mode excludes it.
       AND $12::text[] IS NULL
+      -- A source allowlist ($15, internal) excludes summaries: they carry no document source.
+      AND $15::text[] IS NULL
       AND (
         CASE ${SUMMARY_SENSITIVITY_EXPR_SQL}
           WHEN 'public' THEN 0 WHEN 'internal' THEN 1
@@ -624,6 +628,7 @@ export const LEXICAL_CANDIDATES_SQL = `
       AND ${SUPERSESSION_FILTER_SQL}
       AND ${STRICT_SCOPE_FILTER_SQL}
       AND ${VIEWER_FILTER_SQL}
+      AND ${SOURCE_FILTER_SQL}
 
     UNION ALL
 
@@ -647,6 +652,7 @@ export const LEXICAL_CANDIDATES_SQL = `
       AND ${SUPERSESSION_FILTER_SQL}
       AND ${STRICT_SCOPE_FILTER_SQL}
       AND ${VIEWER_FILTER_SQL}
+      AND ${SOURCE_FILTER_SQL}
   ) lexical_candidates
   ORDER BY base_score DESC, ref_type ASC, ref_id ASC
   LIMIT $5
@@ -682,7 +688,7 @@ export const SELECT_SUMMARY_MEMBER_CHUNKS_SQL = `
   JOIN fact_context fc ON fc.subject_type = $7::text AND fc.subject_id = c.id AND fc.tenant_id = c.tenant_id
   WHERE c.tenant_id = $6
     AND c.id = ANY($1::uuid[])
-    AND ${viewerFilterSql("d", "$12")}
+    AND ${viewerFilterSql("d", "$12", "$13")}
     AND ${SENSITIVITY_FILTER_SQL}
     AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
     AND ${SUPERSESSION_FILTER_SQL}
@@ -716,7 +722,7 @@ export const documentSensitivityGateSql = (rankParam: string): string => `
 export const SELECT_DOCUMENT_DETAIL_SQL = `
   SELECT d.id, d.source, d.source_url, d.title, d.content, d.updated_at, d.llm_enrichment
   FROM documents d
-  WHERE d.id = $1 AND d.tenant_id = $2 AND ${viewerFilterSql("d", "$4")}${documentSensitivityGateSql("$3")}
+  WHERE d.id = $1 AND d.tenant_id = $2 AND ${viewerFilterSql("d", "$4", "$5")}${documentSensitivityGateSql("$3")}
 `;
 
 export const SELECT_CHUNK_DETAIL_SQL = `
@@ -733,7 +739,7 @@ export const SELECT_CHUNK_DETAIL_SQL = `
   JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
   JOIN fact_context fc ON fc.subject_type = 'chunk' AND fc.subject_id = c.id AND fc.tenant_id = c.tenant_id
   ${CONFLICT_LATERAL_JOIN}
-  WHERE c.id = $1 AND c.tenant_id = $2 AND ${viewerFilterSql("d", "$3")}
+  WHERE c.id = $1 AND c.tenant_id = $2 AND ${viewerFilterSql("d", "$3", "$4")}
 `;
 
 // Layer 2, this stage: real query replacing the previous hardcoded `return
@@ -753,7 +759,7 @@ export const SELECT_PROPOSITION_DETAIL_SQL = `
   JOIN documents d ON d.id = p.document_id AND d.tenant_id = p.tenant_id
   JOIN fact_context fc ON fc.subject_type = 'proposition' AND fc.subject_id = p.id AND fc.tenant_id = p.tenant_id
   ${CONFLICT_LATERAL_JOIN}
-  WHERE p.id = $1 AND p.tenant_id = $2 AND ${viewerFilterSql("d", "$3")}
+  WHERE p.id = $1 AND p.tenant_id = $2 AND ${viewerFilterSql("d", "$3", "$4")}
 `;
 
 // -----------------------------------------------------------------------
@@ -841,7 +847,7 @@ export const RELATED_ENTITIES_FOR_SQL = `
     LEFT JOIN chunks rc ON t.ref_type = 'chunk' AND rc.id = t.ref_id AND rc.tenant_id = $1
     LEFT JOIN propositions rp ON t.ref_type = 'proposition' AND rp.id = t.ref_id AND rp.tenant_id = $1
     JOIN documents d ON d.tenant_id = $1 AND d.id = CASE t.ref_type WHEN 'chunk' THEN rc.document_id ELSE rp.document_id END
-    WHERE ${viewerFilterSql("d", "$5")}
+    WHERE ${viewerFilterSql("d", "$5", "$6")}
   )
   SELECT r.ref_id::text AS ref_id, e.id AS entity_id, e.name AS entity_name, e.type AS entity_type, l.rel
   FROM refs r
@@ -921,7 +927,7 @@ export const LIST_DOCUMENTS_SQL = `
   WHERE d.tenant_id = $1
     AND ($2::timestamptz IS NULL OR d.updated_at >= $2)
     AND ($3::uuid IS NULL OR d.id > $3)
-    AND ${viewerFilterSql("d", "$6")}${documentSensitivityGateSql("$5")}
+    AND ${viewerFilterSql("d", "$6", "$7")}${documentSensitivityGateSql("$5")}
   ORDER BY d.id ASC
   LIMIT $4
 `;
@@ -1263,6 +1269,36 @@ export interface DenseArmOutcome {
   durationMs: number;
 }
 
+/** Positional params $1..$15 shared by every searchCandidates statement ($1 is the dense vector; the lexical arm binds query text there). */
+function searchCandidateParams(
+  req: SearchCandidatesRequest,
+  effectiveSourceTypes: readonly string[],
+  recurringWindowsEnabled: boolean,
+): unknown[] {
+  return [
+    pgVectorLiteral(req.vector),
+    sensitivityRank(req.accessLevel),
+    req.includeExpired,
+    req.asOf,
+    req.limit,
+    req.tenantId,
+    effectiveSourceTypes,
+    req.includeSuperseded,
+    recurringWindowsEnabled,
+    // $10 — defaults false; only search/app's query-context-inference merge sets it true (Decision D3).
+    req.includePastExpired ?? false,
+    // $11 — asOf's month-day ordinal, precomputed once in JS rather than via SQL EXTRACT per row.
+    monthDayOrdinal(req.asOf),
+    // $12 — strict-scope tag set (`text[]`), NULL when not strict.
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- strict mode is rejected upstream unless `scopes` is non-empty (INV-S11).
+    req.scopeMode === "strict" ? [...req.scopes!] : null,
+    req.viewer,
+    viewerGroupsParam(req.viewer, req.viewerGroups),
+    // $15 — INTERNAL source allowlist (`text[]`), NULL = unrestricted.
+    req.sources === undefined ? null : [...req.sources],
+  ];
+}
+
 export class PgIndexQuery implements IndexQuery {
   constructor(
     private readonly pools: TenantPoolMap,
@@ -1291,6 +1327,41 @@ export class PgIndexQuery implements IndexQuery {
     private readonly options: PgIndexQueryOptions = {},
   ) {}
 
+  private async applyEfSearch(client: PgPoolClient, limit: number): Promise<void> {
+    if (this.options.efSearch === undefined) return;
+    // Parameterized, validated integer (A2) — never concatenated. Savepointed
+    // like iterative_scan: a db_target pool without pgvector rejects
+    // the GUC and the failure would abort the whole transaction.
+    await client.query("SAVEPOINT ef_search_guc");
+    try {
+      await client.query("SELECT set_config('hnsw.ef_search', $1, true)", [
+        String(resolveEfSearch(this.options.efSearch, limit)),
+      ]);
+    } catch {
+      await client.query("ROLLBACK TO SAVEPOINT ef_search_guc");
+      this.notifyGucFallback("ef_search");
+    }
+  }
+
+  /** Returns the effective iterative-scan mode (undefined when unset or the GUC was rejected). */
+  private async applyIterativeScan(client: PgPoolClient): Promise<string | undefined> {
+    const iterativeScan = this.options.iterativeScan;
+    if (iterativeScan === undefined || iterativeScan === "off") return iterativeScan;
+    // The boot probe only covers the default pool; a db_target pool on
+    // pgvector < 0.8 rejects this GUC and the failed statement would
+    // abort the transaction. Savepoint, then degrade to the unset shape.
+    const mode = parseIterativeScan(iterativeScan); // invalid config still throws
+    await client.query("SAVEPOINT iterative_scan_guc");
+    try {
+      await client.query("SELECT set_config('hnsw.iterative_scan', $1, true)", [mode]);
+      return iterativeScan;
+    } catch {
+      await client.query("ROLLBACK TO SAVEPOINT iterative_scan_guc");
+      this.notifyGucFallback("iterative_scan");
+      return undefined;
+    }
+  }
+
   private notifyGucFallback(guc: "ef_search" | "iterative_scan"): void {
     try {
       this.options.onGucFallback?.(guc);
@@ -1314,63 +1385,11 @@ export class PgIndexQuery implements IndexQuery {
     }
 
     return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
-      const params = [
-        // $1 — the dense arm's vector literal (the lexical arm binds the
-        // query TEXT here instead; every other position is shared).
-        pgVectorLiteral(req.vector),
-        sensitivityRank(req.accessLevel),
-        req.includeExpired,
-        req.asOf,
-        req.limit,
-        req.tenantId,
-        effectiveSourceTypes,
-        req.includeSuperseded,
-        this.recurringWindowsEnabled,
-        // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
-        // Assumption A8.1) — $10. Defaults false so every existing caller
-        // that never sets this field keeps today's exact behavior; only
-        // search/app's query-context-inference merge ever sets it true.
-        req.includePastExpired ?? false,
-        // $11 — asOf's month-day ordinal, precomputed once in JS instead of
-        // re-derived via SQL EXTRACT on every scanned row (this file's
-        // `temporalWindowPredicateSql` doc comment).
-        monthDayOrdinal(req.asOf),
-        // $12 — plan-rag-gaps-2026-12.md Phase 2: the strict-scope tag set (bound `text[]`), NULL when not strict.
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- strict mode is rejected upstream unless `scopes` is non-empty (INV-S11).
-        req.scopeMode === "strict" ? [...req.scopes!] : null,
-        req.viewer,
-      ];
+      const params = searchCandidateParams(req, effectiveSourceTypes, this.recurringWindowsEnabled);
 
       const dense = async (): Promise<CandidateHit[]> => {
-        if (this.options.efSearch !== undefined) {
-          // Parameterized, validated integer (A2) — never concatenated. Savepointed
-          // like iterative_scan below: a db_target pool without pgvector rejects
-          // the GUC and the failure would abort the whole transaction.
-          await client.query("SAVEPOINT ef_search_guc");
-          try {
-            await client.query("SELECT set_config('hnsw.ef_search', $1, true)", [
-              String(resolveEfSearch(this.options.efSearch, req.limit)),
-            ]);
-          } catch {
-            await client.query("ROLLBACK TO SAVEPOINT ef_search_guc");
-            this.notifyGucFallback("ef_search");
-          }
-        }
-        let iterativeScan = this.options.iterativeScan;
-        if (iterativeScan !== undefined && iterativeScan !== "off") {
-          // The boot probe only covers the default pool; a db_target pool on
-          // pgvector < 0.8 rejects this GUC and the failed statement would
-          // abort the transaction. Savepoint, then degrade to the unset shape.
-          const mode = parseIterativeScan(iterativeScan); // invalid config still throws
-          await client.query("SAVEPOINT iterative_scan_guc");
-          try {
-            await client.query("SELECT set_config('hnsw.iterative_scan', $1, true)", [mode]);
-          } catch {
-            await client.query("ROLLBACK TO SAVEPOINT iterative_scan_guc");
-            iterativeScan = undefined;
-            this.notifyGucFallback("iterative_scan");
-          }
-        }
+        await this.applyEfSearch(client, req.limit);
+        const iterativeScan = await this.applyIterativeScan(client);
         // ANN-first only with iterative scan: ef_search alone filters after a
         // fixed-size ANN pass, which starves a small tenant behind a denser
         // one (proven in the WS5 audit: 0 rows). efSearch alone only tunes
@@ -1451,86 +1470,98 @@ export class PgIndexQuery implements IndexQuery {
   async getDetail(req: GetDetailRequest): Promise<DocumentDetail | ChunkDetail | PropositionDetail | null> {
     return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
       if (req.ref.type === "document") {
-        const { rows } = await client.query<DocumentDetailRow>(SELECT_DOCUMENT_DETAIL_SQL, [
-          req.ref.id,
-          req.tenantId,
-          sensitivityRank(req.accessLevel),
-          req.viewer,
-        ]);
-        if (rows.length === 0) {
-          return null;
-        }
-        const row = rows[0]!;
-        return {
-          ref: { type: "document", id: row.id },
-          title: row.title,
-          source: row.source,
-          sourceURL: row.source_url,
-          content: row.content,
-          updatedAt: toIso(row.updated_at),
-          // A `document` ref carries no `fact_context` row of its own
-          // (document-level facts aren't a thing in this schema — see this
-          // file's earlier "document ref carries no factContext" JUDGMENT
-          // CALL), so it can never be a `fact_conflicts` pair member either
-          // — unconditionally null, not a join result.
-          conflictFlag: null,
-          llmEnrichment: row.llm_enrichment === true,
-        };
+        return this.getDocumentDetail(client, req, req.ref.id);
       }
-
       if (req.ref.type === "chunk") {
-        const { rows } = await client.query<ChunkDetailRow>(SELECT_CHUNK_DETAIL_SQL, [req.ref.id, req.tenantId, req.viewer]);
-        if (rows.length === 0) {
-          return null;
-        }
-        const row = rows[0]!;
-        const factContext = mapFactContextRow(row);
-
-        if (!this.passesHardFilters(factContext, req, row.is_superseded)) {
-          // A row failing a hard filter is indistinguishable from absent —
-          // the NOT_FOUND conflation is enforced here, at the data owner, so
-          // search/ cannot leak existence even by bug.
-          return null;
-        }
-
-        return {
-          ref: { type: "chunk", id: row.id },
-          documentRef: { type: "document", id: row.document_id },
-          content: row.content,
-          factContext,
-          summary: readSummary(row.metadata),
-          conflictFlag: mapConflictFlagRow(row),
-          llmEnrichment: await loadLlmStamp(client, req.tenantId, { type: "chunk", id: row.id }),
-        };
+        return this.getChunkDetail(client, req, req.ref.id);
       }
-
-      // Layer 2, this stage: real query — propositions have no Layer 1
-      // summary field (they carry no prefix of their own).
-      const { rows } = await client.query<PropositionDetailRow>(SELECT_PROPOSITION_DETAIL_SQL, [
-        req.ref.id,
-        req.tenantId,
-        req.viewer,
-      ]);
-      if (rows.length === 0) {
-        return null;
-      }
-      const row = rows[0]!;
-      const factContext = mapFactContextRow(row);
-
-      if (!this.passesHardFilters(factContext, req, row.is_superseded)) {
-        return null;
-      }
-
-      return {
-        ref: { type: "proposition", id: row.id },
-        chunkRef: { type: "chunk", id: row.chunk_id },
-        documentRef: { type: "document", id: row.document_id },
-        content: row.content,
-        factContext,
-        conflictFlag: mapConflictFlagRow(row),
-        llmEnrichment: await loadLlmStamp(client, req.tenantId, { type: "proposition", id: row.id }),
-      };
+      return this.getPropositionDetail(client, req, req.ref.id);
     });
+  }
+
+  private async getDocumentDetail(client: PgPoolClient, req: GetDetailRequest, id: string): Promise<DocumentDetail | null> {
+    const { rows } = await client.query<DocumentDetailRow>(SELECT_DOCUMENT_DETAIL_SQL, [
+      id,
+      req.tenantId,
+      sensitivityRank(req.accessLevel),
+      req.viewer,
+      viewerGroupsParam(req.viewer, req.viewerGroups),
+    ]);
+    if (rows.length === 0) {
+      return null;
+    }
+    const row = rows[0]!;
+    return {
+      ref: { type: "document", id: row.id },
+      title: row.title,
+      source: row.source,
+      sourceURL: row.source_url,
+      content: row.content,
+      updatedAt: toIso(row.updated_at),
+      // A `document` ref carries no `fact_context` row of its own
+      // (document-level facts aren't a thing in this schema — see this
+      // file's earlier "document ref carries no factContext" JUDGMENT
+      // CALL), so it can never be a `fact_conflicts` pair member either
+      // — unconditionally null, not a join result.
+      conflictFlag: null,
+      llmEnrichment: row.llm_enrichment === true,
+    };
+  }
+
+  private async getChunkDetail(client: PgPoolClient, req: GetDetailRequest, id: string): Promise<ChunkDetail | null> {
+    const { rows } = await client.query<ChunkDetailRow>(SELECT_CHUNK_DETAIL_SQL, [id, req.tenantId, req.viewer, viewerGroupsParam(req.viewer, req.viewerGroups)]);
+    if (rows.length === 0) {
+      return null;
+    }
+    const row = rows[0]!;
+    const factContext = mapFactContextRow(row);
+
+    if (!this.passesHardFilters(factContext, req, row.is_superseded)) {
+      // A row failing a hard filter is indistinguishable from absent —
+      // the NOT_FOUND conflation is enforced here, at the data owner, so
+      // search/ cannot leak existence even by bug.
+      return null;
+    }
+
+    return {
+      ref: { type: "chunk", id: row.id },
+      documentRef: { type: "document", id: row.document_id },
+      content: row.content,
+      factContext,
+      summary: readSummary(row.metadata),
+      conflictFlag: mapConflictFlagRow(row),
+      llmEnrichment: await loadLlmStamp(client, req.tenantId, { type: "chunk", id: row.id }),
+    };
+  }
+
+  // Layer 2, this stage: real query — propositions have no Layer 1
+  // summary field (they carry no prefix of their own).
+  private async getPropositionDetail(client: PgPoolClient, req: GetDetailRequest, id: string): Promise<PropositionDetail | null> {
+    const { rows } = await client.query<PropositionDetailRow>(SELECT_PROPOSITION_DETAIL_SQL, [
+      id,
+      req.tenantId,
+      req.viewer,
+      viewerGroupsParam(req.viewer, req.viewerGroups),
+    ]);
+    if (rows.length === 0) {
+      return null;
+    }
+    const row = rows[0]!;
+    const factContext = mapFactContextRow(row);
+
+    if (!this.passesHardFilters(factContext, req, row.is_superseded)) {
+      return null;
+    }
+
+    return {
+      ref: { type: "proposition", id: row.id },
+      chunkRef: { type: "chunk", id: row.chunk_id },
+      documentRef: { type: "document", id: row.document_id },
+      content: row.content,
+      factContext,
+      conflictFlag: mapConflictFlagRow(row),
+      llmEnrichment: await loadLlmStamp(client, req.tenantId, { type: "proposition", id: row.id }),
+    };
   }
 
   async getAggregateDetail(req: GetAggregateDetailRequest): Promise<SummaryDetail | null> {
@@ -1563,6 +1594,7 @@ export class PgIndexQuery implements IndexQuery {
           false,
           monthDayOrdinal(asOf),
           req.viewer,
+          viewerGroupsParam(req.viewer, req.viewerGroups),
         ]);
         memberRefs = members.rows.map((member) => ({ type: "chunk", id: member.id }));
       }
@@ -1581,7 +1613,7 @@ export class PgIndexQuery implements IndexQuery {
   private passesHardFilters(
     factContext: FactContext,
     req: Pick<GetDetailRequest, "accessLevel" | "asOf" | "includeExpired" | "includeSuperseded">,
-    isSuperseded: boolean = false,
+    isSuperseded = false,
   ): boolean {
     return (
       isSensitivityWithinAccess(factContext.sensitivity, req.accessLevel) &&
@@ -1701,6 +1733,7 @@ export class PgIndexQuery implements IndexQuery {
         req.refs.map((ref) => ref.type),
         sensitivityRank(req.accessLevel),
         req.viewer,
+        viewerGroupsParam(req.viewer, req.viewerGroups),
       ]);
 
       return groupRelatedEntitiesForResult(
@@ -1729,6 +1762,7 @@ export class PgIndexQuery implements IndexQuery {
         req.limit + 1,
         sensitivityRank(req.accessLevel),
         req.viewer,
+        viewerGroupsParam(req.viewer, req.viewerGroups),
       ]);
 
       return paginateRows(rows, req.limit, (row) => ({

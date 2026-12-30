@@ -9,7 +9,7 @@ const B = "22222222-2222-4222-8222-222222222222";
 const T = "t1";
 const NOW = new Date("2026-06-01T12:00:00Z");
 
-const note = (owner: string, key: string, visibility: "org" | "private", over: Partial<CorpusNote> = {}): CorpusNote => ({
+const note = (owner: string, key: string, visibility: "org" | "private" | "group", over: Partial<CorpusNote> = {}): CorpusNote => ({
   sourceId: `${owner}/${key}`, title: `title ${key}`, visibility, updatedAt: "2026-05-01T00:00:00Z", content: `header\n\n---\n\nbody ${key} ${visibility === "private" ? "PRIVATE-TEXT" : "shared"}`, ...over,
 });
 
@@ -26,6 +26,9 @@ class Harness {
   gateLimit = Infinity;
   groupReply: (n: { ref: string }[], visibility: string) => unknown = (n) => ({ clusters: [n.map((x) => x.ref)] });
   writeReply: (refs: string[]) => unknown = (refs) => ({ title: "A belief", body: "Everyone agrees.", evidence: refs });
+  /** Group ids the directory still has; undefined = no directory wired (groups feature off). */
+  liveGroups: Set<string> | undefined;
+  directoryDown = false;
   failGroup = false;
   failWrite = false;
   counts: Record<string, number> = {};
@@ -39,7 +42,7 @@ class Harness {
   corpus: NoteCorpus = { list: async (_t, q) => { const start = q.cursor ? Number(q.cursor) : 0; const items = this.notes.slice(start, start + q.limit); return { items, hasMore: start + q.limit < this.notes.length, cursor: String(start + q.limit) }; } };
   beliefs: BeliefStore = {
     list: async () => [...this.stored.values()].map(({ content: _c, ...b }) => b),
-    upsert: async (_t, b: BeliefWrite) => { this.stored.set(b.sourceId, { sourceId: b.sourceId, visibility: b.visibility, ...(b.ownerUuid !== undefined && { ownerUuid: b.ownerUuid }), evidenceRefs: [...b.content.matchAll(/agent-notes:(\S+?)(?:,|\n)/g)].map((m) => m[1]!), evidenceHash: /Evidence-Hash: (\w+)/.exec(b.content)![1]!, content: b.content }); },
+    upsert: async (_t, b: BeliefWrite) => { this.stored.set(b.sourceId, { sourceId: b.sourceId, visibility: b.visibility, ...(b.ownerUuid !== undefined && { ownerUuid: b.ownerUuid }), ...(b.groupId !== undefined && { groupId: b.groupId }), evidenceRefs: [...b.content.matchAll(/agent-notes:(\S+?)(?:,|\n)/g)].map((m) => m[1]!), evidenceHash: /Evidence-Hash: (\w+)/.exec(b.content)![1]!, content: b.content }); },
     delete: async (_t, id) => { this.stored.delete(id); },
   };
   model: BeliefModel = {
@@ -48,11 +51,39 @@ class Harness {
   };
   gate: BudgetGate = { begin: () => { let admitted = 0; let stop: string | null = null; const g: GateRun = { get stopReason() { return stop; }, run: async (fn) => { if (stop) return { ran: false, reason: stop }; if (admitted >= this.gateLimit) { stop = "period_limit"; return { ran: false, reason: stop }; } admitted++; return { ran: true, value: await fn() }; } }; return g; } };
 
-  useCase = () => new ObserveNotes({ corpus: this.corpus, beliefs: this.beliefs, model: this.model, settings: { resolve: async () => this.settings }, gate: this.gate, recorder: { recordRun: async (_t, r) => { this.recorded.push(r); } }, metrics: this.metrics, logger: this.logger, now: () => NOW });
+  useCase = () => new ObserveNotes({ corpus: this.corpus, beliefs: this.beliefs, model: this.model, settings: { resolve: async () => this.settings }, gate: this.gate, recorder: { recordRun: async (_t, r) => { this.recorded.push(r); } }, metrics: this.metrics, logger: this.logger, now: () => NOW, ...(this.liveGroups && { groups: { existing: async (_t: string, ids: readonly string[]) => { if (this.directoryDown) throw new Error("accounts down"); return new Set(ids.filter((i) => this.liveGroups!.has(i))); } } }) });
   run = () => this.useCase().execute({ tenantId: T });
 }
 
 describe("ObserveNotes", () => {
+  it("a group note never reaches any belief or model input (group beliefs are G3); its text is absent from org and private audiences", async () => {
+    const h = new Harness();
+    h.notes = [
+      note(A, "o1", "org"), note(B, "o2", "org"), note(A, "p1", "private"),
+      note(A, "g1", "group", { content: "header\n\n---\n\nGROUP-ONLY-TEXT" }), note(B, "g2", "group", { content: "header\n\n---\n\nGROUP-ONLY-TEXT-2" }),
+    ];
+    await h.run();
+    expect(JSON.stringify([h.writeInputs, [...h.stored.values()]])).not.toContain("GROUP-ONLY-TEXT");
+    expect(h.writeInputs.every((w) => w.visibility === "org" || w.visibility === "private")).toBe(true);
+    expect([...h.stored.values()].every((b) => b.visibility !== "group")).toBe(true);
+  });
+
+  it("a group-only corpus writes nothing", async () => {
+    const h = new Harness();
+    h.notes = [note(A, "g1", "group"), note(B, "g2", "group")];
+    await h.run();
+    expect(h.writeCalls).toBe(0);
+    expect(h.stored.size).toBe(0);
+  });
+
+  it("a stored group belief finds no live evidence and is deleted, never refreshed", async () => {
+    const h = new Harness();
+    h.notes = [note(A, "g1", "group"), note(B, "g2", "group")];
+    h.stored.set("group:33333333-3333-3333-3333-333333333333/abc", { sourceId: "group:33333333-3333-3333-3333-333333333333/abc", visibility: "group", evidenceRefs: [`${A}/g1`, `${B}/g2`], evidenceHash: "x", content: "stale" });
+    await h.run();
+    expect(h.stored.size).toBe(0);
+  });
+
   it("writes an org belief from org notes only; private text never reaches it or the model input", async () => {
     const h = new Harness();
     h.notes = [note(A, "o1", "org"), note(B, "o2", "org"), note(A, "p1", "private")];
@@ -147,6 +178,21 @@ describe("ObserveNotes", () => {
     h.notes = [note(A, "p1", "private"), note(A, "p2", "private")];
     await h.run();
     h.notes = [note(B, "o1", "org")];
+    await h.run();
+    expect(h.stored.size).toBe(0);
+    expect(h.counts["drop:owner_gone"]).toBe(1);
+  });
+
+  it("deletes a private belief whose own private evidence was all shared, though its owner still has another private note (law observations, seed 7756472791731949391)", async () => {
+    const h = new Harness();
+    h.notes = [note(A, "o1", "org"), note(A, "p1", "private"), note(A, "p2", "private")];
+    h.groupReply = (n) => ({ clusters: [n.map((x) => x.ref).filter((r) => !r.endsWith("/p2")), [`${A}/p2`]] });
+    await h.run();
+    const [belief] = [...h.stored.values()];
+    expect(belief!.visibility).toBe("private");
+    expect(belief!.evidenceRefs.sort()).toEqual([`${A}/o1`, `${A}/p1`]);
+    h.notes = [note(A, "o1", "org"), note(A, "p1", "org"), note(A, "p2", "private")];
+    h.groupReply = () => ({ clusters: [["not-a-note"]] }); // a rejected reply keeps a still-valid belief, so validity alone must drop this one
     await h.run();
     expect(h.stored.size).toBe(0);
     expect(h.counts["drop:owner_gone"]).toBe(1);
@@ -445,5 +491,135 @@ describe("ObserveNotes", () => {
     await h.run();
     expect(h.stored.size).toBe(1);
     expect([...h.stored.values()][0]!.evidenceRefs).not.toContain(`${A}/o3`);
+  });
+});
+
+// plan-memory-groups.md D6 and review finding (e): a derived belief's audience is the INTERSECTION of its evidence's audiences.
+const G1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const G2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const gnote = (owner: string, key: string, groupId: string) => note(owner, key, "group", { groupId, content: `header\n\n---\n\nGROUP-${groupId.slice(0, 1)}-TEXT ${key}` });
+const groupHarness = () => {
+  const h = new Harness();
+  h.liveGroups = new Set([G1, G2]);
+  return h;
+};
+const beliefsOf = (h: Harness) => [...h.stored.values()];
+
+describe("ObserveNotes group beliefs (D6 intersection audience)", () => {
+  it("a group belief cites only that group's notes plus org notes, is stored as a group belief of that group, and never mentions another group or private text", async () => {
+    const h = groupHarness();
+    h.notes = [gnote(A, "g1", G1), gnote(B, "g2", G1), gnote(A, "x1", G2), gnote(B, "x2", G2), note(A, "o1", "org"), note(B, "p1", "private"), note(A, "p2", "private")];
+    await h.run();
+    const g1 = beliefsOf(h).filter((b) => b.visibility === "group" && b.groupId === G1);
+    expect(g1).toHaveLength(1);
+    expect(g1[0]!.sourceId.startsWith(`group:${G1}/`)).toBe(true);
+    expect(g1[0]!.evidenceRefs.every((r) => [`${A}/g1`, `${B}/g2`, `${A}/o1`].includes(r))).toBe(true);
+    const input = h.writeInputs.filter((w) => w.visibility === "group").map((w) => JSON.stringify(w));
+    expect(input.some((i) => i.includes("GROUP-a-TEXT"))).toBe(true);
+    for (const i of input) expect(i).not.toContain("PRIVATE-TEXT");
+    // two groups are never merged into one belief
+    for (const b of beliefsOf(h).filter((x) => x.visibility === "group")) {
+      const groups = new Set(b.evidenceRefs.map((r) => h.notes.find((n) => n.sourceId === r)).filter((n) => n?.visibility === "group").map((n) => n!.groupId));
+      expect(groups.size).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("an org belief and a private belief never cite a group note, and group text never appears in their model input", async () => {
+    const h = groupHarness();
+    h.notes = [gnote(A, "g1", G1), gnote(B, "g2", G1), note(A, "o1", "org"), note(B, "o2", "org"), note(A, "p1", "private"), note(A, "p2", "private")];
+    await h.run();
+    const groupRefs = new Set([`${A}/g1`, `${B}/g2`]);
+    for (const b of beliefsOf(h).filter((x) => x.visibility !== "group")) {
+      expect(b.evidenceRefs.some((r) => groupRefs.has(r))).toBe(false);
+      expect(b.content).not.toContain("GROUP-a-TEXT");
+    }
+    for (const w of h.writeInputs.filter((x) => x.visibility !== "group")) expect(JSON.stringify(w)).not.toContain("GROUP-a-TEXT");
+  });
+
+  it("a group with a single note and only org notes otherwise writes no group belief (needs at least one group note, and two notes)", async () => {
+    const h = groupHarness();
+    h.notes = [note(A, "o1", "org"), note(B, "o2", "org")];
+    await h.run();
+    expect(beliefsOf(h).some((b) => b.visibility === "group")).toBe(false);
+  });
+
+  it("deletes a group belief when its group is deleted (group_gone), without a model call", async () => {
+    const h = groupHarness();
+    h.notes = [gnote(A, "g1", G1), gnote(B, "g2", G1)];
+    await h.run();
+    expect(beliefsOf(h).filter((b) => b.visibility === "group")).toHaveLength(1);
+    h.liveGroups!.delete(G1);
+    h.settings.lastRunAt = null;
+    const calls = h.writeCalls;
+    await h.run();
+    expect(beliefsOf(h)).toHaveLength(0);
+    expect(h.writeCalls).toBe(calls);
+    expect(h.counts["drop:group_gone"]).toBeGreaterThan(0);
+  });
+
+  it("a note retargeted to another group leaves the first group's belief (re-audienced, not leaked): the first belief is rebuilt or dropped without it", async () => {
+    const h = groupHarness();
+    h.notes = [gnote(A, "g1", G1), gnote(B, "g2", G1), gnote(A, "g3", G1)];
+    await h.run();
+    h.notes = [gnote(A, "g1", G2), gnote(B, "g2", G1), gnote(A, "g3", G1)];
+    h.settings.lastRunAt = null;
+    await h.run();
+    for (const b of beliefsOf(h).filter((x) => x.groupId === G1)) expect(b.evidenceRefs).not.toContain(`${A}/g1`);
+    for (const b of beliefsOf(h).filter((x) => x.groupId === G2)) expect(b.evidenceRefs.every((r) => r !== `${B}/g2`)).toBe(true);
+  });
+
+  it("a note moved from group to private leaves every group belief that cited it; moved to org it may stay (org evidence is allowed in a group belief)", async () => {
+    for (const to of ["private"] as const) {
+      const h = groupHarness();
+      h.notes = [gnote(A, "g1", G1), gnote(B, "g2", G1)];
+      await h.run();
+      expect(beliefsOf(h).filter((b) => b.visibility === "group")).toHaveLength(1);
+      h.notes = [note(A, "g1", to, { ownerSubject: `user:${A}` }), gnote(B, "g2", G1)];
+      h.settings.lastRunAt = null;
+      await h.run();
+      expect(beliefsOf(h).filter((b) => b.visibility === "group" && b.evidenceRefs.includes(`${A}/g1`))).toHaveLength(0);
+    }
+  });
+
+  it("a private note moved INTO a group removes it from the private belief that cited it", async () => {
+    const h = groupHarness();
+    h.notes = [note(A, "p1", "private", { ownerSubject: `user:${A}` }), note(A, "p2", "private", { ownerSubject: `user:${A}` })];
+    await h.run();
+    expect(beliefsOf(h)).toHaveLength(1);
+    h.notes = [gnote(A, "p1", G1), note(A, "p2", "private", { ownerSubject: `user:${A}` })];
+    h.settings.lastRunAt = null;
+    await h.run();
+    for (const b of beliefsOf(h).filter((x) => x.visibility === "private")) expect(b.evidenceRefs).not.toContain(`${A}/p1`);
+  });
+
+  it("an author who left the group keeps the group belief evidence (their note stays in the group; the belief is for the group's audience)", async () => {
+    // Membership is not part of belief evidence: the notes stay group notes, so the belief stays valid and unchanged.
+    const h = groupHarness();
+    h.notes = [gnote(A, "g1", G1), gnote(B, "g2", G1)];
+    await h.run();
+    const before = JSON.stringify(beliefsOf(h));
+    h.settings.lastRunAt = null;
+    await h.run();
+    expect(JSON.stringify(beliefsOf(h))).toBe(before);
+  });
+
+  it("a directory outage fails the run closed: no belief is written or deleted on a guess, and the run is recorded as an error", async () => {
+    const h = groupHarness();
+    h.notes = [gnote(A, "g1", G1), gnote(B, "g2", G1)];
+    await h.run();
+    const before = JSON.stringify(beliefsOf(h));
+    h.directoryDown = true;
+    h.settings.lastRunAt = null;
+    const r = await h.run();
+    expect(r.outcome).toBe("error");
+    expect(JSON.stringify(beliefsOf(h))).toBe(before);
+  });
+
+  it("a group note without a group id is never grouped", async () => {
+    const h = groupHarness();
+    h.notes = [note(A, "g1", "group"), note(B, "g2", "group")];
+    await h.run();
+    expect(h.writeCalls).toBe(0);
+    expect(beliefsOf(h)).toHaveLength(0);
   });
 });

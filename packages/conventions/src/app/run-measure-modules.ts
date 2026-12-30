@@ -83,7 +83,7 @@ export function orderModules(modules: readonly MeasureModule[]): { ordered: Meas
   for (let progressed = true; progressed && pending.length > 0; ) {
     progressed = false;
     for (let i = 0; i < pending.length; i++) {
-      const m = pending[i]!;
+      const m = pending[i];
       if ((m.needs ?? []).every((n) => done.has(n))) {
         ordered.push(m);
         done.add(m.id);

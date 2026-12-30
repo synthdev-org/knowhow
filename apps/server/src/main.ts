@@ -35,13 +35,14 @@ import { describeSearchSourceTypes, recordQueryOutcomeCount, recordResultSourceT
 // stage. Not reimplemented here, only invoked. (It applies the
 // platform-bootstrap extension DDL itself, ahead of every module's own
 // migrations — seam K — so this file does not call that separately.)
-import { runMigrations } from "./bootstrap/migrate.js";
+import { type ExtraMigrationModule, runMigrations } from "./bootstrap/migrate.js";
 import { loadSsoPlugin } from "./bootstrap/sso-plugin.js";
 import { makePluginCounter, registerSsoPluginInfo } from "./bootstrap/sso-plugin-metrics.js";
 import { startSsoAttemptPurge } from "./bootstrap/sso-purge.js";
+import { loadGroupDirectoryConfig } from "./config/group-directory.config.js";
 import { legacySsoEnvNames, loadSsoPluginConfig } from "./config/sso-plugin.config.js";
 import { isAllowedHostInProduction } from "@knowhow/net-guards";
-import { SSO_PLUGIN_API_VERSION, type SsoAdminPort, type SsoLoginPort, type SsoPluginDeps } from "@knowhow/tier1-ports";
+import { SSO_PLUGIN_API_VERSION, type GroupDirectoryPort, type SsoAdminPort, type SsoLoginPort, type SsoPluginDeps } from "@knowhow/tier1-ports";
 import { makeDenseArmRecorder, probeEfSearch, probeIterativeScan } from "./bootstrap/hnsw-ef-search-probe.js";
 
 // --- per-module config loaders (D3, rule 13). Each reads only its own
@@ -60,7 +61,7 @@ import { createSyncMetrics } from "./sync-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
 import { allowedRootsFor, loadCodeRootsConfig } from "./config/code-roots.config.js";
-import { agentNotesSourcedPushSource, RuntimeNotePusher } from "@knowhow/agent-notes";
+import { agentNotesSourcedPushSource, agentNotesSourcedPushSourceWith, RuntimeNotePusher } from "@knowhow/agent-notes";
 import { loadAgentNotesConfig } from "./config/agent-notes.config.js";
 import { createCredentialDefaultScopesApplied, createCredentialDefaultScopesIssued, createProjectsResourceReadHook, createSearchAnnotationHooks } from "./search-observability.js";
 import { loadUnverifiedSources, recordResultsReturned, seedCursorRejectedLabels, seedResultSourceLabels } from "./search-result-source-observability.js";
@@ -68,8 +69,9 @@ import { loadProjectsConfig } from "./config/projects.config.js";
 import { createMemoryWritePort } from "./agent-notes-runtime/memory-write-port.js";
 import { composeMemoryCosting } from "./agent-notes-runtime/compose-memory-costing.js";
 import { composeObservationsScheduler } from "./agent-notes-runtime/compose-observations.js";
-import { createAccountsMemberCounters, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
-import { composeAgentNotesExpiryScheduler, composeAgentNotesLimiters, composeAgentNotesUseCases, consoleNotesLogger, startAgentNotesListener } from "./agent-notes-runtime/compose-agent-notes.js";
+import { createMemberGroups } from "./agent-notes-runtime/member-groups.js";
+import { createAccountsMemberCounters, createGroupInstruments, createGroupDirectoryInstruments, createGroupReconcileInstruments, createAgentKeyIssuedCounter, createAgentKeyRevokedCounter, createAgentKeyResolvedCounter, createAgentKeyRejectedCounter, createAgentNotesTelemetry, createMemoryToolInstruments, createReflectInstruments, createDeleteDeliveredInstruments, createDeliverLagHistogram, createEnrichmentBlockedCounter, createPolicyStampErrorHandler, createMemoryVisibilityInstruments, MEMORY_SURFACES, MEMORY_VIEWER_KINDS, createGroupLookupCounter, createGroupLookupDuration, registerAgentNotesConfigInfo, registerAgentNotesGauges, registerAgentNotesSchedulerInfo, registerGroupReconcileSchedulerInfo, schedulerInfoState, EXPIRED_BACKLOG_CAP, createObservationInstruments, observationsSchedulerState, registerObservationsSchedulerInfo } from "./agent-notes-runtime/agent-notes-metrics.js";
+import { composeAgentNotesExpiryScheduler, composeGroupReconcileScheduler, composeAgentNotesLimiters, composeAgentNotesUseCases, consoleNotesLogger, startAgentNotesListener } from "./agent-notes-runtime/compose-agent-notes.js";
 import { withAgentNotesContextDefaults } from "./agent-notes-runtime/context-defaults.js";
 import { loadProjectsGithubConfig } from "./config/projects-github.config.js";
 import { loadProjectsCredentialedConfig } from "./config/projects-credentialed.config.js";
@@ -377,6 +379,7 @@ import {
   Search,
   InMemoryQueryActivity,
   type QueryActivityReader,
+  Reflect as ReflectMemory,
   SynthesizeAnswer,
 } from "@knowhow/search";
 
@@ -448,6 +451,7 @@ import {
   ResolveLoginMethod,
   UpdateSsoConfig,
   NOOP_SSO,
+  SyncDirectoryGroups,
   ChangeRole,
   ClearAccountConnectorQuarantine,
   CreateAccountWebhookContainer,
@@ -508,7 +512,18 @@ import {
   LoggingEmailSender,
   Logout,
   PgInvitationRepository,
+  PgGroupRepository,
+  ListMemberGroupIds,
+  ListMemberGroups,
+  ExistingGroupIds,
   PgInviteLinkRepository,
+  AddGroupMember,
+  CreateGroup,
+  DeleteGroup,
+  ListGroupMembers,
+  ListGroups,
+  RemoveGroupMember,
+  RenameGroup,
   PgPasswordResetRepository,
   PgSessionStore,
   PgUserRepository,
@@ -634,73 +649,70 @@ const DEFAULT_ADMIN_HTTP_PORT = 3640;
  * sub-path mount). */
 const DEFAULT_CONNECTORS_WEBHOOK_HTTP_PORT = 3650;
 
+function buildBedrockModel(config: LlmProviderConfig): RawChatModel {
+  if (!config.bedrock.region) {
+    throw new Error("BEDROCK_REGION is required when LLM_PROVIDER=bedrock");
+  }
+  // config.bedrock.modelId always defined here — loadLlmProviderConfig
+  // falls back to the Claude Sonnet-class default (spec-indexing.md
+  // "Open decisions") when BEDROCK_MODEL_ID is unset.
+  return new BedrockChatModel({ region: config.bedrock.region, modelId: config.bedrock.modelId! });
+}
+
+function buildVertexModel(config: LlmProviderConfig): RawChatModel {
+  const { projectId, location, modelId } = config.vertex;
+  if (!projectId || !location || !modelId) {
+    throw new Error(
+      "VERTEX_PROJECT_ID, VERTEX_LOCATION, and VERTEX_MODEL_ID are all required when LLM_PROVIDER=vertex",
+    );
+  }
+  return new VertexChatModel({ projectId, location, modelId });
+}
+
+// docs/plans/plan-feihoa-indexing-provider.md Phase 4; ADR 0008. Works for
+// either selector (LLM_PROVIDER or INDEXING_LLM_PROVIDER): it only reads
+// `config.feihoa.*`, never `config.provider`.
+function buildFeihoaModel(config: LlmProviderConfig, meter?: Meter): RawChatModel {
+  if (!config.feihoa.apiKey) {
+    throw new Error("FEIHOA_API_KEY is required when LLM_PROVIDER=feihoa or INDEXING_LLM_PROVIDER=feihoa");
+  }
+  return new FeihoaChatModel(
+    {
+      apiKey: config.feihoa.apiKey,
+      baseUrl: config.feihoa.baseUrl,
+      model: config.feihoa.model,
+      maxQueueWaitMs: config.feihoa.maxQueueWaitMs,
+      requestTimeoutMs: config.feihoa.requestTimeoutMs,
+      chunkGapTimeoutMs: config.feihoa.chunkGapTimeoutMs,
+      maxConcurrency: config.feihoa.maxConcurrency,
+    },
+    undefined,
+    undefined,
+    meter,
+  );
+}
+
+function buildLmStudioModel(config: LlmProviderConfig): RawChatModel {
+  return new LmStudioChatModel({
+    baseUrl: config.lmStudio.baseUrl ?? DEFAULT_LM_STUDIO_BASE_URL,
+    model: config.lmStudio.model ?? DEFAULT_LM_STUDIO_MODEL,
+    timeoutMs: config.lmStudio.timeoutMs,
+    maxConcurrency: config.lmStudio.maxConcurrency,
+  });
+}
+
 export function selectRawChatModel(config: LlmProviderConfig, meter?: Meter): RawChatModel {
   const provider = config.provider ?? "lm-studio";
-
-  switch (provider) {
-    case "bedrock": {
-      if (!config.bedrock.region) {
-        throw new Error("BEDROCK_REGION is required when LLM_PROVIDER=bedrock");
-      }
-      // config.bedrock.modelId always defined here — loadLlmProviderConfig
-      // falls back to the Claude Sonnet-class default (spec-indexing.md
-      // "Open decisions") when BEDROCK_MODEL_ID is unset.
-      return new BedrockChatModel({ region: config.bedrock.region, modelId: config.bedrock.modelId! });
-    }
-    case "vertex": {
-      const { projectId, location, modelId } = config.vertex;
-      if (!projectId || !location || !modelId) {
-        throw new Error(
-          "VERTEX_PROJECT_ID, VERTEX_LOCATION, and VERTEX_MODEL_ID are all required when LLM_PROVIDER=vertex",
-        );
-      }
-      return new VertexChatModel({ projectId, location, modelId });
-    }
-    case "feihoa": {
-      // docs/plans/plan-feihoa-indexing-provider.md Phase 4; ADR 0008. This
-      // branch works correctly regardless of which selector routed here
-      // (the general `LLM_PROVIDER` or indexing's own
-      // `INDEXING_LLM_PROVIDER`, wired in Phase 5 by passing a config object
-      // with `provider` overridden) — it only ever reads `config.feihoa.*`,
-      // never `config.provider` again after the switch dispatched on it.
-      if (!config.feihoa.apiKey) {
-        throw new Error(
-          "FEIHOA_API_KEY is required when LLM_PROVIDER=feihoa or INDEXING_LLM_PROVIDER=feihoa",
-        );
-      }
-      return new FeihoaChatModel(
-        {
-          apiKey: config.feihoa.apiKey,
-          baseUrl: config.feihoa.baseUrl,
-          model: config.feihoa.model,
-          maxQueueWaitMs: config.feihoa.maxQueueWaitMs,
-          requestTimeoutMs: config.feihoa.requestTimeoutMs,
-          chunkGapTimeoutMs: config.feihoa.chunkGapTimeoutMs,
-          maxConcurrency: config.feihoa.maxConcurrency,
-        },
-        undefined,
-        undefined,
-        meter,
-      );
-    }
-    case "lm-studio":
-    default: {
-      const baseUrl = config.lmStudio.baseUrl ?? DEFAULT_LM_STUDIO_BASE_URL;
-      const model = config.lmStudio.model ?? DEFAULT_LM_STUDIO_MODEL;
-      return new LmStudioChatModel({
-        baseUrl,
-        model,
-        timeoutMs: config.lmStudio.timeoutMs,
-        maxConcurrency: config.lmStudio.maxConcurrency,
-      });
-    }
-  }
+  if (provider === "bedrock") return buildBedrockModel(config);
+  if (provider === "vertex") return buildVertexModel(config);
+  if (provider === "feihoa") return buildFeihoaModel(config, meter);
+  return buildLmStudioModel(config);
 }
 
 interface AccountsHttpWiringDeps {
   accountsConfig: ReturnType<typeof loadAccountsConfig>;
   /** The loaded SSO plugin's ports already wrapped fail-closed, or the no-op pair when none is installed. */
-  sso: { login: SsoLoginPort; admin: SsoAdminPort; available: boolean; redirectBaseUrl: string | null };
+  sso: { login: SsoLoginPort; admin: SsoAdminPort; available: boolean; redirectBaseUrl: string | null; /** G5: the plugin's optional directory port, or undefined. */ directory?: GroupDirectoryPort };
   clearConnectorQuarantine: ClearConnectorQuarantine;
   conflictAdmin: PgConflictAdmin;
   /** docs/specs/spec-activity.md — undefined when ACTIVITY_ENABLED=false (route 404s). */
@@ -732,6 +744,8 @@ interface AccountsHttpWiringDeps {
   agentKeyLister: PgAgentKeyLister;
   agentKeyRevoker: PgAgentKeyRevoker;
   agentNotesEnabled: boolean;
+  /** plan-memory-groups.md G1: the group routes are always wired; the per-member cap is MEMORY_MAX_GROUPS_PER_MEMBER. Member removal always drops memberships. */
+  groups: { maxGroupsPerMember: number };
   /** plan-agent-memory.md Phase 4: per-tenant costing settings routes and admin screen; always composed. */
   memoryCosting?: NonNullable<ReturnType<typeof composeMemoryCosting>>["http"];
   /** spec-shared-memory.md R15/D6: undefined unless AGENT_NOTES_ENABLED. Plain ports adapted from agent-notes at the composition root. */
@@ -756,6 +770,22 @@ interface AccountsHttpWiringDeps {
 // (SonarQube S3776) — takes every already-constructed dependency it needs
 // as one bundled `deps` object rather than as positional parameters
 // (S107), never a second construction of any of them.
+/** plan-memory-groups.md G1: the group use cases over the one repository, with closed-enum counters and ids-only audit lines. */
+function composeGroupHandlers(groups: PgGroupRepository, maxGroupsPerMember: number, instruments: ReturnType<typeof createGroupInstruments>): NonNullable<AccountsServerDeps["groups"]> {
+  // eslint-disable-next-line no-console
+  const deps = { groups, maxGroupsPerMember, changed: instruments.changed, auditLog: (event: string, fields: Record<string, unknown>) => { console.info(event, fields); } };
+  return {
+    metrics: instruments,
+    listGroups: new ListGroups(deps),
+    createGroup: new CreateGroup(deps),
+    renameGroup: new RenameGroup(deps),
+    deleteGroup: new DeleteGroup(deps),
+    listGroupMembers: new ListGroupMembers(deps),
+    addGroupMember: new AddGroupMember(deps),
+    removeGroupMember: new RemoveGroupMember(deps),
+  };
+}
+
 async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<void> {
   if (!deps.accountsConfig.transportEnabled) {
     return;
@@ -955,8 +985,24 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     const revokeAgentKey = new RevokeAgentKey({ agentKeyRevoker: deps.agentKeyRevoker, agentKeyLister: deps.agentKeyLister, revoked: agentKeyRevokedCounter });
     const revokeAllAgentKeysForUser = new RevokeAllAgentKeysForUser({ agentKeyUserRevoker: deps.agentKeyRevoker, revoked: agentKeyRevokedCounter });
     const accountsMemberCounters = createAccountsMemberCounters(metrics.getMeter("@knowhow/accounts"));
+    const accountsGroupRepository = new PgGroupRepository(deps.pools.default);
+    const groupInstruments = createGroupInstruments(metrics.getMeter("@knowhow/accounts"));
+    // G5: pulled after a successful SSO sign-in; absent when the plugin has no directory port (then nothing is ever synced).
+    const directorySync = deps.sso.directory
+      ? new SyncDirectoryGroups({
+          directory: deps.sso.directory,
+          groups: accountsGroupRepository,
+          userRepository: accountsUserRepository,
+          maxGroupsPerMember: deps.groups.maxGroupsPerMember,
+          outcome: createGroupDirectoryInstruments(metrics.getMeter("@knowhow/accounts")).outcome,
+          changed: (op) => { groupInstruments.changed(op, "directory"); },
+          // eslint-disable-next-line no-console
+          warn: (message, fields) => { console.warn(message, fields); },
+        })
+      : undefined;
     const removeMember = new RemoveMember({
       userRepository: accountsUserRepository,
+      groupMemberships: accountsGroupRepository,
       sessionStore: accountsSessionStore,
       revokeAgentKeys: revokeAllAgentKeysForUser,
       ...(deps.agentNotesAdmin && { purgeMemberNotes: deps.agentNotesAdmin.purgeMemberNotes, memberNotePurgeFailures: accountsMemberCounters.notePurgeFailures }),
@@ -1031,6 +1077,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
         secureTokenGenerator: accountsSecureTokenGenerator,
         clock: ACCOUNTS_SYSTEM_CLOCK,
         sessionTtlMs: deps.accountsConfig.sessionTtlMs,
+        ...(directorySync && { directorySync }),
         metrics: {
           loginFailures: accountsMeter.createCounter("knowhow.accounts.sso.login.failures"),
           loginSuccesses: accountsMeter.createCounter("knowhow.accounts.sso.login.successes"),
@@ -1137,6 +1184,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       agentKeys: { issueAgentKey, listAgentKeys, revokeAgentKey, ...(deps.agentNotesAdmin && { deleteAgentNote: new DeleteAgentNoteByRef({ deleter: deps.agentNotesAdmin.deleter, adminDeletes: accountsMemberCounters.adminDeletes }) }) },
       agentNotesEnabled: deps.agentNotesEnabled,
       ...(deps.memoryCosting && { memoryCosting: deps.memoryCosting }),
+      groups: composeGroupHandlers(accountsGroupRepository, deps.groups.maxGroupsPerMember, groupInstruments),
       projects: deps.projectsManagement,
       ...(deps.conventionRuleAdmin && {
         conventionRules: {
@@ -1302,6 +1350,45 @@ function buildSsoPluginDeps(defaultPool: TenantPoolMap["default"], allowPrivateN
   /* eslint-enable no-console */
 }
 
+function logDedupMode(indexingConfig: ReturnType<typeof loadIndexingConfig>): void {
+  if (indexingConfig.skipUnchanged !== undefined && indexingConfig.skipUnchanged !== "off") {
+    // eslint-disable-next-line no-console
+    console.log(`indexing: ingest dedup ${indexingConfig.skipUnchanged} mode configured`, {
+      saltId: dedupSaltId(indexingConfig.dedupSalt ?? ""),
+    });
+  }
+}
+
+function warnSsoConfig(ssoPluginConfig: ReturnType<typeof loadSsoPluginConfig>): void {
+  const legacySsoEnv = legacySsoEnvNames();
+  if (legacySsoEnv.length > 0 && ssoPluginConfig.pluginName === null) {
+    // eslint-disable-next-line no-console
+    console.warn(`sso: ${legacySsoEnv.join(", ")} no longer have any effect and no KNOWHOW_SSO_PLUGIN is set: every tenant signs in with a password, including tenants that enforced SSO`);
+  }
+  if (ssoPluginConfig.pluginName !== null && ssoPluginConfig.allowPrivateNetwork) {
+    // eslint-disable-next-line no-console
+    console.warn("sso: KNOWHOW_SSO_ALLOW_PRIVATE_NETWORK is on: any tenant admin can make this server call internal hosts");
+  }
+}
+
+async function migrateWithSso(defaultDbUrl: string | undefined, ssoMigrations: ExtraMigrationModule["migrations"]): Promise<void> {
+  const migrationPool = new Pool({
+    connectionString: defaultDbUrl,
+    connectionTimeoutMillis: 5_000,
+  });
+  try {
+    // One dedicated connection: BEGIN/DDL/COMMIT must all run on the same session, which a bare Pool does not guarantee.
+    const migrationClient = await migrationPool.connect();
+    try {
+      await runMigrations(migrationClient, ssoMigrations.length > 0 ? [{ module: "enterprise-sso", migrations: ssoMigrations }] : []);
+    } finally {
+      migrationClient.release();
+    }
+  } finally {
+    await migrationPool.end();
+  }
+}
+
 async function main(): Promise<void> {
   // a. OTel SDK bootstrap — first.
   initOtel();
@@ -1325,12 +1412,7 @@ async function main(): Promise<void> {
   const indexingConfig = loadIndexingConfig();
   // plan-workstream-7 D6 (Phase 3, inert): log the observable dedup identity once. The
   // salt string and fingerprint are never logged, only the first 8 hex of sha256(salt).
-  if (indexingConfig.skipUnchanged !== undefined && indexingConfig.skipUnchanged !== "off") {
-    // eslint-disable-next-line no-console
-    console.log(`indexing: ingest dedup ${indexingConfig.skipUnchanged} mode configured`, {
-      saltId: dedupSaltId(indexingConfig.dedupSalt ?? ""),
-    });
-  }
+  logDedupMode(indexingConfig);
   const codeAnalysisConfig = loadCodeAnalysisConfig();
   const connectorsConfig = loadConnectorsConfig();
   // projects/ Phase 2: fail fast on a bad or cross-tenant-overlapping CONNECTORS_CODE_ROOTS (S3). Wired into the code
@@ -1393,31 +1475,9 @@ async function main(): Promise<void> {
   const ssoPluginConfig = loadSsoPluginConfig();
   // The built-in OIDC SSO is gone: an upgrade that still carries its settings would silently fall back to password
   // login for every tenant, including ones that enforced SSO. Say so at boot.
-  const legacySsoEnv = legacySsoEnvNames();
-  if (legacySsoEnv.length > 0 && ssoPluginConfig.pluginName === null) {
-    // eslint-disable-next-line no-console
-    console.warn(`sso: ${legacySsoEnv.join(", ")} no longer have any effect and no KNOWHOW_SSO_PLUGIN is set: every tenant signs in with a password, including tenants that enforced SSO`);
-  }
-  if (ssoPluginConfig.pluginName !== null && ssoPluginConfig.allowPrivateNetwork) {
-    // eslint-disable-next-line no-console
-    console.warn("sso: KNOWHOW_SSO_ALLOW_PRIVATE_NETWORK is on: any tenant admin can make this server call internal hosts");
-  }
+  warnSsoConfig(ssoPluginConfig);
   const ssoLoaded = await loadSsoPlugin(ssoPluginConfig, buildSsoPluginDeps(pools.default, ssoPluginConfig.allowPrivateNetwork));
-  const migrationPool = new Pool({
-    connectionString: tenancyConfig.defaultDbUrl,
-    connectionTimeoutMillis: 5_000,
-  });
-  try {
-    // One dedicated connection: BEGIN/DDL/COMMIT must all run on the same session, which a bare Pool does not guarantee.
-    const migrationClient = await migrationPool.connect();
-    try {
-      await runMigrations(migrationClient, ssoLoaded.migrations.length > 0 ? [{ module: "enterprise-sso", migrations: ssoLoaded.migrations }] : []);
-    } finally {
-      migrationClient.release();
-    }
-  } finally {
-    await migrationPool.end();
-  }
+  await migrateWithSso(tenancyConfig.defaultDbUrl, ssoLoaded.migrations);
 
   // d. Phase 1 wiring — tenancy -> llm-usage -> llm-provider -> identity ->
   // embedding -> enrichment (spec-modules.md's dependency order), followed
@@ -1482,12 +1542,22 @@ async function main(): Promise<void> {
   const oauthResolver: IdentityResolver = new OAuthResolver(oauthClientStore, oauthTokenVerifier, tenantResolver, oauthResolutionFailures);
   // One agent-key resolver instance (and rejected counter) for the notes listener and /mcp. It is registered on /mcp
   // only under AGENT_NOTES_MCP_WRITE_ENABLED: flag off, a knk_ token there stays an unknown credential (401).
+  // plan-memory-groups.md D1/D2: ONE live membership bridge (accounts' ListMemberGroupIds) behind both ports. Always on (owner decision 2026-12-29). Never memoised (a TTL would be a revocation delay); every failure is fail-closed by its caller.
+  const groupDirectoryConfig = loadGroupDirectoryConfig();
+  const groupRepository = new PgGroupRepository(pools.default);
+  const listMemberGroupIds = new ListMemberGroupIds({ groups: groupRepository, directoryMaxStalenessMs: groupDirectoryConfig.maxStalenessMs });
+  const memberGroups = createMemberGroups(listMemberGroupIds, {
+    memberGroups: new ListMemberGroups({ groups: groupRepository, directoryMaxStalenessMs: groupDirectoryConfig.maxStalenessMs }),
+    existingGroupIds: new ExistingGroupIds({ groups: groupRepository }),
+  });
+  const agentNotesPushSource = agentNotesSourcedPushSourceWith(memberGroups);
   const agentKeyResolver = new AgentKeyResolver(
     new PgAgentKeyStore(pools.default),
     tenantResolver,
     createAgentKeyRejectedCounter(metrics.getMeter("@knowhow/identity")),
     Date.now,
     createAgentKeyResolvedCounter(metrics.getMeter("@knowhow/identity")),
+    { lookup: memberGroups, counter: createGroupLookupCounter(metrics.getMeter("@knowhow/identity")), duration: createGroupLookupDuration(metrics.getMeter("@knowhow/identity")) },
   );
   const mcpIdentityResolver: IdentityResolver = new DispatchingIdentityResolver({
     api_key: apiKeyResolver,
@@ -2116,11 +2186,11 @@ async function main(): Promise<void> {
     description: "Sourced push events rejected at ingest, by registered source (unknown if unregistered) and reason",
   });
   for (const source of [agentNotesSourcedPushSource.source, "unknown"]) {
-    for (const reason of ["unregistered_source", "container_mismatch", "scopes_rejected", "visibility_missing"]) connectorsPushRejectedCounter.add(0, { source, reason });
+    for (const reason of ["unregistered_source", "container_mismatch", "scopes_rejected", "visibility_missing", "group_invalid"]) connectorsPushRejectedCounter.add(0, { source, reason });
   }
   const ingestSourcedPushEvent = new IngestSourcedPushEvent({
     pushInboxStore,
-    sources: [agentNotesSourcedPushSource],
+    sources: [agentNotesPushSource],
     onRejected: (source, reason) => {
       connectorsPushRejectedCounter.add(1, { source, reason });
       // eslint-disable-next-line no-console
@@ -2146,7 +2216,7 @@ async function main(): Promise<void> {
   // an expected org-only read is the viewer_kind="none" series of memory_visibility_reads_total, not a "missing" viewer.
   const memoryInstruments = createMemoryVisibilityInstruments(metrics.getMeter("@knowhow/search"));
   const memoryToolInstruments = createMemoryToolInstruments(metrics.getMeter("@knowhow/mcp-server"));
-  const onMemoryVisibilityRead = (surface: (typeof MEMORY_SURFACES)[number], viewerKind: "member" | "none"): void => {
+  const onMemoryVisibilityRead = (surface: (typeof MEMORY_SURFACES)[number], viewerKind: (typeof MEMORY_VIEWER_KINDS)[number]): void => {
     memoryInstruments.reads.add(1, { surface, viewer_kind: viewerKind });
   };
   // rls_backstop is a constant false: the RLS second variable is not shipped (spec-shared-memory.md finding 9).
@@ -2182,10 +2252,8 @@ async function main(): Promise<void> {
     },
     listTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
     noteCount: async (tenantId) => {
-      // writer-side total minus the org-only (null viewer) count = private; no new port method needed
-      const total = await agentNotesDocumentCatalog.countAll(tenantId, agentNotesSourcedPushSource.source);
-      const org = await agentNotesDocumentCatalog.count(tenantId, agentNotesSourcedPushSource.source, null);
-      return { org, private: Math.max(0, total - org) };
+      // writer side (class W): every visibility, split in one grouped query
+      return agentNotesDocumentCatalog.countByVisibility(tenantId, agentNotesSourcedPushSource.source);
     },
   });
 
@@ -2251,7 +2319,7 @@ async function main(): Promise<void> {
   for (const source of ["webhook", agentNotesSourcedPushSource.source]) {
     connectorsPushDeliveryTimeoutsCounter.add(0, { source });
     for (const outcome of ["delivered", "retried", "parked"]) connectorsPushDeliveriesCounter.add(0, { source, outcome });
-    for (const reason of ["failures_ceiling", "scopes_rejected"]) connectorsWebhookInboxParkedCounter.add(0, { source, reason });
+    for (const reason of ["failures_ceiling", "scopes_rejected", "group_invalid"]) connectorsWebhookInboxParkedCounter.add(0, { source, reason });
   }
   // Phase 1 (batch payloads) — plan-webhook-completion.md.
   const connectorsWebhookBatchRejectedCounter = connectorsWebhookMeter.createCounter("connectors_webhook_batch_rejected_total", {
@@ -2358,7 +2426,7 @@ async function main(): Promise<void> {
         console.warn("agent-notes: a note was parked; its author sees state=parked", { tenantId, reason });
       }
     },
-    sourcedSources: [agentNotesSourcedPushSource],
+    sourcedSources: [agentNotesPushSource],
     purgeParked: purgeParkedPushEvents,
     onDeliverLag: (seconds, source, visibility) => connectorsPushDeliverLagHistogram.record(seconds, { source, visibility }),
     onDeleteDelivered: onPushDeleteDelivered,
@@ -2559,6 +2627,7 @@ async function main(): Promise<void> {
     ingest: ingestSourcedPushEvent,
     inboxStatus: agentNotesInboxStatus,
     documentCatalog: agentNotesDocumentCatalog,
+    groupMembership: memberGroups,
     metrics: agentNotesTelemetry.metrics,
   });
   const agentNotesLimiters = composeAgentNotesLimiters(agentNotesConfig);
@@ -2568,11 +2637,25 @@ async function main(): Promise<void> {
     ingest: ingestSourcedPushEvent,
     inboxStatus: agentNotesInboxStatus,
     documentCatalog: agentNotesDocumentCatalog,
+    groupMembership: memberGroups,
     metrics: agentNotesTelemetry.metrics,
     listActiveTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
   });
   agentNotesExpiryScheduler?.start();
+  // Orphaned-group-note hygiene (plan-memory-groups.md G3): constructed and started only with the listener flag.
+  const groupReconcileScheduler = composeGroupReconcileScheduler({
+    config: agentNotesConfig,
+    ingest: ingestSourcedPushEvent,
+    inboxStatus: agentNotesInboxStatus,
+    documentCatalog: agentNotesDocumentCatalog,
+    groupMembership: memberGroups,
+    groupDirectory: memberGroups,
+    metrics: createGroupReconcileInstruments(metrics.getMeter("@knowhow/agent-notes")),
+    listActiveTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
+  });
+  groupReconcileScheduler?.start();
   registerAgentNotesSchedulerInfo(metrics.getMeter("@knowhow/agent-notes"), schedulerInfoState(agentNotesConfig));
+  registerGroupReconcileSchedulerInfo(metrics.getMeter("@knowhow/agent-notes"), agentNotesConfig);
   // Observations (beliefs) job, plan-agent-memory.md Phase 5: constructed and started only with all three flags (notes, admin settings, job).
   const observationsMeter = metrics.getMeter("@knowhow/agent-notes");
   const noteCorpusReader = new PgNoteCorpusReader(pools, tenantResolver);
@@ -2584,6 +2667,7 @@ async function main(): Promise<void> {
     ingest: documentIngest,
     models: { general: chatModel, indexing: indexingChatModel },
     instruments: createObservationInstruments(observationsMeter),
+    groupDirectory: memberGroups,
     listActiveTenantIds: async () => (await agentNotesTenantLister.listCreatedBefore(new Date())).map((t) => t.id),
     logger: consoleNotesLogger,
   });
@@ -2598,6 +2682,7 @@ async function main(): Promise<void> {
       ingest: ingestSourcedPushEvent,
       inboxStatus: agentNotesInboxStatus,
       documentCatalog: agentNotesDocumentCatalog,
+      groupMembership: memberGroups,
       agentKeyResolver,
       metrics: agentNotesTelemetry.metrics,
       useCases: agentNotesUseCases,
@@ -3215,6 +3300,21 @@ async function main(): Promise<void> {
     onOutcome: (outcome) => searchAnswerSynthesisTotalCounter.add(1, { outcome }),
   });
 
+  // plan-memory-reflect.md Phase 3: `knowhow_reflect`. A SECOND SynthesizeAnswer instance (the wiki's above stays viewer-less and passes no
+  // reflect options) with the visibility lookup that computes `containsRestricted`; no `onOutcome` here, reflect has its own `memory_reflect_*`
+  // metrics (the wiki's `search_answer_synthesis_total` is not reused). `Reflect` gates on the tenant's consent, the per-member rate and the
+  // budget before any retrieval or model call; there is no env switch.
+  const reflectInstruments = createReflectInstruments(metrics.getMeter("@knowhow/mcp-server"));
+  const reflectUseCase = new ReflectMemory({
+    policy: memoryCosting.reflectPolicy,
+    synthesizeAnswer: new SynthesizeAnswer({ search: searchUseCase, answerSynthesizer: enricher, visibilityLookup: unverifiedSources.lookup }),
+    onCall: reflectInstruments.onCall,
+    onSources: reflectInstruments.onSources,
+    onAbstain: reflectInstruments.onAbstain,
+    // eslint-disable-next-line no-console
+    onWarn: (event, fields) => console.warn(event, fields),
+  });
+
   // docs/plans/plan-axi-mcp-adaptation.md Phase 2 ("Observability &
   // rollback") — mcp-server/'s own module-scoped meter (architecture rule
   // 13: metrics wired under that module's own namespace, never commingled
@@ -3304,10 +3404,15 @@ async function main(): Promise<void> {
     onProjectsResourceRead,
     onStrictScopeRejected: () => searchAnnotationHooks.onStrictScope("rejected_invalid"),
     onVisibilityRead: onMemoryVisibilityRead,
-    onViewerMissing: (surface: (typeof MEMORY_SURFACES)[number], reason: "wire_viewer_rejected") => memoryInstruments.viewerMissing.add(1, { surface, reason }),
+    onViewerMissing: (surface: (typeof MEMORY_SURFACES)[number], reason: "wire_viewer_rejected" | "groups_without_member") => memoryInstruments.viewerMissing.add(1, { surface, reason }),
     ...(agentNotesConfig.mcpWriteEnabled
       ? {
           memoryWrite: createMemoryWritePort({ useCases: agentNotesUseCases, limiters: agentNotesLimiters, metrics: agentNotesTelemetry.metrics, logger: consoleNotesLogger, onVisibilityRead: onMemoryVisibilityRead }),
+          reflect: reflectUseCase,
+          onReflectDenied: reflectInstruments.onDenied,
+          onReflectInvalid: reflectInstruments.onInvalid,
+          // eslint-disable-next-line no-console
+          reflectLog: (event: string, fields: Record<string, unknown>, level?: "info" | "warn") => console[level ?? "info"](event, fields),
           onMemoryToolCall: memoryToolInstruments.onCall,
           onMemoryToolDuration: memoryToolInstruments.onDuration,
           // eslint-disable-next-line no-console
@@ -3658,7 +3763,7 @@ async function main(): Promise<void> {
   registerSsoPluginInfo(ssoMeter, ssoLoaded.manifest, SSO_PLUGIN_API_VERSION);
   startSsoAttemptPurge(ssoLoaded.plugin?.purgeExpiredAttempts?.bind(ssoLoaded.plugin), ssoMeter);
   await wireAccountsHttpTransport({
-    sso: { ...ssoPorts, available: ssoLoaded.plugin !== null, redirectBaseUrl: ssoPluginConfig.redirectBaseUrl },
+    sso: { ...ssoPorts, available: ssoLoaded.plugin !== null, redirectBaseUrl: ssoPluginConfig.redirectBaseUrl, ...(ssoLoaded.plugin?.directory && { directory: ssoLoaded.plugin.directory }) },
     projectsManagement,
     conventionRuleAdmin: conventionsRuntime.ruleAdmin,
     accountsConfig,
@@ -3697,6 +3802,7 @@ async function main(): Promise<void> {
     agentKeyLister,
     agentKeyRevoker,
     agentNotesEnabled: agentNotesConfig.enabled,
+    groups: { maxGroupsPerMember: agentNotesConfig.maxGroupsPerMember },
     memoryCosting: memoryCosting.http,
     ...(agentNotesConfig.enabled && {
       agentNotesAdmin: {

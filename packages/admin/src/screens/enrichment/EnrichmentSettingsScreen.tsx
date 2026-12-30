@@ -82,8 +82,8 @@ export function EnrichmentSettingsScreen({ apiDeps = {} }: EnrichmentSettingsScr
     if (toast === null) {
       return;
     }
-    const timer = setTimeout(() => setToast(null), TOAST_DURATION_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => { setToast(null); }, TOAST_DURATION_MS);
+    return () => { clearTimeout(timer); };
   }, [toast]);
 
   const isAdmin = session?.role === "admin";
@@ -106,13 +106,13 @@ export function EnrichmentSettingsScreen({ apiDeps = {} }: EnrichmentSettingsScr
     <EnrichmentSettingsPanel
       loading={loading}
       error={loadError}
-      onRetry={() => load()}
+      onRetry={() => { void load(); }}
       config={config}
       isAdmin={isAdmin}
       saving={saving}
       saveError={saveError}
-      onToggleLayer2={(checked) => handleToggle("layer2Enabled", checked)}
-      onToggleLayer4={(checked) => handleToggle("layer4Enabled", checked)}
+      onToggleLayer2={(checked) => { void handleToggle("layer2Enabled", checked); }}
+      onToggleLayer4={(checked) => { void handleToggle("layer4Enabled", checked); }}
       toast={toast}
     />
   );

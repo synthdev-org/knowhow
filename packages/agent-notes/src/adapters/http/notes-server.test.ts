@@ -29,7 +29,7 @@ const tokens: Record<string, NotesAuthResult> = {
 function metricsSpy() {
   const m = {
     accepted: vi.fn(), forgotten: vi.fn(), rejected: vi.fn(), rateLimited: vi.fn(), limitReached: vi.fn(), inboxBacklog: vi.fn(),
-    shared: vi.fn(), secretRejected: vi.fn(), pushError: vi.fn(), disputesWritten: vi.fn(), anchoredWritten: vi.fn(), tenantSeen: vi.fn(),
+    shared: vi.fn(), secretRejected: vi.fn(), captureAccepted: vi.fn(), captureSettingFailed: vi.fn(), pushError: vi.fn(), disputesWritten: vi.fn(), anchoredWritten: vi.fn(), tenantSeen: vi.fn(),
     forgetAll: vi.fn(), expirySweepRun: vi.fn(), expirySweepDuration: vi.fn(), expired: vi.fn(),
     forgetAllRequested: vi.fn(), forgetAllPendingDropped: vi.fn(), ttlApplied: vi.fn(), ttlFallback: vi.fn(), expiryTick: vi.fn(), expiryTickError: vi.fn(), expiryLastTick: vi.fn(), expiryDeferred: vi.fn(), expiryError: vi.fn(),
   };
@@ -325,6 +325,19 @@ describe("DELETE, GET", () => {
     expect((await t.call("GET", "/v1/notes/c")).json).toEqual({ key: "c", state: "parked", reason: "delivery_failed" });
     const absent = await t.call("GET", "/v1/notes/d");
     expect(absent).toMatchObject({ status: 200, json: { key: "d", state: "absent" } });
+  });
+
+  it("list and get expose a group note's id (and name only when supplied); a REST body can still not choose a group (visibility is an unknown field)", async () => {
+    const G = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const fake = new FakeNotes();
+    fake.seed(TENANT, `${ME}/gk`, "G", "2026-01-01T00:00:00Z", "group", "x", undefined, G);
+    const t = await start({ fake });
+    const list = await t.call("GET", "/v1/notes");
+    expect(list.json.items[0]).toMatchObject({ visibility: "group", group_id: G });
+    expect(list.json.items[0]).not.toHaveProperty("group_name");
+    expect((await t.call("GET", "/v1/notes/gk")).json).toMatchObject({ state: "indexed", visibility: "group", group_id: G });
+    expect(await t.call("PUT", "/v1/notes/k9", { body: note({ visibility: "group", group: G }) })).toMatchObject({ status: 422, json: { error_code: "unknown_field" } });
+    expect(t.fake.pushed).toHaveLength(0);
   });
 
   it("GET /v1/notes lists mine by default, team on request, with counts, caps, floor and has_more", async () => {

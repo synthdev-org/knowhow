@@ -46,7 +46,7 @@ describe("ListDocuments", () => {
     await useCase.execute(QUERY_CONTEXT, listOpts);
 
     const expectedRequest: ListReq = {
-      viewer: null,
+      viewer: null, viewerGroups: [],
       tenantId: QUERY_CONTEXT.tenantId,
       accessLevel: QUERY_CONTEXT.accessLevel,
       asOf: QUERY_CONTEXT.asOf,
@@ -67,7 +67,7 @@ describe("ListDocuments", () => {
 
     expect(listDocuments).toHaveBeenCalledWith({
       tenantId: QUERY_CONTEXT.tenantId,
-      viewer: null,
+      viewer: null, viewerGroups: [],
       accessLevel: QUERY_CONTEXT.accessLevel,
       asOf: QUERY_CONTEXT.asOf,
       updatedSince: undefined,

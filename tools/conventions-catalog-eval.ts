@@ -98,15 +98,15 @@ export function stratifiedSample<T extends Stratified>(items: readonly T[], n: n
   }
   if (left > 0) {
     const names = [...strata.keys()].sort(byString);
-    const cap = (s: string): number => strata.get(s)!.length - (alloc.get(s) ?? 0);
+    const cap = (s: string): number => (strata.get(s)?.length ?? 0) - (alloc.get(s) ?? 0);
     const totalCap = names.reduce((t, s) => t + cap(s), 0);
     const shares = names.map((s) => ({ s, floor: Math.floor((left * cap(s)) / totalCap), frac: (left * cap(s)) % totalCap }));
     for (const { s, floor } of shares) alloc.set(s, (alloc.get(s) ?? 0) + floor);
     // The leftover goes one each to the largest remainders (integer arithmetic, ties by name); a zero remainder means the stratum is exactly full.
     const extra = left - shares.reduce((t, x) => t + x.floor, 0);
-    for (const { s } of [...shares].filter((x) => x.frac > 0).sort((a, b) => b.frac - a.frac || byString(a.s, b.s)).slice(0, extra)) alloc.set(s, alloc.get(s)! + 1);
+    for (const { s } of [...shares].filter((x) => x.frac > 0).sort((a, b) => b.frac - a.frac || byString(a.s, b.s)).slice(0, extra)) alloc.set(s, (alloc.get(s) ?? 0) + 1);
   }
-  return [...alloc].flatMap(([s, k]) => ordered.get(s)!.slice(0, k)).sort((a, b) => byString(a.stratum, b.stratum) || byString(a.id, b.id));
+  return [...alloc].flatMap(([s, k]) => (ordered.get(s) ?? []).slice(0, k)).sort((a, b) => byString(a.stratum, b.stratum) || byString(a.id, b.id));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -150,22 +150,22 @@ export async function loadRepoFiles(repoPath: string, excludes: readonly string[
   const dropped: Record<string, number> = { "not-a-regular-file": 0, "connector-default-exclude": 0, "connector-secret-exclude": 0, "repo-exclude": 0, "data-file-filter": 0, "unreadable-or-oversize": 0, binary: 0 };
   const files: SourceFile[] = [];
   for (const [, mode, path] of entries.map((m) => m as unknown as [string, string, string])) {
-    if (mode !== "100644" && mode !== "100755") dropped["not-a-regular-file"]!++;
-    else if (connector.matchesSecretExclude(path)) dropped["connector-secret-exclude"]!++;
-    else if (connector.matchesDefaultExclude(path)) dropped["connector-default-exclude"]!++;
-    else if (res.some((re) => re.test(path))) dropped["repo-exclude"]!++;
+    if (mode !== "100644" && mode !== "100755") dropped["not-a-regular-file"]++;
+    else if (connector.matchesSecretExclude(path)) dropped["connector-secret-exclude"]++;
+    else if (connector.matchesDefaultExclude(path)) dropped["connector-default-exclude"]++;
+    else if (res.some((re) => re.test(path))) dropped["repo-exclude"]++;
     else {
       let buf: Buffer;
       try {
         buf = readFileSync(join(repoPath, path));
       } catch {
-        dropped["unreadable-or-oversize"]!++;
+        dropped["unreadable-or-oversize"]++;
         continue;
       }
       const content = buf.toString("utf8");
-      if (buf.length > MAX_FILE_BYTES) dropped["unreadable-or-oversize"]!++;
+      if (buf.length > MAX_FILE_BYTES) dropped["unreadable-or-oversize"]++;
       else if (content.includes("\0")) dropped.binary!++;
-      else if (connector.dataFileSkipReason(path, buf.length) !== null) dropped["data-file-filter"]!++;
+      else if (connector.dataFileSkipReason(path, buf.length) !== null) dropped["data-file-filter"]++;
       else files.push({ path, language: connector.inferLanguage(path) ?? "", content });
     }
   }
@@ -453,7 +453,11 @@ export function buildBlind(
   sentences: readonly (UniverseClaim & { id: string })[],
   patternLines: readonly { itemId: string; text: string; nonDiscoverable: boolean }[],
 ): { blind: BlindEntry[]; map: Record<string, HarnessMapEntry> } {
-  type Row = { key: string; entry: Omit<BlindEntry, "blindId">; map: HarnessMapEntry };
+  interface Row {
+    key: string;
+    entry: Omit<BlindEntry, "blindId">;
+    map: HarnessMapEntry;
+  }
   const rows: Row[] = [
     ...sentences.map((s): Row => ({ key: s.itemId, entry: { type: "sentence", text: s.text, examples: s.examples, exampleKind: s.exampleKind as BlindEntry["exampleKind"] }, map: { itemId: s.itemId, type: "sentence", module: s.module, nonDiscoverable: s.nonDiscoverable, stratum: s.stratum, numerator: s.numerator, denominator: s.denominator } })),
     ...patternLines.map((p): Row => ({ key: p.itemId, entry: { type: "pattern", text: p.text, examples: [], exampleKind: "none" }, map: { itemId: p.itemId, type: "pattern", module: null, nonDiscoverable: p.nonDiscoverable, stratum: null } })),
@@ -485,10 +489,10 @@ export function moduleConstants(moduleId: string, source?: string): string[] {
   const lines = text.split("\n");
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
-    if (!/^(?:export )?const [A-Z][A-Z0-9_]* *(?::[^=]+)?=/.test(lines[i]!) || /=\s*\(.*\)\s*(:[^=]+)?=>/.test(lines[i]!)) continue; // not a function helper such as `const T = (...) =>`
-    const stmt: string[] = [lines[i]!];
+    if (!/^(?:export )?const [A-Z][A-Z0-9_]* *(?::[^=]+)?=/.test(lines[i]) || /=\s*\(.*\)\s*(:[^=]+)?=>/.test(lines[i])) continue; // not a function helper such as `const T = (...) =>`
+    const stmt: string[] = [lines[i]];
     const ends = (l: string): boolean => /;\s*(\/\/.*)?$/.test(l);
-    while (!ends(stmt[stmt.length - 1]!) && stmt.length < 40 && i + stmt.length < lines.length) stmt.push(lines[i + stmt.length]!);
+    while (!ends(stmt[stmt.length - 1]) && stmt.length < 40 && i + stmt.length < lines.length) stmt.push(lines[i + stmt.length]);
     out.push(stmt.join("\n").replace(/^export /, ""));
     i += stmt.length - 1;
   }
@@ -817,7 +821,7 @@ export function parseArgs(argv: readonly string[]): Args {
   const flags = new Map<string, string[]>();
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]!;
+    const a = argv[i];
     if (!a.startsWith("--")) positional.push(a);
     else if (a.startsWith("--no-") || a === "--internal") flags.set(a.slice(2), ["true"]);
     else flags.set(a.slice(2), [...(flags.get(a.slice(2)) ?? []), argv[++i] ?? ""]);
@@ -825,7 +829,10 @@ export function parseArgs(argv: readonly string[]): Args {
   return { positional, flags };
 }
 
-const writeJson = (path: string, value: unknown): void => (mkdirSync(dirname(path), { recursive: true }), writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`));
+const writeJson = (path: string, value: unknown): void => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+};
 
 export async function main(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
@@ -873,7 +880,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       const names = flags.get("name") ?? [];
       const repos = [];
       for (const [i, repoPath] of repoPaths.entries()) {
-        const name = names[i] ?? repoPath.split("/").pop()!;
+        const name = names[i] ?? (repoPath.split("/").pop() ?? repoPath);
         const loaded = await loadRepoFiles(repoPath, excludesFor(name));
         repos.push({ name, repoPath, files: loaded.files, head: loaded.head });
       }

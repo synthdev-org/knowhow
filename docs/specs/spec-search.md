@@ -571,6 +571,14 @@ literal isn't forced to set it; the field is never actually omitted by productio
   {outcome}` gains the label value `excluded_by_policy` (`AnswerSynthesisOutcome` union widened; the
   existing `abstained` value keeps meaning insufficient evidence). Existing `AnswerResult` DTO
   shapes are unchanged (`reason` was already a string).
+- **`SynthesizeAnswer` reflect options (2026-12-29, `spec-shared-memory.md` "Reflect decisions", `plan-memory-reflect.md` Phase 1).**
+  `execute` gains a fourth optional argument `SynthesizeAnswerOptions { purpose?: "answer" | "reflect"; memoryEligible?: boolean;
+  scope?: "memory" | "all" }`; absent = the behaviour above, unchanged. Only with `purpose: "reflect"` is a result whose server-set `origin` is in
+  `MEMORY_ORIGINS` (`agent_note`, `agent_belief`) eligible when `memoryEligible` is true, alongside `llmEnrichment === true`; the stamp is never
+  read differently or written. `scope: "memory"` retrieves memory sources only, selected in the candidate SQL by an INTERNAL source allowlist (`SearchOpts.memorySourcesOnly`, never from a wire shape; amended 2026-12-29, `spec-shared-memory.md` RF-D6) and keeps the memory-origin post-filter as defence in depth. New outcome
+  `reflect_disabled` (abstain reason `reflect_disabled`, no model call) when the only candidates are memory sources and consent is off.
+  `AnswerOutcome` answered gains optional `containsRestricted` (reflect only), computed through an optional `visibilityLookup` (`HitSourceLookupPort`,
+  rows gain additive `visibility`), failing closed. The wiki's call passes no options.
 - **v1 `sourceTypes` for `Search` is `['chunk', 'proposition']`** — the default
   (`DEFAULT_SEARCH_SOURCE_TYPES`). **Amended 2026-10-14
   (`spec-multi-altitude-retrieval.md`):** `SearchDeps.sourceTypes` is set by the composition roots
@@ -1328,3 +1336,11 @@ cross-encoder a drop-in rather than a redesign.
 ## Amended 2026-12-27 (`plan-agent-memory.md` Phase 5, P5-1; `spec-shared-memory.md` "Phase 5 decisions")
 
 - `search/` marks source `agent-beliefs` results `unverified: true`, `origin: "agent_belief"` (P5-D2); `loadUnverifiedSources` always includes it, independent of `SEARCH_UNVERIFIED_SOURCES`. Viewer filtering is unchanged (org beliefs visible to all, private ones to their owner).
+
+## Amendment 2026-12-29: memory groups (G0; proposed, nothing built)
+
+Source: `docs/specs/spec-shared-memory.md` "Phase G decisions" and `docs/plans/plan-memory-groups.md`. `QueryContext` gains an optional `viewerGroups` (server-injected, never from the wire; absent means none). The group set is appended to the cursor filter hash after the viewer, as the sorted set and only when non-empty, so every groupless cursor hashes byte-identically; a cursor minted before a membership change fails `filter_hash`. The single mapping to the indexing read ports defaults only to `[]`. `MemoizingReranker` and the ranking-policy `WeakMap` are unaffected (candidates are filtered first).
+
+## Amendment 2026-12-29: memory groups, visibility core (plan-memory-groups.md G2; built)
+
+`QueryContext.viewerGroups?: readonly string[]` is set from the principal only (`mcp-server` `buildQueryContext`); a wire group field is rejected. Every `search/` use case maps it to the required `viewerGroups` of the indexing request (`?? []` only, never a non-empty default; a viewer-less request carries `[]`). `computeFilterHash` appends the sorted, deduplicated group set only when a viewer exists and the set is non-empty, so groupless hashes are byte-identical to the pre-groups ones and a cursor minted under one set fails `filter_hash` under another (a membership change revokes pagination). `lookupSourceMarks` carries the set to `HitSourceLookup`. Pinned by `laws/cursor-viewer-binding.test.ts` and `memory_viewer_isolation`.

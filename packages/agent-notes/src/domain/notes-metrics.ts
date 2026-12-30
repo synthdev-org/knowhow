@@ -14,6 +14,7 @@ export type RejectedReason =
   | "unsupported_media_type"
   | "invalid_json"
   | "possible_secret"
+  | "capture_disabled"
   | "disputed_not_found"
   | "unauthenticated"
   | "tenant_unusable"
@@ -27,7 +28,7 @@ export type RejectedReason =
   | "internal";
 
 /** Closed enums for the share-transition metric; `refused` is a tripwire/render-invariant refusal. */
-export type ShareDirection = "share" | "unshare";
+export type ShareDirection = "share" | "unshare" | "share_group" | "unshare_group" | "retarget_group";
 export type ShareResult = "applied" | "noop" | "refused" | "not_found" | "pending" | "unavailable";
 
 /** Closed enums for the expiry-sweep metrics. */
@@ -59,6 +60,10 @@ export interface NotesMetrics {
   limitReached(scope: "tenant" | "author"): void;
   inboxBacklog(): void;
   secretRejected(): void;
+  /** One count per accepted note whose key starts with `capture/` (D6: accepts only; proposals and rejects are never reported). No labels. */
+  captureAccepted(): void;
+  /** The capture kill-switch setting could not be read (the write is refused, fail closed): distinguishes a store fault from an admin switching capture off. No labels. */
+  captureSettingFailed(): void;
   /** `source` separates a failing user request from a failing expiry sweep (default `request`). */
   // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   pushError(source?: "request" | "sweep"): void;
@@ -105,6 +110,8 @@ export const noopNotesMetrics: NotesMetrics = {
   limitReached: () => undefined,
   inboxBacklog: () => undefined,
   secretRejected: () => undefined,
+  captureAccepted: () => undefined,
+  captureSettingFailed: () => undefined,
   pushError: () => undefined,
   disputesWritten: () => undefined,
   anchoredWritten: () => undefined,
@@ -127,12 +134,27 @@ export const noopNotesMetrics: NotesMetrics = {
 // Observations job metrics (spec-shared-memory.md P5-D9 "Metrics"). Closed enums, no tenant or note label.
 export type ObservationRunOutcome = "completed" | "budget_stopped" | "error" | "skipped_disabled" | "skipped_interval";
 export type ObservationGroupResult = "written" | "skipped_unchanged" | "deleted" | "rejected" | "refused_visibility" | "discarded" | "truncated";
-export type ObservationDropReason = EvidenceDropReasonLabel | "owner_gone" | "visibility_changed";
+export type ObservationDropReason = EvidenceDropReasonLabel | "owner_gone" | "visibility_changed" | "group_gone";
 type EvidenceDropReasonLabel = "forgotten" | "disputed" | "expired";
 export type ObservationRejectReason = "schema" | "secret" | "injection" | "size" | "evidence";
 /** Where a run failed, for `memory_observations_stage_errors_total` and the `run_failed` log. */
 export type ObservationStage = "settings" | "corpus" | "beliefs_list" | "grouping" | "upsert" | "delete" | "recorder";
 export type ObservationCallSite = "observations_grouping" | "observations_belief";
+
+/** `agent_notes_group_reconcile_total{outcome}` (plan-memory-groups.md G3): one count per tenant run of the orphaned-group-note hygiene job. */
+export type GroupReconcileOutcome = "ok" | "partial" | "error";
+export interface GroupReconcileMetrics {
+  run(outcome: GroupReconcileOutcome): void;
+  /** Notes rewritten from `group` to `private` (a count, never per group). */
+  reverted(count: number): void;
+  /** A tick (all tenants) outcome, like the expiry scheduler. */
+  tick(outcome: ExpiryTickOutcome): void;
+  /** Unix seconds a tick finished (ok or list_failed): a stale value means a wedged scheduler. */
+  lastTick(unixSeconds: number): void;
+  /** Orphaned group notes this tenant's latest run saw and did not revert (a lower bound while a pass is partial). The gauge sums tenants; no tenant label. */
+  orphansPending(tenantId: string, count: number): void;
+}
+export const noopGroupReconcileMetrics: GroupReconcileMetrics = { run: () => undefined, reverted: () => undefined, tick: () => undefined, lastTick: () => undefined, orphansPending: () => undefined };
 
 export interface ObservationMetrics {
   run(outcome: ObservationRunOutcome): void;

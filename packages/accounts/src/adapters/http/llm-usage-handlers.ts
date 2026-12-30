@@ -538,10 +538,16 @@ export function writeAndAwaitDrain(res: ServerResponse, chunk: string): Promise<
   });
 }
 
-export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerResponse, ctx: LlmUsageRouteContext): Promise<void> {
+interface CsvExportRequest {
+  session: NonNullable<Awaited<ReturnType<typeof requireSession>>>;
+  range: { from: string; to: string };
+  filterParams: Exclude<UsageEntryFilterParamsResult, { failure: ErrorResponse }>;
+}
+
+async function authorizeCsvExport(req: IncomingMessage, res: ServerResponse, ctx: LlmUsageRouteContext): Promise<CsvExportRequest | undefined> {
   const session = await requireSession(req, res, ctx);
   if (session === undefined) {
-    return;
+    return undefined;
   }
 
   // CASL check BEFORE parsing query params, BEFORE the rate-limiter check,
@@ -553,7 +559,7 @@ export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerR
     // eslint-disable-next-line no-console
     console.error("accounts: llm usage read failed", { tenantId: session.tenantId, actorUserId: session.userId, route: "llm-usage/entries/export.csv", error: new ForbiddenError("read", "LlmUsage") });
     sendJson(res, 403, { error: "forbidden" } satisfies ErrorResponse);
-    return;
+    return undefined;
   }
 
   const url = new URL(req.url ?? "/", "https://internal");
@@ -561,13 +567,13 @@ export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerR
   const range = parseDateRangeQuery(url, { enforce90DayCap: true });
   if ("failure" in range) {
     sendJson(res, 400, range.failure);
-    return;
+    return undefined;
   }
 
   const filterParams = parseUsageEntryFilterParams(url);
   if ("failure" in filterParams) {
     sendJson(res, 400, filterParams.failure);
-    return;
+    return undefined;
   }
 
   const tenantKey = `tenant:${session.tenantId}`;
@@ -576,21 +582,46 @@ export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerR
     // eslint-disable-next-line no-console
     console.warn("accounts: rate limited", { route: "llm-usage/entries/export.csv", key: tenantKey });
     sendJson(res, 429, { error: "rate_limited" } satisfies ErrorResponse);
-    return;
+    return undefined;
   }
 
+  return { session, range, filterParams };
+}
+
+/** Writes each CSV chunk, stopping early (returning true) once the client has disconnected. */
+async function pumpCsvChunks(res: ServerResponse, csvChunks: AsyncGenerator<string, unknown, unknown>): Promise<boolean> {
+  // eslint-disable-next-line security-node/detect-unhandled-async-errors -- the caller awaits this and owns the error handling
+  for (;;) {
+    const next = await csvChunks.next();
+    if (next.done) {
+      return false;
+    }
+    // Checked before writing and before fetching the next page: bounds wasted work after a disconnect to one page.
+    if (res.destroyed || res.writableEnded) {
+      return true;
+    }
+    await writeAndAwaitDrain(res, next.value);
+    // Re-check after backpressure: a disconnect during the write must not let the next page be fetched.
+    if (res.destroyed || res.writableEnded) {
+      return true;
+    }
+  }
+}
+
+export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerResponse, ctx: LlmUsageRouteContext): Promise<void> {
+  const authorized = await authorizeCsvExport(req, res, ctx);
+  if (authorized === undefined) {
+    return;
+  }
+  const { session, range, filterParams } = authorized;
   const filename = `llm-usage-${toFilenameDatePart(range.from)}-${toFilenameEndDatePart(range.to, range.from)}.csv`;
   res.writeHead(200, {
     "content-type": "text/csv",
     "content-disposition": `attachment; filename="${escapeContentDispositionFilename(filename)}"`,
-    // The `warning`-state analog of the three JSON routes' `license_warning`
-    // body field (contract.ts's own doc comment) — this route's body streams
-    // CSV, not JSON, so the same information goes out as a header instead.
   });
 
   let footerWritten = false;
   let outcomeLogged = false;
-
   res.once("close", () => {
     if (!footerWritten && !outcomeLogged) {
       outcomeLogged = true;
@@ -598,25 +629,11 @@ export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerR
       console.error("accounts: llm usage export client disconnected before completion", { tenantId: session.tenantId, actorUserId: session.userId });
     }
   });
-  // A write/end against an already-destroyed connection surfaces as an
-  // async `error` event, not a synchronous throw our try/catch below would
-  // observe — without this listener, Node's default "no listener for an
-  // `error` event" behavior would throw and crash the process. The `close`
-  // listener above already gives the operator a signal for this case; this
-  // listener exists purely to prevent that crash, not to log a second time.
+  // A write against a destroyed connection raises an async `error` event; without a listener Node would crash. `close` above does the logging.
   res.once("error", () => undefined);
 
-  // Set once the loop below bails out early because the client already
-  // disconnected — distinguishes "stopped early on purpose" from "the
-  // cursor was genuinely exhausted", so the footer is never written (and
-  // `res.end()` never called a second time) for a response that already
-  // tore down (code-review finding: without this, `res.write()` against a
-  // torn-down connection fails silently rather than throwing, so a plain
-  // for-await loop keeps cursor-following — and issuing further Postgres
-  // queries for — the entire remaining filtered result set even though no
-  // one is left to receive it).
+  // Set when the loop stops early because the client disconnected, so the footer is not written and the cursor is not followed further.
   let clientDisconnected = false;
-
   const csvChunks = ctx.deps.exportLlmUsageCsv.execute({
     actingRole: session.role,
     tenantId: session.tenantId,
@@ -626,43 +643,9 @@ export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerR
   });
 
   try {
-    for (;;) {
-      const next = await csvChunks.next();
-      if (next.done) {
-        break;
-      }
-      // Checked as soon as each chunk arrives, BEFORE writing it and BEFORE
-      // looping back to ask the generator (and the `ListUsageEntries`
-      // cursor it follows internally) for another page — a disconnect
-      // detected here means neither this chunk gets written to a torn-down
-      // connection nor does the NEXT page ever get fetched. The page that
-      // produced the chunk already in hand was necessarily already fetched
-      // (there is no way to know a page's rows exist without having asked
-      // for them), so this bounds the wasted work at one page, not the
-      // entire remaining result set.
-      if (res.destroyed || res.writableEnded) {
-        clientDisconnected = true;
-        break;
-      }
-      await writeAndAwaitDrain(res, next.value);
-      // Re-checked immediately after the write/backpressure-wait settles
-      // (code-review finding): a disconnect that happens WHILE
-      // `writeAndAwaitDrain` is blocked on backpressure — most likely
-      // while writing the last row of a page — would otherwise only be
-      // caught at the TOP of the next iteration, by which point
-      // `csvChunks.next()` has already crossed the page boundary and
-      // issued a fresh Postgres query for data no one is left to receive,
-      // contradicting the "bounds the wasted work at one page" comment
-      // above.
-      if (res.destroyed || res.writableEnded) {
-        clientDisconnected = true;
-        break;
-      }
-    }
+    clientDisconnected = await pumpCsvChunks(res, csvChunks);
     if (clientDisconnected) {
-      // Lets the generator run any cleanup rather than leaving it
-      // suspended indefinitely; the `close` listener above already logs
-      // the disconnect.
+      // Let the generator clean up; the `close` listener already logged the disconnect.
       await csvChunks.return?.();
     } else {
       footerWritten = true;

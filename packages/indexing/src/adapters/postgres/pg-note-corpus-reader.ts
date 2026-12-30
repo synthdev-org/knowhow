@@ -16,7 +16,7 @@ export const BELIEF_SOURCE = "agent-beliefs";
 // Writer side ONLY (observations job): tenant+source scoped, expired rows INCLUDED (the job drops them as `expired` evidence), no viewer predicate. updated_at is cast
 // to text to keep microseconds in the cursor; $3/$4 are the cursor's (updated_at, id), both NULL on page one.
 export const LIST_NOTE_CORPUS_SQL = `
-  SELECT d.id, d.source_id, d.title, d.content, d.visibility, d.owner_subject, d.expires_at::text AS expires_at, d.updated_at::text AS updated_at
+  SELECT d.id, d.source_id, d.title, d.content, d.visibility, d.owner_subject, d.expires_at::text AS expires_at, d.updated_at::text AS updated_at, d.group_id::text AS group_id
   FROM documents d
   WHERE d.tenant_id = $1 AND d.source = $2
     AND ($3::timestamptz IS NULL OR (d.updated_at, d.id) > ($3::timestamptz, $4::uuid))
@@ -29,7 +29,8 @@ interface CorpusRow {
   source_id: string;
   title: string | null;
   content: string;
-  visibility: "private" | "org";
+  visibility: "private" | "org" | "group";
+  group_id: string | null;
   owner_subject: string | null;
   expires_at: string | null;
   updated_at: string;
@@ -54,6 +55,7 @@ export class PgNoteCorpusReader implements NoteCorpusReader, BeliefDocumentLooku
         content: r.content,
         visibility: r.visibility,
         ownerSubject: r.owner_subject,
+        ...(r.group_id !== null && { groupId: r.group_id }),
         ...(typeof r.expires_at === "string" && { expiresAt: new Date(r.expires_at).toISOString() }),
         updatedAt: new Date(r.updated_at).toISOString(),
       }));

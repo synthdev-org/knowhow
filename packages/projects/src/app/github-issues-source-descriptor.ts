@@ -34,27 +34,35 @@ export class GithubIssuesSourceDescriptor implements SourceTypeDescriptor {
     for (const key of Object.keys(config)) {
       if (!KEYS.has(key)) throw new ValidationError(key, "is not a supported setting");
     }
-    const repo = normalizeGithubIssuesRepo(config.repo ?? context.currentKey);
-    if (repo === undefined) throw new ValidationError("repo", "must be a GitHub repository such as acme/widgets");
-    if (context.currentKey !== undefined && repo !== context.currentKey) throw new ValidationError("repo", "cannot be changed: add a new source instead");
-    if (context.currentKey === undefined && [...context.takenKeys].some((k) => k.toLowerCase() === repo)) {
-      throw new ValidationError("repo", "is already used by another source", "duplicate");
-    }
-
+    const repo = resolveRepo(config, context);
     const out = { containerKey: repo, config: { repo } };
     const token = config.token;
     if (token === undefined || token === "") {
       if (context.currentKey === undefined) throw new ValidationError("token", "is required", "credential_required");
       return out;
     }
-    if (typeof token !== "string" || token.length > 300) throw new ValidationError("token", "is not a fine-grained token", "invalid_credential");
-    if (/^gh[pous]_/.test(token)) {
-      throw new ValidationError("token", "classic tokens are not accepted: create a fine-grained token limited to this repository", "invalid_credential");
-    }
-    if (!FINE_GRAINED_PAT.test(token)) throw new ValidationError("token", "is not a fine-grained token", "invalid_credential");
+    assertFineGrainedToken(token);
     const outcome = await this.deps.probe.probe({ tenantId: context.tenantId, source: "github", target: { repo }, token });
     if (outcome === "refused") throw new ValidationError("token", "was refused, or cannot read the issues of this repository", "credential_refused");
     if (outcome === "unreachable") throw new ValidationError("token", "could not be checked right now: try again", "target_unreachable");
     return { ...out, secret: { kind: "github_issues_token", value: token } };
   }
+}
+
+function resolveRepo(config: Readonly<Record<string, unknown>>, context: SourceValidationContext): string {
+  const repo = normalizeGithubIssuesRepo(config.repo ?? context.currentKey);
+  if (repo === undefined) throw new ValidationError("repo", "must be a GitHub repository such as acme/widgets");
+  if (context.currentKey !== undefined && repo !== context.currentKey) throw new ValidationError("repo", "cannot be changed: add a new source instead");
+  if (context.currentKey === undefined && [...context.takenKeys].some((k) => k.toLowerCase() === repo)) {
+    throw new ValidationError("repo", "is already used by another source", "duplicate");
+  }
+  return repo;
+}
+
+function assertFineGrainedToken(token: unknown): asserts token is string {
+  if (typeof token !== "string" || token.length > 300) throw new ValidationError("token", "is not a fine-grained token", "invalid_credential");
+  if (/^gh[pous]_/.test(token)) {
+    throw new ValidationError("token", "classic tokens are not accepted: create a fine-grained token limited to this repository", "invalid_credential");
+  }
+  if (!FINE_GRAINED_PAT.test(token)) throw new ValidationError("token", "is not a fine-grained token", "invalid_credential");
 }

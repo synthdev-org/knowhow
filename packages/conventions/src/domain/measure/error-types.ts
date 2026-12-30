@@ -48,6 +48,28 @@ function errorClasses(files: readonly RepoFile[], pkgOf: (p: string) => string |
   return { classes: all.filter((c) => names.has(c.name)), names };
 }
 
+function resilienceItems(ctx: MeasureContext, files: readonly RepoFile[]): MeasuredItem[] {
+  const { view } = ctx;
+  const out: MeasuredItem[] = [];
+  const net: RepoFile[] = [];
+  const io: RepoFile[] = [];
+  // C12: external I/O in package-owned source; a root tool or law script (owned by no package) is not a module calling a port.
+  for (const f of files.filter((f) => view.unitOf(f.path) !== null)) {
+    const lines = view.linesOf(f);
+    const isNet = lines.some((l) => NETWORK.some((re) => re.test(l)));
+    if (isNet) net.push(f);
+    if (isNet || (lines.some((l) => DB_QUERY.test(l)) && view.specifiersOf(f).some(isDbLib))) io.push(f);
+  }
+  const timed = (xs: RepoFile[]): RepoFile[] => xs.filter((f) => hasTimeout(view.linesOf(f)));
+  if (io.length >= MIN_IO_FILES) out.push(item("resilience:io-files-referencing-timeout", "network or database call files referencing a timeout or abort signal", timed(io).length, io.length, timed(io).map((f) => f.path)));
+  if (net.length >= MIN_IO_FILES) out.push(item("resilience:network-files-referencing-timeout", "network call files referencing a timeout or abort signal", timed(net).length, net.length, timed(net).map((f) => f.path)));
+  const importing = new Set(ctx.workspaceImports.map((i) => i.fromPath));
+  const callers = files.filter((f) => view.unitOf(f.path) !== null && importing.has(f.path));
+  const guarded = callers.filter((f) => hasTimeout(view.linesOf(f), GUARD));
+  if (callers.length >= MIN_IO_FILES) out.push(item("resilience:cross-package-callers-referencing-timeout", "source files importing another workspace package that reference a timeout, abort signal, retry or backoff", guarded.length, callers.length, guarded.map((f) => f.path)));
+  return out;
+}
+
 function measure(ctx: MeasureContext): MeasuredItem[] {
   const { view } = ctx;
   const files = view.parsedSources.filter((f) => TS_JS.test(f.path) && !GENERATED.test(f.path) && !isSensitivePath(f.path) && !isTestSupportPath(f.path));
@@ -65,22 +87,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   const declaring = new Set(classes.flatMap((c) => c.pkg ?? []));
   if (pkgs.size > 0) out.push(item("errors:packages-declaring-error-classes", "packages declaring at least one error class", declaring.size, pkgs.size, declaring));
 
-  const net: RepoFile[] = [];
-  const io: RepoFile[] = [];
-  // C12: external I/O in package-owned source; a root tool or law script (owned by no package) is not a module calling a port.
-  for (const f of files.filter((f) => view.unitOf(f.path) !== null)) {
-    const lines = view.linesOf(f);
-    const isNet = lines.some((l) => NETWORK.some((re) => re.test(l)));
-    if (isNet) net.push(f);
-    if (isNet || (lines.some((l) => DB_QUERY.test(l)) && view.specifiersOf(f).some(isDbLib))) io.push(f);
-  }
-  const timed = (xs: RepoFile[]): RepoFile[] => xs.filter((f) => hasTimeout(view.linesOf(f)));
-  if (io.length >= MIN_IO_FILES) out.push(item("resilience:io-files-referencing-timeout", "network or database call files referencing a timeout or abort signal", timed(io).length, io.length, timed(io).map((f) => f.path)));
-  if (net.length >= MIN_IO_FILES) out.push(item("resilience:network-files-referencing-timeout", "network call files referencing a timeout or abort signal", timed(net).length, net.length, timed(net).map((f) => f.path)));
-  const importing = new Set(ctx.workspaceImports.map((i) => i.fromPath));
-  const callers = files.filter((f) => view.unitOf(f.path) !== null && importing.has(f.path));
-  const guarded = callers.filter((f) => hasTimeout(view.linesOf(f), GUARD));
-  if (callers.length >= MIN_IO_FILES) out.push(item("resilience:cross-package-callers-referencing-timeout", "source files importing another workspace package that reference a timeout, abort signal, retry or backoff", guarded.length, callers.length, guarded.map((f) => f.path)));
+  out.push(...resilienceItems(ctx, files));
   return out;
 }
 

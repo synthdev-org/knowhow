@@ -21,6 +21,23 @@ export interface ScriptedGitHubPage {
  * `reviewCommentsByPr`/`reviewsByPr`), since a single `GitHubConnector.fetch`
  * call can make any combination of these requests.
  */
+const SUB_RESOURCE_PATTERNS: readonly [string, RegExp][] = [
+  ["issues/comments", /\/issues\/(\d+)\/comments$/],
+  ["pulls/comments", /\/pulls\/(\d+)\/comments$/],
+  ["pulls/reviews", /\/pulls\/(\d+)\/reviews$/],
+];
+
+/** Payload list for a per-issue/PR sub-resource path, or undefined when the path is none of them. */
+function subResource(pathname: string, byKind: Map<string, Record<number, readonly unknown[]>>): readonly unknown[] | undefined {
+  for (const [kind, pattern] of SUB_RESOURCE_PATTERNS) {
+    const match = pattern.exec(pathname);
+    if (match) {
+      return byKind.get(kind)?.[Number(match[1])] ?? [];
+    }
+  }
+  return undefined;
+}
+
 export function scriptedFetch(
   pagesByPage: Record<number, ScriptedGitHubPage>,
   commentsByIssue: Record<number, readonly GitHubCommentApiPayload[]> = {},
@@ -30,25 +47,16 @@ export function scriptedFetch(
   const fetchImpl: FetchImpl = async (input) => {
     const url = new URL(String(input));
 
-    const commentsMatch = /\/issues\/(\d+)\/comments$/.exec(url.pathname);
-    if (commentsMatch) {
-      const issueNumber = Number(commentsMatch[1]);
-      const comments = commentsByIssue[issueNumber] ?? [];
-      return new Response(JSON.stringify(comments), { status: 200, headers: { "content-type": "application/json" } });
-    }
-
-    const reviewCommentsMatch = /\/pulls\/(\d+)\/comments$/.exec(url.pathname);
-    if (reviewCommentsMatch) {
-      const prNumber = Number(reviewCommentsMatch[1]);
-      const comments = reviewCommentsByPr[prNumber] ?? [];
-      return new Response(JSON.stringify(comments), { status: 200, headers: { "content-type": "application/json" } });
-    }
-
-    const reviewsMatch = /\/pulls\/(\d+)\/reviews$/.exec(url.pathname);
-    if (reviewsMatch) {
-      const prNumber = Number(reviewsMatch[1]);
-      const reviews = reviewsByPr[prNumber] ?? [];
-      return new Response(JSON.stringify(reviews), { status: 200, headers: { "content-type": "application/json" } });
+    const sub = subResource(
+      url.pathname,
+      new Map<string, Record<number, readonly unknown[]>>([
+        ["issues/comments", commentsByIssue],
+        ["pulls/comments", reviewCommentsByPr],
+        ["pulls/reviews", reviewsByPr],
+      ]),
+    );
+    if (sub) {
+      return new Response(JSON.stringify(sub), { status: 200, headers: { "content-type": "application/json" } });
     }
 
     const page = Number(url.searchParams.get("page") ?? "1");

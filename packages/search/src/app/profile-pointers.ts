@@ -7,10 +7,13 @@ import { withTimeout } from "@knowhow/timeouts";
 import type { AccessLevel } from "../domain/query-context.js";
 import type { Ref } from "../domain/ranking-policy.js";
 
-export type CodeHitRef = { type: "chunk" | "proposition"; id: string };
+export interface CodeHitRef {
+  type: "chunk" | "proposition";
+  id: string;
+}
 
 export interface ProfilePointerLookupPort {
-  lookup(request: { tenantId: string; accessLevel: AccessLevel; refs: CodeHitRef[] }): Promise<Array<{ ref: Ref; profileDocumentId: string }>>;
+  lookup(request: { tenantId: string; accessLevel: AccessLevel; refs: CodeHitRef[] }): Promise<{ ref: Ref; profileDocumentId: string }[]>;
 }
 
 export const DEFAULT_PROFILE_POINTER_TIMEOUT_MS = 300;

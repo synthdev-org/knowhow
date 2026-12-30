@@ -51,10 +51,16 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
+/** Bounds-safe element reads/writes (noUncheckedIndexedAccess without `!`). */
+const num = (a: readonly number[], i: number): number => a.at(i) ?? 0;
+const vec = (vs: readonly number[][], i: number): number[] => vs.at(i) ?? [];
+const addAt = (a: number[], i: number, x: number): void => void a.splice(i, 1, num(a, i) + x);
+const divAt = (a: number[], i: number, x: number): void => void a.splice(i, 1, num(a, i) / x);
+
 function squaredDistance(a: number[], b: number[]): number {
   let sum = 0;
   for (let d = 0; d < a.length; d++) {
-    const diff = a[d]! - b[d]!;
+    const diff = num(a, d) - num(b, d);
     sum += diff * diff;
   }
   return sum;
@@ -66,7 +72,7 @@ function squaredDistance(a: number[], b: number[]): number {
  * risking several landing in the same region. */
 function seedMeans(vectors: number[][], k: number, random: () => number): number[][] {
   const n = vectors.length;
-  const means: number[][] = [vectors[Math.floor(random() * n)]!.slice()];
+  const means: number[][] = [vec(vectors, Math.floor(random() * n)).slice()];
 
   while (means.length < k) {
     const distances = vectors.map((v) => Math.min(...means.map((m) => squaredDistance(v, m))));
@@ -75,16 +81,16 @@ function seedMeans(vectors: number[][], k: number, random: () => number): number
     if (total === 0) {
       // Every remaining point coincides with an existing mean — fall back to
       // a uniform choice rather than dividing by zero.
-      means.push(vectors[Math.floor(random() * n)]!.slice());
+      means.push(vec(vectors, Math.floor(random() * n)).slice());
       continue;
     }
 
     let target = random() * total;
-    let chosen = vectors[n - 1]!;
+    let chosen = vec(vectors, n - 1);
     for (let i = 0; i < n; i++) {
-      target -= distances[i]!;
+      target -= num(distances, i);
       if (target <= 0) {
-        chosen = vectors[i]!;
+        chosen = vec(vectors, i);
         break;
       }
     }
@@ -96,26 +102,26 @@ function seedMeans(vectors: number[][], k: number, random: () => number): number
 
 function dimensionwiseVariance(vectors: number[][]): number[] {
   const n = vectors.length;
-  const dims = vectors[0]!.length;
+  const dims = vec(vectors, 0).length;
   const mean = new Array(dims).fill(0) as number[];
   for (const v of vectors) {
     for (let d = 0; d < dims; d++) {
-      mean[d]! += v[d]!;
+      addAt(mean, d, num(v, d));
     }
   }
   for (let d = 0; d < dims; d++) {
-    mean[d]! /= n;
+    divAt(mean, d, n);
   }
 
   const variance = new Array(dims).fill(0) as number[];
   for (const v of vectors) {
     for (let d = 0; d < dims; d++) {
-      const diff = v[d]! - mean[d]!;
-      variance[d]! += diff * diff;
+      const diff = num(v, d) - num(mean, d);
+      addAt(variance, d, diff * diff);
     }
   }
   for (let d = 0; d < dims; d++) {
-    variance[d]! /= n;
+    divAt(variance, d, n);
   }
   return variance;
 }
@@ -126,8 +132,8 @@ function dimensionwiseVariance(vectors: number[][]): number[] {
 function logGaussianDensity(x: number[], mean: number[], variance: number[]): number {
   let logDensity = 0;
   for (let d = 0; d < x.length; d++) {
-    const v = variance[d]!;
-    const diff = x[d]! - mean[d]!;
+    const v = num(variance, d);
+    const diff = num(x, d) - num(mean, d);
     logDensity += -0.5 * (Math.log(2 * Math.PI * v) + (diff * diff) / v);
   }
   return logDensity;
@@ -150,7 +156,7 @@ function computeResponsibilities(
   weights: number[],
 ): number[][] {
   return vectors.map((v) => {
-    const logWeighted = means.map((mean, c) => Math.log(weights[c]!) + logGaussianDensity(v, mean, variances[c]!));
+    const logWeighted = means.map((mean, c) => Math.log(num(weights, c)) + logGaussianDensity(v, mean, vec(variances, c)));
     const logTotal = logSumExp(logWeighted);
     return logWeighted.map((lw) => Math.exp(lw - logTotal));
   });
@@ -160,7 +166,7 @@ function computeEffectiveCounts(responsibilities: number[][], componentCount: nu
   const effectiveCounts = new Array(componentCount).fill(0) as number[];
   for (const row of responsibilities) {
     for (let c = 0; c < componentCount; c++) {
-      effectiveCounts[c]! += row[c]!;
+      addAt(effectiveCounts, c, num(row, c));
     }
   }
   return effectiveCounts;
@@ -177,23 +183,23 @@ function reestimateMeans(
 ): number[][] {
   const newMeans: number[][] = [];
   for (let c = 0; c < componentCount; c++) {
-    const nc = effectiveCounts[c]!;
+    const nc = num(effectiveCounts, c);
     const mean = new Array(dims).fill(0) as number[];
     if (nc > 0) {
       for (let i = 0; i < n; i++) {
-        const r = responsibilities[i]![c]!;
+        const r = num(vec(responsibilities, i), c);
         for (let d = 0; d < dims; d++) {
-          mean[d]! += r * vectors[i]![d]!;
+          addAt(mean, d, r * num(vec(vectors, i), d));
         }
       }
       for (let d = 0; d < dims; d++) {
-        mean[d]! /= nc;
+        divAt(mean, d, nc);
       }
     } else {
       // A component collapsed to zero effective members this iteration —
       // re-seed it from a random point rather than leaving it stuck at a
       // mean no point supports (a standard EM degeneracy guard).
-      mean.splice(0, dims, ...vectors[Math.floor(random() * n)]!);
+      mean.splice(0, dims, ...vec(vectors, Math.floor(random() * n)));
     }
     newMeans.push(mean);
   }
@@ -218,18 +224,18 @@ function reestimateVariances(
   const { componentCount, dims, n } = shape;
   const newVariances: number[][] = [];
   for (let c = 0; c < componentCount; c++) {
-    const nc = effectiveCounts[c]!;
+    const nc = num(effectiveCounts, c);
     const variance = new Array(dims).fill(0) as number[];
     if (nc > 0) {
       for (let i = 0; i < n; i++) {
-        const r = responsibilities[i]![c]!;
+        const r = num(vec(responsibilities, i), c);
         for (let d = 0; d < dims; d++) {
-          const diff = vectors[i]![d]! - newMeans[c]![d]!;
-          variance[d]! += r * diff * diff;
+          const diff = num(vec(vectors, i), d) - num(vec(newMeans, c), d);
+          addAt(variance, d, r * diff * diff);
         }
       }
       for (let d = 0; d < dims; d++) {
-        variance[d]! = Math.max(variance[d]! / nc, varianceFloor);
+        variance.splice(d, 1, Math.max(num(variance, d) / nc, varianceFloor));
       }
     } else {
       variance.splice(0, dims, ...globalVariance);
@@ -262,7 +268,7 @@ export function fitGmm(vectors: number[][], k: number, opts: FitGmmOptions = {})
   const random = mulberry32(opts.seed ?? DEFAULT_SEED);
   const maxIterations = opts.maxIterations ?? DEFAULT_MAX_ITERATIONS;
   const varianceFloor = opts.varianceFloor ?? DEFAULT_VARIANCE_FLOOR;
-  const dims = vectors[0]!.length;
+  const dims = vec(vectors, 0).length;
 
   const globalVariance = dimensionwiseVariance(vectors).map((v) => Math.max(v, varianceFloor));
 

@@ -9,7 +9,9 @@ import { lawTest } from "@quodlex/lexlegis/vitest";
 import { computeIngestFingerprint, contentSha256, decideDedup } from "../packages/indexing/src/domain/dedup.ts";
 import type { DocumentVisibility, FingerprintInputs } from "../packages/indexing/src/domain/dtos.ts";
 
-type Ident = { visibility: DocumentVisibility | undefined; owner: string | null; sharedAt?: string };
+type Ident = { visibility: DocumentVisibility | undefined; owner: string | null; sharedAt?: string; groupId?: string };
+const G1 = "11111111-1111-1111-1111-111111111111";
+const G2 = "22222222-2222-2222-2222-222222222222";
 const IDENTS: Ident[] = [
   { visibility: undefined, owner: null },
   { visibility: "org", owner: null },
@@ -19,8 +21,13 @@ const IDENTS: Ident[] = [
   // A (re-)share stamps the sharer and time: a later sharedAt is a different identity, so a re-share is never skipped.
   { visibility: "org", owner: "user:a", sharedAt: "2026-12-27T10:00:00.000Z" },
   { visibility: "org", owner: "user:a", sharedAt: "2026-12-27T11:00:00.000Z" },
+  // plan-memory-groups.md G2: retargeting identical text to another group (or from group to private/org) is a different identity.
+  { visibility: "group", owner: "user:a", groupId: G1 },
+  { visibility: "group", owner: "user:a", groupId: G2 },
+  { visibility: "group", owner: "user:b", groupId: G1 },
+  { visibility: "group", owner: null, groupId: G1 },
 ];
-const canon = (i: Ident): string => (i.visibility === "private" ? `private:${i.owner}` : i.sharedAt ? `org:shared:${i.owner}:${i.sharedAt}` : "org");
+const canon = (i: Ident): string => (i.visibility === "group" ? `group:${i.owner}:${i.groupId}` : i.visibility === "private" ? `private:${i.owner}` : i.sharedAt ? `org:shared:${i.owner}:${i.sharedAt}` : "org");
 
 const inputs = (content: string, i: Ident): FingerprintInputs => ({
   contentSha256: contentSha256(content),
@@ -32,6 +39,7 @@ const inputs = (content: string, i: Ident): FingerprintInputs => ({
   chunkerId: "default-v1",
   salt: "",
   ...(i.visibility !== undefined ? { visibility: i.visibility, ownerSubject: i.owner } : {}),
+  ...(i.groupId ? { groupId: i.groupId } : {}),
   ...(i.sharedAt ? { sharedBy: i.owner, sharedAt: i.sharedAt } : {}),
 });
 

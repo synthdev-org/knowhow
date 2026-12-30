@@ -20,6 +20,17 @@ export interface ActivityPollState {
   disabled: boolean;
 }
 
+// 404 hides the section (feature off); 401 just stops (the client redirects).
+const TERMINAL_STATUS_STATE = new Map<number, ActivityPollState | null>([
+  [404, { data: null, failed: false, disabled: true }],
+  [401, null],
+]);
+
+const statusOf = (cause: unknown): number => (cause instanceof ApiHttpError ? cause.status : 0);
+
+const nextDelay = (failures: number, intervalMs: number, backoffMs: number[]): number =>
+  failures === 0 ? intervalMs : (backoffMs[Math.min(failures, backoffMs.length) - 1] ?? intervalMs);
+
 export function useActivityPoll(
   fetchActivity: () => Promise<GetActivityResponse>,
   intervalMs: number = ACTIVITY_POLL_INTERVAL_MS,
@@ -52,14 +63,11 @@ export function useActivityPoll(
         setState({ data, failed: false, disabled: false });
       } catch (cause) {
         if (stopped) return;
-        const status = cause instanceof ApiHttpError ? cause.status : undefined;
-        if (status === 404) {
+        const status = statusOf(cause);
+        if (TERMINAL_STATUS_STATE.has(status)) {
           stopped = true;
-          setState({ data: null, failed: false, disabled: true });
-          return;
-        }
-        if (status === 401) {
-          stopped = true;
+          const terminal = TERMINAL_STATUS_STATE.get(status);
+          if (terminal) setState(terminal);
           return;
         }
         failures += 1;
@@ -67,7 +75,7 @@ export function useActivityPoll(
       } finally {
         inFlight = false;
       }
-      schedule(failures === 0 ? intervalMs : backoffMs[Math.min(failures, backoffMs.length) - 1]!);
+      schedule(nextDelay(failures, intervalMs, backoffMs));
     }
 
     const onVisibility = () => {

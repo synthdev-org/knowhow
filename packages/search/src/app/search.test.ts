@@ -169,7 +169,7 @@ describe("Search — faithful propagation", () => {
     await search.execute("IndexQuery.searchCandidates()", FULL_QUERY_CONTEXT, { limit: 20 });
 
     const expectedRequest: SearchCandidatesRequest = {
-      viewer: null,
+      viewer: null, viewerGroups: [],
       tenantId: FULL_QUERY_CONTEXT.tenantId,
       vector: VECTOR_384,
       queryText: "IndexQuery.searchCandidates()",
@@ -2208,10 +2208,10 @@ describe("Search — sourceTypes cursor guard (A12)", () => {
   });
 
   it("rejects a cursor minted for another viewer and reports hasViewer without the viewer value", async () => {
-    const first = await makeSearch({ indexQuery: iq() }).search.execute("q", { ...NO_CALLER_CONTEXT, viewer: "a" }, { limit: 2 });
+    const first = await makeSearch({ indexQuery: iq() }).search.execute("q", { ...NO_CALLER_CONTEXT, viewer: "a", viewerGroups: [] }, { limit: 2 });
     const onCursorRejected = vi.fn();
     await expect(
-      makeSearch({ indexQuery: iq(), onCursorRejected }).search.execute("q", { ...NO_CALLER_CONTEXT, viewer: "b" }, {
+      makeSearch({ indexQuery: iq(), onCursorRejected }).search.execute("q", { ...NO_CALLER_CONTEXT, viewer: "b", viewerGroups: [] }, {
         limit: 2,
         cursor: first.nextCursor,
       }),

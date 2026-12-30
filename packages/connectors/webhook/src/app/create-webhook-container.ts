@@ -80,20 +80,30 @@ function validateBasicFields(input: WebhookContainerFieldInput): void {
  * row — `hasResultingSigningSecret`, not raw input, since that's the only way
  * `UpdateWebhookContainer`'s read-then-write resolution can be checked
  * correctly. */
-function validateSigningFields(input: WebhookContainerFieldInput, hasResultingSigningSecret: boolean): void {
-  if (input.signingSecret !== undefined && input.signingSecret.length < MIN_SIGNING_SECRET_LENGTH) {
+function validateSecretLength(secret: string | undefined): void {
+  if (secret !== undefined && secret.length < MIN_SIGNING_SECRET_LENGTH) {
     throw new ValidationError("signingSecret", `must be at least ${MIN_SIGNING_SECRET_LENGTH} characters`);
   }
-  if (input.signingHeaderName !== undefined && input.signingHeaderName.trim().length === 0) {
+}
+
+function validateSigningFields(input: WebhookContainerFieldInput, hasResultingSigningSecret: boolean): void {
+  const { signingSecret, signingHeaderName } = input;
+  validateSecretLength(signingSecret);
+  const headerBlank = signingHeaderName === undefined || signingHeaderName.trim().length === 0;
+  if (signingHeaderName !== undefined && headerBlank) {
     throw new ValidationError("signingHeaderName", "must be a non-empty string");
   }
-  if (input.signingSecret !== undefined && (input.signingHeaderName === undefined || input.signingHeaderName.trim().length === 0)) {
+  if (signingSecret !== undefined && headerBlank) {
     throw new ValidationError("signingHeaderName", "is required when signingSecret is set");
   }
-  if (!hasResultingSigningSecret && input.signingHeaderName !== undefined) {
+  if (!hasResultingSigningSecret && signingHeaderName !== undefined) {
     throw new ValidationError("signingHeaderName", "cannot be set unless a signing secret is configured");
   }
-  if (input.signingToleranceSeconds !== undefined && (!Number.isInteger(input.signingToleranceSeconds) || input.signingToleranceSeconds <= 0)) {
+  validateTolerance(input.signingToleranceSeconds);
+}
+
+function validateTolerance(tolerance: number | undefined): void {
+  if (tolerance !== undefined && (!Number.isInteger(tolerance) || tolerance <= 0)) {
     throw new ValidationError("signingToleranceSeconds", "must be a positive integer");
   }
 }

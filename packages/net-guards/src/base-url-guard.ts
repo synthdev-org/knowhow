@@ -126,16 +126,20 @@ function firstHextet(address: string): number {
   return Number.isNaN(parsed) ? -1 : parsed;
 }
 
+/** First-hextet ranges: link-local fe80::/10, unique local fc00::/7 (RFC1918 IPv6 analog), multicast ff00::/8. */
+const PRIVATE_IPV6_HEXTET_RANGES: readonly (readonly [number, number])[] = [
+  [0xfe80, 0xfebf],
+  [0xfc00, 0xfdff],
+  [0xff00, 0xffff],
+];
+
 function isPrivateIPv6(address: string): boolean {
   const normalized = address.toLowerCase();
   if (normalized === "::1" || normalized === "::") return true; // loopback / unspecified
   if (privateIPv4List().check(normalized, "ipv6")) return true; // an IPv6 form of a private IPv4
   const first = firstHextet(normalized);
   if (first === -1) return true; // unparseable — fail closed
-  if (first >= 0xfe80 && first <= 0xfebf) return true; // link-local fe80::/10
-  if (first >= 0xfc00 && first <= 0xfdff) return true; // unique local fc00::/7 (RFC1918 IPv6 analog)
-  if (first >= 0xff00 && first <= 0xffff) return true; // multicast ff00::/8
-  return false;
+  return PRIVATE_IPV6_HEXTET_RANGES.some(([lo, hi]) => first >= lo && first <= hi);
 }
 
 /** Production predicate — https-only, DNS-resolved RFC1918/loopback/

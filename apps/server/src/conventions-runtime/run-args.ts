@@ -18,40 +18,73 @@ export interface RunArgs {
   includeExperimental: boolean;
 }
 
-/** Returns the parsed arguments, or an error message (the caller prints it with the usage and exits 1). */
-export function parseRunArgs(argv: readonly string[]): RunArgs | { error: string } {
-  const tenantIds: string[] = [];
-  const excludePathRegexes: string[] = [];
-  let all = false;
-  let dryRun = false;
-  let includeExperimental = false;
-  let repo: string | undefined;
-  let branch: string | undefined;
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "--dry-run") dryRun = true;
-    else if (arg === "--include-experimental") includeExperimental = true;
-    else if (arg === "--all") all = true;
-    else if (arg === "--tenant" || arg === "--repo" || arg === "--branch" || arg === "--exclude") {
-      const v = argv[++i];
+interface Scan {
+  tenantIds: string[];
+  excludePathRegexes: string[];
+  all: boolean;
+  dryRun: boolean;
+  includeExperimental: boolean;
+  repo?: string;
+  branch?: string;
+}
+
+const VALUE_FLAGS = new Set(["--tenant", "--repo", "--branch", "--exclude"]);
+
+/** Applies one value-taking flag to the scan; returns an error message or undefined. */
+function applyValueFlag(scan: Scan, flag: string, v: string): string | undefined {
+  if (flag === "--tenant") scan.tenantIds.push(v);
+  else if (flag === "--repo") scan.repo = v;
+  else if (flag === "--branch") scan.branch = v;
+  else {
+    try {
+      new RegExp(v);
+    } catch {
+      return `--exclude is not a valid regex: ${v}`;
+    }
+    scan.excludePathRegexes.push(v);
+  }
+  return undefined;
+}
+
+/** Applies a boolean flag to the scan; false when `arg` is not one. */
+function applyBooleanFlag(scan: Scan, arg: string): boolean {
+  if (arg === "--dry-run") scan.dryRun = true;
+  else if (arg === "--include-experimental") scan.includeExperimental = true;
+  else if (arg === "--all") scan.all = true;
+  else return false;
+  return true;
+}
+
+function scanArgs(argv: readonly string[]): Scan | { error: string } {
+  const scan: Scan = { tenantIds: [], excludePathRegexes: [], all: false, dryRun: false, includeExperimental: false };
+  const queue = [...argv];
+  for (let arg = queue.shift(); arg !== undefined; arg = queue.shift()) {
+    if (applyBooleanFlag(scan, arg)) continue;
+    if (VALUE_FLAGS.has(arg)) {
+      const v = queue.shift();
       if (v === undefined || v.startsWith("--")) return { error: `${arg} needs a value` };
-      if (arg === "--tenant") tenantIds.push(v);
-      else if (arg === "--repo") repo = v;
-      else if (arg === "--branch") branch = v;
-      else {
-        try {
-          new RegExp(v);
-        } catch {
-          return { error: `--exclude is not a valid regex: ${v}` };
-        }
-        excludePathRegexes.push(v);
-      }
+      const error = applyValueFlag(scan, arg, v);
+      if (error !== undefined) return { error };
     } else return { error: `unknown argument ${arg}` };
   }
-  if (includeExperimental && !dryRun) return { error: "--include-experimental needs --dry-run (experimental items are never published)" };
-  if (all && tenantIds.length > 0) return { error: "--all and --tenant are exclusive" };
-  if (!all && tenantIds.length === 0) return { error: "give --tenant <id> or --all (there is no implicit run for every tenant)" };
-  if ((repo === undefined) !== (branch === undefined)) return { error: "--repo and --branch must be given together" };
-  if (repo !== undefined && branch !== undefined && tenantIds.length !== 1) return { error: "--repo/--branch needs exactly one --tenant (a container key is only meaningful inside a tenant)" };
+  return scan;
+}
+
+function validateScan(s: Scan): string | undefined {
+  if (s.includeExperimental && !s.dryRun) return "--include-experimental needs --dry-run (experimental items are never published)";
+  if (s.all && s.tenantIds.length > 0) return "--all and --tenant are exclusive";
+  if (!s.all && s.tenantIds.length === 0) return "give --tenant with an id, or --all (there is no implicit run for every tenant)";
+  if ((s.repo === undefined) !== (s.branch === undefined)) return "--repo and --branch must be given together";
+  if (s.repo !== undefined && s.tenantIds.length !== 1) return "--repo/--branch needs exactly one --tenant (a container key is only meaningful inside a tenant)";
+  return undefined;
+}
+
+/** Returns the parsed arguments, or an error message (the caller prints it with the usage and exits 1). */
+export function parseRunArgs(argv: readonly string[]): RunArgs | { error: string } {
+  const scan = scanArgs(argv);
+  if ("error" in scan) return scan;
+  const error = validateScan(scan);
+  if (error !== undefined) return { error };
+  const { tenantIds, all, repo, branch, excludePathRegexes, dryRun, includeExperimental } = scan;
   return { tenantIds, all, ...(repo !== undefined && branch !== undefined && { container: { repo, branch } }), excludePathRegexes, dryRun, includeExperimental };
 }

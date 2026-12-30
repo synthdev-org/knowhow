@@ -40,7 +40,9 @@ const canManage = (role: Role) => assertCan(defineAbilityFor(role), "manage", "P
 const canRead = (role: Role) => assertCan(defineAbilityFor(role), "read", "Project");
 
 type Deps<K extends keyof ProjectAdmin> = { admin: Pick<ProjectAdmin, K>; auditLog?: ProjectAuditLog };
-const audit = (deps: { auditLog?: ProjectAuditLog }, entry: Record<string, unknown>) => (deps.auditLog ?? defaultAuditLog)(entry);
+const audit = (deps: { auditLog?: ProjectAuditLog }, entry: Record<string, unknown>) => {
+  (deps.auditLog ?? defaultAuditLog)(entry);
+};
 
 export class CreateAccountProject {
   constructor(private readonly deps: Deps<"create">) {}

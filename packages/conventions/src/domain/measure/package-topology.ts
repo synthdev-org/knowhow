@@ -3,7 +3,7 @@
 import { MAX_STRING_CHARS } from "../caps.js";
 import type { MeasuredItem, RepoFile } from "../dtos.js";
 import type { FrameworkProbe } from "../extract-frameworks.js";
-import { byString, item } from "./shared.js";
+import { getOrSet, byString, item } from "./shared.js";
 import type { MeasureContext, MeasureModule } from "./module.js";
 
 const TS_JS = /\.(tsx?|jsx?|mjs|cjs)$/;
@@ -56,19 +56,15 @@ const EXT_STRIP = /\.(d\.ts|d\.mts|tsx?|mts|cts|jsx?|mjs|cjs)$/;
 export function withoutComments(text: string): string {
   let out = "";
   for (let i = 0; i < text.length; ) {
-    const c = text[i]!;
-    if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i++;
-      out += " ";
-    } else if (c === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      i = end < 0 ? text.length : end + 2;
+    const c = text[i];
+    const next = text[i + 1];
+    if (c === "/" && (next === "/" || next === "*")) {
+      i = next === "/" ? lineEnd(text, i) : blockEnd(text, i);
       out += " ";
     } else if (c === '"' || c === "'" || c === "`") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== c) j += text[j] === "\\" ? 2 : 1;
-      out += text.slice(i, j + 1);
-      i = j + 1;
+      const end = stringEnd(text, i);
+      out += text.slice(i, end);
+      i = end;
     } else {
       out += c;
       i++;
@@ -76,6 +72,21 @@ export function withoutComments(text: string): string {
   }
   return out;
 }
+
+const lineEnd = (text: string, from: number): number => {
+  const nl = text.indexOf("\n", from);
+  return nl < 0 ? text.length : nl;
+};
+const blockEnd = (text: string, from: number): number => {
+  const end = text.indexOf("*/", from + 2);
+  return end < 0 ? text.length : end + 2;
+};
+/** Index just past the closing quote (or past the text when unterminated). */
+const stringEnd = (text: string, from: number): number => {
+  let j = from + 1;
+  while (j < text.length && text.charAt(j) !== text.charAt(from)) j += text.charAt(j) === "\\" ? 2 : 1;
+  return j + 1;
+};
 
 const REEXPORT = /\s*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*(?:from\s*(?:"[^"\n]*"|'[^'\n]*'))?\s*;?/y;
 /** True when the file's only statements are `export ... from`, `export *`, `export type {..}` (and comments); an empty file is not one. */
@@ -96,7 +107,7 @@ export function onlyReexports(content: string): boolean {
 function barrels(ctx: MeasureContext): MeasuredItem[] {
   const stems = new Set(unitPackages(ctx).flatMap((p) => p.entryStems));
   const entries: RepoFile[] = ctx.view.parsedSources.filter((f) => !f.path.endsWith(".d.ts") && stems.has(f.path.replace(EXT_STRIP, "")) && f.content !== undefined && f.content.length <= MAX_STRING_CHARS);
-  const ok = entries.filter((f) => onlyReexports(f.content!));
+  const ok = entries.filter((f) => onlyReexports((f.content ?? "")));
   return entries.length === 0 ? [] : [item("barrel:entry-files-with-only-reexports", "Package entry files with only re-exports", ok.length, entries.length, ok.map((f) => f.path))];
 }
 
@@ -105,11 +116,11 @@ function leafKernels(ctx: MeasureContext): MeasuredItem[] {
   const fanOut = new Map<string, Set<string>>();
   for (const e of ctx.packageEdges) {
     if (e.from === e.to) continue;
-    (fanOut.get(e.from) ?? fanOut.set(e.from, new Set()).get(e.from)!).add(e.to);
-    (fanIn.get(e.to) ?? fanIn.set(e.to, new Set()).get(e.to)!).add(e.from);
+    getOrSet(fanOut, e.from, () => new Set()).add(e.to);
+    getOrSet(fanIn, e.to, () => new Set()).add(e.from);
   }
   const hits = [...ctx.units].sort(byString).filter((u) => (fanIn.get(u)?.size ?? 0) >= KERNEL_MIN_FAN_IN && (fanOut.get(u)?.size ?? 0) <= KERNEL_MAX_FAN_OUT);
-  return ctx.units.size === 0 ? [] : [item("kernel:leaf-packages-with-high-fan-in", "Leaf packages imported by many packages", hits.length, ctx.units.size, hits.map((u) => `${u} (fan-in ${fanIn.get(u)!.size}, fan-out ${fanOut.get(u)?.size ?? 0})`))];
+  return ctx.units.size === 0 ? [] : [item("kernel:leaf-packages-with-high-fan-in", "Leaf packages imported by many packages", hits.length, ctx.units.size, hits.map((u) => `${u} (fan-in ${fanIn.get(u)?.size ?? 0}, fan-out ${fanOut.get(u)?.size ?? 0})`))];
 }
 
 /** Presence of a workspace tool, proof path only (never content in the detail). */

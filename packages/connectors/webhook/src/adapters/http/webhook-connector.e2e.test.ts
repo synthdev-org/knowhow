@@ -76,6 +76,7 @@ const RUNTIME_MIGRATIONS = [
   path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0012_push_inbox_visibility.sql"),
   path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0013_push_inbox_shared.sql"),
   path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0014_push_inbox_expires_at.sql"),
+  path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0015_push_inbox_group_id.sql"),
 ];
 const WEBHOOK_MIGRATIONS = [
   path.join(CURRENT_DIR, "../postgres/migrations/0001_webhook_container.sql"),

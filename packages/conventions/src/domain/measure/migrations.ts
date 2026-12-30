@@ -14,7 +14,7 @@ import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { isTestPath } from "../layering.js";
 import { isSensitivePath } from "../sensitive-names.js";
 import type { ClaimTemplate, MeasureModule } from "./module.js";
-import { byString, CREATE_TABLE, creatorsOf, item, MAX_TABLES, stripComments } from "./shared.js";
+import { getOrSet, byString, CREATE_TABLE, creatorsOf, item, MAX_TABLES, stripComments } from "./shared.js";
 
 const MIGRATION_DIR_NAMES = new Set(["migrations", "migrate", "schema"]);
 const ORDERED_PREFIX = /^(?:\d|[vV]\d)/;
@@ -40,7 +40,7 @@ function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
   if (migFiles.length > 0) {
     const ordered = migFiles.filter((f) => ORDERED_PREFIX.test(baseOf(f.path)));
     out.push(item("migrations:files-with-ordered-prefix", "files in migration directories whose name starts with a numeric or timestamp ordering prefix", ordered.length, migFiles.length, ordered.map((f) => f.path)));
-    const clean = migFiles.filter((f) => !DESTRUCTIVE.test(withoutInlineComments(f.content!)));
+    const clean = migFiles.filter((f) => !DESTRUCTIVE.test(withoutInlineComments((f.content ?? ""))));
     out.push(item("migrations:files-without-destructive-statements", "SQL migration files with no DROP TABLE, DROP COLUMN, DROP INDEX, DROP SCHEMA or TRUNCATE statement", clean.length, migFiles.length, clean.map((f) => f.path)));
 
     // Per package: every .sql file holding a CREATE TABLE, and whether each sits in a migration directory.
@@ -49,7 +49,7 @@ function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
       if (!usableSql(f)) continue;
       const pkg = ctx.view.unitOf(f.path);
       if (pkg === null || !ctx.view.linesOf(f).some((l) => CREATE_TABLE_ONCE.test(l))) continue;
-      const cur = creating.get(pkg) ?? creating.set(pkg, { all: true }).get(pkg)!;
+      const cur = getOrSet(creating, pkg, () => ({ all: true }));
       if (!inMigrationDir(f.path)) cur.all = false;
     }
     const keeping = [...creating].filter(([, v]) => v.all).map(([p]) => p);
@@ -61,8 +61,8 @@ function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
     const secured = new Set<string>();
     for (const f of files) {
       if (!usableSql(f)) continue;
-      const text = stripComments(f.content!);
-      for (const re of [RLS_ENABLE, RLS_POLICY]) for (const m of text.matchAll(re)) secured.add(m[1]!.toLowerCase());
+      const text = stripComments((f.content ?? ""));
+      for (const re of [RLS_ENABLE, RLS_POLICY]) for (const m of text.matchAll(re)) secured.add(m[1].toLowerCase());
     }
     const hit = tables.filter((t) => secured.has(t));
     out.push(item("data:tables-with-row-level-security", "SQL tables created in .sql files that have row-level security enabled or a policy defined", hit.length, tables.length, hit));

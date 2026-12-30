@@ -94,6 +94,6 @@ export function bestOf(candidates: readonly (string | RegExp)[], test: (r: Resol
     const found = candidates.map((c) => l.item(c)).filter((x): x is MeasuredItem => x !== undefined);
     if (found.length === 0) return undefined;
     const rs = found.map((it): Resolution => ({ n: it.numerator, m: it.denominator, itemIds: [it.id] }));
-    return rs.find(test) ?? rs.reduce((a, b) => (b.n * a.m! > a.n * b.m! ? b : a));
+    return rs.find(test) ?? rs.reduce((a, b) => (b.n * (a.m ?? 0) > a.n * (b.m ?? 0) ? b : a));
   };
 }

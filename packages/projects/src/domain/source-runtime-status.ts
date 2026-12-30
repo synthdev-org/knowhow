@@ -33,15 +33,17 @@ export interface SourceRuntimeStatusInput {
   readonly health: SourceHealthInput | undefined;
 }
 
+function statusFromHealth(h: SourceHealthInput | undefined): ProjectSourceRuntimeStatus {
+  if (!h || h.status === "never_synced") return "pending_first_sync";
+  if (h.status === "quarantined") return "quarantined";
+  if (h.status === "recent_error") return "failing";
+  // A cursor with no completed incremental run yet is a first backfill still paging.
+  return h.cursor !== null && h.lastIncrementalAt === null ? "syncing" : "healthy";
+}
+
 export function deriveSourceRuntimeStatus(input: SourceRuntimeStatusInput): ProjectSourceRuntimeStatus {
   if (!input.runtimeEnabled || !input.projectActive || !input.sourceActive) return "runtime_disabled";
   if (input.typeAvailable === false) return "unavailable";
   if (input.shadowed) return "shadowed";
-  const h = input.health;
-  if (!h) return "pending_first_sync";
-  if (h.status === "quarantined") return "quarantined";
-  if (h.status === "recent_error") return "failing";
-  if (h.status === "never_synced") return "pending_first_sync";
-  // A cursor with no completed incremental run yet is a first backfill still paging.
-  return h.cursor !== null && h.lastIncrementalAt === null ? "syncing" : "healthy";
+  return statusFromHealth(input.health);
 }

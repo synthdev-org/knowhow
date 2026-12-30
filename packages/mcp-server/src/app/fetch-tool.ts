@@ -161,6 +161,12 @@ async function fetchDetail(
   if (isNotFound(detail)) {
     throw notFound(`ref ${JSON.stringify(input.ref)} not found`);
   }
+  return renderDetail(detail);
+}
+
+type FoundDetail = Exclude<Awaited<ReturnType<GetRefQueryPort["execute"]>>, { kind: "NotFound" }>;
+
+function renderDetail(detail: FoundDetail): WireFetchOutput {
   if (isDocumentDetail(detail)) {
     return {
       ref: renderRef(detail.ref),
@@ -207,8 +213,6 @@ async function fetchDetail(
       ...renderInjectionMark(detail),
     };
   }
-  // Defensive: `DetailResult`'s union is closed (NotFound | Document | Chunk |
-  // Proposition | Summary) — unreachable given the type-guards above already
-  // covered every non-NotFound branch.
+  // Defensive: unreachable, the guards above cover the closed union.
   throw new Error("mcp-server: GetRef returned an unrecognized detail shape");
 }

@@ -102,8 +102,9 @@ function skipNonElementNoise(s: string, c: Cursor): void {
 function readName(s: string, c: Cursor): string | undefined {
   const match = NAME_PATTERN.exec(s.slice(c.pos));
   if (!match) return undefined;
-  c.pos += match[0]!.length;
-  return match[0];
+  const name = match[0];
+  c.pos += name.length;
+  return name;
 }
 
 function parseAttributes(s: string, c: Cursor): Record<string, string> {
@@ -127,6 +128,59 @@ function parseAttributes(s: string, c: Cursor): Record<string, string> {
   }
 }
 
+/** Advances past `open ... close` (e.g. a comment or PI); returns the inner text. */
+function readDelimited(s: string, c: Cursor, open: string, close: string): string {
+  const end = s.indexOf(close, c.pos + open.length);
+  if (end === -1) throw new ManifestXmlRejectedError("malformed");
+  const inner = s.slice(c.pos + open.length, end);
+  c.pos = end + close.length;
+  return inner;
+}
+
+function readCloseTag(s: string, c: Cursor, tagName: string): void {
+  c.pos += 2;
+  const closeName = readName(s, c);
+  skipWhitespace(s, c);
+  if (s[c.pos] !== ">") throw new ManifestXmlRejectedError("malformed");
+  c.pos++;
+  if (closeName !== tagName) throw new ManifestXmlRejectedError("malformed");
+}
+
+function readPlainText(s: string, c: Cursor): string {
+  const nextLt = s.indexOf("<", c.pos);
+  const textEnd = nextLt === -1 ? s.length : nextLt;
+  const text = decodeXmlText(s.slice(c.pos, textEnd));
+  c.pos = textEnd;
+  if (nextLt === -1) throw new ManifestXmlRejectedError("malformed"); // ran off the end mid-content
+  return text;
+}
+
+function parseContent(
+  s: string,
+  c: Cursor,
+  depth: number,
+  tagName: string,
+): { children: SafeXmlElement[]; text: string } {
+  const children: SafeXmlElement[] = [];
+  const textParts: string[] = [];
+  for (;;) {
+    if (c.pos >= s.length) throw new ManifestXmlRejectedError("malformed"); // unclosed tag
+    if (s.startsWith("</", c.pos)) {
+      readCloseTag(s, c, tagName);
+      return { children, text: textParts.join("") };
+    }
+    if (s.startsWith("<!--", c.pos)) readDelimited(s, c, "<!--", "-->");
+    else if (s.startsWith("<![CDATA[", c.pos)) {
+      textParts.push(readDelimited(s, c, "<![CDATA[", "]]>")); // CDATA content is literal — never entity-decoded
+    } else if (s.startsWith("<?", c.pos)) readDelimited(s, c, "<?", "?>");
+    else if (s[c.pos] === "<") {
+      const child = parseElement(s, c, depth + 1);
+      if (!child) throw new ManifestXmlRejectedError("malformed");
+      children.push(child);
+    } else textParts.push(readPlainText(s, c));
+  }
+}
+
 function parseElement(s: string, c: Cursor, depth: number): SafeXmlElement | undefined {
   if (depth > MAX_ELEMENT_DEPTH) throw new ManifestXmlRejectedError("malformed");
   skipNonElementNoise(s, c);
@@ -144,52 +198,8 @@ function parseElement(s: string, c: Cursor, depth: number): SafeXmlElement | und
   if (s[c.pos] !== ">") throw new ManifestXmlRejectedError("malformed");
   c.pos++;
 
-  const children: SafeXmlElement[] = [];
-  const textParts: string[] = [];
-  for (;;) {
-    if (c.pos >= s.length) throw new ManifestXmlRejectedError("malformed"); // unclosed tag
-    if (s.startsWith("</", c.pos)) {
-      c.pos += 2;
-      const closeName = readName(s, c);
-      skipWhitespace(s, c);
-      if (s[c.pos] !== ">") throw new ManifestXmlRejectedError("malformed");
-      c.pos++;
-      if (closeName !== tagName) throw new ManifestXmlRejectedError("malformed");
-      break;
-    }
-    if (s.startsWith("<!--", c.pos)) {
-      const end = s.indexOf("-->", c.pos + 4);
-      if (end === -1) throw new ManifestXmlRejectedError("malformed");
-      c.pos = end + 3;
-      continue;
-    }
-    if (s.startsWith("<![CDATA[", c.pos)) {
-      const end = s.indexOf("]]>", c.pos + 9);
-      if (end === -1) throw new ManifestXmlRejectedError("malformed");
-      textParts.push(s.slice(c.pos + 9, end)); // CDATA content is literal — never entity-decoded
-      c.pos = end + 3;
-      continue;
-    }
-    if (s.startsWith("<?", c.pos)) {
-      const end = s.indexOf("?>", c.pos + 2);
-      if (end === -1) throw new ManifestXmlRejectedError("malformed");
-      c.pos = end + 2;
-      continue;
-    }
-    if (s[c.pos] === "<") {
-      const child = parseElement(s, c, depth + 1);
-      if (!child) throw new ManifestXmlRejectedError("malformed");
-      children.push(child);
-      continue;
-    }
-    const nextLt = s.indexOf("<", c.pos);
-    const textEnd = nextLt === -1 ? s.length : nextLt;
-    textParts.push(decodeXmlText(s.slice(c.pos, textEnd)));
-    c.pos = textEnd;
-    if (nextLt === -1) throw new ManifestXmlRejectedError("malformed"); // ran off the end mid-content
-  }
-
-  return { tag: tagName, attributes, children, text: textParts.join("") };
+  const { children, text } = parseContent(s, c, depth, tagName);
+  return { tag: tagName, attributes, children, text };
 }
 
 /**

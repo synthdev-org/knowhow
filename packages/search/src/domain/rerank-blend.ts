@@ -102,7 +102,7 @@ export function applyRerankScores(ranked: ScoredResult[], windowSize: number, ra
     if (index >= windowSize) {
       return result;
     }
-    const multiplier = normalizeRawScore(rawScores[index]!);
+    const multiplier = normalizeRawScore(rawScores[index] ?? 0);
     return { ...result, score: demote(result.score, multiplier) };
   });
 

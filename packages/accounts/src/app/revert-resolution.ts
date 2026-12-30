@@ -30,7 +30,7 @@ export class RevertResolution {
 
   async execute(input: RevertResolutionInput): Promise<void> {
     assertCan(defineAbilityFor(input.actingRole), "revert", "FactConflict");
-    return this.deps.conflictAdmin.revertResolution({
+    return await this.deps.conflictAdmin.revertResolution({
       tenantId: input.tenantId,
       conflictId: input.conflictId,
       note: input.note,

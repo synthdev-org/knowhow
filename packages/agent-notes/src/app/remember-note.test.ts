@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { TenantNoteSettings } from "../domain/ports.js";
 import { noopNotesMetrics } from "../domain/notes-metrics.js";
 import { DEFAULT_NOTES_LIMITS } from "./config.js";
 import { RememberNote, type RememberInput } from "./remember-note.js";
 import { FakeNotes, ME, OTHER, TENANT } from "./test-support.js";
 
 const payload = { title: "Retry policy", body: "Use backoff.", repo: "org/payments" };
-function setup(opts: { limits?: Partial<typeof DEFAULT_NOTES_LIMITS>; clock?: { t: number }; tenantSettings?: { defaultTtlDays(t: string): Promise<number | undefined> } } = {}) {
+function setup(opts: { limits?: Partial<typeof DEFAULT_NOTES_LIMITS>; clock?: { t: number }; tenantSettings?: TenantNoteSettings } = {}) {
   const fake = new FakeNotes();
   const clock = opts.clock ?? { t: 0 };
   const logs: string[] = [];
@@ -345,17 +346,17 @@ describe("RememberNote tenant default ttl", () => {
   const DAY = 86_400_000;
   const iso = (d: number) => new Date(d * DAY).toISOString();
   it("tenant setting beats the env default", async () => {
-    expect((await expiry({ limits: { defaultTtlDays: 30 }, tenantSettings: { defaultTtlDays: async () => 7 } })).expiresAt).toBe(iso(7));
+    expect((await expiry({ limits: { defaultTtlDays: 30 }, tenantSettings: { defaultTtlDays: async () => 7, captureAllowed: async () => true } })).expiresAt).toBe(iso(7));
   });
   it("explicit ttlDays beats the tenant setting", async () => {
-    expect((await expiry({ tenantSettings: { defaultTtlDays: async () => 7 } }, { ttlDays: 2 })).expiresAt).toBe(iso(2));
+    expect((await expiry({ tenantSettings: { defaultTtlDays: async () => 7, captureAllowed: async () => true } }, { ttlDays: 2 })).expiresAt).toBe(iso(2));
   });
   it("no tenant setting uses the env default, and none at all means no expiry", async () => {
-    expect((await expiry({ limits: { defaultTtlDays: 30 }, tenantSettings: { defaultTtlDays: async () => undefined } })).expiresAt).toBe(iso(30));
+    expect((await expiry({ limits: { defaultTtlDays: 30 }, tenantSettings: { defaultTtlDays: async () => undefined, captureAllowed: async () => true } })).expiresAt).toBe(iso(30));
     expect((await expiry({})).expiresAt).toBeUndefined();
   });
   it("a failing resolver falls back to the env default and the write succeeds", async () => {
-    const { r, expiresAt } = await expiry({ limits: { defaultTtlDays: 30 }, tenantSettings: { defaultTtlDays: async () => { throw new Error("db down"); } } });
+    const { r, expiresAt } = await expiry({ limits: { defaultTtlDays: 30 }, tenantSettings: { defaultTtlDays: async () => { throw new Error("db down"); }, captureAllowed: async () => true } });
     expect(r.ok).toBe(true);
     expect(expiresAt).toBe(iso(30));
   });
@@ -368,19 +369,81 @@ describe("RememberNote tenant default ttl", () => {
       const fell: string[] = [];
       const fake = new FakeNotes();
       const logs: string[] = [];
-      const uc = new RememberNote({ pusher: fake, catalog: fake, inbox: fake, limits: { ...DEFAULT_NOTES_LIMITS }, tenantSettings: { defaultTtlDays }, now: () => 0, logger: { warn: (e) => logs.push(`warn:${e}`), info: () => undefined }, metrics: { ...noopNotesMetrics, ttlFallback: (r) => void fell.push(r) } });
+      const uc = new RememberNote({ pusher: fake, catalog: fake, inbox: fake, limits: { ...DEFAULT_NOTES_LIMITS }, tenantSettings: { defaultTtlDays, captureAllowed: async () => true }, now: () => 0, logger: { warn: (e) => logs.push(`warn:${e}`), info: () => undefined }, metrics: { ...noopNotesMetrics, ttlFallback: (r) => void fell.push(r) } });
       expect((await uc.execute({ tenantId: TENANT, authorUuid: ME, authorDisplayName: "Ada", key: "payments/retry", payload })).ok).toBe(true);
       expect(fell).toEqual([reason]);
       expect(logs).toContain(log);
     }
   });
   it("tenant B is unaffected by tenant A's setting", async () => {
-    const tenantSettings = { defaultTtlDays: async (t: string) => (t === TENANT ? 7 : undefined) };
+    const tenantSettings = { defaultTtlDays: async (t: string) => (t === TENANT ? 7 : undefined), captureAllowed: async () => true };
     const { fake, run } = setup({ tenantSettings });
     await run();
     await run({ tenantId: "tenant-b", key: "payments/other" });
     const exp = (i: number) => { const e = fake.pushed[i]!.event; return e.type === "upsert" ? e.expiresAt : "x"; };
     expect(exp(0)).toBe(iso(7));
     expect(exp(1)).toBeUndefined();
+  });
+
+  describe("capture kill switch (plan-memory-auto-capture Phase 3)", () => {
+    const settings = (allowed: boolean | "throws"): TenantNoteSettings => ({
+      defaultTtlDays: async () => undefined,
+      captureAllowed: async (t) => {
+        if (allowed === "throws") throw new Error("db down");
+        return t === TENANT ? allowed : true;
+      },
+    });
+    const withMetrics = (tenantSettings: TenantNoteSettings | undefined) => {
+      const counts = { captureAccepted: 0, rejected: [] as string[] };
+      const fake = new FakeNotes();
+      const uc = new RememberNote({ pusher: fake, catalog: fake, inbox: fake, limits: { ...DEFAULT_NOTES_LIMITS }, ...(tenantSettings && { tenantSettings }), now: () => 0, metrics: { ...noopNotesMetrics, captureAccepted: () => void counts.captureAccepted++, rejected: (r) => void counts.rejected.push(r) } });
+      const run = (over: Partial<RememberInput>) => uc.execute({ tenantId: TENANT, authorUuid: ME, authorDisplayName: "Ada", key: "capture/retry-policy-3fa85f64", payload, ...over });
+      return { fake, counts, run };
+    };
+
+    it("refuses a capture/ key when the tenant switched capture off, writing nothing", async () => {
+      const { fake, run } = withMetrics(settings(false));
+      expect(errKind(await run({}))).toBe("capture_disabled");
+      expect(fake.pushed ?? []).toHaveLength(0);
+    });
+
+    it("fails closed when the setting cannot be read, and says so apart from an admin switch-off", async () => {
+      const logs: string[] = [];
+      let failures = 0;
+      const fake = new FakeNotes();
+      const uc = new RememberNote({ pusher: fake, catalog: fake, inbox: fake, limits: { ...DEFAULT_NOTES_LIMITS }, tenantSettings: settings("throws"), now: () => 0, logger: { warn: (e, f) => logs.push(`${e}:${JSON.stringify(f)}`), info: () => undefined }, metrics: { ...noopNotesMetrics, captureSettingFailed: () => void failures++ } });
+      expect(errKind(await uc.execute({ tenantId: TENANT, authorUuid: ME, authorDisplayName: "Ada", key: "capture/retry-policy-3fa85f64", payload }))).toBe("capture_disabled");
+      expect(failures).toBe(1);
+      expect(logs).toContain(`agent_notes.capture_setting_unreadable:${JSON.stringify({ tenantId: TENANT, errorClass: "capture_setting_failed" })}`);
+      let off = 0;
+      const offUc = new RememberNote({ pusher: fake, catalog: fake, inbox: fake, limits: { ...DEFAULT_NOTES_LIMITS }, tenantSettings: settings(false), now: () => 0, metrics: { ...noopNotesMetrics, captureSettingFailed: () => void off++ } });
+      await offUc.execute({ tenantId: TENANT, authorUuid: ME, authorDisplayName: "Ada", key: "capture/retry-policy-3fa85f64", payload });
+      expect(off).toBe(0);
+    });
+
+    it("never touches ordinary keys, even with capture off or the store failing", async () => {
+      for (const s of [settings(false), settings("throws")]) expect(errKind(await withMetrics(s).run({ key: "payments/retry" }))).toBe("ok");
+      expect(errKind(await withMetrics(settings(false)).run({ key: "mycapture/x" }))).toBe("ok");
+    });
+
+    it("allows capture when on, and when no settings store is wired", async () => {
+      expect(errKind(await withMetrics(settings(true)).run({}))).toBe("ok");
+      expect(errKind(await withMetrics(undefined).run({}))).toBe("ok");
+    });
+
+    it("counts accepted capture notes only: not refusals, not ordinary notes", async () => {
+      const on = withMetrics(settings(true));
+      await on.run({});
+      await on.run({ key: "payments/retry" });
+      expect(on.counts.captureAccepted).toBe(1);
+      const off = withMetrics(settings(false));
+      await off.run({});
+      expect(off.counts.captureAccepted).toBe(0);
+    });
+
+    it("tenant B is unaffected by tenant A switching capture off", async () => {
+      const { run } = withMetrics(settings(false));
+      expect(errKind(await run({ tenantId: "00000000-0000-4000-8000-0000000000bb" }))).toBe("ok");
+    });
   });
 });

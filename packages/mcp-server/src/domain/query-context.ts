@@ -69,16 +69,34 @@ export interface WireQueryContext {
   viewer?: unknown;
   owner?: unknown;
   visibility?: unknown;
+  /** plan-memory-groups.md D1: the group set comes ONLY from the principal; every spelling on the wire is rejected like `viewer`. */
+  groups?: unknown;
+  group_id?: unknown;
+  groupIds?: unknown;
+  group?: unknown;
 }
 
-const FORBIDDEN_WIRE_KEYS = ["viewer", "owner", "visibility"] as const;
+const FORBIDDEN_WIRE_KEYS = ["viewer", "owner", "visibility", "groups", "group_id", "groupIds", "group"] as const;
 
 export type MemorySurface = "search" | "fetch" | "related";
 
 /** Optional metric callbacks (closed enums only; no member/owner/ref label). Best-effort, wired at the composition root. */
 export interface MemoryReadHooks {
-  onViewerMissing?: (surface: MemorySurface, reason: "wire_viewer_rejected") => void;
-  onVisibilityRead?: (surface: MemorySurface, viewerKind: "member" | "none") => void;
+  onViewerMissing?: (surface: MemorySurface, reason: "wire_viewer_rejected" | "groups_without_member") => void;
+  onVisibilityRead?: (surface: MemorySurface, viewerKind: "member_with_groups" | "member_no_groups" | "none") => void;
+}
+
+function bestEffort(fn: () => void): void {
+  try {
+    fn();
+  } catch {
+    // telemetry is best-effort
+  }
+}
+
+function viewerKindOf(ctx: QueryContext): "member_with_groups" | "member_no_groups" | "none" {
+  if (ctx.viewer == null) return "none";
+  return (ctx.viewerGroups?.length ?? 0) > 0 ? "member_with_groups" : "member_no_groups";
 }
 
 /** `buildQueryContext` plus the memory metrics; a rejected wire viewer is counted, then rethrown. */
@@ -93,20 +111,14 @@ export function buildObservedQueryContext(
   try {
     ctx = buildQueryContext(identity, wire, forSearch);
   } catch (cause) {
-    if (FORBIDDEN_WIRE_KEYS.some((k) => wire?.[k] !== undefined)) {
-      try {
-        hooks.onViewerMissing?.(surface, "wire_viewer_rejected");
-      } catch {
-        // telemetry is best-effort
-      }
-    }
+    if (FORBIDDEN_WIRE_KEYS.some((k) => wire?.[k] !== undefined)) bestEffort(() => hooks.onViewerMissing?.(surface, "wire_viewer_rejected"));
     throw cause;
   }
-  try {
-    hooks.onVisibilityRead?.(surface, ctx.viewer == null ? "none" : "member");
-  } catch {
-    // telemetry is best-effort
-  }
+  bestEffort(() => {
+    hooks.onVisibilityRead?.(surface, viewerKindOf(ctx));
+    // A group set with no member behind it is dropped by buildQueryContext; count the anomaly (it cannot arise from AgentKeyResolver).
+    if (ctx.viewer == null && (identity.groupIds?.length ?? 0) > 0) hooks.onViewerMissing?.(surface, "groups_without_member");
+  });
   return ctx;
 }
 
@@ -119,6 +131,8 @@ export interface ResolvedIdentityForQuery {
   scopes?: string[];
   /** The authenticated member's id (`Principal.memberId`); becomes `QueryContext.viewer`. Absent = org-only reads. */
   memberId?: string;
+  /** `Principal.groupIds`: the member's live group ids, set only by `AgentKeyResolver`. Ignored without a `memberId`. */
+  groupIds?: readonly string[];
   /** `Principal.memoryWrite`: the member key's write capability. Read only by the memory tool handlers. */
   memoryWrite?: boolean;
   /** `Principal.displayName`: the key's display name, the note author stamp. */
@@ -212,10 +226,30 @@ function validateStrictScopes(scopes: readonly string[] | undefined): void {
  * `GetRelated`) resolves it itself with the same `?? false` default this
  * function used to apply directly.
  */
-export function buildQueryContext(identity: ResolvedIdentityForQuery, wire: WireQueryContext | undefined, forSearch = true): QueryContext {
+function rejectForbiddenWireKeys(wire: WireQueryContext | undefined): void {
   for (const key of FORBIDDEN_WIRE_KEYS) {
     if (wire?.[key] !== undefined) throw invalidArgument(`query_context.${key} is not accepted: the viewer is resolved server-side`);
   }
+}
+
+function viewerFields(identity: ResolvedIdentityForQuery): { viewer: string | null; viewerGroups: string[] } {
+  if (identity.memberId === undefined) return { viewer: null, viewerGroups: [] };
+  return { viewer: `user:${identity.memberId}`, viewerGroups: [...(identity.groupIds ?? [])] };
+}
+
+function wireFields(wire: WireQueryContext | undefined) {
+  return {
+    asOf: wire?.as_of ?? new Date().toISOString(),
+    environment: wire?.environment ?? null,
+    region: wire?.region ?? null,
+    components: validateWireComponents(wire?.components),
+    includeSuperseded: wire?.include_superseded ?? false,
+    includeExpired: wire?.include_expired,
+  };
+}
+
+export function buildQueryContext(identity: ResolvedIdentityForQuery, wire: WireQueryContext | undefined, forSearch = true): QueryContext {
+  rejectForbiddenWireKeys(wire);
   // `knowhow_fetch`/`knowhow_related` document that they ignore scope_mode, so it is neither validated nor carried for them.
   const scopeMode = forSearch ? validateScopeMode(wire?.scope_mode) : undefined;
   const scopes = wire?.scopes ?? identity.scopes; // INV-S8: explicit replaces the credential default, never merged
@@ -223,14 +257,9 @@ export function buildQueryContext(identity: ResolvedIdentityForQuery, wire: Wire
   return {
     tenantId: identity.tenantId,
     accessLevel: identity.accessLevel,
-    viewer: identity.memberId !== undefined ? `user:${identity.memberId}` : null,
+    ...viewerFields(identity),
     scopes,
     ...(scopeMode !== undefined ? { scopeMode } : {}),
-    asOf: wire?.as_of ?? new Date().toISOString(),
-    environment: wire?.environment ?? null,
-    region: wire?.region ?? null,
-    components: validateWireComponents(wire?.components),
-    includeSuperseded: wire?.include_superseded ?? false,
-    includeExpired: wire?.include_expired,
+    ...wireFields(wire),
   };
 }

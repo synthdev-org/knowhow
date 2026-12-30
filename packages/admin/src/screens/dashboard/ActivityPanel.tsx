@@ -40,12 +40,96 @@ function Tile({ label, value, unavailable }: { label: string; value: string; una
   );
 }
 
+type Sync = NonNullable<GetActivityResponse["syncsInFlight"]>[number];
+
+function ActivityTiles({ data }: { data: GetActivityResponse }) {
+  const { queries, indexing, llm } = data;
+  return (
+    <Row gap="lg" align="start" className="flex-wrap">
+      <Tile label="Queries / min" value={queries ? formatCount(queries.lastMinute) : ""} unavailable={queries === null} />
+      <Tile label="Query p95" value={queries ? (queries.lastHour === 0 ? "—" : formatMs(queries.p95Ms)) : ""} unavailable={queries === null} />
+      <Tile label="Query errors (1h)" value={queries ? formatCount(queries.errorsLastHour) : ""} unavailable={queries === null} />
+      <Tile label="Chunks indexed (1h)" value={indexing ? formatCount(indexing.chunksLastHour) : ""} unavailable={indexing === null} />
+      <Tile
+        label="LLM calls (1h)"
+        value={llm ? `${formatCount(llm.callsLastHour)} · ${formatUsd(llm.costLastHour)}` : ""}
+        unavailable={llm === null}
+      />
+    </Row>
+  );
+}
+
+function SyncActivityCell({ sync, now }: { sync: Sync; now: string }) {
+  const since = formatDuration(secondsSinceProgress(sync, now));
+  return (
+    <TableCell>
+      <div className="whitespace-nowrap">{formatRunningFor(sync.startedAt, now)}</div>
+      <div className="text-xs text-muted">
+        {isSyncStalled(sync, now) ? (
+          <Badge tone="warning" className="whitespace-normal">
+            <StatusIcon kind="warning" />
+            Stalled: no progress for {since}
+          </Badge>
+        ) : (
+          `Last activity ${since} ago`
+        )}
+      </div>
+    </TableCell>
+  );
+}
+
+function SyncRow({ sync, now }: { sync: Sync; now: string }) {
+  return (
+    <TableRow>
+      <TableCell>
+        {sync.connectorInstance} / {sync.containerKey}
+      </TableCell>
+      <TableCell className="whitespace-nowrap">{sync.mode}</TableCell>
+      <SyncActivityCell sync={sync} now={now} />
+      <TableCell align="end" className="whitespace-nowrap">
+        {formatCount(sync.documentsDelivered)}
+        {sync.documentsFailed > 0 ? ` (${formatCount(sync.documentsFailed)} failed)` : ""}
+        <Text size="xs" tone="muted">
+          {formatCount(sync.pagesDeliveredThisRun)} {sync.pagesDeliveredThisRun === 1 ? "page" : "pages"}
+        </Text>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function RunningNow({ syncs, now }: { syncs: Sync[] | null; now: string }) {
+  let body;
+  if (syncs === null) body = <Text tone="muted">Unavailable</Text>;
+  else if (syncs.length === 0) body = <Text tone="muted">Nothing is syncing right now</Text>;
+  else
+    body = (
+      <Table>
+        <TableHead>
+          <TableRow>
+            <TableCellHead>Connector</TableCellHead>
+            <TableCellHead>Mode</TableCellHead>
+            <TableCellHead>Running for / last activity</TableCellHead>
+            <TableCellHead align="end">Documents</TableCellHead>
+          </TableRow>
+        </TableHead>
+        {syncs.map((sync) => (
+          <SyncRow key={`${sync.connectorInstance}/${sync.containerKey}/${sync.startedAt}`} sync={sync} now={now} />
+        ))}
+      </Table>
+    );
+  return (
+    <Stack gap="xs">
+      <Heading size="lg" as="h3">
+        Running now
+      </Heading>
+      {body}
+    </Stack>
+  );
+}
+
 export function ActivityPanel({ apiDeps = {} }: { apiDeps?: ApiClientDeps }) {
   const { data, failed, disabled } = useActivityPoll(() => getActivity(apiDeps));
   if (disabled) return null;
-
-  const { queries, indexing, llm, syncsInFlight } = data ?? { queries: null, indexing: null, llm: null, syncsInFlight: null };
-  const loaded = data !== null;
 
   return (
     <Stack gap="md" aria-labelledby="activity-heading" role="region">
@@ -57,71 +141,13 @@ export function ActivityPanel({ apiDeps = {} }: { apiDeps?: ApiClientDeps }) {
       </div>
       {failed ? (
         <Alert tone="danger" role="alert">
-          <Text>{loaded ? "Activity is out of date — retrying." : "Unable to load activity — retrying."}</Text>
+          <Text>{data ? "Activity is out of date — retrying." : "Unable to load activity — retrying."}</Text>
         </Alert>
       ) : null}
-      {loaded ? (
+      {data ? (
         <>
-          <Row gap="lg" align="start" className="flex-wrap">
-            <Tile label="Queries / min" value={queries ? formatCount(queries.lastMinute) : ""} unavailable={queries === null} />
-            <Tile label="Query p95" value={queries ? (queries.lastHour === 0 ? "—" : formatMs(queries.p95Ms)) : ""} unavailable={queries === null} />
-            <Tile label="Query errors (1h)" value={queries ? formatCount(queries.errorsLastHour) : ""} unavailable={queries === null} />
-            <Tile label="Chunks indexed (1h)" value={indexing ? formatCount(indexing.chunksLastHour) : ""} unavailable={indexing === null} />
-            <Tile
-              label="LLM calls (1h)"
-              value={llm ? `${formatCount(llm.callsLastHour)} · ${formatUsd(llm.costLastHour)}` : ""}
-              unavailable={llm === null}
-            />
-          </Row>
-          <Stack gap="xs">
-            <Heading size="lg" as="h3">
-              Running now
-            </Heading>
-            {syncsInFlight === null ? (
-              <Text tone="muted">Unavailable</Text>
-            ) : syncsInFlight.length === 0 ? (
-              <Text tone="muted">Nothing is syncing right now</Text>
-            ) : (
-              <Table>
-                <TableHead>
-                  <TableRow>
-                    <TableCellHead>Connector</TableCellHead>
-                    <TableCellHead>Mode</TableCellHead>
-                    <TableCellHead>Running for / last activity</TableCellHead>
-                    <TableCellHead align="end">Documents</TableCellHead>
-                  </TableRow>
-                </TableHead>
-                {syncsInFlight.map((sync) => (
-                  <TableRow key={`${sync.connectorInstance}/${sync.containerKey}/${sync.startedAt}`}>
-                    <TableCell>
-                      {sync.connectorInstance} / {sync.containerKey}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">{sync.mode}</TableCell>
-                    <TableCell>
-                      <div className="whitespace-nowrap">{formatRunningFor(sync.startedAt, data.generatedAt)}</div>
-                      <div className="text-xs text-muted">
-                        {isSyncStalled(sync, data.generatedAt) ? (
-                          <Badge tone="warning" className="whitespace-normal">
-                            <StatusIcon kind="warning" />
-                            Stalled: no progress for {formatDuration(secondsSinceProgress(sync, data.generatedAt))}
-                          </Badge>
-                        ) : (
-                          `Last activity ${formatDuration(secondsSinceProgress(sync, data.generatedAt))} ago`
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell align="end" className="whitespace-nowrap">
-                      {formatCount(sync.documentsDelivered)}
-                      {sync.documentsFailed > 0 ? ` (${formatCount(sync.documentsFailed)} failed)` : ""}
-                      <Text size="xs" tone="muted">
-                        {formatCount(sync.pagesDeliveredThisRun)} {sync.pagesDeliveredThisRun === 1 ? "page" : "pages"}
-                      </Text>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </Table>
-            )}
-          </Stack>
+          <ActivityTiles data={data} />
+          <RunningNow syncs={data.syncsInFlight} now={data.generatedAt} />
           <Text size="xs" tone="muted">
             Counts reset when the server restarts.
           </Text>

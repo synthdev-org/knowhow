@@ -216,23 +216,11 @@ function buildSplitEntries(
 
   const hubSlug = `${baseSlug}-hub`;
   const childWrites: PageWrite[] = chunks.map((members, index) => ({
-    slug: `${baseSlug}-${index + 1}`,
-    title: `${title} (${index + 1}/${chunks.length})`,
+    ...reconciledPage(candidate, `${baseSlug}-${index + 1}`, `${title} (${index + 1}/${chunks.length})`, hubSlug),
     kind,
     memberEntityIds: members,
-    sidebarPath: hubSlug,
-    status: "published",
-    origin: "reconciled",
   }));
-  const hubWrite: PageWrite = {
-    slug: hubSlug,
-    title,
-    kind: "hub",
-    memberEntityIds: [],
-    sidebarPath,
-    status: "published",
-    origin: "reconciled",
-  };
+  const hubWrite: PageWrite = { ...reconciledPage(candidate, hubSlug, title, sidebarPath), kind: "hub", memberEntityIds: [] };
 
   // A redirect old==new, or from a slug a new page now owns, would shadow a live page.
   const newSlugs = new Set([hubSlug, ...childWrites.map((page) => page.slug)]);
@@ -286,72 +274,72 @@ async function buildDiffEntriesForCandidate(
   };
   const slugFor = async (retired: string[]) => variantBase(rawBase, await firstFreeVariant(rawBase, (v) => [v], ctx, new Set(retired)));
 
+  // FR11 — a pinned page in the matched set is excluded from automatic restructuring (blocks a whole merge).
+  if (matchedPages.some((page) => page.origin === "manual")) return [];
+
   if (matchedPages.length === 0) {
-    if (signals.overload) {
-      return await splitWith();
-    }
-    return claim([
-      {
-        page: {
-          slug: await slugFor([]),
-          title,
-          kind: kindForCandidate(candidate.candidateId),
-          memberEntityIds: candidate.memberEntityIds,
-          sidebarPath: "",
-          status: "published",
-          origin: "reconciled",
-        },
-        reason: "added",
-        signals,
-      },
-    ]);
+    if (signals.overload) return await splitWith();
+    const slug = await slugFor([]);
+    return claim([{ page: reconciledPage(candidate, slug, title, ""), reason: "added", signals }]);
   }
 
   if (matchedPages.length === 1) {
     const page = matchedPages[0]!;
-    if (page.origin === "manual") {
-      return []; // FR11 — pinned, excluded from automatic restructuring
-    }
-    if (signals.overload) {
-      return await splitWith([page.id], [page.slug], page.sidebarPath);
-    }
+    if (signals.overload) return await splitWith([page.id], [page.slug], page.sidebarPath);
     return []; // stable match, member drift only — no diff (idempotency).
   }
 
   // matchedPages.length > 1 -> candidate absorbs several existing pages.
-  if (matchedPages.some((page) => page.origin === "manual")) {
-    return []; // FR11 — a pinned page in the matched set blocks the whole merge
-  }
   const retired = matchedPages.map((page) => page.slug);
   const slug = await slugFor(retired);
-  return claim([
-    {
-      page: {
-        slug,
-        title,
-        kind: kindForCandidate(candidate.candidateId),
-        memberEntityIds: candidate.memberEntityIds,
-        sidebarPath: matchedPages[0]!.sidebarPath,
-        status: "published",
-        origin: "reconciled",
-      },
-      reason: "merged",
-      previousPageIds: matchedPages.map((page) => page.id),
-      retiredSlugs: retired.filter((old) => old !== slug), // never a self-redirect
-      signals,
-    },
-  ]);
+  return claim([mergedEntry(candidate, slug, title, matchedPages, retired, signals)]);
+}
+
+function mergedEntry(
+  candidate: CandidateGrouping,
+  slug: string,
+  title: string,
+  matchedPages: readonly PageRecord[],
+  retired: string[],
+  signals: StructureDiffEntry["signals"],
+): StructureDiffEntry {
+  return {
+    page: reconciledPage(candidate, slug, title, matchedPages[0]!.sidebarPath),
+    reason: "merged",
+    previousPageIds: matchedPages.map((page) => page.id),
+    retiredSlugs: retired.filter((old) => old !== slug), // never a self-redirect
+    signals,
+  };
+}
+
+function reconciledPage(candidate: CandidateGrouping, slug: string, title: string, sidebarPath: string): PageWrite {
+  return {
+    slug,
+    title,
+    kind: kindForCandidate(candidate.candidateId),
+    memberEntityIds: candidate.memberEntityIds,
+    sidebarPath,
+    status: "published",
+    origin: "reconciled",
+  };
+}
+
+function resolveThresholds(config: ReconcileStructureDeps["config"]) {
+  const {
+    window = DEFAULT_RECONCILE_WINDOW,
+    minPersistence = DEFAULT_MIN_PERSISTENCE,
+    jaccardMin = DEFAULT_JACCARD_MIN,
+    shallowMinMembers = DEFAULT_SHALLOW_MIN_MEMBERS,
+    overloadMaxMembers = DEFAULT_OVERLOAD_MAX_MEMBERS,
+  } = config ?? {};
+  return { window, minPersistence, jaccardMin, shallowMinMembers, overloadMaxMembers };
 }
 
 export class ReconcileStructure {
   constructor(private readonly deps: ReconcileStructureDeps) {}
 
   async execute(tenantID: string): Promise<StructureChangeProposalRecord | null> {
-    const window = this.deps.config?.window ?? DEFAULT_RECONCILE_WINDOW;
-    const minPersistence = this.deps.config?.minPersistence ?? DEFAULT_MIN_PERSISTENCE;
-    const jaccardMin = this.deps.config?.jaccardMin ?? DEFAULT_JACCARD_MIN;
-    const shallowMinMembers = this.deps.config?.shallowMinMembers ?? DEFAULT_SHALLOW_MIN_MEMBERS;
-    const overloadMaxMembers = this.deps.config?.overloadMaxMembers ?? DEFAULT_OVERLOAD_MAX_MEMBERS;
+    const { window, minPersistence, jaccardMin, shallowMinMembers, overloadMaxMembers } = resolveThresholds(this.deps.config);
 
     const observations = await this.deps.structureStore.listObservations(tenantID, { limit: window });
     if (observations.length === 0) {

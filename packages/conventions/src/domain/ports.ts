@@ -17,7 +17,7 @@ export interface ConventionsMetrics {
   observe?(name: string, seconds: number, labels?: Record<string, string>): void;
 }
 
-export const NOOP_METRICS: ConventionsMetrics = { count: () => {} };
+export const NOOP_METRICS: ConventionsMetrics = { count: () => { /* noop */ } };
 
 export type RunStatus = "published" | "unpublished" | "removed" | "purged" | "running" | "failed";
 

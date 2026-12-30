@@ -120,6 +120,7 @@ export type {
   DocumentCatalogEntry,
   DocumentCatalogExpiredRequest,
   ExpiredDocument,
+  GroupNoteRef,
   DocumentCatalogListRequest,
   DocumentIngest,
   DocumentStore,

@@ -59,7 +59,10 @@ const NOT_MATCHED: readonly AbstainReason[] = ["skipped_whole", "class_unrelease
 export const CLASS_IDS: readonly RuleSourceClass[] = RULE_CLASSES.map((c) => c.id);
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-const writeJson = (path: string, value: unknown): void => (mkdirSync(dirname(path), { recursive: true }), writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`));
+const writeJson = (path: string, value: unknown): void => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+};
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Clopper-Pearson (exact binomial), one-sided 95 percent lower bound: the p with P(X >= k | n, p) = alpha, found by bisection in log space.
@@ -149,8 +152,8 @@ export function independentFidelity(source: string | null, unit: Pick<RuleUnit, 
   for (const m of t.matchAll(/:\/\//g)) defanged.add(m.index! + 1);
   for (const m of t.matchAll(/www\./gi)) defanged.add(m.index! + 3);
   for (let i = 0; i < t.length; i++) {
-    const c = t[i]!;
-    const r = renderedQuote[i]!;
+    const c = t[i];
+    const r = renderedQuote[i];
     if (r === c) {
       // An unchanged character must be one D keeps: not a defang position, not outside the allowed set, not a double quote.
       if (defanged.has(i) || c === '"' || !D_ALLOWED.test(c)) return { ok: false, reason: "render_diff" };
@@ -165,7 +168,7 @@ export function independentFidelity(source: string | null, unit: Pick<RuleUnit, 
 /** The quote of a rendered rule line `- "<quote>" - <path>:L..`: a defanged quote contains no `"`, so the first closing `"` ends it. */
 export function quoteOf(line: string): string | null {
   const m = /^- "([^"]*)" - /.exec(line);
-  return m ? m[1]! : null;
+  return m ? m[1] : null;
 }
 
 export interface FidelityReport {
@@ -382,7 +385,7 @@ export function contextOf(source: string | null, startLine: number, endLine: num
   const from = Math.max(1, startLine - CONTEXT_LINES);
   const to = Math.min(lines.length, endLine + CONTEXT_LINES);
   const out: string[] = [];
-  for (let n = from; n <= to; n++) out.push(`${n}: ${secretShaped(lines[n - 1]!) ? "[line withheld: secret-shaped]" : lines[n - 1]!.slice(0, 400)}`);
+  for (let n = from; n <= to; n++) out.push(`${n}: ${secretShaped(lines[n - 1]) ? "[line withheld: secret-shaped]" : lines[n - 1].slice(0, 400)}`);
   return out.join("\n");
 }
 export const evidenceText = (u: RuleUnit): string[] => [
@@ -567,7 +570,7 @@ export function controlCandidates(repo: string, files: readonly { path: string; 
       const offsets: number[] = [];
       let pos = 0;
       const joined = block.lines.map((l) => { offsets.push(pos); pos += l.text.length + 1; return l.text; }).join(" ");
-      const lineAt = (at: number): number => { let k = 0; while (k + 1 < offsets.length && offsets[k + 1]! <= at) k++; return block.lines[k]!.no; };
+      const lineAt = (at: number): number => { let k = 0; while (k + 1 < offsets.length && offsets[k + 1] <= at) k++; return block.lines[k].no; };
       for (const [a, b] of splitSentences(joined)) {
         const raw = joined.slice(a, b);
         const text = normaliseRuleSpan(raw);
@@ -600,7 +603,7 @@ export function drawControls(pool: readonly ControlCandidate[]): Control[] {
 }
 const isControl = (c: unknown): c is Control => {
   const x = c as Partial<Control>;
-  return x !== null && typeof x === "object" && CLASS_IDS.includes(x.class as RuleSourceClass) && (x.kind === "negative" || x.kind === "positive") && typeof x.repo === "string" && typeof x.path === "string" && Number.isInteger(x.startLine) && Number.isInteger(x.endLine) && x.endLine! >= x.startLine!;
+  return x !== null && typeof x === "object" && CLASS_IDS.includes(x.class as RuleSourceClass) && (x.kind === "negative" || x.kind === "positive") && typeof x.repo === "string" && typeof x.path === "string" && Number.isInteger(x.startLine) && Number.isInteger(x.endLine) && (x.endLine ?? 0) >= (x.startLine ?? 0);
 };
 
 const jsonText = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
@@ -691,7 +694,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     case "canary": {
       const report = runCanaryCheck();
       for (const c of report.checks) console.log(`${c.pass ? "PASS" : "FAIL"}  ${c.name}  [${c.detail}]`);
-      if (one("out")) writeJson(one("out")!, report);
+      const outPath = one("out");
+      if (outPath) writeJson(outPath, report);
       console.log(JSON.stringify({ pass: report.pass, failed: report.checks.filter((c) => !c.pass).length }));
       return report.pass ? 0 : 1;
     }
@@ -705,7 +709,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       const specs = JSON.parse(readFileSync(reposFile, "utf8")) as RepoSpec[];
       const pool: ControlCandidate[] = [];
       for (const spec of specs) pool.push(...controlCandidates(spec.name, (await loadRepoFiles(spec.path, spec.excludes)).files, rubricSha, one("seed") ?? CONTROLS_SEED));
-      const authored: unknown = one("authored") ? JSON.parse(readFileSync(one("authored")!, "utf8")) : [];
+      const authoredPath = one("authored");
+      const authored: unknown = authoredPath ? JSON.parse(readFileSync(authoredPath, "utf8")) : [];
       if (!Array.isArray(authored) || !authored.every(isControl)) return (console.error("--authored must be a list of {class, kind, repo, path, startLine, endLine}"), 1);
       const controls = [...drawControls(pool), ...authored].sort((a, b) => cmp(`${a.class}${a.kind}${a.repo}${a.path}${a.startLine}`, `${b.class}${b.kind}${b.repo}${b.path}${b.startLine}`));
       const text = jsonText(controls);
@@ -732,7 +737,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       if (existsSync(out) && readdirSync(out).length > 0) return (console.error(`refusing to write into ${out}: it is not empty (a second run would mix judge inputs)`), 1);
       const rubricSha = sha256File(rubric);
       const specs = JSON.parse(readFileSync(reposFile, "utf8")) as RepoSpec[];
-      const controlsRaw = readFileSync(one("controls")!, "utf8");
+      const controlsRaw = readFileSync(one("controls") ?? "", "utf8");
       const controls = JSON.parse(controlsRaw) as unknown;
       if (!Array.isArray(controls) || !controls.every(isControl)) return (console.error("--controls is not a list of {class, kind, repo, path, startLine, endLine}"), 1);
       const allowDirty = one("allow-dirty") === "yes";

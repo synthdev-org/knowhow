@@ -55,7 +55,7 @@ export function measureDataOwnership(files: readonly RepoFile[], roots: Readonly
     if (pkg === null) continue;
     for (const text of sqlTexts(f)) {
       // Each alternative of the pattern has its own capture group; exactly one is set per match.
-      const tableOf = (m: RegExpMatchArray): string => m.slice(1).find((g) => g !== undefined)!.toLowerCase();
+      const tableOf = (m: RegExpMatchArray): string => m.slice(1).find((g) => g !== undefined)?.toLowerCase() ?? "";
       for (const m of text.matchAll(re)) {
         const t = tableOf(m);
         if (!creators.get(t)?.has(pkg)) note(referencedBy, t, pkg); // the creating package's own use is ownership, not leakage
@@ -116,9 +116,9 @@ export function measureConfigNamespacing(files: readonly RepoFile[], roots: Read
     for (const pkg of readers.get(v)!) set.add(pkg);
   }
   const exclusive = vars.filter((v) => prefixOf(v) !== "" && prefixReaders.get(prefixOf(v))!.size === 1);
-  const shared = vars.filter((v) => readers.get(v)!.size > 1);
+  const shared = vars.filter((v) => (readers.get(v)?.size ?? 0) > 1);
   out.push(
-    item("env:vars-read-by-one-package", "environment variable names read by exactly one package", vars.length - shared.length, vars.length, shared.map((v) => `${v} (${readers.get(v)!.size} packages)`)),
+    item("env:vars-read-by-one-package", "environment variable names read by exactly one package", vars.length - shared.length, vars.length, shared.map((v) => `${v} (${readers.get(v)?.size ?? 0} packages)`)),
     item("env:vars-with-package-exclusive-prefix", "environment variable names whose leading PREFIX_ segment is read by one package only", exclusive.length, vars.length, vars.filter((v) => !exclusive.includes(v))),
   );
   return out.sort((x, y) => byString(x.id, y.id));
@@ -179,8 +179,8 @@ export function measureCompositionRoot(files: readonly RepoFile[], roots: Readon
     if (pkg === null) continue;
     for (const line of scanLines(f)) {
       for (const m of line.matchAll(NEW_EXPR)) {
-        const owner = declaringPackage(f, pkg, m[1]!, classPkgs, ctx);
-        if (owner !== null && implementers.has(key(owner, m[1]!))) sites.push({ path: f.path, pkg, role: layerOf(f.path, pkg), cls: m[1]!, cross: owner !== pkg });
+        const owner = declaringPackage(f, pkg, m[1], classPkgs, ctx);
+        if (owner !== null && implementers.has(key(owner, m[1]))) sites.push({ path: f.path, pkg, role: layerOf(f.path, pkg), cls: m[1], cross: owner !== pkg });
       }
     }
   }
@@ -190,7 +190,7 @@ export function measureCompositionRoot(files: readonly RepoFile[], roots: Readon
   out.push(item("compose:instantiations-outside-own-package", "instantiations of interface-implementing classes made from a package other than the class's own", cross.length, sites.length, cross.map((s) => `${s.path} new ${s.cls}`)));
   if (cross.length > 0) {
     const perPkg = cross.reduce((m, s) => m.set(s.pkg, (m.get(s.pkg) ?? 0) + 1), new Map<string, number>());
-    const [top, n] = [...perPkg].sort((a, b) => b[1] - a[1] || byString(a[0], b[0]))[0]!;
+    const [top, n] = [...perPkg].sort((a, b) => b[1] - a[1] || byString(a[0], b[0]))[0];
     out.push(item("compose:cross-package-instantiations-in-top-package", "cross-package instantiations made from the single package that makes the most of them", n, cross.length, [top]));
   }
   const roles = sites.reduce((m, s) => m.set(s.role, (m.get(s.role) ?? 0) + 1), new Map<string, number>());
@@ -249,7 +249,7 @@ export function measureFileConventions(files: readonly RepoFile[], roots: Readon
   const out: MeasuredItem[] = [];
   const pkgNames = [...packages.keys()].sort(byString);
   const pkgItem = (id: string, label: string, pick: (h: Has) => boolean): void => {
-    const missing = pkgNames.filter((n) => !pick(packages.get(n)!));
+    const missing = pkgNames.filter((n) => !pick(packages.get(n) as Has));
     out.push(item(id, label, pkgNames.length - missing.length, pkgNames.length, missing));
   };
   if (pkgNames.length > 0) {
@@ -291,7 +291,7 @@ export function measureTestConventions(files: readonly RepoFile[]): MeasuredItem
     for (const imp of f.analysis?.imports ?? []) {
       const s = imp.fromModule;
       if (s.startsWith(".") || s.startsWith("node:")) continue;
-      const mod = s.startsWith("@") ? s.split("/").slice(0, 2).join("/") : s.split("/")[0]!;
+      const mod = s.startsWith("@") ? s.split("/").slice(0, 2).join("/") : s.split("/")[0];
       (importers.get(mod) ?? importers.set(mod, new Set()).get(mod)!).add(f.path);
     }
   }

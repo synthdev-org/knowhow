@@ -104,7 +104,8 @@ export class EvaluateGoLiveReadiness {
 
     const isStable = observations.every((observation, index) => {
       if (index === observations.length - 1) return true; // last row has no older neighbor to pair with
-      const older = observations[index + 1]!;
+      const older = observations[index + 1];
+      if (older === undefined) return true;
       const driftFraction = topLevelDriftFraction(older.signature, observation.signature);
       return driftFraction * 100 < maxDriftPct;
     });

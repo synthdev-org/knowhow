@@ -202,7 +202,7 @@ describe("discoverModuleMigrations", () => {
     ]);
   });
 
-  it("discovers indexing/'s real twenty-nine migrations on disk, sorted by filename (Phase 2: documents/chunks/embeddings/fact_context; Layer 2/plan-phase-5.md: propositions/fact_supersessions; Layer 3/plan-phase-5.md: summaries; Layer 4/plan-phase-5.md: entities/links/communities/graph_tenant_resolution; spec-reconciliation.md: fact_conflicts + its narrowed_fact_id column; Decision D1/docs/plans/plan-context-intelligence.md WP3: fact_context.recurrence; Decision D2/WP4: fact_context.components; docs/plans/plan-improve-code-indexing.md Phase 2: enrichment_layer_config; docs/plans/plan-code-ast-analysis.md Phase 4: code_resolution_cursor; docs/plans/plan-workstream-d.md Phase 2: cross_tenant_link_backup; 0024 entity_documents; docs/specs/spec-activity.md: 0025 chunks (tenant_id, created_at) index; docs/plans/plan-agent-notes.md Phase 1: 0026 documents catalog indexes)", () => {
+  it("discovers indexing/'s real thirty migrations on disk, sorted by filename (Phase 2: documents/chunks/embeddings/fact_context; Layer 2/plan-phase-5.md: propositions/fact_supersessions; Layer 3/plan-phase-5.md: summaries; Layer 4/plan-phase-5.md: entities/links/communities/graph_tenant_resolution; spec-reconciliation.md: fact_conflicts + its narrowed_fact_id column; Decision D1/docs/plans/plan-context-intelligence.md WP3: fact_context.recurrence; Decision D2/WP4: fact_context.components; docs/plans/plan-improve-code-indexing.md Phase 2: enrichment_layer_config; docs/plans/plan-code-ast-analysis.md Phase 4: code_resolution_cursor; docs/plans/plan-workstream-d.md Phase 2: cross_tenant_link_backup; 0024 entity_documents; docs/specs/spec-activity.md: 0025 chunks (tenant_id, created_at) index; docs/plans/plan-agent-notes.md Phase 1: 0026 documents catalog indexes)", () => {
     expect(discoverModuleMigrations("indexing")).toEqual([
       {
         module: "indexing",
@@ -349,6 +349,21 @@ describe("discoverModuleMigrations", () => {
         filename: "0029_create_memory_costing_settings.sql",
         path: path.join(INDEXING_MIGRATIONS_DIR, "0029_create_memory_costing_settings.sql"),
       },
+      {
+        module: "indexing",
+        filename: "0030_memory_costing_capture_allowed.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0030_memory_costing_capture_allowed.sql"),
+      },
+      {
+        module: "indexing",
+        filename: "0031_documents_group_visibility.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0031_documents_group_visibility.sql"),
+      },
+      {
+        module: "indexing",
+        filename: "0032_memory_costing_reflect.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0032_memory_costing_reflect.sql"),
+      },
     ]);
   });
 
@@ -464,6 +479,14 @@ describe("discoverModuleMigrations", () => {
         path: path.join(
           CONNECTORS_RUNTIME_MIGRATIONS_DIR,
           "0014_push_inbox_expires_at.sql",
+        ),
+      },
+      {
+        module: "connectors-runtime",
+        filename: "0015_push_inbox_group_id.sql",
+        path: path.join(
+          CONNECTORS_RUNTIME_MIGRATIONS_DIR,
+          "0015_push_inbox_group_id.sql",
         ),
       },
     ]);
@@ -640,6 +663,11 @@ describe("discoverModuleMigrations", () => {
         filename: "0011_accounts_invite_link.sql",
         path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0011_accounts_invite_link.sql"),
       },
+      {
+        module: "accounts",
+        filename: "0012_accounts_groups.sql",
+        path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0012_accounts_groups.sql"),
+      },
     ]);
   });
 
@@ -745,7 +773,7 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 6 files, indexing: 25 files, connectors-runtime: 11 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files, projects: 3 files, conventions: 3 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 6 files, indexing: 27 files, connectors-runtime: 12 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 12 files, licensing: 2 files, projects: 3 files, conventions: 3 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
@@ -860,7 +888,11 @@ describe("runMigrations", () => {
     // + 5: indexing 0028_documents_expires_at (plan-agent-memory.md P3-2)
     // + 5: connectors-runtime 0014_push_inbox_expires_at.sql (plan-agent-memory.md P3-3)
     // + 5: indexing 0029_create_memory_costing_settings (plan-agent-memory.md P4-4)
-    expect(client.executedSql).toHaveLength(433);
+    // + 5: accounts 0012_accounts_groups (plan-memory-groups.md G1)
+    // + 5: indexing 0030_memory_costing_capture_allowed (plan-memory-auto-capture.md Phase 3)
+    // + 5: indexing 0031_documents_group_visibility, + 5: connectors-runtime 0015_push_inbox_group_id (plan-memory-groups.md G2)
+    // + 5: indexing 0032_memory_costing_reflect (plan-memory-reflect.md Phase 2)
+    expect(client.executedSql).toHaveLength(458);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

@@ -21,6 +21,12 @@ const clean = (line: string): string => line.replace(STRING, '""').replace(/\/\/
 const clean2 = (line: string): string =>
   line.replace(STRING, (m, off: number) => (/^\s*:/.test(line.slice(off + m.length)) ? m : '""')).replace(/\/\/.*$/, "");
 const MAX_REGION_LINES = 3000;
+const ln = (lines: readonly string[], i: number): string => lines.at(i) ?? "";
+function memoGet(cache: Map<number, string>, k: number, make: () => string): string {
+  let v = cache.get(k);
+  if (v === undefined) { v = make(); cache.set(k, v); }
+  return v;
+}
 const MAX_RUN_LINES = 1000;
 const MAX_STEP_LINES = 150;
 
@@ -29,7 +35,7 @@ function region(lines: readonly string[], from: number, col = 0): [number, numbe
   let depth = 0;
   let seen = false;
   for (let i = from; i < lines.length && i < from + MAX_REGION_LINES; i++) {
-    for (const ch of clean(i === from ? lines[i]!.slice(col) : lines[i]!)) {
+    for (const ch of clean(i === from ? ln(lines, i).slice(col) : ln(lines, i))) {
       if (ch === "{" || ch === "[") { depth++; seen = true; } else if (ch === "}" || ch === "]") depth--;
     }
     if (seen && depth <= 0) return [from, i];
@@ -41,7 +47,32 @@ function region(lines: readonly string[], from: number, col = 0): [number, numbe
 /** The plain one-line string literal value of `key` on this line (no escapes, no templates), or null. */
 function quotedValue(line: string, key: string): string | null {
   const m = new RegExp(`(?:^|[\\s{,])["']?${key}["']?\\s*:\\s*(["'])((?:(?!\\1)[^\\\\])+)\\1`).exec(line);
-  return m ? m[2]! : null;
+  return m ? (m.at(2) ?? "") : null;
+}
+
+/** A line that is only one plain quoted string (no escapes), optionally followed by `,` and a `//` comment: its inner text, or null. */
+function plainQuoted(line: string): string | null {
+  let t = line.trim();
+  const comment = t.indexOf("//");
+  if (comment > 0) {
+    const head = t.slice(0, comment).trimEnd().replace(/,$/, "").trimEnd();
+    if (head.length > 1 && head.endsWith(t.charAt(0))) t = head;
+  }
+  if (t.endsWith(",")) t = t.slice(0, -1).trimEnd();
+  const q = t.charAt(0);
+  if ((q !== '"' && q !== "'") || t.length < 3 || !t.endsWith(q)) return null;
+  const inner = t.slice(1, -1);
+  return inner.includes(q) || inner.includes("\\") ? null : inner;
+}
+
+/** A `run:` line of a workflow: the column of `run` and the inline value, or null. */
+function runLine(line: string): { keyCol: number; value: string } | null {
+  const idx = line.indexOf("run");
+  if (idx < 0) return null;
+  const lead = line.slice(0, idx).trimStart();
+  if (lead !== "" && !(lead.length > 1 && lead.startsWith("-") && lead.slice(1).trim() === "")) return null;
+  const rest = line.slice(idx + 3).trimStart();
+  return rest.startsWith(":") ? { keyCol: idx, value: rest.slice(1).trim() } : null;
 }
 
 const finish = (units: RawUnit[], extra: Partial<ExtractResult> = {}): ExtractResult => ({ units, tooBroad: false, tooLong: 0, ...extra });
@@ -54,14 +85,14 @@ function sentenceUnits(lines: readonly string[], from: number, to: number, key: 
   for (let i = from; i <= to; i++) {
     // Prettier puts a long value on the NEXT line (`message:\n  'text',`): then the value is that one line, and the unit points at it.
     let at = i;
-    let v = quotedValue(lines[i]!, key);
-    if (v === null && keyOnly.test(clean2(lines[i]!))) {
+    let v = quotedValue(ln(lines, i), key);
+    if (v === null && keyOnly.test(clean2(ln(lines, i)))) {
       let k = i + 1;
-      while (k <= to && k < i + 4 && (lines[k]!.trim() === "" || /^\s*\/\//.test(lines[k]!))) k++;
-      const m = k <= to ? /^\s*(["'])((?:(?!\1)[^\\])+)\1\s*,?\s*(?:\/\/.*)?$/.exec(lines[k]!) : null;
-      if (m) { v = m[2]!; at = k; }
+      while (k <= to && k < i + 4 && (ln(lines, k).trim() === "" || /^\s*\/\//.test(ln(lines, k)))) k++;
+      const next = k <= to ? plainQuoted(ln(lines, k)) : null;
+      if (next !== null) { v = next; at = k; }
     }
-    if (v === null || (skip && skip(i))) continue;
+    if (v === null || skip?.(i)) continue;
     const text = normaliseRuleSpan(v);
     if (!wordsOk(text)) continue;
     if (text.length > MAX_RULE_CHARS) { tooLong++; continue; }
@@ -79,16 +110,16 @@ export function extractDepCruiser(lines: readonly string[]): ExtractResult {
   // so a file of one-line objects is linear, not quadratic. Not found within the bound => treated as ignore/info (the unit is skipped, never published).
   const MAX_OBJECT_LINES = 40;
   const cleaned = new Map<number, string>();
-  const cl = (k: number): string => cleaned.get(k) ?? (cleaned.set(k, clean(lines[k]!)), cleaned.get(k)!);
+  const cl = (k: number): string => memoGet(cleaned, k, () => clean(ln(lines, k)));
   const objectOf = (idx: number): [number, number] | null => {
     let d = 0;
     let start = -1;
-    const keyAt = lines[idx]!.search(/["']?comment["']?\s*:/);
+    const keyAt = ln(lines, idx).search(/["']?comment["']?\s*:/);
     outer: for (let k = idx; k >= Math.max(r[0], idx - MAX_OBJECT_LINES); k--) {
-      const c = k === idx && keyAt >= 0 ? clean(lines[idx]!.slice(0, keyAt)) : cl(k);
+      const c = k === idx && keyAt >= 0 ? clean(ln(lines, idx).slice(0, keyAt)) : cl(k);
       for (let x = c.length - 1; x >= 0; x--) {
-        if (c[x] === "}") d++;
-        else if (c[x] === "{") { if (d === 0) { start = k; break outer; } d--; }
+        if (c.charAt(x) === "}") d++;
+        else if (c.charAt(x) === "{") { if (d === 0) { start = k; break outer; } d--; }
       }
     }
     if (start < 0) return null;
@@ -115,7 +146,7 @@ function openerBefore(cl: (k: number) => string, line: number, col: number): { l
   for (let k = line; k >= Math.max(0, line - MAX_SCOPE_LINES); k--) {
     const c = k === line ? cl(k).slice(0, col) : cl(k);
     for (let x = c.length - 1; x >= 0; x--) {
-      const ch = c[x]!;
+      const ch = c.charAt(x);
       if (ch === "}" || ch === "]") d++;
       else if (ch === "{" || ch === "[") { if (d === 0) return { line: k, col: x, ch }; d--; }
     }
@@ -130,7 +161,7 @@ function topLevelText(cl: (k: number) => string, at: { line: number; col: number
   for (let k = at.line; k < at.line + MAX_SCOPE_LINES; k++) {
     const c = cl(k);
     for (let x = k === at.line ? at.col : 0; x < c.length; x++) {
-      const ch = c[x]!;
+      const ch = c.charAt(x);
       if (ch === "{" || ch === "[") { depth++; if (depth === 1) continue; }
       else if (ch === "}" || ch === "]") { depth--; if (depth === 0) return out; }
       if (depth === 1) out += ch;
@@ -142,12 +173,12 @@ function topLevelText(cl: (k: number) => string, at: { line: number; col: number
 
 /** The severity word right after `key:` on this line or (Prettier) the next non-blank one: `active` only for "error" / 2, `array` when it is `[`-wrapped. */
 function ruleLevel(lines: readonly string[], i: number, col: number): { active: boolean; array: boolean; col: number } {
-  let rest = lines[i]!.slice(col).replace(/^[^:]*:/, "");
+  let rest = ln(lines, i).slice(col).replace(/^[^:]*:/, "");
   let k = i;
-  while (rest.trim() === "" && k + 1 < lines.length && k < i + 3) rest = lines[++k]!;
+  while (rest.trim() === "" && k + 1 < lines.length && k < i + 3) rest = ln(lines, ++k);
   const m = /^\s*(\[)?\s*(?:(["'])(error|warn|off)\2|([012])\b)/.exec(rest);
   const arrayOnly = /^\s*\[\s*$/.test(rest);
-  if (m === null && arrayOnly && k + 1 < lines.length) { const n = /^\s*(?:(["'])(error|warn|off)\1|([012])\b)/.exec(lines[k + 1]!); return { active: n?.[2] === "error" || n?.[3] === "2", array: true, col }; }
+  if (m === null && arrayOnly && k + 1 < lines.length) { const n = /^\s*(?:(["'])(error|warn|off)\1|([012])\b)/.exec(ln(lines, k + 1)); return { active: n?.[2] === "error" || n?.[3] === "2", array: true, col }; }
   return { active: m !== null && (m[3] === "error" || m[4] === "2"), array: m?.[1] === "[", col };
 }
 
@@ -161,11 +192,11 @@ export function extractEslint(lines: readonly string[]): ExtractResult {
   let tooLong = 0;
   let scoped = 0;
   const cache = new Map<number, string>();
-  const cl = (k: number): string => cache.get(k) ?? (k < lines.length ? (cache.set(k, clean2(lines[k]!)), cache.get(k)!) : "");
+  const cl = (k: number): string => k < lines.length ? memoGet(cache, k, () => clean2(ln(lines, k))) : "";
   let keys = 0;
   for (let i = 0; i < lines.length; i++) {
-    const m = /(?:^|[\s{,])["']?no-restricted-(?:imports|syntax|properties|globals|exports)["']?\s*:/.exec(lines[i]!);
-    if (m === null || /^\s*(?:\/\/|\*|\/\*)/.test(lines[i]!) || ++keys > MAX_ESLINT_KEYS) continue;
+    const m = /(?:^|[\s{,])["']?no-restricted-(?:imports|syntax|properties|globals|exports)["']?\s*:/.exec(ln(lines, i));
+    if (m === null || /^\s*(?:\/\/|\*|\/\*)/.test(ln(lines, i)) || ++keys > MAX_ESLINT_KEYS) continue;
     const col = m.index + m[0].search(/\S/);
     const lvl = ruleLevel(lines, i, col);
     if (!lvl.active || !lvl.array) continue;
@@ -185,7 +216,11 @@ export function extractEslint(lines: readonly string[]): ExtractResult {
     i = r[1];
   }
   const seen = new Set<number>();
-  const units = out.filter((u) => !seen.has(u.startLine) && seen.add(u.startLine));
+  const units = out.filter((u) => {
+    if (seen.has(u.startLine)) return false;
+    seen.add(u.startLine);
+    return true;
+  });
   return finish(units, { tooLong, scoped });
 }
 
@@ -202,14 +237,14 @@ export function extractBiome(lines: readonly string[], maxUnits: number): Extrac
   const ONE_LINE = /"([A-Za-z0-9_]{1,80})"\s*:\s*(?:"error"|\{[^{}]{0,200}?"level"\s*:\s*"error"[^{}]{0,200}\})/g;
   const unit = (text: string, start: number, end: number): RawUnit => ({ text: normaliseRuleSpan(text), startLine: start, endLine: end, unitKind: "setting", modal: null, headingPath: "" });
   for (let i = r[0]; i <= r[1]; i++) {
-    const line = lines[i]!.replace(/\s\/\/.*$/, "");
+    const line = ln(lines, i).replace(/\s\/\/.*$/, "");
     for (const m of line.matchAll(ONE_LINE)) if (m[1] !== "level") units.push(unit(m[0], i + 1, i + 1));
     // The same object spread over lines: `"rule": {` ... `"level": "error"` ... `}`, no nested object and no comment inside.
     if (/^\s*"[A-Za-z0-9_]{1,80}"\s*:\s*\{\s*$/.test(line)) {
       let k = i + 1;
       const body = [line.trim()];
-      while (k <= r[1] && k < i + 8 && !/[{}]|\/\//.test(lines[k]!)) body.push(lines[k]!), k++;
-      if (k <= r[1] && /^\s*\}\s*,?\s*$/.test(lines[k]!) && /"level"\s*:\s*"error"/.test(body.join("\n"))) units.push(unit(`${body.join("\n")}\n}`, i + 1, k + 1));
+      while (k <= r[1] && k < i + 8 && !/[{}]|\/\//.test(ln(lines, k))) body.push(ln(lines, k)), k++;
+      if (k <= r[1] && /^\s*\}\s*,?\s*$/.test(ln(lines, k)) && /"level"\s*:\s*"error"/.test(body.join("\n"))) units.push(unit(`${body.join("\n")}\n}`, i + 1, k + 1));
     }
   }
   return units.length > maxUnits ? finish([], { tooBroad: true }) : finish(units);
@@ -222,10 +257,15 @@ const TSC_KEYS = new Set(
 export function extractTsconfig(lines: readonly string[]): ExtractResult {
   const units: RawUnit[] = [];
   lines.forEach((l, i) => {
-    const m = /^\s*"([A-Za-z]{1,60})"\s*:\s*true\s*,?\s*(?:\/\/.*)?$/.exec(l);
-    if (m && TSC_KEYS.has(m[1]!)) units.push({ text: `"${m[1]}": true`, startLine: i + 1, endLine: i + 1, unitKind: "setting", modal: null, headingPath: "" });
+    const m = /^\s*"([A-Za-z]+)"\s*:\s*true\s*,?\s*(?:\/\/.*)?$/.exec(l);
+    if (m && TSC_KEYS.has(m[1])) units.push({ text: `"${m[1]}": true`, startLine: i + 1, endLine: i + 1, unitKind: "setting", modal: null, headingPath: "" });
   });
   return finish(units);
+}
+
+/** True when the line is whitespace for `col` columns, then `-` and a whitespace character (a YAML list-item dash). */
+function isDashAt(line: string, col: number): boolean {
+  return line.slice(0, col).trim() === "" && line.charAt(col) === "-" && /\s/.test(line.charAt(col + 1));
 }
 
 const commandUnit = (text: string, line: number): RawUnit => ({ text: normaliseRuleSpan(text), startLine: line, endLine: line, unitKind: "command", modal: null, headingPath: "" });
@@ -239,24 +279,24 @@ export function extractCi(lines: readonly string[], gitlab: boolean): ExtractRes
   };
   if (gitlab) {
     for (let i = 0; i < lines.length; i++) {
-      const m = /^(\s*)(?:before_)?script:\s*$/.exec(lines[i]!);
+      const m = /^(\s*)(?:before_)?script:\s*$/.exec(ln(lines, i));
       if (!m) continue;
-      const base = m[1]!.length;
+      const base = m[1].length;
       for (let k = i + 1; k < lines.length; k++) {
-        const l = lines[k]!;
+        const l = ln(lines, k);
         if (l.trim() === "") continue;
-        if (/^\s*/.exec(l)![0].length <= base && !/^\s*-/.test(l)) break;
+        if (leadingWs(l) <= base && !/^\s*-/.test(l)) break;
         const it = /^\s*-\s+(.+?)\s*$/.exec(l);
-        if (it) push(unquote(it[1]!), k + 1);
-        else if (/^\s*/.exec(l)![0].length <= base) break;
+        if (it) push(unquote(it[1]), k + 1);
+        else if (leadingWs(l) <= base) break;
       }
     }
     return finish(units.slice(0, 200));
   }
   const onAt = lines.findIndex((l) => /^["']?on["']?\s*:/.test(l));
   if (onAt < 0) return finish([]);
-  let onText = lines[onAt]!;
-  for (let k = onAt + 1; k < lines.length && (lines[k]!.trim() === "" || /^\s/.test(lines[k]!)); k++) onText += `\n${lines[k]}`;
+  let onText = ln(lines, onAt);
+  for (let k = onAt + 1; k < lines.length && (ln(lines, k).trim() === "" || /^\s/.test(ln(lines, k))); k++) onText += `\n${ln(lines, k)}`;
   if (!/\b(?:pull_request|push|merge_group)\b/.test(onText)) return finish([]);
   const jobsAt = lines.findIndex((l) => /^jobs\s*:/.test(l));
   if (jobsAt < 0) return finish([]);
@@ -266,31 +306,31 @@ export function extractCi(lines: readonly string[], gitlab: boolean): ExtractRes
   let jobDisabled = false;
   let examined = 0;
   for (let i = jobsAt + 1; i < lines.length; i++) {
-    const m = /^(\s*)(?:-\s+)?run\s*:\s*(.*)$/.exec(lines[i]!);
-    if (!m) continue;
+    const m = runLine(ln(lines, i));
+    if (m === null) continue;
     // Work bound (review 2026-12-20): at most MAX_RUN_LINES `run:` lines per file and MAX_STEP_LINES lines scanned around each, so no file is quadratic.
     if (++examined > MAX_RUN_LINES || units.length >= 200) break;
-    const keyCol = m[0].indexOf("run");
+    const keyCol = m.keyCol;
     // step bounds: from the dash line (column keyCol-2) to the next line at or left of it
     let s = i;
-    if (!/^\s*-\s/.test(lines[i]!)) { const dash = new RegExp(`^\\s{${Math.max(0, keyCol - 2)}}-\\s`); while (s > jobsAt && i - s < MAX_STEP_LINES && !dash.test(lines[s]!)) s--; }
+    if (!/^\s*-\s/.test(ln(lines, i))) { const col = Math.max(0, keyCol - 2); while (s > jobsAt && i - s < MAX_STEP_LINES && !isDashAt(ln(lines, s), col)) s--; }
     let e = i;
-    for (let k = i + 1; k < lines.length && k - i <= MAX_STEP_LINES; k++) { if (lines[k]!.trim() !== "" && indentOf(lines[k]!) <= keyCol - 2) break; e = k; }
+    for (let k = i + 1; k < lines.length && k - i <= MAX_STEP_LINES; k++) { if (ln(lines, k).trim() !== "" && indentOf(ln(lines, k)) <= keyCol - 2) break; e = k; }
     if (lines.slice(s, e + 1).some((l) => /continue-on-error\s*:\s*true/.test(l))) continue;
     // The enclosing job is found once per job (review 2026-12-20: a per-step scan of the whole job was quadratic), reused while `i` stays inside it.
-    if (true) {
+    {
       let j = i;
-      while (j > jobsAt && !(lines[j]!.trim() !== "" && indentOf(lines[j]!) === jobIndent)) j--;
+      while (j > jobsAt && !(ln(lines, j).trim() !== "" && indentOf(ln(lines, j)) === jobIndent)) j--;
       jobEnd = i;
-      for (let k = i + 1; k < lines.length; k++) { if (lines[k]!.trim() !== "" && indentOf(lines[k]!) <= jobIndent) break; jobEnd = k; }
+      for (let k = i + 1; k < lines.length; k++) { if (ln(lines, k).trim() !== "" && indentOf(ln(lines, k)) <= jobIndent) break; jobEnd = k; }
       jobDisabled = lines.slice(j, jobEnd + 1).some((l) => indentOf(l) === jobIndent + 2 && /^\s*if\s*:\s*false\s*$/.test(l));
     }
     if (jobDisabled) continue;
-    const val = m[2]!.trim();
+    const val = m.value;
     if (/^[|>][+-]?\s*$/.test(val)) {
       let n = 0;
       for (let k = i + 1; k < lines.length && n < 5; k++) {
-        const l = lines[k]!;
+        const l = ln(lines, k);
         if (l.trim() === "") continue;
         if (indentOf(l) <= keyCol) break;
         if (l.trim().startsWith("#")) continue;
@@ -311,8 +351,9 @@ export function extractHooks(lines: readonly string[], husky: boolean): ExtractR
       const t = l.trim();
       if (t !== "" && !t.startsWith("#") && !/^(?:\.|source)\s/.test(t) && !/^exit\b/.test(t)) cmd = t;
     } else {
-      const m = /^\s*(?:-\s+)?(?:run|entry)\s*:\s*(.+?)\s*$/.exec(l);
-      if (m && !/^[|>][+-]?$/.test(m[1]!)) cmd = unquote(m[1]!.replace(/\s+#.*$/, ""));
+      const m = /^\s*(?:-\s+)?(?:run|entry)\s*:(.*)$/.exec(l);
+      const v = m?.[1]?.trim() ?? "";
+      if (v !== "" && !/^[|>][+-]?$/.test(v)) cmd = unquote(v.replace(/\s+#.*$/, ""));
     }
     if (cmd !== null && isGateCommand(cmd)) units.push(commandUnit(cmd, i + 1));
   });
@@ -327,8 +368,12 @@ export function extractScripts(lines: readonly string[]): ExtractResult {
   if (r === null) return finish([]);
   const units: RawUnit[] = [];
   for (let i = r[0] + 1; i < r[1] && units.length < 12; i++) {
-    const m = /^\s*"([^"\\]{1,80})"\s*:\s*"((?:[^"\\]|\\.){1,1000})"\s*,?\s*$/.exec(lines[i]!);
-    if (m && SCRIPT_KEY.test(m[1]!)) units.push(commandUnit(`"${m[1]}": "${m[2]}"`, i + 1));
+    const m = /^\s*"([^"\\]{1,80})"\s*:\s*"((?:[^"\\]|\\.){1,1000})"\s*,?\s*$/.exec(ln(lines, i));
+    if (m && SCRIPT_KEY.test(m[1])) units.push(commandUnit(`"${m[1]}": "${m[2]}"`, i + 1));
   }
   return finish(units);
+}
+
+function leadingWs(s: string): number {
+  return s.length - s.trimStart().length;
 }

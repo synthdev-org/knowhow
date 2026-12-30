@@ -133,15 +133,15 @@ function measuredSpec(id: string, templates: readonly ClaimTemplate[]): Measured
     case "package:has-errors-file":
     case "package:has-tests":
     case "package:has-colocated-test":
-      return s("file-conventions", "packages with non-test source files", PACKAGE_FILE_RESTS[id]!, "exceptions", false);
+      return s("file-conventions", "packages with non-test source files", PACKAGE_FILE_RESTS[id], "exceptions", false);
     case "test:colocated-with-source":
       return s("test-conventions", "test files", "sit beside a source file of the same stem", "exceptions", false);
   }
   const role = /^role:([^:]+):has-(errors|barrel)-file$/.exec(id);
-  if (role) return s("file-conventions", `'${safeText(role[1]!, 60)}' directories (one per package)`, role[2] === "errors" ? "contain an errors/exceptions file at any depth" : "hold an index file", "exceptions", false);
+  if (role) return s("file-conventions", `'${safeText(role[1], 60)}' directories (one per package)`, role[2] === "errors" ? "contain an errors/exceptions file at any depth" : "hold an index file", "exceptions", false);
   const m = /^(interface:declared-in-role|interface:implemented-in-role|compose:instantiation-sites-in-role|test:file-pattern|test:imports-module):(.+)$/.exec(id);
   if (!m) return undefined;
-  const tail = m[2]!;
+  const tail = m[2];
   switch (m[1]) {
     case "interface:declared-in-role":
       return s("interface-placement", "interface declarations", `are located in ${roleText(tail)}`, "satisfying", false);
@@ -205,7 +205,9 @@ function directionText(scope: LayeringScope, pair: LayeringPair): { text: string
 export function renderDirectionClaim(scope: LayeringScope, x: string, y: string, result: LayeringResult): RenderedClaim {
   const [a, b] = x < y ? [x, y] : [y, x];
   const pair = result.pairs.find((p) => p.a === a && p.b === b) ?? { a, b, aToB: 0, bToA: 0, relation: "one-way" as const, violations: 0, examples: [] };
-  return renderClaim({ kind: "direction", scope, pair })!;
+  const claim = renderClaim({ kind: "direction", scope, pair });
+  if (claim === undefined) throw new Error("direction template is not registered");
+  return claim;
 }
 
 const REGISTRY_TEMPLATES: readonly ClaimTemplate[] = registryTemplates();

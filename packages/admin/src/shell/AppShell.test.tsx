@@ -48,6 +48,7 @@ const NAV_LABELS = [
   "LLM enrichment policy",
   "LLM Usage",
   "Members",
+  "Groups",
 ] as const;
 
 describe("AppShell", () => {
@@ -92,7 +93,7 @@ describe("AppShell", () => {
           .map((link) => link.textContent);
       expect(names("Content")).toEqual(["Projects", "Connectors", "Confluence Pages", "Conflicts", "Confluence export"]);
       expect(names("Indexing")).toEqual(["Indexing features", "LLM enrichment policy", "LLM Usage"]);
-      expect(names("Access")).toEqual(["Members"]);
+      expect(names("Access")).toEqual(["Members", "Groups"]);
       expect(screen.getByRole("link", { name: "Home" }).closest('[role="group"]')).toBeNull();
     });
   });
@@ -635,6 +636,16 @@ describe("AppShell", () => {
         await new Promise((r) => setTimeout(r, 0));
         expect(screen.queryByRole("link", { name: "Memory costing" })).not.toBeInTheDocument();
       }
+    });
+
+    it("always shows the Groups nav item, for any role", async () => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ userId: "u1", tenantId: "t1", role: "member" }), { status: 200 }));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+      expect(await screen.findByRole("link", { name: "Groups" })).toHaveAttribute("href", "/admin/groups");
     });
 
     it("never renders the API keys nav item for a member-role session", async () => {

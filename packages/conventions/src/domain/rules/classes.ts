@@ -54,4 +54,4 @@ export function classOf(path: string): RuleClass | null {
 }
 
 /** For `readPaths` (the read-set seam): any path a class detects. */
-export const RULE_SOURCE_PATHS: RegExp = new RegExp([...RULE_CLASSES.flatMap((c) => c.detect.map((re) => re.source)), "^README(?:\\.[A-Za-z]+)?$"].map((s) => `(?:${s})`).join("|"));
+export const RULE_SOURCE_PATHS = new RegExp([...RULE_CLASSES.flatMap((c) => c.detect.map((re) => re.source)), "^README(?:\\.[A-Za-z]+)?$"].map((s) => `(?:${s})`).join("|"));

@@ -92,6 +92,22 @@ const DEFAULT_SEED = 42;
  * below this point, skip the dimensionality-REDUCTION step and cluster the
  * raw vectors directly (GMM/EM is still valid in the original, higher
  * dimensionality; only the reduction is skipped). */
+const ENGINE_DEFAULTS: Required<UmapGmmClusterEngineOptions> = {
+  globalNNeighbors: DEFAULT_GLOBAL_N_NEIGHBORS,
+  localNNeighbors: DEFAULT_LOCAL_N_NEIGHBORS,
+  umapOutputDimensions: DEFAULT_UMAP_OUTPUT_DIMENSIONS,
+  minDist: DEFAULT_MIN_DIST,
+  membershipThreshold: DEFAULT_MEMBERSHIP_THRESHOLD,
+  componentCount: {},
+  gmm: {},
+  seed: DEFAULT_SEED,
+};
+
+/** Drops explicitly-undefined keys so they do not override defaults in a spread. */
+function definedOnly<T extends object>(opts: T): Partial<T> {
+  return Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
 const MIN_POINTS_FOR_UMAP = 4;
 
 export class UmapGmmClusterEngine implements ClusterEngine {
@@ -105,14 +121,15 @@ export class UmapGmmClusterEngine implements ClusterEngine {
   private readonly random: () => number;
 
   constructor(opts: UmapGmmClusterEngineOptions = {}) {
-    this.globalNNeighbors = opts.globalNNeighbors ?? DEFAULT_GLOBAL_N_NEIGHBORS;
-    this.localNNeighbors = opts.localNNeighbors ?? DEFAULT_LOCAL_N_NEIGHBORS;
-    this.umapOutputDimensions = opts.umapOutputDimensions ?? DEFAULT_UMAP_OUTPUT_DIMENSIONS;
-    this.minDist = opts.minDist ?? DEFAULT_MIN_DIST;
-    this.membershipThreshold = opts.membershipThreshold ?? DEFAULT_MEMBERSHIP_THRESHOLD;
-    this.componentCountOptions = opts.componentCount ?? {};
-    this.gmmOptions = opts.gmm ?? {};
-    this.random = mulberry32(opts.seed ?? DEFAULT_SEED);
+    const o = { ...ENGINE_DEFAULTS, ...definedOnly(opts) };
+    this.globalNNeighbors = o.globalNNeighbors;
+    this.localNNeighbors = o.localNNeighbors;
+    this.umapOutputDimensions = o.umapOutputDimensions;
+    this.minDist = o.minDist;
+    this.membershipThreshold = o.membershipThreshold;
+    this.componentCountOptions = o.componentCount;
+    this.gmmOptions = o.gmm;
+    this.random = mulberry32(o.seed);
   }
 
   async cluster(vectors: number[][]): Promise<number[][]> {
@@ -133,12 +150,12 @@ export class UmapGmmClusterEngine implements ClusterEngine {
         continue;
       }
 
-      const subVectors = globalCluster.map((index) => vectors[index]!);
+      const subVectors = globalCluster.map((index) => vectors[index]);
       const localClusters = await this.clusterOnePass(subVectors, this.localNNeighbors);
       for (const localCluster of localClusters) {
         // Remap local (subVectors-relative) indices back to the ORIGINAL
         // input's indices before returning.
-        finalClusters.push(localCluster.map((localIndex) => globalCluster[localIndex]!));
+        finalClusters.push(localCluster.map((localIndex) => globalCluster[localIndex]));
       }
     }
 
@@ -157,7 +174,7 @@ export class UmapGmmClusterEngine implements ClusterEngine {
 
   private async reduce(vectors: number[][], nNeighbors: number): Promise<number[][]> {
     const n = vectors.length;
-    const dims = vectors[0]!.length;
+    const dims = vectors[0].length;
     const effectiveNeighbors = Math.max(2, Math.min(nNeighbors, n - 1));
     const effectiveComponents = Math.min(this.umapOutputDimensions, dims, n - 1);
 

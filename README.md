@@ -142,6 +142,9 @@ Flags: `--adapter golden-set|longmemeval`, `--data <file>`, `--seed <n>`, `--k 1
   smallest; the M file is about 2.7 GB); the adapter never downloads. One document per haystack session, relevant =
   `answer_session_ids`, abstention (`_abs`) questions skipped and counted. The sampled questions' sessions are pooled into
   one corpus, and recall is session-level, so the numbers are not comparable with the paper's turn-level metrics.
+- **QA benchmark.** `pnpm bench:qa` runs LongMemEval end to end (strict-scope per-question haystack, answer and judge by an
+  OpenAI-compatible model); results are recorded under `tools/bench/results/`, the first being a 20-question pilot
+  (2026-12-28), a pilot and not a quotable score.
 - **Resource caps.** `just bench` runs against `knowhow_test` (the runner refuses any other database), under
   `timeout 3600` and `NODE_OPTIONS=--max-old-space-size=4096`. The compose Postgres container's own CPU and memory limits
   come from `docker-compose.yml`. The first run downloads the local ONNX embedder (and the reranker with `--rerank`) from

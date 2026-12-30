@@ -488,7 +488,8 @@ export type CallSiteDto =
   | "conventions_naming"
   | "conventions_discovery"
   | "observations_grouping"
-  | "observations_belief";
+  | "observations_belief"
+  | "memory_reflect";
 
 export type LlmUsageGroupByDto = "provider" | "model" | "call_site" | "day";
 export type LlmUsageStatusDto = "success" | "error";
@@ -1074,6 +1075,7 @@ export type UpdateEnrichmentLayerConfigRequest = z.infer<typeof updateEnrichment
 
 export interface MemoryCostingDto {
   observationsEnabled: boolean;
+  captureAllowed: boolean;
   spendLimitMicroUsd: number | null;
   period: "daily" | "monthly";
   perRunTokenCap: number | null;
@@ -1085,6 +1087,9 @@ export interface MemoryCostingDto {
   defaultTtlDays: number | null;
   llmConcurrency: number;
   alertPct: number | null;
+  reflectEnabled: boolean;
+  reflectSpendLimitMicroUsd: number | null;
+  reflectMemberRatePerMin: number;
   isDefault: boolean;
   lastRunAt: string | null;
   lastStopReason: string | null;
@@ -1101,6 +1106,7 @@ const modelTierSchema = z.enum(["general", "indexing"]);
 export const updateMemoryCostingRequestSchema = z
   .object({
     observationsEnabled: z.boolean(),
+    captureAllowed: z.boolean(),
     spendLimitMicroUsd: z.number().nullable(),
     period: z.enum(["daily", "monthly"]),
     perRunTokenCap: z.number().nullable(),
@@ -1112,6 +1118,9 @@ export const updateMemoryCostingRequestSchema = z
     defaultTtlDays: z.number().nullable(),
     llmConcurrency: z.number(),
     alertPct: z.number().nullable(),
+    reflectEnabled: z.boolean(),
+    reflectSpendLimitMicroUsd: z.number().nullable(),
+    reflectMemberRatePerMin: z.number(),
   })
   .partial()
   .strict();
@@ -1129,6 +1138,8 @@ export interface MemoryCostingSpendResponse {
     lastRunAt: string | null;
     lastStopReason: string | null;
     lastRunNotesProcessed: number | null;
+    /** `memory_reflect` ledger rows of the same period (reflect's own spend, separate from observations). */
+    reflect: { spendUsd: number; unpriced: boolean; inputTokens: number; outputTokens: number; callCount: number };
   };
 }
 
@@ -1329,11 +1340,11 @@ export interface ListGithubConnectionsResponse {
   connections: GithubConnectionDto[];
 }
 export interface GithubRepositoriesResponse {
-  repositories: Array<{ owner: string; name: string; defaultBranch: string; private: boolean }>;
+  repositories: { owner: string; name: string; defaultBranch: string; private: boolean }[];
 }
 
 export interface RepoCandidatesResponse {
-  repos: Array<{ path: string; name: string; currentBranch?: string }>;
+  repos: { path: string; name: string; currentBranch?: string }[];
   truncated: boolean;
 }
 export interface PurgeProjectResponse {
@@ -1377,9 +1388,9 @@ export interface ConventionRuleDto {
   unitKind: string;
   modal: "must" | "should" | null;
   enforcement: "enforced" | "documented";
-  gateLinks: Array<{ path: string; line: number }>;
-  evidence: Array<{ kind: string; label: string; numerator: number; denominator: number; examples: string[] }>;
-  alsoIn: Array<{ path: string; startLine: number }>;
+  gateLinks: { path: string; line: number }[];
+  evidence: { kind: string; label: string; numerator: number; denominator: number; examples: string[] }[];
+  alsoIn: { path: string; startLine: number }[];
   /** The conventions tripwire verdict (one pattern list, computed server-side): the UI WARNS on it and never hides the rule. */
   injectionLike: boolean;
   status: "pending" | "approved" | "rejected" | "suspended" | "stale";
@@ -1404,3 +1415,37 @@ export interface ConventionRuleConflictResponse extends ErrorResponse {
   /** Why the decision did not apply: the status the rule actually has now (the UI reloads and shows it). */
   currentStatus: "pending" | "approved" | "rejected" | "suspended" | "stale";
 }
+
+// --- /api/accounts/groups* (docs/plans/plan-memory-groups.md G1, D8) -------------
+// Names are labels, never identities. Strict bodies: unknown keys (including a tenant id) are 400. Length and control-character
+// rules live once, in accounts/domain's `normalizeGroupName` (a 400 `validation_failed` with the field).
+
+export interface GroupDto {
+  id: string;
+  name: string;
+  source: "local" | "directory";
+  memberCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface ListGroupsResponse {
+  groups: GroupDto[];
+}
+export interface GroupResponse {
+  group: GroupDto;
+}
+export interface GroupMemberDto {
+  userId: string;
+  email: string;
+  source: "local" | "directory";
+  addedAt: string;
+}
+export interface ListGroupMembersResponse {
+  members: GroupMemberDto[];
+}
+export const createGroupRequestSchema = z.object({ name: z.string() }).strict();
+export type CreateGroupRequest = z.infer<typeof createGroupRequestSchema>;
+export const renameGroupRequestSchema = z.object({ name: z.string() }).strict();
+export type RenameGroupRequest = z.infer<typeof renameGroupRequestSchema>;
+export const addGroupMemberRequestSchema = z.object({ userId: z.uuid() }).strict();
+export type AddGroupMemberRequest = z.infer<typeof addGroupMemberRequestSchema>;

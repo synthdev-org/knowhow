@@ -49,19 +49,19 @@ export function ConfirmActionCell<TId extends string>({ action, id, activeLabel,
     <>
       {action.confirmingId === id ? (
         <Stack gap="2xs">
-          <Button intent="secondary" onClick={() => action.run(id)} disabled={disabled || submitting}>
+          <Button intent="secondary" onClick={() => { action.run(id); }} disabled={disabled || submitting}>
             {confirmLabel}
           </Button>
           {/* Otherwise never disabled, even when `disabled` is set for the
            *  others — dismissing a confirm step is a pure local UI action,
            *  not a mutation, so MembersScreen's own two call sites never
            *  gated it on `isAdmin` either. */}
-          <Button intent="ghost" onClick={() => action.cancel(id)} disabled={submitting}>
+          <Button intent="ghost" onClick={() => { action.cancel(id); }} disabled={submitting}>
             Cancel
           </Button>
         </Stack>
       ) : (
-        <Button intent="ghost" onClick={() => action.confirm(id)} disabled={disabled}>
+        <Button intent="ghost" onClick={() => { action.confirm(id); }} disabled={disabled}>
           {activeLabel}
         </Button>
       )}
@@ -70,7 +70,7 @@ export function ConfirmActionCell<TId extends string>({ action, id, activeLabel,
           <Text size="xs" role="alert">
             {action.errors[id]}
           </Text>
-          <Button intent="secondary" onClick={() => action.run(id)} disabled={disabled || submitting}>
+          <Button intent="secondary" onClick={() => { action.run(id); }} disabled={disabled || submitting}>
             Retry
           </Button>
         </Stack>

@@ -89,6 +89,24 @@ export class GitHubConnector implements Connector {
     if (!isGitHubRepoFullName(req.containerKey)) {
       throw new ConnectorError("permanent", `GitHubConnector: "${req.containerKey}" is not an owner/repo name`);
     }
+    const resolved = await this.resolveInstance(req);
+    const client = new GitHubApiClient(resolved.baseUrl, resolved.apiToken, this.fetchImpl);
+
+    const cursor = decodeCursor(req.cursor);
+    const perPage = Math.min(req.limit, GITHUB_MAX_PAGE_SIZE);
+    const { issues, hasMore } = await client.listIssuesPage(req.containerKey, {
+      since: opts.includeSince ? cursor.since : null,
+      page: cursor.page,
+      perPage,
+    });
+
+    const { events, maxSeenIso } = await collectEvents(client, req.containerKey, issues, cursor.since, opts.includeSince);
+
+    const nextCursor: GitHubCursor = hasMore ? { since: cursor.since, page: cursor.page + 1 } : { since: maxSeenIso, page: 1 };
+
+    return { events, cursor: encodeCursor(nextCursor), hasMore };
+  }
+  private async resolveInstance(req: FetchRequest) {
     let resolved;
     try {
       resolved = await this.resolver.resolve(req.tenantId, req.containerKey);
@@ -102,68 +120,19 @@ export class GitHubConnector implements Connector {
         `GitHubConnector: no configured instance for tenant "${req.tenantId}" repository "${req.containerKey}"`,
       );
     }
-    const client = new GitHubApiClient(resolved.baseUrl, resolved.apiToken, this.fetchImpl);
-
-    const cursor = decodeCursor(req.cursor);
-    const perPage = Math.min(req.limit, GITHUB_MAX_PAGE_SIZE);
-    const { issues, hasMore } = await client.listIssuesPage(req.containerKey, {
-      since: opts.includeSince ? cursor.since : null,
-      page: cursor.page,
-      perPage,
-    });
-
-    const events: SyncEvent[] = [];
-    // The hi-water mark this page's results advance `since` to, for the
-    // FINAL page of this run (mirrors confluence-connector.ts's
-    // `maxSeenIso` — GitHub's `updated_at` is millisecond-precision and the
-    // API's own `since` filter is instant-precision, so there is no
-    // truncation-boundary re-return concern the way Confluence's CQL has).
-    let maxSeenIso = cursor.since;
-
-    for (const issue of issues) {
-      // Client-side de-duplication mirroring confluence-connector.ts's
-      // `collectSyncEvents`: despite the GitHub REST docs wording `since` as
-      // "last updated AFTER the given time", the live API's `since` filter
-      // is actually INCLUSIVE (>=) of results exactly at that instant
-      // (verified empirically against api.github.com — a query with
-      // `since` set to an issue's own `updated_at` re-returns that same
-      // issue). Without this skip, the issue whose `updated_at` produced the
-      // persisted hi-water mark is re-fetched (comments/review-comments/
-      // reviews included) and re-upserted on every subsequent incremental
-      // tick forever, wasting API-rate-limit budget and resetting that
-      // issue's extracted facts' `assertedAt` on every tick. Only relevant
-      // to an incremental request with a real lower bound — `fetchAll`
-      // never applies `since` to its query at all (`opts.includeSince`
-      // false), so it has nothing to re-return that this needs to filter.
-      if (opts.includeSince && cursor.since !== null && issue.updated_at <= cursor.since) continue;
-
-      // Comments are fetched only when the issue reports having any — an
-      // issue/PR with zero comments needs no second request.
-      const comments = issue.comments > 0 ? await client.listComments(req.containerKey, issue.number) : [];
-      // Review comments/verdicts only exist on pull requests — the issues
-      // listing carries no count for either, so a plain issue skips both
-      // requests entirely rather than always paying for them speculatively.
-      const [reviewComments, reviews] =
-        githubItemType(issue) === "pull"
-          ? await Promise.all([
-              client.listReviewComments(req.containerKey, issue.number),
-              client.listReviews(req.containerKey, issue.number),
-            ])
-          : [[], []];
-      events.push({
-        type: "upsert",
-        document: mapGitHubIssueToSourceDocument(issue, comments, req.containerKey, reviewComments, reviews),
-      });
-
-      if (maxSeenIso === null || issue.updated_at > maxSeenIso) {
-        maxSeenIso = issue.updated_at;
-      }
-    }
-
-    const nextCursor: GitHubCursor = hasMore ? { since: cursor.since, page: cursor.page + 1 } : { since: maxSeenIso, page: 1 };
-
-    return { events, cursor: encodeCursor(nextCursor), hasMore };
+    return resolved;
   }
+}
+
+async function upsertEventFor(client: GitHubApiClient, containerKey: string, issue: Parameters<typeof githubItemType>[0]): Promise<SyncEvent> {
+  // Comments are fetched only when the issue reports having any.
+  const comments = issue.comments > 0 ? await client.listComments(containerKey, issue.number) : [];
+  // Review comments/verdicts only exist on pull requests; a plain issue skips both requests.
+  const [reviewComments, reviews] =
+    githubItemType(issue) === "pull"
+      ? await Promise.all([client.listReviewComments(containerKey, issue.number), client.listReviews(containerKey, issue.number)])
+      : [[], []];
+  return { type: "upsert", document: mapGitHubIssueToSourceDocument(issue, comments, containerKey, reviewComments, reviews) };
 }
 
 function indexKey(tenantId: string, containerKey: string): string {
@@ -193,4 +162,25 @@ export function staticGitHubInstanceResolver(instances: readonly GitHubInstanceC
       return found ? { baseUrl: found.baseUrl, apiToken: found.apiToken } : undefined;
     },
   };
+}
+
+/** Maps a page of issues to upsert events; returns the hi-water `updated_at` the final page advances `since` to. */
+async function collectEvents(
+  client: GitHubApiClient,
+  containerKey: string,
+  issues: Awaited<ReturnType<GitHubApiClient["listIssuesPage"]>>["issues"],
+  since: string | null,
+  includeSince: boolean,
+): Promise<{ readonly events: SyncEvent[]; readonly maxSeenIso: string | null }> {
+  const events: SyncEvent[] = [];
+  let maxSeenIso = since;
+  for (const issue of issues) {
+    // GitHub's `since` filter is INCLUSIVE (>=) in practice, so skip the issue that produced the persisted
+    // hi-water mark; otherwise it is re-fetched and re-upserted on every incremental tick. `fetchAll` applies
+    // no `since`, so it needs no filter.
+    if (includeSince && since !== null && issue.updated_at <= since) continue;
+    events.push(await upsertEventFor(client, containerKey, issue));
+    if (maxSeenIso === null || issue.updated_at > maxSeenIso) maxSeenIso = issue.updated_at;
+  }
+  return { events, maxSeenIso };
 }

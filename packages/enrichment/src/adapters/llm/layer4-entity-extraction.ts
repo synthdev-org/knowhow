@@ -348,6 +348,26 @@ function normalizeComponents(raw: unknown, counts: ComponentsExtractionCounts): 
   return normalized.length > 0 ? normalized : undefined;
 }
 
+function applySensitivityAndSupersedes(context: ExtractedContext, item: Record<string, unknown>, path: string): void {
+  const sensitivity = item["sensitivity"];
+  if (sensitivity !== undefined && sensitivity !== null) {
+    if (!isSensitivity(sensitivity)) {
+      throw new Layer4EntityExtractionResponseShapeError(
+        `${path}.sensitivity must be one of ${SENSITIVITIES.join(", ")} when present (got ${describeInvalidValue(sensitivity)})`,
+      );
+    }
+    context.sensitivity = sensitivity;
+  }
+
+  const supersedesRef = item["supersedesRef"];
+  if (supersedesRef !== undefined && supersedesRef !== null) {
+    if (!isNonEmptyString(supersedesRef)) {
+      throw new Layer4EntityExtractionResponseShapeError(`${path}.supersedesRef must be a non-empty string when present`);
+    }
+    context.supersedesRef = supersedesRef;
+  }
+}
+
 function parseRelationshipContext(
   item: Record<string, unknown>,
   path: string,
@@ -381,23 +401,7 @@ function parseRelationshipContext(
     context.components = components;
   }
 
-  const sensitivity = item["sensitivity"];
-  if (sensitivity !== undefined && sensitivity !== null) {
-    if (!isSensitivity(sensitivity)) {
-      throw new Layer4EntityExtractionResponseShapeError(
-        `${path}.sensitivity must be one of ${SENSITIVITIES.join(", ")} when present (got ${describeInvalidValue(sensitivity)})`,
-      );
-    }
-    context.sensitivity = sensitivity;
-  }
-
-  const supersedesRef = item["supersedesRef"];
-  if (supersedesRef !== undefined && supersedesRef !== null) {
-    if (!isNonEmptyString(supersedesRef)) {
-      throw new Layer4EntityExtractionResponseShapeError(`${path}.supersedesRef must be a non-empty string when present`);
-    }
-    context.supersedesRef = supersedesRef;
-  }
+  applySensitivityAndSupersedes(context, item, path);
 
   return context;
 }
@@ -414,7 +418,7 @@ function parseRelationship(
   }
   const item = raw as Record<string, unknown>;
 
-  const fromEntity = parseEntity(item["fromEntity"], `${path}.fromEntity`);
+  const fromEntity = parseEntity(item.fromEntity, `${path}.fromEntity`);
   const toEntity = parseEntity(item["toEntity"], `${path}.toEntity`);
 
   if (!isNonEmptyString(item["rel"])) {

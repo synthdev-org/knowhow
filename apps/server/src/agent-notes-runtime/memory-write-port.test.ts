@@ -264,3 +264,38 @@ describe("failure log never carries a rejected key (S3)", () => {
     expect("key" in line).toBe(keyLogged);
   });
 });
+
+describe("groups", () => {
+  const G = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  it("remember passes the group ref through and acks the group id", async () => {
+    const { useCases, port } = setup();
+    useCases.remember.execute.mockResolvedValue(ok({ status: "accepted", key: "k", visibility: "group", groupId: G, replaced: false }));
+    const r = await port.remember(caller, { key: "k", fields: { title: "T", body: "B" }, visibility: "group", group: "platform" });
+    expect(useCases.remember.execute).toHaveBeenCalledWith(expect.objectContaining({ visibility: "group", group: "platform" }));
+    expect(r).toEqual({ ok: true, value: { status: "accepted", key: "k", visibility: "group", groupId: G, replaced: false } });
+  });
+
+  it("share with a group targets {group} (never org), unshare still targets private, and the ack carries the group id", async () => {
+    const { useCases, port } = setup();
+    useCases.share.execute.mockResolvedValue(ok({ status: "accepted", key: "k", visibility: "group", groupId: G }));
+    expect(await port.share(caller, { key: "k", group: "platform" })).toEqual({ ok: true, value: { status: "accepted", key: "k", visibility: "group", groupId: G } });
+    expect(useCases.share.execute).toHaveBeenCalledWith({ tenantId: "t1", authorUuid: "m1", key: "k", target: { group: "platform" } });
+    await port.unshare(caller, { key: "k" });
+    expect(useCases.share.execute).toHaveBeenLastCalledWith({ tenantId: "t1", authorUuid: "m1", key: "k", target: "private" });
+  });
+
+  it("a group not found surfaces as not_found like any unknown key", async () => {
+    const { useCases, port } = setup();
+    useCases.share.execute.mockResolvedValue(fail({ kind: "not_found" }));
+    expect(await port.share(caller, { key: "k", group: "nope" })).toMatchObject({ ok: false });
+  });
+
+  it("list maps a group item to {id, name?}; the name only when the use case supplied one", async () => {
+    const { useCases, port } = setup();
+    const item = (key: string, extra: object) => ({ id: `m1/${key}`, key, title: key, author: "m1", updatedAt: "2026-01-01T00:00:00.000Z", visibility: "group", groupId: G, ...extra });
+    useCases.listNotes.execute.mockResolvedValue(ok({ countTotal: 2, countMine: 2, capTenant: 5, capAuthor: 3, items: [item("a", { groupName: "platform" }), item("b", {})], hasMore: false, visibilityFloor: "internal" }));
+    const r = await port.list(caller, {});
+    expect(r.ok && r.value.items.map((i) => i.group)).toEqual([{ id: G, name: "platform" }, { id: G }]);
+  });
+});
+

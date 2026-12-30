@@ -78,6 +78,15 @@ export function narrowSensitivity(inherited: Sensitivity, extracted: Sensitivity
   return SENSITIVITY_RANK[extracted] > SENSITIVITY_RANK[inherited] ? extracted : inherited;
 }
 
+const OVERLAID_OPTIONAL_KEYS = [
+  "effectiveFrom",
+  "effectiveUntil",
+  "recurrence",
+  "recurrenceHint",
+  "environment",
+  "region",
+] as const;
+
 /**
  * Initializes a proposition's fact-context row FROM its chunk's row, then
  * overlays the extraction-emitted fields (spec-indexing.md "Population at
@@ -132,29 +141,11 @@ export function derivePropositionFactContext(
     components: overlay.components ?? chunkFactContext.components,
   };
 
-  const effectiveFrom = overlay.effectiveFrom ?? chunkFactContext.effectiveFrom;
-  if (effectiveFrom !== undefined) {
-    factContext.effectiveFrom = effectiveFrom;
-  }
-  const effectiveUntil = overlay.effectiveUntil ?? chunkFactContext.effectiveUntil;
-  if (effectiveUntil !== undefined) {
-    factContext.effectiveUntil = effectiveUntil;
-  }
-  const recurrence = overlay.recurrence ?? chunkFactContext.recurrence;
-  if (recurrence !== undefined) {
-    factContext.recurrence = recurrence;
-  }
-  const recurrenceHint = overlay.recurrenceHint ?? chunkFactContext.recurrenceHint;
-  if (recurrenceHint !== undefined) {
-    factContext.recurrenceHint = recurrenceHint;
-  }
-  const environment = overlay.environment ?? chunkFactContext.environment;
-  if (environment !== undefined) {
-    factContext.environment = environment;
-  }
-  const region = overlay.region ?? chunkFactContext.region;
-  if (region !== undefined) {
-    factContext.region = region;
+  for (const key of OVERLAID_OPTIONAL_KEYS) {
+    const value = overlay[key] ?? chunkFactContext[key];
+    if (value !== undefined) {
+      Object.assign(factContext, { [key]: value });
+    }
   }
 
   return factContext;

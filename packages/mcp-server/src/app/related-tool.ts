@@ -92,13 +92,7 @@ export async function handleRelatedTool(
     );
   }
 
-  // R2.3's escape hatch — see domain/full-context.ts's `resolveUseCompact`
-  // doc comment for the exact precedence rule. Resolved AFTER the query
-  // above succeeds and is confirmed non-ambiguous/found (code-review finding
-  // — see search-tool.ts's identical fix for the full rationale: firing
-  // `onFullContextRequested` before a call that ultimately fails inflates
-  // the rollout-usage signal with requests that never produced full-context
-  // output).
+  // Resolved only after the query succeeds, so failed calls don't inflate the full-context usage signal.
   const useCompact = resolveUseCompact(deps, input.full_context);
 
   return {

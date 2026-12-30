@@ -38,7 +38,7 @@ export class UpdateWikiConfluenceExportConfig {
 
   async execute(input: UpdateWikiConfluenceExportConfigInput): Promise<ConfluenceExportConfig> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "WikiConfluenceExportConfig");
-    return this.deps.confluenceExportConfigAdmin.update({
+    return await this.deps.confluenceExportConfigAdmin.update({
       tenantId: input.tenantId,
       baseUrl: input.baseUrl,
       spaceKey: input.spaceKey,

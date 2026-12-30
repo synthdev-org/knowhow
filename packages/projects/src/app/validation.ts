@@ -81,20 +81,19 @@ export interface ContextFields {
   readonly sensitivity: ProjectSensitivity;
 }
 
+function validateScopes(scopes: unknown): readonly string[] {
+  const valid =
+    Array.isArray(scopes) &&
+    scopes.length > 0 &&
+    scopes.length <= MAX_SCOPES &&
+    scopes.every((s) => typeof s === "string" && s.trim().length > 0 && s.length <= MAX_SCOPE_LENGTH);
+  if (!valid) throw new ValidationError("scopes", `must be 1-${MAX_SCOPES} non-empty strings`);
+  return (scopes as string[]).map((s) => s.trim());
+}
+
 export function validateContextFields(input: Partial<ContextFields>, required: boolean): Partial<ContextFields> {
   const out: { scopes?: readonly string[]; trustTier?: ProjectTrustTier; sensitivity?: ProjectSensitivity } = {};
-  if (input.scopes !== undefined || required) {
-    const scopes = input.scopes;
-    if (
-      !Array.isArray(scopes) ||
-      scopes.length === 0 ||
-      scopes.length > MAX_SCOPES ||
-      !scopes.every((s) => typeof s === "string" && s.trim().length > 0 && s.length <= MAX_SCOPE_LENGTH)
-    ) {
-      throw new ValidationError("scopes", `must be 1-${MAX_SCOPES} non-empty strings`);
-    }
-    out.scopes = scopes.map((s) => s.trim());
-  }
+  if (input.scopes !== undefined || required) out.scopes = validateScopes(input.scopes);
   if (input.trustTier !== undefined || required) {
     if (!TRUST_TIERS.has(input.trustTier as number)) throw new ValidationError("trustTier", "must be 1, 2, or 3");
     out.trustTier = input.trustTier;
@@ -121,7 +120,9 @@ export async function takenKeysFor(deps: ProjectsDeps, tenantId: string, source:
 
 function lengthClass(value: unknown): string {
   const n = typeof value === "string" ? value.length : 0;
-  return n === 0 ? "empty" : n < 64 ? "short" : n < 256 ? "medium" : "long";
+  if (n === 0) return "empty";
+  if (n >= 256) return "long";
+  return n >= 64 ? "medium" : "short";
 }
 
 /** Counts and logs a rejection: the field name and a length class of the path, never its content (plan Phase 2). */

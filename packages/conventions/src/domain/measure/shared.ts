@@ -2,7 +2,6 @@
 // out of `extract-measured.ts` unchanged where they existed there (plan-conventions-pattern-catalog.md Phase 1, deliverable 1);
 // the additions are marked "added". Pure, order-independent, size-capped: a string over MAX_STRING_CHARS is never scanned and a
 // line over MAX_LINE_CHARS is skipped. A wave agent imports from here and never edits this file.
-import type { SymbolKind } from "@knowhow/code-analysis";
 
 import { MAX_LINE_CHARS, MAX_STRING_CHARS } from "../caps.js";
 import type { MeasuredItem, RepoFile } from "../dtos.js";
@@ -30,13 +29,20 @@ export const item = (id: string, label: string, numerator: number, denominator: 
 // ---- roles (T1, T7; agent-assessed 2026-12-19, owner may overrule) -----------------------------------------------------------------
 
 export const MIN_ROLE_PACKAGES = 3;
+/** The value under `k`, created with `make` and stored when absent. */
+export const getOrSet = <K, V>(m: Map<K, V>, k: K, make: () => V): V => {
+  let v = m.get(k);
+  if (v === undefined) m.set(k, (v = make()));
+  return v;
+};
+const setFor = <K>(m: Map<K, Set<string>>, k: K): Set<string> => getOrSet(m, k, () => new Set<string>());
 /** The distinct directory roles of every package (`view.roleOf` over the given files). */
 export function rolesByPackage(files: readonly RepoFile[], view: { unitOf(path: string): string | null; roleOf(path: string): string | null }): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   for (const f of files) {
     const pkg = view.unitOf(f.path);
     const role = view.roleOf(f.path);
-    if (pkg !== null && role !== null && role !== ".") (out.get(pkg) ?? out.set(pkg, new Set()).get(pkg)!).add(role);
+    if (pkg !== null && role !== null && role !== ".") setFor(out, pkg).add(role);
   }
   return out;
 }
@@ -58,7 +64,7 @@ export function restatesDirectoryName(role: string, suffix: string): boolean {
   const singular = r.endsWith("ies") ? `${r.slice(0, -3)}y` : r.endsWith("s") ? r.slice(0, -1) : r;
   if (x === r || x === singular) return true;
   let i = 0;
-  while (i < r.length && i < x.length && r[i] === x[i]) i++;
+  while (i < r.length && i < x.length && r.charAt(i) === x.charAt(i)) i++;
   return i >= 4;
 }
 
@@ -66,7 +72,7 @@ export function restatesDirectoryName(role: string, suffix: string): boolean {
 export function modalCell(counts: ReadonlyMap<string, number>, minShare = 0.5): { key: string; n: number; total: number } | undefined {
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
   const best = [...counts].sort((a, b) => b[1] - a[1] || byString(a[0], b[0]))[0];
-  return best && total > 0 && best[1] * 2 >= total * (minShare * 2) ? { key: best[0], n: best[1], total } : undefined;
+  return total > 0 && best[1] * 2 >= total * (minShare * 2) ? { key: best[0], n: best[1], total } : undefined;
 }
 
 /** Marks an item whose fact a manifest, the tree or file names already predict (see module.ts, "nonDiscoverable derivation"). */
@@ -189,7 +195,7 @@ export function declaringPackage(file: RepoFile, pkg: string, name: string, decl
     const r = resolveSpecifier(file.path, imp.fromModule, ctx);
     return r && pkgs.has(r.toUnit) ? r.toUnit : null;
   }
-  return pkgs.size === 1 ? [...pkgs][0]! : null;
+  return pkgs.size === 1 ? ([...pkgs][0] ?? null) : null;
 }
 
 export function declarations(files: readonly RepoFile[], roots: ReadonlySet<string>, packages: readonly WorkspacePackage[]): { interfaces: InterfaceDecl[]; classes: ClassDecl[]; ctx: SpecifierContext; ifaceDeclaring: Map<string, Set<string>> } {
@@ -201,21 +207,23 @@ export function declarations(files: readonly RepoFile[], roots: ReadonlySet<stri
     if (pkg === null || !f.analysis || !isSource(f)) continue;
     const role = layerOf(f.path, pkg);
     for (const u of f.analysis.units) {
-      const kind: SymbolKind | undefined = u.symbol?.kind;
-      if (kind === "interface") interfaces.push({ name: u.symbol!.name, path: f.path, pkg, role });
-      else if (kind === "class") {
+      const sym = u.symbol;
+      if (!sym) continue;
+      if (sym.kind === "interface") interfaces.push({ name: sym.name, path: f.path, pkg, role });
+      else if (sym.kind === "class") {
         const implementsNames = classHierarchy(f.path, u.content).filter((h) => h.type === "implements").map((h) => h.value);
-        raw.push({ name: u.symbol!.name, path: f.path, pkg, role, implementsNames });
+        raw.push({ name: sym.name, path: f.path, pkg, role, implementsNames });
       }
     }
   }
   const ifaceDeclaring = new Map<string, Set<string>>();
-  for (const i of interfaces) (ifaceDeclaring.get(i.name) ?? ifaceDeclaring.set(i.name, new Set()).get(i.name)!).add(i.pkg);
+  for (const i of interfaces) setFor(ifaceDeclaring, i.name).add(i.pkg);
   const byPath = new Map(files.map((f) => [f.path, f] as const));
   const classes = raw.map((c) => ({
     ...c,
     implementsKeys: c.implementsNames.flatMap((n) => {
-      const owner = declaringPackage(byPath.get(c.path)!, c.pkg, n, ifaceDeclaring, ctx);
+      const file = byPath.get(c.path);
+      const owner = file === undefined ? null : declaringPackage(file, c.pkg, n, ifaceDeclaring, ctx);
       return owner === null ? [] : [key(owner, n)];
     }),
   }));
@@ -241,15 +249,15 @@ export function isExportedUnit(content: string): boolean {
   let i = 0;
   const limit = Math.min(content.length, 2_000);
   for (;;) {
-    while (i < limit && /\s/.test(content[i]!)) i++;
-    if (content[i] !== "@") break;
+    while (i < limit && /\s/.test(content.charAt(i))) i++;
+    if (content.charAt(i) !== "@") break;
     i++;
-    while (i < limit && /[\w.$]/.test(content[i]!)) i++;
-    if (content[i] === "(") {
+    while (i < limit && /[\w.$]/.test(content.charAt(i))) i++;
+    if (content.charAt(i) === "(") {
       let depth = 0;
       for (; i < limit; i++) {
-        if (content[i] === "(") depth++;
-        else if (content[i] === ")" && --depth === 0) {
+        if (content.charAt(i) === "(") depth++;
+        else if (content.charAt(i) === ")" && --depth === 0) {
           i++;
           break;
         }
@@ -278,7 +286,7 @@ export function textImportSpecifiers(file: RepoFile): string[] {
   if (content === undefined || content.length > MAX_STRING_CHARS || !/\.(tsx?|jsx?|mjs|cjs|mts|cts)$/.test(file.path)) return [];
   const text = stripComments(content);
   const out = new Set<string>();
-  for (const re of [IMPORT_FROM, IMPORT_SIDE_EFFECT, REQUIRE_OR_DYNAMIC]) for (const m of text.matchAll(re)) out.add(m[1]!);
+  for (const re of [IMPORT_FROM, IMPORT_SIDE_EFFECT, REQUIRE_OR_DYNAMIC]) for (const m of text.matchAll(re)) out.add(m.at(1) ?? "");
   return [...out];
 }
 
@@ -293,13 +301,13 @@ export function* envReadSites(files: readonly RepoFile[], roots: ReadonlySet<str
     if (pkg === null) continue;
     for (let line of scanLines(f)) {
       for (const m of line.matchAll(ENV_DESTRUCTURE)) {
-        for (const part of m[1]!.split(",")) {
+        for (const part of (m.at(1) ?? "").split(",")) {
           const name = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|=|$)/.exec(part)?.[1];
           if (name) yield { path: f.path, pkg, name };
         }
       }
       line = line.replace(ENV_DESTRUCTURE, "");
-      for (const re of ENV_READS) for (const m of line.matchAll(re)) yield { path: f.path, pkg, name: m[1]! };
+      for (const re of ENV_READS) for (const m of line.matchAll(re)) yield { path: f.path, pkg, name: m.at(1) ?? "" };
       for (const re of ENV_DYNAMIC_READS) for (const _m of line.matchAll(re)) yield { path: f.path, pkg, name: null };
     }
   }
@@ -314,8 +322,8 @@ export function creatorsOf(files: readonly RepoFile[], roots: ReadonlySet<string
     if (pkg === null) continue;
     for (const line of scanLines(f, true)) {
       for (const m of line.matchAll(CREATE_TABLE)) {
-        const t = m[1]!.toLowerCase();
-        (creators.get(t) ?? creators.set(t, new Set()).get(t)!).add(pkg);
+        const t = (m.at(1) ?? "").toLowerCase();
+        setFor(creators, t).add(pkg);
       }
     }
   }

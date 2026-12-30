@@ -41,7 +41,7 @@ const SELECT_ENTITIES_SQL = `
 // shape (CASE), so a malformed value yields NULL, never an error.
 const SELECT_POLICY_EXCLUDED_ENTITY_IDS_SQL = `
   WITH flagged AS (
-    SELECT id FROM documents WHERE tenant_id = $1 AND (llm_enrichment = false OR visibility = 'private')
+    SELECT id FROM documents WHERE tenant_id = $1 AND (llm_enrichment = false OR visibility IN ('private', 'group'))
   )
   SELECT e.id
   FROM entities e

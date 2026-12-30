@@ -9,7 +9,7 @@ import {
 import { withTimeout } from "@knowhow/timeouts";
 
 import type { NoteVisibility } from "../../domain/types.js";
-import type { NoteInboxStatus, NotePendingUpserts, NotePusher, NoteSyncEvent } from "../../domain/ports.js";
+import type { GroupMembership, NoteInboxStatus, NotePendingUpserts, NotePusher, NoteSyncEvent } from "../../domain/ports.js";
 import { AGENT_NOTES_CONTAINER_REF, AGENT_NOTES_SOURCE, agentNotesScopesAllowed, agentNotesVisibilityAllowed } from "../../domain/scope.js";
 
 export const NOTES_REMOTE_TIMEOUT_MS = 5000;
@@ -21,6 +21,18 @@ export const agentNotesSourcedPushSource: SourcedPushSource = {
   scopesAllowed: agentNotesScopesAllowed,
   visibilityAllowed: agentNotesVisibilityAllowed,
 };
+
+/** The same registration plus the live group-membership check (plan-memory-groups.md D5), used at ingest and again at delivery. Fails closed: any error is a rejection. */
+export const agentNotesSourcedPushSourceWith = (groups: Pick<GroupMembership, "isMember">): SourcedPushSource => ({
+  ...agentNotesSourcedPushSource,
+  groupAllowed: async (tenantId, ownerSubject, groupId) => {
+    try {
+      return await withTimeout(groups.isMember(tenantId, ownerSubject.slice("user:".length), groupId), NOTES_REMOTE_TIMEOUT_MS, "agent-notes group membership");
+    } catch {
+      return false;
+    }
+  },
+});
 
 export class RuntimeNotePusher implements NotePusher, NotePendingUpserts {
   constructor(
@@ -62,6 +74,7 @@ export class RuntimeNotePusher implements NotePusher, NotePendingUpserts {
               scopes: event.scopes,
               visibility: event.visibility,
               ownerSubject: event.ownerSubject,
+              ...(event.groupId !== undefined && { groupId: event.groupId }),
               ...(event.sharedBy !== undefined && { sharedBy: event.sharedBy }),
               ...(event.sharedAt !== undefined && { sharedAt: event.sharedAt }),
               ...(event.expiresAt !== undefined && { expiresAt: event.expiresAt }),

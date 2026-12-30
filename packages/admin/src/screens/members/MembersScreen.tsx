@@ -149,7 +149,7 @@ export function MembersScreen({ apiDeps = {} }: MembersScreenProps) {
         <Alert tone="danger" role="alert">
           <Stack gap="2xs">
             <Text>{loadError}</Text>
-            <Button intent="secondary" onClick={() => load()}>
+            <Button intent="secondary" onClick={() => { void load(); }}>
               Retry
             </Button>
           </Stack>
@@ -182,7 +182,7 @@ export function MembersScreen({ apiDeps = {} }: MembersScreenProps) {
                     aria-label={`Role for ${member.email}`}
                     value={member.role}
                     disabled={!isAdmin}
-                    onChange={(event) => handleChangeRole(member.id, event.target.value as RoleDto)}
+                    onChange={(event) => { void handleChangeRole(member.id, event.target.value as RoleDto); }}
                   >
                     <option value="admin">Admin</option>
                     <option value="member">Member</option>
@@ -198,7 +198,7 @@ export function MembersScreen({ apiDeps = {} }: MembersScreenProps) {
                     </Text>
                     <Button
                       intent="secondary"
-                      onClick={() => handleChangeRole(member.id, roleChangeErrors[member.id].role)}
+                      onClick={() => { void handleChangeRole(member.id, roleChangeErrors[member.id].role); }}
                       disabled={!isAdmin}
                     >
                       Retry
@@ -213,7 +213,7 @@ export function MembersScreen({ apiDeps = {} }: MembersScreenProps) {
                 <ConfirmActionCell action={removeAction} id={member.id} activeLabel="Remove" confirmLabel="Confirm remove" disabled={!isAdmin} />
                 {removeAction.confirmingId === member.id ? (
                   <Text size="xs" tone="muted">
-                    This ends their sessions{session?.agentNotesEnabled === true ? " and deletes their private agent notes (notes shared with the organisation stay)" : ""}. If they joined with the invite link, replace the link too, or they can join again.
+                    This ends their sessions, removes them from every group (notes they shared with a group stay there){session?.agentNotesEnabled === true ? " and deletes their private agent notes (notes shared with the organisation stay)" : ""}. If they joined with the invite link, replace the link too, or they can join again.
                   </Text>
                 ) : null}
               </TableCell>

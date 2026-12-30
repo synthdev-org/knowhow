@@ -12,6 +12,7 @@ const session = (role: "admin" | "member" = "admin") => ({ userId: "u1", tenantI
 function costing(overrides: Record<string, unknown> = {}) {
   return {
     observationsEnabled: false,
+    captureAllowed: true,
     spendLimitMicroUsd: 5_000_000,
     period: "monthly",
     perRunTokenCap: null,
@@ -23,6 +24,9 @@ function costing(overrides: Record<string, unknown> = {}) {
     defaultTtlDays: null,
     llmConcurrency: 2,
     alertPct: null,
+    reflectEnabled: false,
+    reflectSpendLimitMicroUsd: null,
+    reflectMemberRatePerMin: 6,
     isDefault: true,
     lastRunAt: null,
     lastStopReason: null,
@@ -31,7 +35,7 @@ function costing(overrides: Record<string, unknown> = {}) {
   };
 }
 function spend(overrides: Record<string, unknown> = {}) {
-  return { period: "monthly", periodStart: "2026-12-01", spendUsd: 1.25, unpriced: false, inputTokens: 1, outputTokens: 1, callCount: 1, lastRunAt: "2026-12-26T10:00:00Z", lastStopReason: "budget_exhausted", lastRunNotesProcessed: 7, ...overrides };
+  return { period: "monthly", periodStart: "2026-12-01", spendUsd: 1.25, unpriced: false, inputTokens: 1, outputTokens: 1, callCount: 1, lastRunAt: "2026-12-26T10:00:00Z", lastStopReason: "budget_exhausted", lastRunNotesProcessed: 7, reflect: { spendUsd: 0.5, unpriced: false, inputTokens: 1, outputTokens: 1, callCount: 3 }, ...overrides };
 }
 /** Routes by URL and method, not call order: reordering or parallelising the three loads does not matter. */
 function routed(opts: { role?: "admin" | "member"; c?: unknown; s?: unknown; puts?: Response[]; getCosting?: Response } = {}) {
@@ -129,6 +133,20 @@ describe("MemoryCostingScreen", () => {
     expect(putBodies(fetchImpl)[0]).toEqual({ defaultTtlDays: null, observationsEnabled: true });
   });
 
+  it("the capture switch shows the saved state and sends only captureAllowed when toggled off", async () => {
+    const fetchImpl = routed({ c: costing() });
+    const user = userEvent.setup();
+    render(<MemoryCostingScreen apiDeps={{ fetchImpl }} />);
+
+    const sw = await screen.findByRole("switch", { name: "Allow capture notes" });
+    expect(sw).toBeChecked();
+    await user.click(sw);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(putBodies(fetchImpl)).toHaveLength(1));
+    expect(putBodies(fetchImpl)[0]).toEqual({ captureAllowed: false });
+  });
+
   it("shows the server's 400 and the TTL-rejection copy, without retrying", async () => {
     const fetchImpl = routed({ puts: [json(400, { error: "validation_failed", field: "defaultTtlDays" })] });
     const user = userEvent.setup();
@@ -185,6 +203,8 @@ describe("MemoryCostingScreen", () => {
     ["Default note lifetime (days)", "14", { defaultTtlDays: 14 }],
     ["LLM concurrency", "4", { llmConcurrency: 4 }],
     ["Alert at percent of limit", "80", { alertPct: 80 }],
+    ["Reflect spend limit (USD)", "2.5", { reflectSpendLimitMicroUsd: 2_500_000 }],
+    ["Reflect calls per member per minute", "12", { reflectMemberRatePerMin: 12 }],
   ] as const)("changing %s sends exactly that field as a number", async (label, typed, expected) => {
     const fetchImpl = routed();
     const user = userEvent.setup();
@@ -195,6 +215,16 @@ describe("MemoryCostingScreen", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(putBodies(fetchImpl)).toHaveLength(1));
     expect(putBodies(fetchImpl)[0]).toEqual(expected);
+  });
+
+  it("shows reflect's own spend readout and the consent toggle sends reflectEnabled", async () => {
+    const fetchImpl = routed();
+    const user = userEvent.setup();
+    render(<MemoryCostingScreen apiDeps={{ fetchImpl }} />);
+    expect(await screen.findByText("$0.5000")).toBeInTheDocument();
+    await user.click(await screen.findByLabelText(/Allow members to reflect on memory/));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(putBodies(fetchImpl)).toEqual([{ reflectEnabled: true }]));
   });
 
   it("shows the never-run readout when the job has not run yet", async () => {

@@ -100,7 +100,7 @@ export class ConfluenceConnector implements Connector {
     return this.fetch(req, { includeTrashed: false });
   }
 
-  private async fetch(req: FetchRequest, opts: { readonly includeTrashed: boolean }): Promise<FetchResponse> {
+  private async resolveValidated(req: FetchRequest): Promise<ResolvedConfluenceContainer> {
     let resolved: ResolvedConfluenceContainer | undefined;
     try {
       resolved = await this.resolver.resolve(req.tenantId, req.containerKey);
@@ -114,8 +114,7 @@ export class ConfluenceConnector implements Connector {
         `ConfluenceConnector: no configured instance for tenant "${req.tenantId}" space "${req.containerKey}"`,
       );
     }
-    const { container } = resolved;
-    if (resolved.restricted && !isSafeRestrictedContainer(container)) {
+    if (resolved.restricted && !isSafeRestrictedContainer(resolved.container)) {
       throw new ConnectorError("permanent", "ConfluenceConnector: the stored container id is not valid");
     }
     if (resolved.restricted && !isPlainOrigin(resolved.baseUrl)) {
@@ -125,6 +124,12 @@ export class ConfluenceConnector implements Connector {
     if (resolved.restricted && !this.restrictedFetch) {
       throw new ConnectorError("permanent", "ConfluenceConnector: restricted fetch is not configured");
     }
+    return resolved;
+  }
+
+  private async fetch(req: FetchRequest, opts: { readonly includeTrashed: boolean }): Promise<FetchResponse> {
+    const resolved = await this.resolveValidated(req);
+    const { container } = resolved;
     const client = new ConfluenceApiClient(resolved.baseUrl, resolved.apiToken, resolved.restricted ? this.restrictedFetch : this.fetchImpl, resolved.email);
 
     const cursor = decodeCursor(req.cursor);

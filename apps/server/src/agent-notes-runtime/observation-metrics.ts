@@ -17,7 +17,7 @@ export function createLastSeenGauge(meter: Meter, name: string, description: str
   };
 }
 
-export const BUDGET_JOBS = ["observations"] as const satisfies readonly BudgetJob[];
+export const BUDGET_JOBS = ["observations", "reflect"] as const satisfies readonly BudgetJob[];
 export const BUDGET_STOP_REASONS = ["period_limit", "run_token_cap", "unpriced_no_cap", "unpriced_limit", "spend_unreadable"] as const satisfies readonly BudgetStopReason[];
 
 export const COSTING_ROUTES = ["get", "put", "spend"] as const satisfies readonly MemoryCostingRoute[];
@@ -40,36 +40,29 @@ export interface MemoryCostingInstruments extends BudgetMetrics, MemoryCostingHt
 
 /** Budget and settings counters for the observations job (spec-shared-memory.md P4-D10). Closed enums, no tenant label, seeded at 0. */
 export function createMemoryCostingInstruments(meter: Meter): MemoryCostingInstruments {
-  const budgetStop = meter.createCounter("memory_budget_stop_total", { description: "A background memory job's budget guard refused the next model call, by job and reason (period_limit is the spend limit being reached)." });
-  const changed = meter.createCounter("memory_settings_changed_total", { description: "Memory costing settings changed by an admin, by field (one per field edited, not per request)." });
-  const updates = meter.createCounter("memory_costing_updates_total", { description: "Memory costing settings updates that succeeded (one per request)." });
-  const alerts = meter.createCounter("memory_budget_alert_total", { description: "A tenant crossed its budget alert threshold, by job. At most once per process per tenant and period window (in-memory dedupe): a restart can alert again." });
-  const checks = meter.createCounter("memory_budget_checks_total", { description: "Budget guard checks before a model call, by job and decision (ok, stop): the denominator of the stop counters." });
-  const unpricedOk = meter.createCounter("memory_budget_unpriced_ok_total", { description: "Model calls admitted on the token cap alone because the period had an unpriced row (no money limit enforced), by job." });
-  const checkDuration = meter.createHistogram("memory_budget_check_duration_seconds", {
-    description: "Seconds the budget guard spent reading the ledger before a model call, by job.",
-    unit: "s",
-    advice: { explicitBucketBoundaries: [0.001, 0.005, 0.025, 0.1, 0.5, 2, 10] },
-  });
-  const requests = meter.createCounter("memory_costing_requests_total", { description: "Memory costing admin route responses, by route (get, put, spend) and outcome." });
-  const unpricedReadout = meter.createCounter("memory_spend_readout_unpriced_total", { description: "Spend readouts shown as a lower bound because an observations row has no price." });
-  const storeErrors = meter.createCounter("memory_costing_store_errors_total", { description: "Memory costing settings store calls that failed, by op (get, set, resolve)." });
-  const storeDuration = meter.createHistogram("memory_costing_store_duration_seconds", {
-    description: "Seconds per memory costing settings store call, by op.",
-    unit: "s",
-    advice: { explicitBucketBoundaries: [0.001, 0.005, 0.025, 0.1, 0.5, 2] },
-  });
+  const histogram = (name: string, description: string, bounds: number[]) => meter.createHistogram(name, { description, unit: "s", advice: { explicitBucketBoundaries: bounds } });
+  const counter = (name: string, description: string) => meter.createCounter(name, { description });
+  const budgetStop = counter("memory_budget_stop_total", "A background memory job's budget guard refused the next model call, by job and reason (period_limit is the spend limit being reached).");
+  const changed = counter("memory_settings_changed_total", "Memory costing settings changed by an admin, by field (one per field edited, not per request).");
+  const updates = counter("memory_costing_updates_total", "Memory costing settings updates that succeeded (one per request).");
+  const alerts = counter("memory_budget_alert_total", "A tenant crossed its budget alert threshold, by job. At most once per process per tenant and period window (in-memory dedupe): a restart can alert again.");
+  const checks = counter("memory_budget_checks_total", "Budget guard checks before a model call, by job and decision (ok, stop): the denominator of the stop counters.");
+  const unpricedOk = counter("memory_budget_unpriced_ok_total", "Model calls admitted on the token cap alone because the period had an unpriced row (no money limit enforced), by job.");
+  const checkDuration = histogram("memory_budget_check_duration_seconds", "Seconds the budget guard spent reading the ledger before a model call, by job.", [0.001, 0.005, 0.025, 0.1, 0.5, 2, 10]);
+  const requests = counter("memory_costing_requests_total", "Memory costing admin route responses, by route (get, put, spend) and outcome.");
+  const unpricedReadout = counter("memory_spend_readout_unpriced_total", "Spend readouts shown as a lower bound because an observations row has no price.");
+  const storeErrors = counter("memory_costing_store_errors_total", "Memory costing settings store calls that failed, by op (get, set, resolve).");
+  const storeDuration = histogram("memory_costing_store_duration_seconds", "Seconds per memory costing settings store call, by op.", [0.001, 0.005, 0.025, 0.1, 0.5, 2]);
   for (const job of BUDGET_JOBS) {
     alerts.add(0, { job });
     unpricedOk.add(0, { job });
     for (const decision of ["ok", "stop"] as const) checks.add(0, { job, decision });
+    for (const reason of BUDGET_STOP_REASONS) budgetStop.add(0, { job, reason });
   }
-  for (const job of BUDGET_JOBS) for (const reason of BUDGET_STOP_REASONS) budgetStop.add(0, { job, reason });
   for (const field of MEMORY_COSTING_FIELDS) changed.add(0, { field });
   for (const route of COSTING_ROUTES) for (const outcome of COSTING_OUTCOMES) requests.add(0, { route, outcome });
   for (const op of COSTING_STORE_OPS) storeErrors.add(0, { op });
-  updates.add(0);
-  unpricedReadout.add(0);
+  for (const c of [updates, unpricedReadout]) c.add(0);
   return {
     budgetStop: (job, reason) => { budgetStop.add(1, { job, reason }); },
     budgetAlert: (job) => { alerts.add(1, { job }); },
@@ -102,7 +95,7 @@ function observationRunLabel(outcome: ObservationRunOutcome): ObservationRunLabe
 }
 export const OBSERVATION_CALL_SITE_LABELS = ["observations_grouping", "observations_belief"] as const satisfies readonly ObservationCallSite[];
 export const OBSERVATION_GROUP_RESULTS = ["skipped_unchanged", "written", "deleted", "rejected", "refused_visibility", "discarded", "truncated"] as const satisfies readonly ObservationGroupResult[];
-export const OBSERVATION_DROP_REASONS = ["forgotten", "disputed", "expired", "owner_gone", "visibility_changed"] as const satisfies readonly ObservationDropReason[];
+export const OBSERVATION_DROP_REASONS = ["forgotten", "disputed", "expired", "owner_gone", "visibility_changed", "group_gone"] as const satisfies readonly ObservationDropReason[];
 export const OBSERVATION_REJECT_REASONS = ["schema", "secret", "injection", "size", "evidence"] as const satisfies readonly ObservationRejectReason[];
 export const OBSERVATION_STAGES = ["settings", "corpus", "beliefs_list", "grouping", "upsert", "delete", "recorder"] as const satisfies readonly ObservationStage[];
 export const OBSERVATION_DURATION_OUTCOMES = ["ok", "stopped_budget", "error"] as const;
@@ -156,7 +149,7 @@ export function createObservationInstruments(meter: Meter): ObservationInstrumen
   const tickTenants = meter.createHistogram("memory_observations_tenants_per_tick", { description: "Tenants walked per observations scheduler tick.", advice: { explicitBucketBoundaries: [1, 5, 20, 100, 500] } });
   const calls = meter.createCounter("memory_observations_llm_calls_total", { description: "Observations model calls, by call site, outcome (ok, error) and model tier." });
   const groups = meter.createCounter("memory_observations_groups_total", { description: "Observations belief groups, by result (skipped_unchanged, written, deleted, rejected; refused_visibility is a model breaking the visibility partition and should stay 0; discarded is a cluster under two refs; truncated is a cluster cut by clusterSizeCap)." });
-  const dropped = meter.createCounter("memory_observations_evidence_dropped_total", { description: "Evidence notes dropped from a belief, by reason (forgotten, disputed, expired, owner_gone, visibility_changed). Unit: one (belief, note) pair, counted once when the belief is removed." });
+  const dropped = meter.createCounter("memory_observations_evidence_dropped_total", { description: "Evidence notes dropped from a belief, by reason (forgotten, disputed, expired, owner_gone, visibility_changed, group_gone). Unit: one (belief, note) pair, counted once when the belief is removed." });
   const rejected = meter.createCounter("memory_observations_rejected_total", { description: "Model replies rejected by the belief output validator, by reason." });
   const tokens = meter.createHistogram("memory_observations_run_tokens", { description: "Estimated tokens spent per observations run that made model calls.", advice: { explicitBucketBoundaries: [1000, 5000, 20000, 100000, 500000, 2000000] } });
   const ticks = meter.createCounter("memory_observations_ticks_total", { description: "Observations scheduler ticks, by outcome (ok, skipped_overlap, list_failed)." });

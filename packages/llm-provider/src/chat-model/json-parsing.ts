@@ -39,7 +39,7 @@ const FENCE_PATTERN = /^```(?:json)?([\s\S]*)```$/i;
 export function parseJsonDefensively<T>(text: string): T {
   const trimmed = text.trim();
   const fenceMatch = FENCE_PATTERN.exec(trimmed);
-  const candidate = fenceMatch ? fenceMatch[1]!.trim() : trimmed;
+  const candidate = fenceMatch ? fenceMatch[1].trim() : trimmed;
 
   try {
     return JSON.parse(candidate) as T;

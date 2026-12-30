@@ -224,44 +224,21 @@ export class PgUsageQuery implements UsageQuery {
   }
 
   async listEntries(tenantID: string, opts: ListUsageEntriesOpts): Promise<UsageEntryPage> {
-    const filters = opts.filters ?? {};
     // Decoded before acquiring a connection (code-review finding) — a
     // malformed cursor is a pure client-input error and should fail without
     // paying for a pool checkout + BEGIN/SET LOCAL + ROLLBACK first.
     const cursor = opts.cursor ? decodeUsageEntryCursor(opts.cursor) : null;
 
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
-      const { rows } = await client.query<UsageLogRow>(LIST_ENTRIES_SQL, [
-        tenantID,
-        opts.from,
-        opts.to,
-        filters.provider ?? null,
-        filters.model ?? null,
-        filters.callSite ?? null,
-        filters.status ?? null,
-        cursor?.createdAt ?? null,
-        cursor?.id ?? null,
-        opts.limit + 1,
-      ]);
+      const { rows } = await client.query<UsageLogRow>(
+        LIST_ENTRIES_SQL,
+        listEntriesParams(tenantID, opts, cursor),
+      );
 
       const hasMore = rows.length > opts.limit;
       const pageRows = hasMore ? rows.slice(0, opts.limit) : rows;
 
-      const entries: UsageLogEntry[] = pageRows.map((row) => ({
-        id: row.id,
-        provider: row.provider,
-        model: row.model,
-        host: row.host,
-        callSite: row.call_site,
-        inputTokens: Number(row.input_tokens),
-        outputTokens: Number(row.output_tokens),
-        cachedInputTokens: toNullableNumber(row.cached_input_tokens),
-        costUsd: toNullableNumber(row.cost_usd),
-        latencyMs: Number(row.latency_ms),
-        status: row.status,
-        errorType: row.error_type,
-        createdAt: row.created_at,
-      }));
+      const entries = pageRows.map(toUsageLogEntry);
 
       let nextCursor: string | null = null;
       if (hasMore) {
@@ -272,4 +249,41 @@ export class PgUsageQuery implements UsageQuery {
       return { entries, nextCursor };
     });
   }
+}
+
+function listEntriesParams(
+  tenantID: string,
+  opts: ListUsageEntriesOpts,
+  cursor: { createdAt: Date | string; id: string } | null,
+): unknown[] {
+  const f = opts.filters ?? {};
+  return [
+    tenantID,
+    opts.from,
+    opts.to,
+    ...[f.provider, f.model, f.callSite, f.status, cursor?.createdAt, cursor?.id].map(orNull),
+    opts.limit + 1,
+  ];
+}
+
+function orNull<T>(v: T | null | undefined): T | null {
+  return v ?? null;
+}
+
+function toUsageLogEntry(row: UsageLogRow): UsageLogEntry {
+  return {
+    id: row.id,
+    provider: row.provider,
+    model: row.model,
+    host: row.host,
+    callSite: row.call_site,
+    inputTokens: Number(row.input_tokens),
+    outputTokens: Number(row.output_tokens),
+    cachedInputTokens: toNullableNumber(row.cached_input_tokens),
+    costUsd: toNullableNumber(row.cost_usd),
+    latencyMs: Number(row.latency_ms),
+    status: row.status,
+    errorType: row.error_type,
+    createdAt: row.created_at,
+  };
 }

@@ -58,19 +58,19 @@ const TOAST_DURATION_MS = 5_000;
 /** This screen's own status-code copy layered on the shared
  * `describeApiError`, same pattern `SsoSettingsScreen`'s own 400/409
  * overrides use. */
+const STATUS_MESSAGES = new Map<string, string>([
+  ["404:not_found", "No Confluence export configuration exists for this tenant yet."],
+  ["409:already_exists", "This tenant already has a Confluence export configuration. Reload the page to see the latest version."],
+]);
+
 function describeApiError(cause: unknown): string {
   return describeApiErrorDefault(cause, {
     describeStatus: (status, body) => {
-      if (status === 400 && body?.error === "validation_failed") {
-        return body.field ? `Check the "${body.field}" field and try again.` : "Check the form for errors and try again.";
+      const key = `${status}:${body?.error ?? ""}`;
+      if (key === "400:validation_failed") {
+        return body?.field ? `Check the "${body.field}" field and try again.` : "Check the form for errors and try again.";
       }
-      if (status === 404 && body?.error === "not_found") {
-        return "No Confluence export configuration exists for this tenant yet.";
-      }
-      if (status === 409 && body?.error === "already_exists") {
-        return "This tenant already has a Confluence export configuration. Reload the page to see the latest version.";
-      }
-      return undefined;
+      return STATUS_MESSAGES.get(key);
     },
   });
 }
@@ -123,8 +123,8 @@ export function WikiExportSettingsScreen({ apiDeps = {} }: WikiExportSettingsScr
     if (toast === null) {
       return;
     }
-    const timer = setTimeout(() => setToast(null), TOAST_DURATION_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => { setToast(null); }, TOAST_DURATION_MS);
+    return () => { clearTimeout(timer); };
   }, [toast]);
 
   const isAdmin = session?.role === "admin";
@@ -179,14 +179,14 @@ export function WikiExportSettingsScreen({ apiDeps = {} }: WikiExportSettingsScr
     <WikiExportSettingsPanel
       loading={loading}
       error={loadError}
-      onRetry={() => load()}
+      onRetry={() => { void load(); }}
       config={config}
       isAdmin={isAdmin}
       saving={saving}
       saveError={saveError}
-      onSave={handleSave}
+      onSave={(i) => { void handleSave(i); }}
       disableError={disableError}
-      onDisable={handleDisable}
+      onDisable={() => { void handleDisable(); }}
       toast={toast}
     />
   );

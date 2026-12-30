@@ -156,6 +156,29 @@ async function requireSession(
   }
 }
 
+async function requireRateLimitedSession(
+  req: IncomingMessage,
+  res: ServerResponse,
+  ctx: ConnectorActionRouteContext,
+  action: string,
+  rateRoute: string,
+): Promise<AuthenticatedSession | undefined> {
+  const session = await requireSession(req, res, ctx.deps.resolveSession);
+  if (session === undefined) {
+    return undefined;
+  }
+  if (!isAuthorizedForConnectorAction(session.role)) {
+    rejectForbidden(res, session, action);
+    return undefined;
+  }
+  const tenantKey = `tenant:${session.tenantId}`;
+  if (!ctx.rateLimiters.connectorActionTenant.tryConsume(tenantKey)) {
+    rejectRateLimited(res, ctx, rateRoute, tenantKey);
+    return undefined;
+  }
+  return session;
+}
+
 // --- POST /api/accounts/connectors/{instance}/{container}/retry -------------
 
 export async function handleRetryConnectorSync(
@@ -165,19 +188,8 @@ export async function handleRetryConnectorSync(
   connectorInstance: string,
   containerKey: string,
 ): Promise<void> {
-  const session = await requireSession(req, res, ctx.deps.resolveSession);
+  const session = await requireRateLimitedSession(req, res, ctx, "retry", "connectors/retry");
   if (session === undefined) {
-    return;
-  }
-
-  if (!isAuthorizedForConnectorAction(session.role)) {
-    rejectForbidden(res, session, "retry");
-    return;
-  }
-
-  const tenantKey = `tenant:${session.tenantId}`;
-  if (!ctx.rateLimiters.connectorActionTenant.tryConsume(tenantKey)) {
-    rejectRateLimited(res, ctx, "connectors/retry", tenantKey);
     return;
   }
 
@@ -288,19 +300,8 @@ export async function handleRedeliverParkedEvents(
   ctx: ConnectorActionRouteContext,
   containerId: string,
 ): Promise<void> {
-  const session = await requireSession(req, res, ctx.deps.resolveSession);
+  const session = await requireRateLimitedSession(req, res, ctx, "redeliver", "connectors/webhook-containers/redeliver");
   if (session === undefined) {
-    return;
-  }
-
-  if (!isAuthorizedForConnectorAction(session.role)) {
-    rejectForbidden(res, session, "redeliver");
-    return;
-  }
-
-  const tenantKey = `tenant:${session.tenantId}`;
-  if (!ctx.rateLimiters.connectorActionTenant.tryConsume(tenantKey)) {
-    rejectRateLimited(res, ctx, "connectors/webhook-containers/redeliver", tenantKey);
     return;
   }
 

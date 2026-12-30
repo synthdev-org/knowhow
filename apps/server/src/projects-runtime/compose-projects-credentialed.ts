@@ -65,30 +65,33 @@ export interface ProjectsCredentialedWiring {
   readonly capabilities: Readonly<Record<CredentialedSourceType, boolean>>;
 }
 
+type Probes = NonNullable<ProjectsCredentialedDeps["probes"]>;
+
+async function dispatchProbe(probes: Probes, r: { source: string; target: Record<string, unknown>; token: string }): Promise<ProbeOutcome> {
+  const { slack, confluence, github } = probes;
+  if (r.source === "slack" && slack) return slack(String(r.target.channelId), r.token);
+  if (r.source === "github" && github) return github(String(r.target.repo), r.token);
+  if (r.source === "confluence" && confluence) {
+    const { baseUrl, email, mode, containerKey } = r.target as { baseUrl: string; email?: string; mode: "space" | "page_subtree"; containerKey: string };
+    return confluence.probe({ baseUrl, ...(email !== undefined ? { email } : {}), mode, containerKey }, r.token);
+  }
+  return "unreachable";
+}
+
+function registerProbedDescriptors(descriptors: Map<string, SourceTypeDescriptor>, probes: Probes, now: () => number): void {
+  const { slack, confluence, github } = probes;
+  if (!slack && !confluence && !github) return;
+  const probe = new RateLimitedSourceProbe({ probe: (r) => dispatchProbe(probes, r) }, now);
+  if (github) descriptors.set("github", new GithubIssuesSourceDescriptor({ probe }));
+  if (slack) descriptors.set("slack", new SlackSourceDescriptor({ probe }));
+  if (confluence) descriptors.set("confluence", new ConfluenceSourceDescriptor({ probe, isAllowedHost: confluence.isAllowedHost }));
+}
+
 export function composeProjectsCredentialed(deps: ProjectsCredentialedDeps): ProjectsCredentialedWiring | undefined {
   if (!deps.config.enabled) return undefined;
   if (!deps.protector) throw new Error("projects credentialed: the credential key is required (config validation should have stopped boot)");
   const descriptors = new Map<string, SourceTypeDescriptor>(deps.descriptors ?? []);
-  const { slack, confluence, github } = deps.probes ?? {};
-  if (slack || confluence || github) {
-    const probe = new RateLimitedSourceProbe(
-      {
-        probe: async (r) => {
-          if (r.source === "slack" && slack) return slack(String(r.target.channelId), r.token);
-          if (r.source === "github" && github) return github(String(r.target.repo), r.token);
-          if (r.source === "confluence" && confluence) {
-            const { baseUrl, email, mode, containerKey } = r.target as { baseUrl: string; email?: string; mode: "space" | "page_subtree"; containerKey: string };
-            return confluence.probe({ baseUrl, ...(email !== undefined ? { email } : {}), mode, containerKey }, r.token);
-          }
-          return "unreachable";
-        },
-      },
-      deps.now ?? Date.now,
-    );
-    if (github) descriptors.set("github", new GithubIssuesSourceDescriptor({ probe }));
-    if (slack) descriptors.set("slack", new SlackSourceDescriptor({ probe }));
-    if (confluence) descriptors.set("confluence", new ConfluenceSourceDescriptor({ probe, isAllowedHost: confluence.isAllowedHost }));
-  }
+  registerProbedDescriptors(descriptors, deps.probes ?? {}, deps.now ?? Date.now);
   return {
     protector: deps.protector,
     credentialOpener: new ProjectSourceCredentialOpener({ store: deps.projectStore, protector: deps.protector }),

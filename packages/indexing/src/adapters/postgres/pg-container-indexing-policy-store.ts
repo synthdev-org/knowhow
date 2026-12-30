@@ -374,7 +374,7 @@ export class PgContainerIndexingPolicyStore
         input.layer2Enabled !== undefined,
         input.layer4Enabled !== undefined,
       ]);
-      const merged = toView(rows[0]!);
+      const merged = toView(rows[0]);
       const allNull = merged.llmEnrichment === null && merged.layer2Enabled === null && merged.layer4Enabled === null;
       if (allNull) {
         await client.query(DELETE_ALL_NULL_POLICY_SQL, [tenantId, source, key]);
@@ -475,8 +475,8 @@ export class PgContainerIndexingPolicyStore
 
   async countStampedForContainers(
     tenantId: string,
-    pairs: Array<{ source: string; containerKey: string }>,
-  ): Promise<Array<{ source: string; containerKey: string; documentCount: number }>> {
+    pairs: { source: string; containerKey: string }[],
+  ): Promise<{ source: string; containerKey: string; documentCount: number }[]> {
     if (pairs.length === 0) return [];
     return this.scoped(tenantId, async (client) => {
       const { rows } = await client.query<{ source: string; container_key: string; n: number }>(COUNT_STAMPED_FOR_PAIRS_SQL, [
@@ -488,7 +488,7 @@ export class PgContainerIndexingPolicyStore
     });
   }
 
-  async listStampedContainers(tenantId: string): Promise<{ containers: Array<{ source: string; containerKey: string; documentCount: number }>; truncated: boolean }> {
+  async listStampedContainers(tenantId: string): Promise<{ containers: { source: string; containerKey: string; documentCount: number }[]; truncated: boolean }> {
     return this.scoped(tenantId, async (client) => {
       const { rows } = await client.query<{ source: string; container_key: string; n: number }>(LIST_STAMPED_CONTAINERS_SQL, [tenantId, MAX_STAMPED_CONTAINERS + 1]);
       const containers = rows.slice(0, MAX_STAMPED_CONTAINERS).map((r) => ({ source: r.source, containerKey: r.container_key, documentCount: r.n }));

@@ -375,6 +375,136 @@ interface TraverseRow {
   path_depth: unknown;
 }
 
+interface WrittenLink {
+  fromId: string;
+  toId: string;
+  rel: string;
+  weight: number;
+  sensitivity: Sensitivity;
+  effectiveFrom: string | null;
+  effectiveUntil: string | null;
+  recurrence: Recurrence | null;
+}
+
+interface PathFilters {
+  relFilter: string[] | undefined;
+  maxAllowedRank: number;
+  asOf: string | undefined;
+  includeExpired: boolean;
+  recurringWindowsEnabled: boolean;
+}
+
+/**
+ * Hard filters applied in JS against EVERY hop of a traversal path (AGE's
+ * grammar cannot do this in cypher, see TRAVERSE_CYPHER_SQL_TEMPLATE): rel
+ * allow-list, mirrored sensitivity rank (a missing rank always fails), and,
+ * only when `asOf` is supplied, the temporal window.
+ */
+function isWalkablePath(rawRels: unknown, rels: string[], f: PathFilters): boolean {
+  if (f.relFilter && f.relFilter.length > 0 && !rels.every((r) => f.relFilter!.includes(r))) {
+    return false;
+  }
+  if (parseAgtypeEdgeSensitivityRanks(rawRels).some((rank) => rank > f.maxAllowedRank)) {
+    return false;
+  }
+  const { asOf } = f;
+  if (asOf === undefined) {
+    return true;
+  }
+  return parseAgtypeEdgeTemporalWindows(rawRels).every((w) =>
+    isWithinTemporalWindow(asOf, w.effectiveFrom, w.effectiveUntil, f.includeExpired, f.recurringWindowsEnabled ? w.recurrence : null),
+  );
+}
+
+interface WrittenGraph {
+  entityRecords: { id: string; type: string; name: string }[];
+  links: WrittenLink[];
+}
+
+/** Maps each optional value to itself or null (SQL NULL). */
+function nulls<T extends unknown[]>(...values: T): { [K in keyof T]: Exclude<T[K], undefined> | null } {
+  return values.map((v) => v ?? null) as { [K in keyof T]: Exclude<T[K], undefined> | null };
+}
+
+function fromEntries3(
+  v: [string | null, string | null, Recurrence | null],
+): Pick<WrittenLink, 'effectiveFrom' | 'effectiveUntil' | 'recurrence'> {
+  return { effectiveFrom: v[0], effectiveUntil: v[1], recurrence: v[2] };
+}
+
+async function writeRelationshipLink(
+  client: PgConnection,
+  tenantId: string,
+  relationship: UpsertRelationshipRecord,
+  fromId: string,
+  toId: string,
+): Promise<WrittenLink> {
+  const weight = relationship.weight ?? 1;
+  const { rows: linkRows } = await client.query<{ id: string }>(UPSERT_LINK_SQL, [
+    tenantId,
+    fromId,
+    toId,
+    relationship.rel,
+    weight,
+    JSON.stringify(relationship.metadata ?? {}),
+  ]);
+  const linkId = linkRows[0].id;
+
+  const fc = relationship.factContext;
+  const { rows: linkFactContextRows } = await client.query<{ id: string }>(UPSERT_LINK_FACT_CONTEXT_SQL, [
+    tenantId,
+    linkId,
+    fc.scopes,
+    fc.scopeSource,
+    fc.assertedAt,
+    ...nulls(fc.effectiveFrom, fc.effectiveUntil, fc.recurrence),
+    fc.epistemicStatus,
+    fc.trustTier,
+    fc.sensitivity,
+    ...nulls(fc.environment, fc.region),
+    fc.components,
+  ]);
+
+  // Layer 4 in-text supersession resolution (spec-indexing.md "Population at
+  // enrichment (Layers 2/4)"): needs this relationship's OWN just-generated
+  // fact_context id, which does not exist until the INSERT above returns it.
+  if (relationship.supersedesRef !== undefined) {
+    await resolveAndInsertSupersession(client, tenantId, linkFactContextRows[0].id, relationship.supersedesRef);
+  }
+
+  return {
+    fromId,
+    toId,
+    rel: relationship.rel,
+    weight,
+    sensitivity: fc.sensitivity,
+    ...fromEntries3(nulls(fc.effectiveFrom, fc.effectiveUntil, fc.recurrence)),
+  };
+}
+
+async function mirrorWrittenGraph(client: PgConnection, tenantId: string, written: WrittenGraph): Promise<void> {
+  for (const entity of written.entityRecords) {
+    await client.query(MERGE_ENTITY_NODE_CYPHER_SQL, [
+      cypherParams({ tenant_id: tenantId, id: entity.id, type: entity.type, name: entity.name }),
+    ]);
+  }
+  for (const link of written.links) {
+    await client.query(MERGE_RELATES_EDGE_CYPHER_SQL, [
+      cypherParams({
+        tenant_id: tenantId,
+        from_id: link.fromId,
+        to_id: link.toId,
+        rel: link.rel,
+        weight: link.weight,
+        sensitivity_rank: sensitivityRank(link.sensitivity),
+        effective_from: link.effectiveFrom,
+        effective_until: link.effectiveUntil,
+        recurrence: link.recurrence,
+      }),
+    ]);
+  }
+}
+
 export class AgeGraphStore implements GraphStore {
   private graphEnsured = false;
 
@@ -386,134 +516,65 @@ export class AgeGraphStore implements GraphStore {
   ) {}
 
   async upsertEntities(
-    entities: { entities: Array<{ type: string; name: string }>; relationships: unknown[] },
+    entities: { entities: { type: string; name: string }[]; relationships: unknown[] },
     documentId: string,
   ): Promise<void> {
     const relationships = entities.relationships.map((raw, index) => parseRelationshipRecord(raw, index));
 
     const tenantId = await this.resolveDocumentTenant(documentId);
 
-    const written = await withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
-      const entityIdByKey = new Map<string, string>();
-      for (const entity of entities.entities) {
-        const id = await this.upsertEntityRow(client, tenantId, entity, documentId);
-        entityIdByKey.set(entityKey(entity), id);
-      }
-
-      const provenanceEntityIds = new Set(entityIdByKey.values());
-      const links: Array<{
-        fromId: string;
-        toId: string;
-        rel: string;
-        weight: number;
-        sensitivity: Sensitivity;
-        effectiveFrom: string | null;
-        effectiveUntil: string | null;
-        recurrence: Recurrence | null;
-      }> = [];
-      for (const relationship of relationships) {
-        const fromId = await this.resolveEntityId(client, tenantId, relationship.fromEntity, entityIdByKey);
-        const toId = await this.resolveEntityId(client, tenantId, relationship.toEntity, entityIdByKey);
-        const weight = relationship.weight ?? 1;
-
-        const { rows: linkRows } = await client.query<{ id: string }>(UPSERT_LINK_SQL, [
-          tenantId,
-          fromId,
-          toId,
-          relationship.rel,
-          weight,
-          JSON.stringify(relationship.metadata ?? {}),
-        ]);
-        const linkId = linkRows[0]!.id;
-
-        const fc = relationship.factContext;
-        const { rows: linkFactContextRows } = await client.query<{ id: string }>(UPSERT_LINK_FACT_CONTEXT_SQL, [
-          tenantId,
-          linkId,
-          fc.scopes,
-          fc.scopeSource,
-          fc.assertedAt,
-          fc.effectiveFrom ?? null,
-          fc.effectiveUntil ?? null,
-          fc.recurrence ?? null,
-          fc.epistemicStatus,
-          fc.trustTier,
-          fc.sensitivity,
-          fc.environment ?? null,
-          fc.region ?? null,
-          fc.components,
-        ]);
-        const linkFactContextId = linkFactContextRows[0]!.id;
-
-        // Layer 4 in-text supersession resolution (spec-indexing.md
-        // "Population at enrichment (Layers 2/4)") — SAME
-        // separate-lookup-step pattern and shared implementation Layer 2
-        // established (pg-document-store.ts originally, now
-        // adapters/postgres/supersession-write.ts); only reachable here,
-        // never in the compute phase, since `supersedesRef` resolution needs
-        // this relationship's OWN just-generated fact_context id, which does
-        // not exist until the INSERT above returns it.
-        if (relationship.supersedesRef !== undefined) {
-          await resolveAndInsertSupersession(client, tenantId, linkFactContextId, relationship.supersedesRef);
-        }
-
-        provenanceEntityIds.add(fromId);
-        provenanceEntityIds.add(toId);
-        links.push({
-          fromId,
-          toId,
-          rel: relationship.rel,
-          weight,
-          sensitivity: fc.sensitivity,
-          effectiveFrom: fc.effectiveFrom ?? null,
-          effectiveUntil: fc.effectiveUntil ?? null,
-          recurrence: fc.recurrence ?? null,
-        });
-      }
-
-      if (provenanceEntityIds.size > 0) {
-        await client.query(INSERT_ENTITY_DOCUMENTS_SQL, [tenantId, [...provenanceEntityIds], documentId]);
-      }
-
-      return {
-        entityRecords: entities.entities.map((entity) => ({
-          id: entityIdByKey.get(entityKey(entity))!,
-          type: entity.type,
-          name: entity.name,
-        })),
-        links,
-      };
-    });
+    const written = await withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, (client) =>
+      this.writeRelational(client, tenantId, entities.entities, relationships, documentId),
+    );
 
     // Relational write committed - mirror into kb_graph second (see this
     // file's header "CONSISTENCY MODEL" note). A failure here propagates,
     // uncaught, to the caller.
-    await withAgeConcurrencyRetry(() =>
-      withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
-      await this.ensureGraph(client);
-      for (const entity of written.entityRecords) {
-        await client.query(MERGE_ENTITY_NODE_CYPHER_SQL, [
-          cypherParams({ tenant_id: tenantId, id: entity.id, type: entity.type, name: entity.name }),
-        ]);
-      }
-      for (const link of written.links) {
-        await client.query(MERGE_RELATES_EDGE_CYPHER_SQL, [
-          cypherParams({
-            tenant_id: tenantId,
-            from_id: link.fromId,
-            to_id: link.toId,
-            rel: link.rel,
-            weight: link.weight,
-            sensitivity_rank: sensitivityRank(link.sensitivity),
-            effective_from: link.effectiveFrom,
-            effective_until: link.effectiveUntil,
-            recurrence: link.recurrence,
-          }),
-        ]);
-      }
-      }),
+    await withAgeConcurrencyRetry(
+      () =>
+        withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
+          await this.ensureGraph(client);
+          await mirrorWrittenGraph(client, tenantId, written);
+        }),
       this.onMirrorRetryEvent,
     );
+  }
+
+  private async writeRelational(
+    client: PgConnection,
+    tenantId: string,
+    entities: { type: string; name: string }[],
+    relationships: UpsertRelationshipRecord[],
+    documentId: string,
+  ): Promise<WrittenGraph> {
+    const entityIdByKey = new Map<string, string>();
+    for (const entity of entities) {
+      const id = await this.upsertEntityRow(client, tenantId, entity, documentId);
+      entityIdByKey.set(entityKey(entity), id);
+    }
+
+    const provenanceEntityIds = new Set(entityIdByKey.values());
+    const links: WrittenLink[] = [];
+    for (const relationship of relationships) {
+      const fromId = await this.resolveEntityId(client, tenantId, relationship.fromEntity, entityIdByKey);
+      const toId = await this.resolveEntityId(client, tenantId, relationship.toEntity, entityIdByKey);
+      links.push(await writeRelationshipLink(client, tenantId, relationship, fromId, toId));
+      provenanceEntityIds.add(fromId);
+      provenanceEntityIds.add(toId);
+    }
+
+    if (provenanceEntityIds.size > 0) {
+      await client.query(INSERT_ENTITY_DOCUMENTS_SQL, [tenantId, [...provenanceEntityIds], documentId]);
+    }
+
+    return {
+      entityRecords: entities.map((entity) => ({
+        id: entityIdByKey.get(entityKey(entity))!,
+        type: entity.type,
+        name: entity.name,
+      })),
+      links,
+    };
   }
 
   async traverse(
@@ -536,6 +597,7 @@ export class AgeGraphStore implements GraphStore {
       return [];
     }
 
+    const filters: PathFilters = { relFilter, maxAllowedRank, asOf, includeExpired, recurringWindowsEnabled };
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
       await this.ensureGraph(client);
       const { rows } = await client.query<TraverseRow>(TRAVERSE_CYPHER_SQL_TEMPLATE(depthBound), [
@@ -550,52 +612,13 @@ export class AgeGraphStore implements GraphStore {
       for (const row of rows) {
         const entityId = parseAgtypeString(row.entity_id);
         const pathDepth = parseAgtypeNumber(row.path_depth);
-        // relFilter enforcement happens HERE, in JS, against every hop of
-        // this path - not in the cypher query itself (see
-        // TRAVERSE_CYPHER_SQL_TEMPLATE's own comment for why: AGE's grammar
-        // has no working ALL()/list-comprehension-property-access path for
-        // this). A path is walkable under relFilter only if EVERY one of its
-        // hops has a rel in the allowed set.
+        // relFilter / sensitivity / temporal hard filters: every hop of the
+        // path must pass (see walkablePath).
         const rels = parseAgtypeEdgeRels(row.rels);
-        if (relFilter && relFilter.length > 0 && !rels.every((r) => relFilter.includes(r))) {
+        if (!isWalkablePath(row.rels, rels, filters)) {
           continue;
         }
-        // Sensitivity hard filter, same per-hop/every-hop-must-pass shape as
-        // relFilter above (see this file's "SENSITIVITY HARD FILTER" header
-        // note on TRAVERSE_CYPHER_SQL_TEMPLATE) — a path is walkable only if
-        // EVERY hop's mirrored sensitivity_rank is within the caller's
-        // accessLevel; a missing/unmirrored rank
-        // (MISSING_EDGE_SENSITIVITY_RANK) always fails this check.
-        const sensitivityRanks = parseAgtypeEdgeSensitivityRanks(row.rels);
-        if (sensitivityRanks.some((rank) => rank > maxAllowedRank)) {
-          continue;
-        }
-        // Temporal hard filter, same per-hop/every-hop-must-pass shape as
-        // relFilter/sensitivity above (see this file's "TEMPORAL HARD
-        // FILTER" header note on TRAVERSE_CYPHER_SQL_TEMPLATE) — only
-        // applied when the caller actually supplies `asOf` (the one real
-        // caller, `pg-index-query.ts`'s `neighbors`, always does; omitting
-        // it, e.g. from a caller that doesn't care about temporal
-        // filtering, reproduces the exact pre-fix "no temporal filtering at
-        // all" behavior rather than filtering against an arbitrary
-        // default).
-        if (asOf !== undefined) {
-          const temporalWindows = parseAgtypeEdgeTemporalWindows(row.rels);
-          const failsTemporalWindow = temporalWindows.some(
-            (window) =>
-              !isWithinTemporalWindow(
-                asOf,
-                window.effectiveFrom,
-                window.effectiveUntil,
-                includeExpired,
-                recurringWindowsEnabled ? window.recurrence : null,
-              ),
-          );
-          if (failsTemporalWindow) {
-            continue;
-          }
-        }
-        const lastRel = rels.length > 0 ? rels[rels.length - 1]! : "";
+        const lastRel = rels.length > 0 ? rels[rels.length - 1] : "";
 
         const existing = byEntity.get(entityId);
         if (!existing || pathDepth < existing.depth) {
@@ -711,7 +734,7 @@ export class AgeGraphStore implements GraphStore {
       entity.name,
       JSON.stringify({ ...(entity.metadata ?? {}), lastSeenDocumentId: documentId }),
     ]);
-    return rows[0]!.id;
+    return rows[0].id;
   }
 
   private async resolveEntityId(
@@ -728,7 +751,7 @@ export class AgeGraphStore implements GraphStore {
     if (rows.length === 0) {
       throw new UnresolvableEntityReferenceError(ref.type, ref.name);
     }
-    return rows[0]!.id;
+    return rows[0].id;
   }
 
   private async resolveDocumentTenant(documentId: string): Promise<string> {

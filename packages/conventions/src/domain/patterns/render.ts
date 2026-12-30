@@ -15,7 +15,7 @@ export const PATTERN_SECTION_HEADER = "Architecture pattern signals [derived fro
 export const MAX_PATTERN_LABELS = 3;
 
 const token = (s: SignalOutcome): string => {
-  const r = s.resolution!;
+  const r = s.resolution ?? { n: 0, m: undefined, itemIds: [] };
   const bar = (s.signal.test as { rule?: string }).rule;
   const tail = s.signal.anti ? (s.signal.note ? `; ${s.signal.note}` : "") : bar ? `; needs ${bar}` : "";
   return `${s.signal.phrase} (${r.m === undefined ? r.n : `${r.n} of ${r.m}`}${tail})`;
@@ -43,8 +43,8 @@ export function renderPatternClaim(o: PatternOutcome): RenderedClaim {
   const text = renderPatternText(o);
   const met = o.signals.filter((s) => !s.signal.anti && s.status === "met");
   const measured = o.signals.filter((s) => !s.signal.anti && s.status !== "unmeasured").length;
-  const ms = met.map((s) => s.resolution!.m).filter((m): m is number => m !== undefined).sort((a, b) => a - b);
-  const cited = [...new Set(met.flatMap((s) => s.resolution!.itemIds))].sort();
+  const ms = met.map((s) => s.resolution?.m).filter((m): m is number => m !== undefined).sort((a, b) => a - b);
+  const cited = [...new Set(met.flatMap((s) => s.resolution?.itemIds ?? []))].sort();
   return {
     id: `claim:pattern:${o.pattern.id}`,
     evidenceItemId: `pattern:${o.pattern.id}`,
@@ -56,7 +56,7 @@ export function renderPatternClaim(o: PatternOutcome): RenderedClaim {
     examples: cited.slice(0, MAX_PATTERN_SIGNALS).map((x) => safeText(x, 200)),
     exampleKind: "satisfying",
     nonDiscoverable: met.some((s) => s.signal.nonDiscoverable && s.resolution?.discoverable !== true),
-    mass: ms.length > 0 ? ms[Math.floor((ms.length - 1) / 2)]! : 1,
+    mass: ms.length > 0 ? ms[Math.floor((ms.length - 1) / 2)] : 1,
   };
 }
 

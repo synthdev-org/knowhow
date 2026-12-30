@@ -245,7 +245,7 @@ export class PgDocumentStatusStore implements DocumentStatusStore {
         rows: pageRows.map((row) => toDocumentStatusRow(tenantId, source, row)),
       };
       if (hasMore) {
-        const last = pageRows[pageRows.length - 1]!;
+        const last = pageRows[pageRows.length - 1];
         result.nextCursor = encodeDocumentStatusCursor(last.last_attempted_at, last.source_id);
       }
       return result;

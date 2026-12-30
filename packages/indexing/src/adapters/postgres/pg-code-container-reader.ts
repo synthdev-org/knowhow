@@ -90,7 +90,7 @@ const SELECT_CONTAINERS_SQL = `
 interface AggregateRow {
   document_count: number;
   included_count: number;
-  sensitivities: Array<string | null>;
+  sensitivities: (string | null)[];
   missing_sensitivity_count: number;
   trust_tier: string | number | null;
 }

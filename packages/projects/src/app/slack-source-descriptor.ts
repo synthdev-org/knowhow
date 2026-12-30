@@ -17,21 +17,26 @@ const KEYS: ReadonlySet<string> = new Set(["channelId", "digestGranularity", "to
 
 export const isSlackChannelId = (value: unknown): value is string => typeof value === "string" && CHANNEL_ID.test(value);
 
+function validateChannel(config: Readonly<Record<string, unknown>>, context: SourceValidationContext): string {
+  for (const key of Object.keys(config)) {
+    if (!KEYS.has(key)) throw new ValidationError(key, "is not a supported setting");
+  }
+  const channelId = config.channelId ?? context.currentKey;
+  if (!isSlackChannelId(channelId)) throw new ValidationError("channelId", "must be a Slack channel id such as C0123456789");
+  if (context.currentKey !== undefined && channelId !== context.currentKey) throw new ValidationError("channelId", "cannot be changed: add a new source instead");
+  if (context.currentKey === undefined && context.takenKeys.has(channelId)) {
+    throw new ValidationError("channelId", "is already used by another source", "duplicate");
+  }
+  return channelId;
+}
+
 export class SlackSourceDescriptor implements SourceTypeDescriptor {
   readonly source = "slack";
 
   constructor(private readonly deps: SlackSourceDescriptorDeps) {}
 
   async validate(config: Readonly<Record<string, unknown>>, context: SourceValidationContext): Promise<ValidatedSourceConfig> {
-    for (const key of Object.keys(config)) {
-      if (!KEYS.has(key)) throw new ValidationError(key, "is not a supported setting");
-    }
-    const channelId = config.channelId ?? context.currentKey;
-    if (!isSlackChannelId(channelId)) throw new ValidationError("channelId", "must be a Slack channel id such as C0123456789");
-    if (context.currentKey !== undefined && channelId !== context.currentKey) throw new ValidationError("channelId", "cannot be changed: add a new source instead");
-    if (context.currentKey === undefined && context.takenKeys.has(channelId)) {
-      throw new ValidationError("channelId", "is already used by another source", "duplicate");
-    }
+    const channelId = validateChannel(config, context);
     if (config.digestGranularity !== undefined && !GRANULARITIES.has(config.digestGranularity)) {
       throw new ValidationError("digestGranularity", "must be hour, day or week");
     }

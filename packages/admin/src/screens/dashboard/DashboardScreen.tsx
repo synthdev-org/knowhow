@@ -52,89 +52,196 @@ export interface DashboardScreenProps {
   apiDeps?: ApiClientDeps;
 }
 
-export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
-  const [connectors, setConnectors] = useState<ConnectorHealthSummaryDto[] | null>(null);
-  const [connectorsLoading, setConnectorsLoading] = useState(true);
-  const [connectorsError, setConnectorsError] = useState<string | null>(null);
+interface FamilyState<T> {
+  data: T | null;
+  loading: boolean;
+  error: string | null;
+  settled: boolean;
+  reload: () => void;
+}
 
-  const [webhookContainers, setWebhookContainers] = useState<WebhookContainerHealthSummaryDto[] | null>(null);
-  const [webhookLoading, setWebhookLoading] = useState(true);
-  const [webhookError, setWebhookError] = useState<string | null>(null);
+/** One independent health fetch; `settled` is sticky so a later Retry is not mistaken for the initial load. */
+function useFamilyLoad<T>(fetcher: () => Promise<T>): FamilyState<T> {
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [settled, setSettled] = useState(false);
 
-  // Sticky "has this family ever produced a result" flags — set once on the
-  // first settle and never reset, so a later per-family Retry (which clears
-  // that family's error the instant it starts, before new data/error
-  // arrives) can't be mistaken for "still on the initial load" (see
-  // initialLoading below).
-  const [connectorsEverSettled, setConnectorsEverSettled] = useState(false);
-  const [webhookEverSettled, setWebhookEverSettled] = useState(false);
-
-  const loadConnectors = useCallback(async () => {
-    setConnectorsLoading(true);
-    setConnectorsError(null);
-    try {
-      const response = await getConnectorHealth(apiDeps);
-      setConnectors(response.connectorHealth);
-    } catch (cause) {
-      setConnectorsError(describeApiError(cause));
-    } finally {
-      setConnectorsLoading(false);
-      setConnectorsEverSettled(true);
-    }
+  const reload = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    fetcher()
+      .then(setData, (cause: unknown) => {
+        setError(describeApiError(cause));
+      })
+      .finally(() => {
+        setLoading(false);
+        setSettled(true);
+      });
     // apiDeps is a test-only seam that is stable for the component's
     // lifetime in real usage (see ConflictsScreen/ConnectorsScreen's
     // identical justification).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const loadWebhookContainers = useCallback(async () => {
-    setWebhookLoading(true);
-    setWebhookError(null);
-    try {
-      const response = await getWebhookHealth(apiDeps);
-      setWebhookContainers(response.webhookHealth);
-    } catch (cause) {
-      setWebhookError(describeApiError(cause));
-    } finally {
-      setWebhookLoading(false);
-      setWebhookEverSettled(true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  return { data, loading, error, settled, reload };
+}
+
+interface FamilyStatProps {
+  label: string;
+  loadingLabel: string;
+  count: number;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}
+
+function FamilyStat({ label, loadingLabel, count, loading, error, onRetry }: FamilyStatProps) {
+  if (loading) return <Skeleton aria-label={loadingLabel} className="h-10 w-32" />;
+  if (error) {
+    return (
+      <Alert tone="danger" role="alert">
+        <Stack gap="2xs">
+          <Text>
+            {label}: unable to load — {error}
+          </Text>
+          <Button intent="secondary" onClick={onRetry}>
+            Retry
+          </Button>
+        </Stack>
+      </Alert>
+    );
+  }
+  return (
+    <Stat>
+      <StatLabel>{label}</StatLabel>
+      <StatValue>{count}</StatValue>
+    </Stat>
+  );
+}
+
+interface AttentionPullRow {
+  row: ConnectorHealthSummaryDto;
+  kind: NonNullable<ReturnType<typeof connectorAttentionKind>>;
+}
+
+function PullAttentionItem({ row, kind }: AttentionPullRow) {
+  const next = connectorNextStep(row);
+  const label = `${row.connectorInstance} / ${row.containerKey}`;
+  return (
+    <li className="flex flex-wrap items-center gap-xs">
+      <span className="font-medium break-words">{label}</span>
+      <AttentionBadge kind={kind} />
+      <Text size="sm" tone="muted">
+        {row.consecutiveFailures} failed {row.consecutiveFailures === 1 ? "attempt" : "attempts"} ·{" "}
+        {next.needsPerson ? "Needs you" : "Retrying automatically"}
+      </Text>
+      <a className="underline" href="/admin/connectors" aria-label={`View details for ${label}`}>
+        View details
+      </a>
+    </li>
+  );
+}
+
+function WebhookAttentionItem({ row }: { row: WebhookContainerHealthSummaryDto }) {
+  const parked = row.parkedCount > 0;
+  return (
+    <li className="flex flex-wrap items-center gap-xs">
+      <span className="font-medium break-words">{row.name}</span>
+      <Badge tone={parked ? "danger" : "warning"}>
+        <StatusIcon kind={parked ? "error" : "warning"} />
+        {parked ? "Events parked" : "Recent error"}
+      </Badge>
+      <Text size="sm" tone="muted">
+        Webhook · {parked ? "Needs you" : "Retrying automatically"}
+      </Text>
+      <a className="underline" href="/admin/connectors" aria-label={`View details for ${row.name}`}>
+        View details
+      </a>
+    </li>
+  );
+}
+
+interface AttentionListProps {
+  pull: AttentionPullRow[];
+  webhook: WebhookContainerHealthSummaryDto[];
+}
+
+function AttentionList({ pull, webhook }: AttentionListProps) {
+  if (pull.length + webhook.length === 0) return null;
+  return (
+    <Stack gap="xs" role="region" aria-labelledby="attention-heading">
+      <Heading size="lg" as="h2" id="attention-heading">
+        Connectors needing attention
+      </Heading>
+      <ul className="m-0 p-0 list-none flex flex-col gap-xs">
+        {pull.map(({ row, kind }) => (
+          <PullAttentionItem key={`${row.connectorInstance}/${row.containerKey}`} row={row} kind={kind} />
+        ))}
+        {webhook.map((row) => (
+          <WebhookAttentionItem key={row.containerId} row={row} />
+        ))}
+      </ul>
+    </Stack>
+  );
+}
+
+function summarizeAttention(pullCount: number, webhookCount: number): string {
+  const total = pullCount + webhookCount;
+  return `${total} connector${total === 1 ? "" : "s"} ${total === 1 ? "needs" : "need"} attention`;
+}
+
+function deriveSummary(pull: FamilyState<ConnectorHealthSummaryDto[]>, webhook: FamilyState<WebhookContainerHealthSummaryDto[]>) {
+  const initialLoading = !pull.settled || !webhook.settled;
+  const idle = !initialLoading && !pull.loading && !webhook.loading;
+  const pullRows = pull.data ?? [];
+  const attentionPull = pullRows.flatMap((row) => {
+    const kind = connectorAttentionKind(row);
+    return kind ? [{ row, kind }] : [];
+  });
+  const attentionWebhook = (webhook.data ?? []).filter(webhookNeedsAttention);
+  const pullCount = pullRows.filter(connectorNeedsAttention).length;
+  return {
+    initialLoading,
+    bothFailed: idle && pull.error !== null && webhook.error !== null,
+    bothSucceeded: idle && pull.error === null && webhook.error === null,
+    attentionPull,
+    attentionWebhook,
+    pullCount,
+    totalSummary: summarizeAttention(pullCount, attentionWebhook.length),
+  };
+}
+
+function BothFailedAlert({ onRetry }: { onRetry: () => void }) {
+  return (
+    <Alert tone="danger" role="alert">
+      <Stack gap="2xs">
+        <Text>Unable to load the connector health summary.</Text>
+        <Button intent="secondary" onClick={onRetry}>
+          Retry
+        </Button>
+      </Stack>
+    </Alert>
+  );
+}
+
+export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
+  const pullFamily = useFamilyLoad(async () => (await getConnectorHealth(apiDeps)).connectorHealth);
+  const webhookFamily = useFamilyLoad(async () => (await getWebhookHealth(apiDeps)).webhookHealth);
+  const { reload: reloadPull } = pullFamily;
+  const { reload: reloadWebhook } = webhookFamily;
 
   useEffect(() => {
     // Two independent fetches, never combined into one request — a failure
     // in one family must never block the other (see header comment).
-    loadConnectors();
-    loadWebhookContainers();
-  }, [loadConnectors, loadWebhookContainers]);
+    reloadPull();
+    reloadWebhook();
+  }, [reloadPull, reloadWebhook]);
 
   // The full-page skeleton is only for the one-time initial load — a later
-  // per-family Retry must never blank out the other family's already-loaded
-  // Stat by reverting to it (bug fixed here: `loading` used to be
-  // `connectorsLoading || webhookLoading`, so retrying just the failed
-  // family re-triggered the full-page skeleton and hid the succeeding
-  // family's real count for the duration of that retry).
-  const initialLoading = !connectorsEverSettled || !webhookEverSettled;
-
-  const bothFailed = !initialLoading && !connectorsLoading && !webhookLoading && connectorsError !== null && webhookError !== null;
-
-  function handleRetryBoth(): void {
-    loadConnectors();
-    loadWebhookContainers();
-  }
-
-  const pullCount = connectors?.filter(connectorNeedsAttention).length ?? 0;
-  const webhookCount = webhookContainers?.filter(webhookNeedsAttention).length ?? 0;
-  const bothSucceeded = !initialLoading && !connectorsLoading && !webhookLoading && connectorsError === null && webhookError === null;
-  const totalCount = pullCount + webhookCount;
-  const totalSummary = `${totalCount} connector${totalCount === 1 ? "" : "s"} ${totalCount === 1 ? "needs" : "need"} attention`;
-
-  const attentionPull = (connectors ?? []).flatMap((row) => {
-    const kind = connectorAttentionKind(row);
-    return kind ? [{ row, kind }] : [];
-  });
-  const attentionWebhook = webhookContainers?.filter(webhookNeedsAttention) ?? [];
+  // per-family Retry must never blank out the other family's loaded Stat.
+  const sum = deriveSummary(pullFamily, webhookFamily);
+  const webhookCount = sum.attentionWebhook.length;
 
   return (
     <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm">
@@ -144,112 +251,36 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
 
       <ActivityPanel apiDeps={apiDeps} />
 
-      {initialLoading ? (
+      {sum.initialLoading ? (
         <Stack gap="xs" aria-label="Loading dashboard summary">
           <Skeleton className="h-10 w-64" />
           <Skeleton className="h-10 w-48" />
         </Stack>
       ) : null}
 
-      {bothFailed ? (
-        <Alert tone="danger" role="alert">
-          <Stack gap="2xs">
-            <Text>Unable to load the connector health summary.</Text>
-            <Button intent="secondary" onClick={handleRetryBoth}>
-              Retry
-            </Button>
-          </Stack>
-        </Alert>
+      {sum.bothFailed ? (
+        <BothFailedAlert
+          onRetry={() => {
+            reloadPull();
+            reloadWebhook();
+          }}
+        />
       ) : null}
 
-      {!initialLoading && !bothFailed ? (
+      {!sum.initialLoading && !sum.bothFailed ? (
         <Stack gap="md">
-          {bothSucceeded ? (
+          {sum.bothSucceeded ? (
             <Stat>
               <StatLabel>Needs attention</StatLabel>
-              <StatValue>{totalSummary}</StatValue>
+              <StatValue>{sum.totalSummary}</StatValue>
             </Stat>
           ) : null}
 
-          {attentionPull.length + attentionWebhook.length > 0 ? (
-            <Stack gap="xs" role="region" aria-labelledby="attention-heading">
-              <Heading size="lg" as="h2" id="attention-heading">
-                Connectors needing attention
-              </Heading>
-              <ul className="m-0 p-0 list-none flex flex-col gap-xs">
-                {attentionPull.map(({ row, kind }) => {
-                  const next = connectorNextStep(row);
-                  return (
-                    <li key={`${row.connectorInstance}/${row.containerKey}`} className="flex flex-wrap items-center gap-xs">
-                      <span className="font-medium break-words">
-                        {row.connectorInstance} / {row.containerKey}
-                      </span>
-                      <AttentionBadge kind={kind} />
-                      <Text size="sm" tone="muted">
-                        {row.consecutiveFailures} failed {row.consecutiveFailures === 1 ? "attempt" : "attempts"} ·{" "}
-                        {next.needsPerson ? "Needs you" : "Retrying automatically"}
-                      </Text>
-                      <a className="underline" href="/admin/connectors" aria-label={`View details for ${row.connectorInstance} / ${row.containerKey}`}>
-                        View details
-                      </a>
-                    </li>
-                  );
-                })}
-                {attentionWebhook.map((row) => (
-                  <li key={row.containerId} className="flex flex-wrap items-center gap-xs">
-                    <span className="font-medium break-words">{row.name}</span>
-                    <Badge tone={row.parkedCount > 0 ? "danger" : "warning"}>
-                      <StatusIcon kind={row.parkedCount > 0 ? "error" : "warning"} />
-                      {row.parkedCount > 0 ? "Events parked" : "Recent error"}
-                    </Badge>
-                    <Text size="sm" tone="muted">
-                      Webhook · {row.parkedCount > 0 ? "Needs you" : "Retrying automatically"}
-                    </Text>
-                    <a className="underline" href="/admin/connectors" aria-label={`View details for ${row.name}`}>
-                      View details
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </Stack>
-          ) : null}
+          <AttentionList pull={sum.attentionPull} webhook={sum.attentionWebhook} />
 
           <Row gap="lg" align="start">
-            {connectorsLoading ? (
-              <Skeleton aria-label="Reloading pull connector health" className="h-10 w-32" />
-            ) : connectorsError ? (
-              <Alert tone="danger" role="alert">
-                <Stack gap="2xs">
-                  <Text>Pull connectors: unable to load — {connectorsError}</Text>
-                  <Button intent="secondary" onClick={() => loadConnectors()}>
-                    Retry
-                  </Button>
-                </Stack>
-              </Alert>
-            ) : (
-              <Stat>
-                <StatLabel>Pull connectors</StatLabel>
-                <StatValue>{pullCount}</StatValue>
-              </Stat>
-            )}
-
-            {webhookLoading ? (
-              <Skeleton aria-label="Reloading webhook connector health" className="h-10 w-32" />
-            ) : webhookError ? (
-              <Alert tone="danger" role="alert">
-                <Stack gap="2xs">
-                  <Text>Webhook connectors: unable to load — {webhookError}</Text>
-                  <Button intent="secondary" onClick={() => loadWebhookContainers()}>
-                    Retry
-                  </Button>
-                </Stack>
-              </Alert>
-            ) : (
-              <Stat>
-                <StatLabel>Webhook connectors</StatLabel>
-                <StatValue>{webhookCount}</StatValue>
-              </Stat>
-            )}
+            <FamilyStat label="Pull connectors" loadingLabel="Reloading pull connector health" count={sum.pullCount} loading={pullFamily.loading} error={pullFamily.error} onRetry={reloadPull} />
+            <FamilyStat label="Webhook connectors" loadingLabel="Reloading webhook connector health" count={webhookCount} loading={webhookFamily.loading} error={webhookFamily.error} onRetry={reloadWebhook} />
           </Row>
         </Stack>
       ) : null}

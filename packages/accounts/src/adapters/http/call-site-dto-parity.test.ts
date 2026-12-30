@@ -19,6 +19,7 @@ const DTO_LITERALS: Record<CallSiteDto, true> = {
   conventions_discovery: true,
   observations_grouping: true,
   observations_belief: true,
+  memory_reflect: true,
 };
 
 describe("CallSiteDto parity", () => {

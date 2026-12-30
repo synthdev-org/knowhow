@@ -56,6 +56,7 @@ export interface MemoryCostingRouteContext {
 
 const toDto = (v: MemoryCostingView): MemoryCostingDto => ({
   observationsEnabled: v.observationsEnabled,
+  captureAllowed: v.captureAllowed,
   spendLimitMicroUsd: v.spendLimitMicroUsd,
   period: v.period,
   perRunTokenCap: v.perRunTokenCap,
@@ -67,6 +68,9 @@ const toDto = (v: MemoryCostingView): MemoryCostingDto => ({
   defaultTtlDays: v.defaultTtlDays,
   llmConcurrency: v.llmConcurrency,
   alertPct: v.alertPct,
+  reflectEnabled: v.reflectEnabled,
+  reflectSpendLimitMicroUsd: v.reflectSpendLimitMicroUsd,
+  reflectMemberRatePerMin: v.reflectMemberRatePerMin,
   isDefault: v.isDefault,
   lastRunAt: v.lastRunAt,
   lastStopReason: v.lastStopReason,

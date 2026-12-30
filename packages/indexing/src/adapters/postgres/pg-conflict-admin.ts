@@ -264,6 +264,39 @@ const MARK_CONFLICT_REVERTED_SQL = `
   WHERE tenant_id = $1 AND id = $2
 `;
 
+function toConflictSummary(row: ConflictListRow): ConflictSummary {
+  return {
+    id: row.id,
+    factA: {
+      ref: { type: row.fact_a_type, id: row.fact_a_id },
+      excerpt: excerptOf(row.fact_a_excerpt),
+    },
+    factB: {
+      ref: { type: row.fact_b_type, id: row.fact_b_id },
+      excerpt: excerptOf(row.fact_b_excerpt),
+    },
+    disposition: row.disposition,
+    reasoning: row.reasoning,
+    detectedAt: row.detected_at,
+    status: row.status,
+    resolvedAt: toIsoOrNull(row.resolved_at),
+  };
+}
+
+function listParams(
+  req: { tenantId: string; disposition?: ConflictDisposition; status?: ConflictStatus; limit: number },
+  cursor: { detectedAt: string; id: string } | null,
+): unknown[] {
+  return [
+    req.tenantId,
+    req.disposition ?? null,
+    req.status ?? null,
+    cursor?.detectedAt ?? null,
+    cursor?.id ?? null,
+    req.limit + 1,
+  ];
+}
+
 export class PgConflictAdmin implements ConflictAdmin {
   constructor(
     private readonly pools: TenantPoolMap,
@@ -284,34 +317,12 @@ export class PgConflictAdmin implements ConflictAdmin {
     const cursor = req.cursor ? decodeConflictCursor(req.cursor) : null;
 
     return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
-      const { rows } = await client.query<ConflictListRow>(LIST_CONFLICTS_SQL, [
-        req.tenantId,
-        req.disposition ?? null,
-        req.status ?? null,
-        cursor?.detectedAt ?? null,
-        cursor?.id ?? null,
-        req.limit + 1,
-      ]);
+      const { rows } = await client.query<ConflictListRow>(LIST_CONFLICTS_SQL, listParams(req, cursor));
 
       const hasMore = rows.length > req.limit;
       const pageRows = hasMore ? rows.slice(0, req.limit) : rows;
 
-      const items: ConflictSummary[] = pageRows.map((row) => ({
-        id: row.id,
-        factA: {
-          ref: { type: row.fact_a_type, id: row.fact_a_id },
-          excerpt: excerptOf(row.fact_a_excerpt),
-        },
-        factB: {
-          ref: { type: row.fact_b_type, id: row.fact_b_id },
-          excerpt: excerptOf(row.fact_b_excerpt),
-        },
-        disposition: row.disposition,
-        reasoning: row.reasoning,
-        detectedAt: row.detected_at,
-        status: row.status,
-        resolvedAt: toIsoOrNull(row.resolved_at),
-      }));
+      const items = pageRows.map(toConflictSummary);
 
       const result: { items: ConflictSummary[]; nextCursor?: string } = { items };
       if (hasMore) {

@@ -288,7 +288,7 @@ describe("PgCommunityStore.loadPolicyExcludedEntityIds (container indexing polic
     expect(select.sql).toMatch(/lastSeenDocumentId/);
     expect(select.sql).not.toMatch(/d\.id::text/);
     // Set-based: starts from the tenant's flagged documents (partial index), then joins entity_documents.
-    expect(select.sql).toMatch(/WITH flagged AS \(\s*SELECT id FROM documents WHERE tenant_id = \$1 AND \(llm_enrichment = false OR visibility = 'private'\)/);
+    expect(select.sql).toMatch(/WITH flagged AS \(\s*SELECT id FROM documents WHERE tenant_id = \$1 AND \(llm_enrichment = false OR visibility IN \('private', 'group'\)\)/);
     expect(select.sql).toMatch(/FROM flagged f\s+JOIN entity_documents ed ON ed\.tenant_id = \$1 AND ed\.document_id = f\.id/);
     // The write-time copy only counts once the document is gone.
     expect(select.sql).toMatch(/ed\.llm_enrichment = false\s+AND NOT EXISTS \(SELECT 1 FROM documents d/);

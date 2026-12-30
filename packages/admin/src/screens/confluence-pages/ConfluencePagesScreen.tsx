@@ -58,18 +58,19 @@ const MAX_EMPTY_PAGE_SKIPS = 20;
  * shown on screen. */
 export function compareConfluencePages(a: ConfluencePageReportRowDto, b: ConfluencePageReportRowDto, column: ConfluencePageSortColumn, direction: SortDirection): number {
   const dir = direction === "ascending" ? 1 : -1;
-  switch (column) {
-    case "title":
-      return dir * (a.title ?? a.sourceId).localeCompare(b.title ?? b.sourceId);
-    case "spaceKey":
-      return dir * (a.spaceKey ?? "—").localeCompare(b.spaceKey ?? "—");
-    case "status":
-      return dir * deriveConfluencePageStatus(a).localeCompare(deriveConfluencePageStatus(b));
-    case "lastAttemptedAt":
-      return dir * a.lastAttemptedAt.localeCompare(b.lastAttemptedAt);
-    default:
-      return 0;
-  }
+  return dir * compareByColumn(a, b, column);
+}
+
+const SORT_KEYS: ReadonlyMap<string, (r: ConfluencePageReportRowDto) => string> = new Map([
+  ["title", (r) => r.title ?? r.sourceId],
+  ["spaceKey", (r) => r.spaceKey ?? "—"],
+  ["status", deriveConfluencePageStatus],
+  ["lastAttemptedAt", (r) => r.lastAttemptedAt],
+]);
+
+function compareByColumn(a: ConfluencePageReportRowDto, b: ConfluencePageReportRowDto, column: ConfluencePageSortColumn): number {
+  const key = SORT_KEYS.get(column);
+  return key ? key(a).localeCompare(key(b)) : 0;
 }
 
 export interface ConfluencePagesScreenProps {
@@ -109,8 +110,8 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
   const [sortDirection, setSortDirection] = useState<SortDirection>("ascending");
 
   useEffect(() => {
-    const timer = setTimeout(() => setSearch(searchInput.trim()), SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => { setSearch(searchInput.trim()); }, SEARCH_DEBOUNCE_MS);
+    return () => { clearTimeout(timer); };
   }, [searchInput]);
 
   /** Request-generation guard (same purpose/shape as `use-async-section.ts`'s
@@ -203,7 +204,7 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
   // deps above), so this effect — keyed on `load` itself — is this reset's
   // single source of truth; it also covers the very first mount.
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const sortedPages = useMemo(() => [...pages].sort((a, b) => compareConfluencePages(a, b, sortColumn, sortDirection)), [pages, sortColumn, sortDirection]);
@@ -222,17 +223,17 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
       loading={loading}
       hasLoadedOnce={hasLoadedOnce}
       error={loadError}
-      onRetry={() => load(cursor)}
+      onRetry={() => { void load(cursor); }}
       pages={sortedPages}
       sortColumn={sortColumn}
       sortDirection={sortDirection}
       onSort={handleSort}
       needsAttentionOnly={needsAttentionOnly}
-      onToggleNeedsAttentionOnly={() => setNeedsAttentionOnly((current) => !current)}
+      onToggleNeedsAttentionOnly={() => { setNeedsAttentionOnly((current) => !current); }}
       searchValue={searchInput}
       onSearchChange={setSearchInput}
       nextCursor={nextCursor}
-      onNextPage={() => load(nextCursor)}
+      onNextPage={() => { void load(nextCursor); }}
     />
   );
 }

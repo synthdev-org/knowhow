@@ -166,12 +166,14 @@ export interface DeliverPushEventsDeps {
 
 export type PushDeliveryOutcome = "delivered" | "retried" | "parked";
 
-export type ParkReason = "failures_ceiling" | "scopes_rejected" | "visibility_missing";
+export type ParkReason = "failures_ceiling" | "scopes_rejected" | "visibility_missing" | "group_invalid";
 
 /** Stored as `last_error` when a sourced row fails the delivery-time scopes check. */
 export const SCOPES_REJECTED_ERROR = "scopes_rejected";
 /** Stored as `last_error` when a sourced upsert row has a missing/invalid visibility or owner at delivery. */
 export const VISIBILITY_REJECTED_ERROR = "visibility_missing";
+/** Stored as `last_error` when a `group` row names a group that is gone or whose owner is no longer a member at delivery. */
+export const GROUP_REJECTED_ERROR = "group_invalid";
 
 function guardKey(tenantId: string, containerRef: string): string {
   return JSON.stringify([tenantId, containerRef]);
@@ -312,8 +314,12 @@ export class DeliverPushEvents {
         await this.parkRejected(row, "scopes_rejected", SCOPES_REJECTED_ERROR);
         return;
       }
-      if (sourced.visibilityAllowed && (row.visibility === null || !sourced.visibilityAllowed(row.visibility, row.ownerSubject, row.event.document.sourceId, row.sharedBy))) {
+      if (sourced.visibilityAllowed && (row.visibility === null || !sourced.visibilityAllowed(row.visibility, row.ownerSubject, row.event.document.sourceId, row.sharedBy, row.groupId))) {
         await this.parkRejected(row, "visibility_missing", VISIBILITY_REJECTED_ERROR);
+        return;
+      }
+      if (row.visibility === "group" && !(await this.groupStillValid(sourced, row))) {
+        await this.parkRejected(row, "group_invalid", GROUP_REJECTED_ERROR);
         return;
       }
       defaults = { ...contextDefaults, scopes: [...row.scopes] };
@@ -350,7 +356,7 @@ export class DeliverPushEvents {
             contextDefaults: defaults,
             containerKey: row.containerRef,
             ...(row.expiresAt !== null ? { expiresAt: row.expiresAt } : {}),
-            ...(row.visibility !== null ? { visibility: row.visibility, ownerSubject: row.ownerSubject, sharedBy: row.sharedBy, sharedAt: row.sharedAt } : {}),
+            ...(row.visibility !== null ? { visibility: row.visibility, ownerSubject: row.ownerSubject, ...(row.groupId !== null ? { groupId: row.groupId } : {}), sharedBy: row.sharedBy, sharedAt: row.sharedAt } : {}),
           }),
         );
       } else {
@@ -397,6 +403,16 @@ export class DeliverPushEvents {
         containerRef: row.containerRef,
         error,
       });
+    }
+  }
+
+  /** D5: a group row is delivered only while the group exists and its owner is still a member; any failure of the check is a park. */
+  private async groupStillValid(sourced: SourcedPushSource, row: PushInboxRow): Promise<boolean> {
+    if (sourced.groupAllowed === undefined || row.ownerSubject === null || row.groupId === null) return false;
+    try {
+      return await sourced.groupAllowed(row.tenantId, row.ownerSubject, row.groupId);
+    } catch {
+      return false;
     }
   }
 

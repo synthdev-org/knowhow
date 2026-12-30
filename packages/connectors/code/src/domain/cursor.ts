@@ -39,6 +39,16 @@ export interface CodeCursor {
 
 const INITIAL_CURSOR: CodeCursor = { sinceSha: null, targetSha: null, offset: 0 };
 
+interface RawCursor {
+  sinceSha?: unknown;
+  targetSha?: unknown;
+  offset?: unknown;
+}
+
+function isStringOrNull(v: unknown): boolean {
+  return typeof v === "string" || v === null;
+}
+
 export function decodeCursor(cursor: string | null): CodeCursor {
   if (cursor === null) return INITIAL_CURSOR;
 
@@ -49,17 +59,15 @@ export function decodeCursor(cursor: string | null): CodeCursor {
     throw new Error(`code connector: unparseable cursor ${JSON.stringify(cursor)}`);
   }
 
+  const o = parsed as RawCursor | null;
   if (
-    typeof parsed === "object" &&
-    parsed !== null &&
-    "sinceSha" in parsed &&
-    "targetSha" in parsed &&
-    "offset" in parsed &&
-    (typeof (parsed as { sinceSha: unknown }).sinceSha === "string" || (parsed as { sinceSha: unknown }).sinceSha === null) &&
-    (typeof (parsed as { targetSha: unknown }).targetSha === "string" || (parsed as { targetSha: unknown }).targetSha === null) &&
-    typeof (parsed as { offset: unknown }).offset === "number"
+    typeof o === "object" &&
+    o !== null &&
+    isStringOrNull(o.sinceSha) &&
+    isStringOrNull(o.targetSha) &&
+    typeof o.offset === "number"
   ) {
-    return parsed as CodeCursor;
+    return o as unknown as CodeCursor;
   }
 
   throw new Error(`code connector: malformed cursor ${JSON.stringify(cursor)}`);

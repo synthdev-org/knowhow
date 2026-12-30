@@ -147,7 +147,7 @@ function EnrichmentLayerSwitch({ id, label, hint, checked, isDefault, disabled, 
               checked={checked}
               state={checked ? "on" : undefined}
               disabled={disabled}
-              onChange={(event) => onChange(event.target.checked)}
+              onChange={(event) => { onChange(event.target.checked); }}
             />
             <SwitchThumb state={checked ? "on" : undefined} className="absolute top-2xs left-2xs pointer-events-none" />
           </span>

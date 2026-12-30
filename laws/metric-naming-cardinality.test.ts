@@ -4,7 +4,7 @@
 //  - the two Phase 1 metrics named after another module are documented in that module's source (the owner), so the prefix
 //    maps to a real module path;
 //  - no instrument call (`.add/.record/.observe`) carries a member, owner, subject, note or content attribute, and every
-//    `viewer_kind` value is the closed set {member, none} (or a variable typed by it);
+//    `viewer_kind` value is the closed set {member, none, member_with_groups, member_no_groups} (or a variable typed by it);
 //  - liveness: the scan must find the registrations it exists to police.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -27,7 +27,8 @@ const files = [join(ROOT, "apps/server/src"), ...readdirSync(join(ROOT, "package
   .flatMap(walk);
 const read = (f: string) => readFileSync(f, "utf8");
 
-const REGISTER = /\.create(?:Counter|Histogram|ObservableGauge|UpDownCounter|Gauge)\(\s*"([^"]+)"/g;
+// Also matches the local `counter("name", ...)` / `histogram("name", ...)` wrappers around meter.create* (createMemoryCostingInstruments).
+const REGISTER = /(?:\.create(?:Counter|Histogram|ObservableGauge|UpDownCounter|Gauge)|(?<![.\w])(?:counter|histogram))\(\s*"([^"]+)"/g;
 const registrations = files.flatMap((f) => [...read(f).matchAll(REGISTER)].map((m) => ({ f, name: m[1]! })));
 
 // A metric named for module M must be documented in M's own source (the owner), not only in the composition root.
@@ -37,9 +38,9 @@ const OWNED: Record<string, string> = {
   indexing_policy_stamp_errors_total: "packages/indexing/src/",
 };
 
-const MEMORY_METRICS = ["memory_visibility_reads_total", "memory_viewer_missing_total", "memory_budget_stop_total", "memory_observations_corpus_notes", "memory_settings_changed_total", "memory_observations_runs_total", "memory_observations_run_duration_seconds", "memory_observations_llm_calls_total", "memory_observations_groups_total", "memory_observations_evidence_dropped_total", "memory_observations_rejected_total", "memory_observations_run_tokens", "memory_observations_scheduler_info", ...Object.keys(OWNED)];
+const MEMORY_METRICS = ["memory_group_lookup_total", "memory_visibility_reads_total", "memory_viewer_missing_total", "memory_budget_stop_total", "memory_observations_corpus_notes", "memory_settings_changed_total", "memory_observations_runs_total", "memory_observations_run_duration_seconds", "memory_observations_llm_calls_total", "memory_observations_groups_total", "memory_observations_evidence_dropped_total", "memory_observations_rejected_total", "memory_observations_run_tokens", "memory_observations_scheduler_info", "memory_reflect_calls_total", "memory_reflect_duration_seconds", "memory_reflect_sources_used", ...Object.keys(OWNED)];
 
-const FORBIDDEN_LABEL = /\b(member_?id|owner(_?subject)?|subject|note_?id|author|content|body|title|principal)\b\s*[:,}]/i;
+const FORBIDDEN_LABEL = /\b(member_?id|owner(_?subject)?|subject|note_?id|author|content|body|title|principal|group(_?id|_?name|s)?)\b\s*[:,}]/i;
 const CALL = /\.(?:add|record|observe)\(\s*[^,()]+,\s*(\{[\s\S]*?\})\s*\)/g;
 
 class MetricNamingCardinalityLaw extends Law {
@@ -73,7 +74,7 @@ class MetricNamingCardinalityLaw extends Law {
     for (const f of files) {
       const src = read(f);
       for (const m of src.matchAll(CALL)) c.verify(!FORBIDDEN_LABEL.test(m[1]!), `${f}: instrument call carries a forbidden label: ${m[1]}`);
-      for (const m of src.matchAll(/viewer_kind\s*:\s*("[^"]*"|'[^']*')/g)) c.verify(/^["'](member|none)["']$/.test(m[1]!), `${f}: viewer_kind literal outside {member, none}: ${m[1]}`);
+      for (const m of src.matchAll(/viewer_kind\s*:\s*("[^"]*"|'[^']*')/g)) c.verify(/^["'](member|none|member_with_groups|member_no_groups)["']$/.test(m[1]!), `${f}: viewer_kind literal outside the closed set: ${m[1]}`);
     }
   }
 }

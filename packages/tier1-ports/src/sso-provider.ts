@@ -2,6 +2,7 @@
 // Every port method resolves and never throws; the host maps a throw or a timeout (3000 ms; 12000 ms for the IdP-calling completeLogin, configure and update) to the
 // fail-closed value (login-method => password, completeLogin => idp_unavailable, linkIdentity =>
 // unavailable, isSsoEnforced/isSsoConfigured/isDomainClaimedByOtherTenant => the host refuses the request with a 503 sso_unavailable, config ops => unavailable).
+import type { GroupDirectoryPort } from "./group-directory.js";
 import type { SSO_PLUGIN_API_VERSION } from "./index.js";
 
 export type SsoLoginMethod =
@@ -100,6 +101,8 @@ export type SsoConfigResult =
 export interface SsoPlugin {
   login: SsoLoginPort;
   admin: SsoAdminPort;
+  /** Optional (no API version bump): directory-to-group mapping. Absent means the fail-closed no-op default. */
+  directory?: GroupDirectoryPort;
   purgeExpiredAttempts?(): Promise<void>;
 }
 
@@ -130,6 +133,6 @@ export interface SsoPluginModule {
   pluginApiVersion: typeof SSO_PLUGIN_API_VERSION;
   manifest: { name: string; version: string };
   /** The plugin's schema `enterprise_sso`, as data with no filesystem paths. */
-  migrations: ReadonlyArray<{ name: string; sql: string }>;
+  migrations: readonly { name: string; sql: string }[];
   createSsoPlugin(deps: SsoPluginDeps): Promise<SsoPlugin>;
 }

@@ -197,7 +197,7 @@ function WikiExportSettingsBody({ config, isAdmin, saving, saveError, onSave, di
         <WikiExportStatus config={config} />
       )}
 
-      <form onSubmit={handleSubmit} noValidate>
+      <form onSubmit={(e) => { handleSubmit(e); }} noValidate>
         <Stack gap="md">
           <Field>
             <FieldLabel id="wiki-export-base-url-label">Base URL</FieldLabel>
@@ -208,7 +208,7 @@ function WikiExportSettingsBody({ config, isAdmin, saving, saveError, onSave, di
               required
               disabled={!isAdmin}
               value={baseUrl}
-              onChange={(event) => setBaseUrl(event.target.value)}
+              onChange={(event) => { setBaseUrl(event.target.value); }}
             />
           </Field>
           <Field>
@@ -220,7 +220,7 @@ function WikiExportSettingsBody({ config, isAdmin, saving, saveError, onSave, di
               required
               disabled={!isAdmin}
               value={spaceKey}
-              onChange={(event) => setSpaceKey(event.target.value)}
+              onChange={(event) => { setSpaceKey(event.target.value); }}
             />
           </Field>
           <Field>
@@ -232,7 +232,7 @@ function WikiExportSettingsBody({ config, isAdmin, saving, saveError, onSave, di
               required
               disabled={!isAdmin}
               value={rootPageId}
-              onChange={(event) => setRootPageId(event.target.value)}
+              onChange={(event) => { setRootPageId(event.target.value); }}
             />
           </Field>
           <Field>
@@ -246,7 +246,7 @@ function WikiExportSettingsBody({ config, isAdmin, saving, saveError, onSave, di
               disabled={!isAdmin}
               placeholder={config ? "•••••••• (unchanged unless you enter a new one)" : undefined}
               value={apiToken}
-              onChange={(event) => setApiToken(event.target.value)}
+              onChange={(event) => { setApiToken(event.target.value); }}
             />
           </Field>
 
@@ -254,7 +254,7 @@ function WikiExportSettingsBody({ config, isAdmin, saving, saveError, onSave, di
             <Alert tone="danger" role="alert">
               <Stack gap="2xs">
                 <Text>{saveError}</Text>
-                <Button type="button" intent="secondary" disabled={!isAdmin || saving} onClick={() => onSave({ baseUrl, spaceKey, rootPageId, apiToken })}>
+                <Button type="button" intent="secondary" disabled={!isAdmin || saving} onClick={() => { onSave({ baseUrl, spaceKey, rootPageId, apiToken }); }}>
                   Retry
                 </Button>
               </Stack>
@@ -388,7 +388,7 @@ function WikiExportPauseSwitch({ checked, disabled, unlocked, disableError, onDi
               <Button type="button" intent="primary" disabled={confirmDisabled} onClick={onDisable}>
                 {confirmDisabled ? "Disabling…" : "Confirm disable"}
               </Button>
-              <Button type="button" intent="ghost" disabled={confirmDisabled} onClick={() => setArmed(false)}>
+              <Button type="button" intent="ghost" disabled={confirmDisabled} onClick={() => { setArmed(false); }}>
                 Cancel
               </Button>
             </Stack>

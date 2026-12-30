@@ -10,17 +10,32 @@
 // never mistaken for complete while an old key is still the only one that opens some tenant's secrets (keep it in
 // PROJECTS_CREDENTIAL_PREVIOUS_KEYS until a run exits 0). It prints counts, never a secret. Needs POSTGRES_* (or TENANCY default URL) env like the other tooling scripts.
 
-import { Pool } from "pg";
+import { Pool, type PoolConfig } from "pg";
 
 import { PgSealedSecretStore, PgGithubConnectionStore, RewrapSecrets, AesGcmSecretProtector, type TenantPoolMap } from "@knowhow/projects";
 import { PgTenantLister, PgTenantResolver } from "@knowhow/tenancy";
 
 import { loadCredentialKeys } from "../config/projects-credentials.config.js";
 
+function poolConfig(): PoolConfig {
+  const url = process.env.TENANCY_DEFAULT_DB_URL ?? process.env.DATABASE_URL;
+  if (url) return { connectionString: url };
+  return { host: process.env.POSTGRES_HOST, port: Number(process.env.POSTGRES_PORT ?? 5432), database: process.env.POSTGRES_DB, user: process.env.POSTGRES_USER, password: process.env.POSTGRES_PASSWORD };
+}
+
+async function isDefaultPoolTenant(resolver: PgTenantResolver, id: string): Promise<boolean> {
+  const resolution = await resolver.resolve(id);
+  return resolution.ok && resolution.dbTarget === null;
+}
+
+function exitCode(failed: number, skippedTenants: number): number {
+  if (failed > 0) return 2;
+  return skippedTenants > 0 ? 3 : 0;
+}
+
 async function main(): Promise<number> {
   const config = loadCredentialKeys(process.env, "rewrap-project-secrets");
-  const url = process.env.TENANCY_DEFAULT_DB_URL ?? process.env.DATABASE_URL;
-  const pool = new Pool(url ? { connectionString: url } : { host: process.env.POSTGRES_HOST, port: Number(process.env.POSTGRES_PORT ?? 5432), database: process.env.POSTGRES_DB, user: process.env.POSTGRES_USER, password: process.env.POSTGRES_PASSWORD });
+  const pool = new Pool(poolConfig());
   try {
     const protector = new AesGcmSecretProtector({ currentKey: config.credentialKey, previousKeys: config.previousKeys });
     const tenants = await new PgTenantLister(pool).listCreatedBefore(new Date(Date.now() + 86_400_000));
@@ -29,13 +44,12 @@ async function main(): Promise<number> {
     const resolver = new PgTenantResolver(pool);
     const reachable: string[] = [];
     for (const t of tenants) {
-      const resolution = await resolver.resolve(t.id);
-      if (resolution.ok && resolution.dbTarget === null) reachable.push(t.id);
+      if (await isDefaultPoolTenant(resolver, t.id)) reachable.push(t.id);
     }
     const skippedTenants = tenants.length - reachable.length;
     const result = await new RewrapSecrets({ store: new PgSealedSecretStore(store), from: protector, to: protector }).execute(reachable);
     console.log("rewrap-project-secrets:", JSON.stringify({ tenants: tenants.length, skippedTenants, ...result }));
-    return result.failed > 0 ? 2 : skippedTenants > 0 ? 3 : 0;
+    return exitCode(result.failed, skippedTenants);
   } finally {
     await pool.end();
   }

@@ -116,26 +116,39 @@ export const MAX_SEARCH_QUERY_LENGTH = 500;
 export const MIN_SEARCH_LIMIT = 1;
 export const MAX_SEARCH_LIMIT = 50;
 
+/** Shared validation: string `query` within `maxLen`, optional integer `limit` in [min, max]. */
+function parseQueryAndLimit(
+  raw: unknown,
+  maxLen: number,
+  min: number,
+  max: number,
+  fail: () => Error,
+): { body: { query: string }; limit: number | undefined } {
+  if (typeof raw !== "object" || raw === null || !("query" in raw) || typeof (raw as { query: unknown }).query !== "string") {
+    throw fail();
+  }
+  const body = raw as { query: string; limit?: unknown };
+  if (body.query.length > maxLen) {
+    throw fail();
+  }
+  const limit = typeof body.limit === "number" ? body.limit : undefined;
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < min || limit > max)) {
+    throw fail();
+  }
+  return { body, limit };
+}
+
 /** Validates a parsed JSON search request body — a real branch worth its own
  * unit test (rule-testing rule 1), not folded silently into the route
  * handler. */
 export function parseSearchRequestBody(raw: unknown): SearchRequestBody {
-  if (typeof raw !== "object" || raw === null || !("query" in raw) || typeof (raw as { query: unknown }).query !== "string") {
-    throw new InvalidSearchRequestError();
-  }
-  const body = raw as { query: string; limit?: unknown; cursor?: unknown; includeRelated?: unknown };
-  if (body.query.length > MAX_SEARCH_QUERY_LENGTH) {
-    throw new InvalidSearchRequestError();
-  }
-  const limit = typeof body.limit === "number" ? body.limit : undefined;
-  if (limit !== undefined && (!Number.isInteger(limit) || limit < MIN_SEARCH_LIMIT || limit > MAX_SEARCH_LIMIT)) {
-    throw new InvalidSearchRequestError();
-  }
+  const { body, limit } = parseQueryAndLimit(raw, MAX_SEARCH_QUERY_LENGTH, MIN_SEARCH_LIMIT, MAX_SEARCH_LIMIT, () => new InvalidSearchRequestError());
+  const extra = body as { cursor?: unknown; includeRelated?: unknown };
   return {
     query: body.query,
     limit,
-    cursor: typeof body.cursor === "string" ? body.cursor : undefined,
-    includeRelated: typeof body.includeRelated === "boolean" ? body.includeRelated : undefined,
+    cursor: typeof extra.cursor === "string" ? extra.cursor : undefined,
+    includeRelated: typeof extra.includeRelated === "boolean" ? extra.includeRelated : undefined,
   };
 }
 
@@ -182,17 +195,7 @@ export async function runAnswer(deps: { answer: AnswerPort }, body: AnswerReques
  * value there is a 500 ("invalid input syntax for type bigint"), not a
  * graceful degradation, so this must be caught here as a clean 400 instead. */
 export function parseAnswerRequestBody(raw: unknown): AnswerRequestBody {
-  if (typeof raw !== "object" || raw === null || !("query" in raw) || typeof (raw as { query: unknown }).query !== "string") {
-    throw new InvalidAnswerRequestError();
-  }
-  const body = raw as { query: string; limit?: unknown };
-  if (body.query.length > MAX_ANSWER_QUERY_LENGTH) {
-    throw new InvalidAnswerRequestError();
-  }
-  const limit = typeof body.limit === "number" ? body.limit : undefined;
-  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > MAX_ANSWER_LIMIT)) {
-    throw new InvalidAnswerRequestError();
-  }
+  const { body, limit } = parseQueryAndLimit(raw, MAX_ANSWER_QUERY_LENGTH, 1, MAX_ANSWER_LIMIT, () => new InvalidAnswerRequestError());
   return { query: body.query, limit };
 }
 

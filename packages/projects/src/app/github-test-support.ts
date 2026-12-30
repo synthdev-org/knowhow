@@ -36,65 +36,90 @@ export class InMemoryGithubConnectionStore implements GithubConnectionStore {
     return r && r.conn.tenantId === tenantId ? r : undefined;
   }
 
-  async create(c: NewGithubConnection): Promise<GithubConnection> {
-    for (const r of this.rows.values()) {
-      if (r.conn.tenantId === c.tenantId && r.conn.accountLogin.toLowerCase() === c.accountLogin.toLowerCase()) {
-        throw new ValidationError("account", "this GitHub account is already connected", "duplicate");
+  create(c: NewGithubConnection): Promise<GithubConnection> {
+    return settle(() => {
+      for (const r of this.rows.values()) {
+        if (r.conn.tenantId === c.tenantId && r.conn.accountLogin.toLowerCase() === c.accountLogin.toLowerCase()) {
+          throw new ValidationError("account", "this GitHub account is already connected", "duplicate");
+        }
       }
-    }
-    const conn: GithubConnection = { id: c.id, tenantId: c.tenantId, accountLogin: c.accountLogin, accountType: c.accountType, appSlug: c.appSlug, status: "pending", createdAt: new Date(0).toISOString() };
-    this.rows.set(c.id, { conn, appId: c.appId, clientId: c.clientId, sealedPrivateKey: c.sealedPrivateKey, sealedClientSecret: c.sealedClientSecret });
-    return conn;
+      const conn: GithubConnection = { id: c.id, tenantId: c.tenantId, accountLogin: c.accountLogin, accountType: c.accountType, appSlug: c.appSlug, status: "pending", createdAt: new Date(0).toISOString() };
+      this.rows.set(c.id, { conn, appId: c.appId, clientId: c.clientId, sealedPrivateKey: c.sealedPrivateKey, sealedClientSecret: c.sealedClientSecret });
+      return conn;
+    });
   }
-  async get(tenantId: string, id: string) {
-    return this.row(tenantId, id)?.conn;
+  get(tenantId: string, id: string) {
+    return settle(() => {
+      return this.row(tenantId, id)?.conn;
+    });
   }
-  async list(tenantId: string) {
-    return [...this.rows.values()].filter((r) => r.conn.tenantId === tenantId).map((r) => r.conn);
+  list(tenantId: string) {
+    return settle(() => {
+      return [...this.rows.values()].filter((r) => r.conn.tenantId === tenantId).map((r) => r.conn);
+    });
   }
   async findByAccount(tenantId: string, login: string) {
     return (await this.list(tenantId)).find((c) => c.accountLogin.toLowerCase() === login.toLowerCase());
   }
-  async getAppIds(tenantId: string, id: string) {
-    const r = this.row(tenantId, id);
-    return r && { appId: r.appId, clientId: r.clientId };
+  getAppIds(tenantId: string, id: string) {
+    return settle(() => {
+      const r = this.row(tenantId, id);
+      return r && { appId: r.appId, clientId: r.clientId };
+    });
   }
-  async getSealedPrivateKey(tenantId: string, id: string) {
-    return this.row(tenantId, id)?.sealedPrivateKey;
+  getSealedPrivateKey(tenantId: string, id: string) {
+    return settle(() => {
+      return this.row(tenantId, id)?.sealedPrivateKey;
+    });
   }
-  async getSealedClientSecret(tenantId: string, id: string) {
-    return this.row(tenantId, id)?.sealedClientSecret;
+  getSealedClientSecret(tenantId: string, id: string) {
+    return settle(() => {
+      return this.row(tenantId, id)?.sealedClientSecret;
+    });
   }
-  async bindInstallation(tenantId: string, id: string, installationId: number) {
-    const r = this.row(tenantId, id);
-    if (!r) throw new ValidationError("connection", "does not exist");
-    const owner = this.installationOwner.get(installationId);
-    if (owner !== undefined && owner !== id) throw new ValidationError("installation_id", "this installation is already bound", "duplicate");
-    this.installationOwner.set(installationId, id);
-    r.conn = { ...r.conn, installationId, status: "connected" };
-    return r.conn;
+  bindInstallation(tenantId: string, id: string, installationId: number) {
+    return settle(() => {
+      const r = this.row(tenantId, id);
+      if (!r) throw new ValidationError("connection", "does not exist");
+      const owner = this.installationOwner.get(installationId);
+      if (owner !== undefined && owner !== id) throw new ValidationError("installation_id", "this installation is already bound", "duplicate");
+      this.installationOwner.set(installationId, id);
+      r.conn = { ...r.conn, installationId, status: "connected" };
+      return r.conn;
+    });
   }
-  async markRevoked(tenantId: string, id: string) {
-    const r = this.row(tenantId, id);
-    if (r) r.conn = { ...r.conn, status: "revoked" };
+  markRevoked(tenantId: string, id: string) {
+    return settle(() => {
+      const r = this.row(tenantId, id);
+      if (r) r.conn = { ...r.conn, status: "revoked" };
+    });
   }
-  async delete(tenantId: string, id: string) {
-    const r = this.row(tenantId, id);
-    if (!r) return;
-    this.rows.delete(id);
-    for (const [inst, owner] of this.installationOwner) if (owner === id) this.installationOwner.delete(inst);
+  delete(tenantId: string, id: string) {
+    return settle(() => {
+      const r = this.row(tenantId, id);
+      if (!r) return;
+      this.rows.delete(id);
+      for (const [inst, owner] of this.installationOwner) if (owner === id) this.installationOwner.delete(inst);
+    });
   }
-  async saveState(tenantId: string, hash: string, sessionId: string, state: ConnectState, expiresAt: Date) {
-    this.states.set(`${tenantId}\0${hash}`, { tenantId, sessionId, state, expiresAt });
+  saveState(tenantId: string, hash: string, sessionId: string, state: ConnectState, expiresAt: Date) {
+    return settle(() => {
+      this.states.set(`${tenantId}\0${hash}`, { tenantId, sessionId, state, expiresAt });
+    });
   }
-  async consumeState(tenantId: string, hash: string, sessionId: string, purpose: ConnectStatePurpose, now: Date) {
-    const key = `${tenantId}\0${hash}`;
-    const s = this.states.get(key);
-    if (!s || s.sessionId !== sessionId || s.state.purpose !== purpose || s.expiresAt <= now) return undefined;
-    this.states.delete(key);
-    return s.state;
+  consumeState(tenantId: string, hash: string, sessionId: string, purpose: ConnectStatePurpose, now: Date) {
+    return settle(() => {
+      const key = `${tenantId}\0${hash}`;
+      const s = this.states.get(key);
+      if (!s || s.sessionId !== sessionId || s.state.purpose !== purpose || s.expiresAt <= now) return undefined;
+      this.states.delete(key);
+      return s.state;
+    });
   }
 }
+
+/** Runs `f` as an already-settled promise: throws become rejections. */
+const settle = <T>(f: () => T): Promise<T> => new Promise((resolve) => resolve(f()));
 
 export const sha256Hex = (value: string): string => createHash("sha256").update(value).digest("hex");
 
@@ -105,7 +130,7 @@ export function testPem(): string {
 
 /** A scriptable GithubApi: records calls, answers from tables. */
 export class FakeGithubApi implements GithubApi {
-  calls: Array<{ method: string; args: unknown[] }> = [];
+  calls: { method: string; args: unknown[] }[] = [];
   manifest = { appId: 7, slug: "knowhow-acme", clientId: "Iv1.client", clientSecret: "client-secret-value", pem: "PEM", ownerLogin: "acme" };
   /** installation ids per user code */
   userInstallations = new Map<string, number[]>();
@@ -117,31 +142,43 @@ export class FakeGithubApi implements GithubApi {
   private note(method: string, ...args: unknown[]) {
     this.calls.push({ method, args });
   }
-  async convertManifest(code: string) {
-    this.note("convertManifest", code);
-    return this.manifest;
+  convertManifest(code: string) {
+    return settle(() => {
+      this.note("convertManifest", code);
+      return this.manifest;
+    });
   }
-  async exchangeUserCode(clientId: string, clientSecret: string, code: string) {
-    this.note("exchangeUserCode", clientId, clientSecret, code);
-    if (!this.userInstallations.has(code)) throw new GithubApiError("unauthorized", 401);
-    return `user-token:${code}`;
+  exchangeUserCode(clientId: string, clientSecret: string, code: string) {
+    return settle(() => {
+      this.note("exchangeUserCode", clientId, clientSecret, code);
+      if (!this.userInstallations.has(code)) throw new GithubApiError("unauthorized", 401);
+      return `user-token:${code}`;
+    });
   }
-  async listUserInstallationIds(userToken: string) {
-    this.note("listUserInstallationIds", userToken);
-    return this.userInstallations.get(userToken.replace("user-token:", "")) ?? [];
+  listUserInstallationIds(userToken: string) {
+    return settle(() => {
+      this.note("listUserInstallationIds", userToken);
+      return this.userInstallations.get(userToken.replace("user-token:", "")) ?? [];
+    });
   }
-  async createInstallationToken(appJwt: string, installationId: number, repoName?: string) {
-    this.note("createInstallationToken", appJwt, installationId, repoName);
-    if (this.revokedInstallations.has(installationId)) throw new InstallationRevokedError();
-    return { token: `inst-token-${++this.tokenCounter}`, expiresAt: "2099-01-01T00:00:00Z" };
+  createInstallationToken(appJwt: string, installationId: number, repoName?: string) {
+    return settle(() => {
+      this.note("createInstallationToken", appJwt, installationId, repoName);
+      if (this.revokedInstallations.has(installationId)) throw new InstallationRevokedError();
+      return { token: `inst-token-${++this.tokenCounter}`, expiresAt: "2099-01-01T00:00:00Z" };
+    });
   }
-  async listInstallationRepos(token: string) {
-    this.note("listInstallationRepos", token);
-    return this.repos;
+  listInstallationRepos(token: string) {
+    return settle(() => {
+      this.note("listInstallationRepos", token);
+      return this.repos;
+    });
   }
-  async inspectPat(token: string, owner: string, repo: string) {
-    this.note("inspectPat", token, owner, repo);
-    if (this.pat instanceof Error) throw this.pat;
-    return this.pat;
+  inspectPat(token: string, owner: string, repo: string) {
+    return settle(() => {
+      this.note("inspectPat", token, owner, repo);
+      if (this.pat instanceof Error) throw this.pat;
+      return this.pat;
+    });
   }
 }

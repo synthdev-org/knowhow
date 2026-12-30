@@ -24,11 +24,12 @@ export interface ListDocumentsDeps {
 export class ListDocuments {
   constructor(private readonly deps: ListDocumentsDeps) {}
 
-  async execute(queryContext: QueryContext, listOpts: ListOpts): Promise<Page<DocumentSummary>> {
+  execute(queryContext: QueryContext, listOpts: ListOpts): Promise<Page<DocumentSummary>> {
     return this.deps.indexQuery.listDocuments({
       tenantId: queryContext.tenantId,
       accessLevel: queryContext.accessLevel,
       viewer: queryContext.viewer ?? null,
+      viewerGroups: queryContext.viewerGroups ?? [],
       asOf: queryContext.asOf,
       updatedSince: listOpts.updatedSince,
       limit: listOpts.limit,

@@ -26,34 +26,15 @@ export const EVIDENCE_LEVELS = ["sufficient", "weak", "none", "unknown"] as cons
 export const PROJECTS_RESOURCE_OUTCOMES = ["ok", "denied", "unavailable"] as const;
 
 export function createSearchAnnotationHooks(meter: MeterLike) {
-  const scope = meter.createCounter("search_scope_annotation_total", {
-    description:
-      "Scope annotations of a returned page, by outcome (all_in_scope|mixed|none_in_scope). none_in_scope means the caller named a project scope and no returned hit belongs to it. Counters and logs only, no alert rule (spec-mcp-server.md, 2026-12-25 amendment)",
-  });
-  const degraded = meter.createCounter("search_annotation_degraded_total", {
-    description:
-      "Read-time search annotations that failed and were dropped, by annotation (scope|evidence|injection). The search still succeeded without that annotation; sustained non-zero means an annotator dependency is broken",
-  });
-  const injection = meter.createCounter("search_injection_suspected_total", {
-    description:
-      "Hits and fetches flagged injection_suspected by the read-time detector, by document source (closed set: confluence|github|slack|code|webhook|notion|agent-notes|conventions|other), counted only with SEARCH_INJECTION_ANNOTATION_ENABLED. A flag means instruction-like text was seen, not that an attack happened. No alert rule (spec-mcp-server.md, 2026-12-25 amendment)",
-  });
+  const counter = (name: string, description: string) => meter.createCounter(name, { description });
+  const scope = counter("search_scope_annotation_total", "Scope annotations of a returned page, by outcome (all_in_scope|mixed|none_in_scope). none_in_scope means the caller named a project scope and no returned hit belongs to it. Counters and logs only, no alert rule (spec-mcp-server.md, 2026-12-25 amendment)");
+  const degraded = counter("search_annotation_degraded_total", "Read-time search annotations that failed and were dropped, by annotation (scope|evidence|injection). The search still succeeded without that annotation; sustained non-zero means an annotator dependency is broken");
+  const injection = counter("search_injection_suspected_total", "Hits and fetches flagged injection_suspected by the read-time detector, by document source (closed set: confluence|github|slack|code|webhook|notion|agent-notes|conventions|other), counted only with SEARCH_INJECTION_ANNOTATION_ENABLED. A flag means instruction-like text was seen, not that an attack happened. No alert rule (spec-mcp-server.md, 2026-12-25 amendment)");
   seedResultSourceLabels(injection);
-  const strict = meter.createCounter("search_strict_scope_total", {
-    description:
-      "Strict scope_mode requests by outcome (applied|rejected_flag_off|rejected_invalid). rejected_flag_off means a client sent scope_mode strict while SEARCH_SCOPE_FEATURES_ENABLED is off; rejected_invalid means too many scopes or a malformed tag (a client bug that is otherwise in no error count). No alert rule (spec-mcp-server.md, 2026-12-25 amendment)",
-  });
-  const strictEmpty = meter.createCounter("search_strict_scope_empty_total", {
-    description: "Strict scope_mode requests rejected because the effective scope set was empty (no explicit scopes and no credential default)",
-  });
-  const strictEmptyResult = meter.createCounter("search_strict_scope_empty_result_total", {
-    description:
-      "First-page strict scope_mode requests that retrieved nothing. Divide by search_strict_scope_total{outcome=applied}: a high ratio means agents pass tags that match no indexed content (typo, unindexed project), not that the corpus lacks an answer",
-  });
-  const evidence = meter.createCounter("search_evidence_total", {
-    description:
-      "First-page evidence assessments by level (sufficient|weak|none|unknown) and first reason code, counted in SEARCH_EVIDENCE_MODE observe and expose. unknown is expected under hybrid_retrieval or multi_query; floor_unset is a misconfiguration and invalid_score (NaN pre-policy scores) is a bug signal. No alert rule (spec-mcp-server.md, 2026-12-25 amendment)",
-  });
+  const strict = counter("search_strict_scope_total", "Strict scope_mode requests by outcome (applied|rejected_flag_off|rejected_invalid). rejected_flag_off means a client sent scope_mode strict while SEARCH_SCOPE_FEATURES_ENABLED is off; rejected_invalid means too many scopes or a malformed tag (a client bug that is otherwise in no error count). No alert rule (spec-mcp-server.md, 2026-12-25 amendment)");
+  const strictEmpty = counter("search_strict_scope_empty_total", "Strict scope_mode requests rejected because the effective scope set was empty (no explicit scopes and no credential default)");
+  const strictEmptyResult = counter("search_strict_scope_empty_result_total", "First-page strict scope_mode requests that retrieved nothing. Divide by search_strict_scope_total{outcome=applied}: a high ratio means agents pass tags that match no indexed content (typo, unindexed project), not that the corpus lacks an answer");
+  const evidence = counter("search_evidence_total", "First-page evidence assessments by level (sufficient|weak|none|unknown) and first reason code, counted in SEARCH_EVIDENCE_MODE observe and expose. unknown is expected under hybrid_retrieval or multi_query; floor_unset is a misconfiguration and invalid_score (NaN pre-policy scores) is a bug signal. No alert rule (spec-mcp-server.md, 2026-12-25 amendment)");
   const evidenceTop = meter.createHistogram("search_evidence_top_score", {
     description:
       "Best in-window pre-policy dense cosine of a first page, recorded when the classifier saw a cosine (never under hybrid or multi-query). Read it in observe mode to choose SEARCH_EVIDENCE_FLOOR, and re-read it after an embedding model change: a cosine floor silently misclassifies if the score scale moves",

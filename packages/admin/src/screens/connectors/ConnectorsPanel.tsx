@@ -162,7 +162,7 @@ export function SortableHeader<C extends string>({ label, column, activeColumn, 
       <button
         type="button"
         className="inline-flex items-center gap-3xs bg-transparent border-none p-0 font-mono text-xs uppercase [letter-spacing:0.04em] text-muted cursor-pointer hover:text-foreground focus-visible:[outline:2px_solid_var(--ds-color-semantic-primary)] focus-visible:[outline-offset:2px]"
-        onClick={() => onSort(column)}
+        onClick={() => { onSort(column); }}
       >
         {label}
         {isActive ? <span aria-hidden="true">{direction === "ascending" ? "▲" : "▼"}</span> : null}
@@ -811,7 +811,7 @@ function WebhookConnectorRow({ row, isAdmin, redeliverState, onRedeliverParkedEv
                 intent="ghost"
                 aria-label={`Redeliver parked events for ${row.name}`}
                 disabled={redeliverState?.submitting}
-                onClick={() => onRedeliverParkedEvents(row)}
+                onClick={() => { onRedeliverParkedEvents(row); }}
               >
                 {redeliverState?.submitting ? "Requesting…" : "Redeliver parked events"}
               </Button>

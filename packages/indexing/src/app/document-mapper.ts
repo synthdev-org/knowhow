@@ -66,6 +66,7 @@ export function mapInputToDocument(input: IndexDocumentInput, validatedAssertedA
     ...(containerKey !== undefined ? { containerKey } : {}),
     ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
     ...(input.ownerSubject !== undefined ? { ownerSubject: input.ownerSubject } : {}),
+    ...(input.groupId !== undefined ? { groupId: input.groupId } : {}),
     ...(input.sharedBy !== undefined ? { sharedBy: input.sharedBy } : {}),
     ...(input.sharedAt !== undefined ? { sharedAt: input.sharedAt } : {}),
     ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
@@ -117,6 +118,7 @@ export function mapStoredDocumentToDomain(
     // Reindex preserves the stored visibility/owner (a private note must never be re-written as org).
     ...(stored.visibility !== undefined ? { visibility: stored.visibility } : {}),
     ...(stored.ownerSubject !== undefined ? { ownerSubject: stored.ownerSubject } : {}),
+    ...(stored.groupId !== undefined ? { groupId: stored.groupId } : {}),
     ...(stored.sharedBy !== undefined ? { sharedBy: stored.sharedBy } : {}),
     ...(stored.sharedAt !== undefined ? { sharedAt: stored.sharedAt } : {}),
   };
