@@ -32,6 +32,8 @@ const goodModule = (over: Record<string, unknown> = {}) => ({
 });
 const imp = (m: unknown) => async () => m;
 
+const AUDIT_ADMIN = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"];
+
 describe("loadSsoPlugin", () => {
   it("with no plugin named it never imports and returns null", async () => {
     const { deps, counters } = makeDeps();
@@ -111,9 +113,20 @@ describe("loadSsoPlugin", () => {
     ["an admin port missing a method", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, admin: {} }) })],
     ["a directory port that is not an object", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, directory: "x" }) })],
     ["a directory port without listUserGroups", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, directory: {} }) })],
+    ["an audit facet that is not an object", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, audit: "x" }) })],
+    ["an audit facet without a sink", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, audit: { admin: fns(...AUDIT_ADMIN), tick: async () => undefined } }) })],
+    ["an audit facet whose admin port lacks a method", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, audit: { sink: fns("record"), admin: fns("list"), tick: async () => undefined } }) })],
+    ["an audit facet without tick", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, audit: { sink: fns("record"), admin: fns(...AUDIT_ADMIN) } }) })],
     ["a non-function purgeExpiredAttempts", goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, purgeExpiredAttempts: "x" }) })],
   ])("throws when the module resolves to %s", async (_label, mod) => {
     await expect(loadSsoPlugin({ pluginName: "@x/p" }, makeDeps().deps, imp(mod))).rejects.toThrow("sso-plugin:");
+  });
+
+  it("accepts a plugin with a complete audit facet and one without (additive, no API version bump)", async () => {
+    const audit = { sink: fns("record"), admin: fns(...AUDIT_ADMIN), tick: async () => undefined };
+    const r = await loadSsoPlugin({ pluginName: "@x/p" }, makeDeps().deps, imp(goodModule({ createSsoPlugin: async () => ({ ...fakePlugin, audit }) })));
+    expect(r.plugin?.audit).toBe(audit);
+    expect((await loadSsoPlugin({ pluginName: "@x/p" }, makeDeps().deps, imp(goodModule()))).plugin?.audit).toBeUndefined();
   });
 
   it("accepts a plugin with an optional directory port and one without (no API version bump, G5)", async () => {

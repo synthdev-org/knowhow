@@ -248,10 +248,10 @@ describe("audit routes and edge capture", () => {
         req.end();
       });
       await new Promise((r) => setTimeout(r, 200));
-      const settled = admin.list.mock.calls.length;
+      const settled = vi.mocked(admin.list).mock.calls.length;
       await new Promise((r) => setTimeout(r, 200));
 
-      expect(admin.list.mock.calls.length).toBe(settled);
+      expect(vi.mocked(admin.list).mock.calls.length).toBe(settled);
       expect(settled).toBeLessThan(500);
     });
   });

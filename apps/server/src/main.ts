@@ -36,13 +36,14 @@ import { describeSearchSourceTypes, recordQueryOutcomeCount, recordResultSourceT
 // platform-bootstrap extension DDL itself, ahead of every module's own
 // migrations — seam K — so this file does not call that separately.)
 import { type ExtraMigrationModule, runMigrations } from "./bootstrap/migrate.js";
+import { startAuditTick } from "./bootstrap/audit-tick.js";
 import { loadSsoPlugin } from "./bootstrap/sso-plugin.js";
 import { makePluginCounter, registerSsoPluginInfo } from "./bootstrap/sso-plugin-metrics.js";
 import { startSsoAttemptPurge } from "./bootstrap/sso-purge.js";
 import { loadGroupDirectoryConfig } from "./config/group-directory.config.js";
 import { legacySsoEnvNames, loadSsoPluginConfig } from "./config/sso-plugin.config.js";
 import { isAllowedHostInProduction } from "@knowhow/net-guards";
-import { SSO_PLUGIN_API_VERSION, type GroupDirectoryPort, type SsoAdminPort, type SsoLoginPort, type SsoPluginDeps } from "@knowhow/tier1-ports";
+import { SSO_PLUGIN_API_VERSION, type AuditPlugin, type GroupDirectoryPort, type SsoAdminPort, type SsoLoginPort, type SsoPluginDeps } from "@knowhow/tier1-ports";
 import { makeDenseArmRecorder, probeEfSearch, probeIterativeScan } from "./bootstrap/hnsw-ef-search-probe.js";
 
 // --- per-module config loaders (D3, rule 13). Each reads only its own
@@ -446,6 +447,8 @@ import {
   DisableSso,
   GetSsoConfig,
   guardSso,
+  guardAuditAdmin,
+  PluginAuditEmitter,
   countSsoUnavailable,
   type SsoRoute,
   ResolveLoginMethod,
@@ -712,7 +715,7 @@ export function selectRawChatModel(config: LlmProviderConfig, meter?: Meter): Ra
 interface AccountsHttpWiringDeps {
   accountsConfig: ReturnType<typeof loadAccountsConfig>;
   /** The loaded SSO plugin's ports already wrapped fail-closed, or the no-op pair when none is installed. */
-  sso: { login: SsoLoginPort; admin: SsoAdminPort; available: boolean; redirectBaseUrl: string | null; /** G5: the plugin's optional directory port, or undefined. */ directory?: GroupDirectoryPort };
+  sso: { login: SsoLoginPort; admin: SsoAdminPort; available: boolean; redirectBaseUrl: string | null; /** G5: the plugin's optional directory port, or undefined. */ directory?: GroupDirectoryPort; /** The plugin's optional audit facet, or undefined (then nothing is recorded and the audit routes 404). */ audit?: AuditPlugin };
   clearConnectorQuarantine: ClearConnectorQuarantine;
   conflictAdmin: PgConflictAdmin;
   /** docs/specs/spec-activity.md — undefined when ACTIVITY_ENABLED=false (route 404s). */
@@ -1092,6 +1095,14 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       available: deps.sso.available,
     };
 
+    // Audit export: present only when the installed plugin has an audit facet (docs/tenant-guides/audit-export.md).
+    const audit: AccountsServerDeps["audit"] = deps.sso.audit
+      ? {
+          emitter: new PluginAuditEmitter({ sink: deps.sso.audit.sink, counter: accountsMeter.createCounter("knowhow.accounts.audit.emit") }),
+          admin: guardAuditAdmin(deps.sso.audit.admin),
+        }
+      : undefined;
+
     const login = new Login({
       userRepository: accountsUserRepository,
       passwordHasher: accountsPasswordHasher,
@@ -1146,6 +1157,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       registerAccount,
       getInstallStatus: new GetInstallStatus({ userRepository: accountsUserRepository }),
       sso,
+      ...(audit && { audit }),
       login,
       logout,
       resolveSession,
@@ -3762,8 +3774,9 @@ async function main(): Promise<void> {
   });
   registerSsoPluginInfo(ssoMeter, ssoLoaded.manifest, SSO_PLUGIN_API_VERSION);
   startSsoAttemptPurge(ssoLoaded.plugin?.purgeExpiredAttempts?.bind(ssoLoaded.plugin), ssoMeter);
+  startAuditTick(ssoLoaded.plugin?.audit?.tick.bind(ssoLoaded.plugin.audit), ssoMeter);
   await wireAccountsHttpTransport({
-    sso: { ...ssoPorts, available: ssoLoaded.plugin !== null, redirectBaseUrl: ssoPluginConfig.redirectBaseUrl, ...(ssoLoaded.plugin?.directory && { directory: ssoLoaded.plugin.directory }) },
+    sso: { ...ssoPorts, available: ssoLoaded.plugin !== null, redirectBaseUrl: ssoPluginConfig.redirectBaseUrl, ...(ssoLoaded.plugin?.directory && { directory: ssoLoaded.plugin.directory }), ...(ssoLoaded.plugin?.audit && { audit: ssoLoaded.plugin.audit }) },
     projectsManagement,
     conventionRuleAdmin: conventionsRuntime.ruleAdmin,
     accountsConfig,

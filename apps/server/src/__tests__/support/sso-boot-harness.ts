@@ -15,12 +15,14 @@ import {
   GetInstallStatus,
   GetInviteLinkStatus,
   GetSsoConfig,
+  guardAuditAdmin,
   guardSso,
   HashWasmPasswordHasher,
   JoinViaInviteLink,
   Login,
   Logout,
   NOOP_SSO,
+  PluginAuditEmitter,
   PgInvitationRepository,
   PgInviteLinkRepository,
   PgSessionStore,
@@ -57,10 +59,14 @@ export interface SsoBoot {
   /** Everything the plugin was told to log, so a test can assert no secret leaked. */
   logs: string[];
   counters: string[];
+  /** What the host's own audit counters were told, as `[name, attributes]` JSON. */
+  hostCounters: string[];
   loaded: LoadedSsoPlugin;
   pool: Pool;
   /** An organisation with one password admin; returns the tenant id. */
   seedAdmin(input: { companyKey: string; email: string; password: string }): Promise<string>;
+  /** A password member in an existing tenant. */
+  seedMember(input: { tenantId: string; email: string; password: string }): Promise<void>;
   /** Password login over real HTTP; returns the session cookie pair (or the failing response). */
   passwordLogin(email: string, password: string): Promise<{ response: Response; cookie: string | undefined }>;
   close(): Promise<void>;
@@ -92,7 +98,7 @@ async function resetDatabase(): Promise<PgClient> {
   return setup;
 }
 
-function buildAccountsServer(pool: Pool, loaded: LoadedSsoPlugin) {
+function buildAccountsServer(pool: Pool, loaded: LoadedSsoPlugin, hostCounters: string[]) {
   const sso = guardSso(loaded.plugin ?? NOOP_SSO);
   const userRepository = new PgUserRepository(pool, pool);
   const invitationRepository = new PgInvitationRepository(pool, pool);
@@ -103,9 +109,17 @@ function buildAccountsServer(pool: Pool, loaded: LoadedSsoPlugin) {
   const clock = SYSTEM_CLOCK;
   const sessionTtlMs = 3_600_000;
   const ssoAdmin = { admin: sso.admin };
+  // Wired like apps/server/src/main.ts: only when the plugin has an audit facet.
+  const counter = (name: string) => ({ add: (_v: number, a?: unknown) => void hostCounters.push(JSON.stringify([name, a])) });
+  const meter = { createCounter: counter } as never;
+  const audit = loaded.plugin?.audit
+    ? { emitter: new PluginAuditEmitter({ sink: loaded.plugin.audit.sink, counter: counter("knowhow.accounts.audit.emit") }), admin: guardAuditAdmin(loaded.plugin.audit.admin) }
+    : undefined;
 
   const server = createAccountsServer(
     buildDeps({
+      ...(audit && { audit }),
+      meter,
       getInstallStatus: new GetInstallStatus({ userRepository }),
       login: new Login({ userRepository, passwordHasher, sessionStore, secureTokenGenerator, clock, sessionTtlMs, sso: sso.login }),
       logout: new Logout({ sessionStore }),
@@ -131,7 +145,7 @@ function buildAccountsServer(pool: Pool, loaded: LoadedSsoPlugin) {
       sessionTtlMs,
       trustedProxyHops: 0,
       // Every request here comes from one loopback address; the bucket behaviour itself is unit-tested.
-      rateLimiters: { authIp: open, authEmail: open, ssoConfigTenant: open, joinIp: open, inviteTenant: open },
+      rateLimiters: { authIp: open, authEmail: open, ssoConfigTenant: open, joinIp: open, inviteTenant: open, auditTenant: open },
     }),
     { readinessCheck: () => Promise.resolve(true) },
   );
@@ -145,6 +159,7 @@ export async function bootWithSso(options: { module: SsoPluginModule | null }): 
 
   const logs: string[] = [];
   const counters: string[] = [];
+  const hostCounters: string[] = [];
   const record = (m: string, f?: Record<string, unknown>) => void logs.push(JSON.stringify([m, f]));
   const ssoDeps: SsoPluginDeps = {
     db: pool,
@@ -158,7 +173,7 @@ export async function bootWithSso(options: { module: SsoPluginModule | null }): 
   const loaded = await loadSsoPlugin({ pluginName: mod ? "@fixture/sso" : null }, ssoDeps, () => Promise.resolve(mod));
   await runMigrations(setup, loaded.migrations.length > 0 ? [{ module: "enterprise-sso", migrations: loaded.migrations }] : []);
 
-  const { server, userRepository, passwordHasher } = buildAccountsServer(pool, loaded);
+  const { server, userRepository, passwordHasher } = buildAccountsServer(pool, loaded, hostCounters);
   await new Promise<void>((resolve) => server.server.listen(0, "127.0.0.1", resolve));
   const baseURL = new URL(`http://127.0.0.1:${(server.server.address() as AddressInfo).port}/`);
   const provisioner = new PgTenantProvisioner(pool, pool);
@@ -174,12 +189,16 @@ export async function bootWithSso(options: { module: SsoPluginModule | null }): 
     redirectUri: `${REDIRECT_BASE}/api/accounts/sso/callback`,
     logs,
     counters,
+    hostCounters,
     loaded,
     pool,
     async seedAdmin({ companyKey, email, password }) {
       const { tenant } = await provisioner.provision({ key: companyKey, name: companyKey });
       await userRepository.insert({ tenantId: tenant.id, email, passwordHash: await passwordHasher.hash(password), role: "admin" });
       return tenant.id;
+    },
+    async seedMember({ tenantId, email, password }) {
+      await userRepository.insert({ tenantId, email, passwordHash: await passwordHasher.hash(password), role: "member" });
     },
     async passwordLogin(email, password) {
       const response = await fetch(new URL("/api/accounts/login", baseURL), {

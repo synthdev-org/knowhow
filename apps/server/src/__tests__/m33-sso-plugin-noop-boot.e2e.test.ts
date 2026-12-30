@@ -52,6 +52,16 @@ describe("M33 no SSO plugin - password-only behaviour is unchanged", () => {
     expect((await boot.passwordLogin("admin@acme.test", "nope nope nope")).response.status).toBe(401);
   });
 
+  it("answers 404 audit_unavailable on the audit routes and registers nothing for audit", async () => {
+    const { cookie } = await boot.passwordLogin("admin@acme.test", "correct horse battery");
+
+    const res = await fetch(url("/api/accounts/audit/events"), { headers: { cookie: cookie! } });
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "audit_unavailable" });
+    expect(boot.hostCounters.filter((c) => c.includes("audit"))).toEqual([]);
+  });
+
   it("reports SSO as unavailable and refuses config writes with 404 sso_unavailable", async () => {
     const { cookie } = await boot.passwordLogin("admin@acme.test", "correct horse battery");
     const read = await fetch(url("/api/accounts/sso-config"), { headers: { cookie: cookie! } });

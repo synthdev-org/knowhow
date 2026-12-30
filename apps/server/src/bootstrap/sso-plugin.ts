@@ -18,6 +18,8 @@ export interface LoadedSsoPlugin {
 const LOGIN_METHODS = ["resolveLoginMethod", "completeLogin", "linkIdentity", "abandonLogin", "isSsoEnforced", "isSsoConfigured", "isDomainClaimedByOtherTenant"];
 const ADMIN_METHODS = ["configure", "update", "getConfig", "disable"];
 const DIRECTORY_METHODS = ["listUserGroups"];
+const AUDIT_SINK_METHODS = ["record"];
+const AUDIT_ADMIN_METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"];
 
 // guardSso binds every method, so a missing one would otherwise surface as an opaque TypeError after boot is under way.
 const hasMethods = (port: unknown, names: readonly string[]): boolean =>
@@ -56,6 +58,10 @@ function checkPlugin(plugin: SsoPlugin, name: string): string | null {
   }
   if (plugin.directory !== undefined && !hasMethods(plugin.directory, DIRECTORY_METHODS)) {
     return `sso-plugin: ${name} directory port lacks listUserGroups`;
+  }
+  const audit = plugin.audit;
+  if (audit !== undefined && (audit === null || typeof audit !== "object" || !hasMethods(audit.sink, AUDIT_SINK_METHODS) || !hasMethods(audit.admin, AUDIT_ADMIN_METHODS) || typeof audit.tick !== "function")) {
+    return `sso-plugin: ${name} audit facet needs sink.record, every admin method and tick`;
   }
   return null;
 }
