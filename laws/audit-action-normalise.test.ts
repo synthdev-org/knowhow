@@ -18,6 +18,8 @@ const SEGMENTS = [
   "api", "accounts", "api-keys", "revoke", "members", UUID_A, UUID_B, "42", "deadbeef", "0123456789abcdef0123456789abcdef", "a".repeat(32), "a".repeat(33), "x".repeat(300),
   "note\nkey", "q\"uote", "<script>alert(1)</script>", "caf\u00e9", "\u202e", "a%2Fb", "%0d%0a", "a?b=c", "a#frag", "ab_cd", "UPPER", ":id", "..", ".", " ", "", "\u0000", "a b", "'; DROP TABLE x;--",
 ];
+// Enough uuid-shaped segments in one path to pass the cap of four lifted ids.
+const ID_SEGMENTS = [UUID_A, UUID_B, "3f2a9c1e-8b7d-4e5f-9a10-1234567890ac", "api"];
 const METHODS = ["POST", "PUT", "PATCH", "DELETE", "post", "GET", "PROPFIND", "", "P\nOST", "POST /x"];
 const SEPARATORS = ["/", "//", "/./"];
 const CLOSED = /^[A-Za-z]+ \/[A-Za-z/:-]*$/;
@@ -29,8 +31,8 @@ class AuditActionNormaliseLaw extends Law {
   }
   actions() {
     return [
-      action("normalise", { method: Gen.choice(METHODS), a: Gen.choice(SEGMENTS), b: Gen.choice(SEGMENTS), c: Gen.choice(SEGMENTS), sep: Gen.choice(SEPARATORS), trailing: Gen.bool(), noise: Gen.string() }, (i) => {
-        const path = `/${[i.a, i.b, i.c, i.noise].join(i.sep)}${i.trailing ? "/" : ""}`;
+      action("normalise", { method: Gen.choice(METHODS), a: Gen.choice(SEGMENTS), b: Gen.choice(SEGMENTS), c: Gen.choice(SEGMENTS), d: Gen.choice(ID_SEGMENTS), e: Gen.choice(ID_SEGMENTS), f: Gen.choice(ID_SEGMENTS), g: Gen.choice(ID_SEGMENTS), sep: Gen.choice(SEPARATORS), trailing: Gen.bool(), noise: Gen.string() }, (i) => {
+        const path = `/${[i.a, i.b, i.c, i.d, i.e, i.f, i.g, i.noise].join(i.sep)}${i.trailing ? "/" : ""}`;
         const label = JSON.stringify([i.method, path]);
         let out: ReturnType<typeof normaliseAuditAction>;
         try {
