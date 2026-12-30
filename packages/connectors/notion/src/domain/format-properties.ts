@@ -55,7 +55,7 @@ const FORMATTERS = new Map<string, Formatter>([
 ]);
 
 function formatValue(property: NotionProperty): string {
-  const value = property[property.type] as unknown;
+  const value = property[property.type];
   if (value === null || value === undefined) return "";
   const formatter = FORMATTERS.get(property.type);
   if (formatter) return formatter(value as never);

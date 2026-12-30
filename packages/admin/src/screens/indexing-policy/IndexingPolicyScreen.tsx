@@ -148,7 +148,7 @@ export function IndexingPolicyScreen({ apiDeps = {} }: IndexingPolicyScreenProps
     <IndexingPolicyPanel
       loading={loading}
       error={loadError}
-      onRetry={() => { load(); }}
+      onRetry={() => { void load(); }}
       isAdmin={session?.role === "admin"}
       policies={policies}
       stampedContainers={stamped}

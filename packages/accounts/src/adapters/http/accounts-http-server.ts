@@ -1295,7 +1295,7 @@ function parseProjectPath(path: string): { rawId: string; tail?: string; rawSid?
   if (!path.startsWith(PROJECT_PATH_PREFIX)) return undefined;
   const parts = path.slice(PROJECT_PATH_PREFIX.length).split("/");
   if (parts.length > 4 || parts.some((p) => p === "")) return undefined;
-  const [rawId, tail, rawSid, policy] = parts;
+  const [rawId, tail, rawSid, policy]: (string | undefined)[] = parts;
   if (rawId === undefined || (tail !== undefined && !PROJECT_TAILS.has(tail))) return undefined;
   if (policy !== undefined && policy !== "policy") return undefined;
   return { rawId, tail, rawSid, policy: policy === undefined ? undefined : "/policy" };

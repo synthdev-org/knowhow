@@ -184,8 +184,8 @@ export function ConflictsScreen({ apiDeps = {} }: ConflictsScreenProps) {
       conflicts={conflicts}
       isAdmin={isAdmin}
       nextCursor={nextCursor}
-      onNextPage={() => { load(nextCursor); }}
-      onRetry={() => { load(cursor); }}
+      onNextPage={() => { void load(nextCursor); }}
+      onRetry={() => { void load(cursor); }}
       actionTarget={actionTarget}
       actionSubmitting={actionSubmitting}
       actionError={actionError}

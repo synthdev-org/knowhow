@@ -122,6 +122,7 @@ export class CodeConnector implements Connector {
   }
 
   /** At most one event per plan slot; `undefined` means the slot is consumed with nothing to emit. */
+  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy cannot resolve this type, which makes the union collapse to any
   private async eventFor(item: DiffEntry, container: CodeContainerConfig, targetSha: string): Promise<SyncEvent | undefined> {
     const { repo, repoPath, branch } = container;
     const del: SyncEvent = { type: "delete", sourceId: `${repo}:${branch}:${item.path}` };

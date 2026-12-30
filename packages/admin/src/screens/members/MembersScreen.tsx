@@ -149,7 +149,7 @@ export function MembersScreen({ apiDeps = {} }: MembersScreenProps) {
         <Alert tone="danger" role="alert">
           <Stack gap="2xs">
             <Text>{loadError}</Text>
-            <Button intent="secondary" onClick={() => { load(); }}>
+            <Button intent="secondary" onClick={() => { void load(); }}>
               Retry
             </Button>
           </Stack>
@@ -182,7 +182,7 @@ export function MembersScreen({ apiDeps = {} }: MembersScreenProps) {
                     aria-label={`Role for ${member.email}`}
                     value={member.role}
                     disabled={!isAdmin}
-                    onChange={(event) => { handleChangeRole(member.id, event.target.value as RoleDto); }}
+                    onChange={(event) => { void handleChangeRole(member.id, event.target.value as RoleDto); }}
                   >
                     <option value="admin">Admin</option>
                     <option value="member">Member</option>
@@ -198,7 +198,7 @@ export function MembersScreen({ apiDeps = {} }: MembersScreenProps) {
                     </Text>
                     <Button
                       intent="secondary"
-                      onClick={() => { handleChangeRole(member.id, roleChangeErrors[member.id].role); }}
+                      onClick={() => { void handleChangeRole(member.id, roleChangeErrors[member.id].role); }}
                       disabled={!isAdmin}
                     >
                       Retry

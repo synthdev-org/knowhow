@@ -590,6 +590,7 @@ async function authorizeCsvExport(req: IncomingMessage, res: ServerResponse, ctx
 
 /** Writes each CSV chunk, stopping early (returning true) once the client has disconnected. */
 async function pumpCsvChunks(res: ServerResponse, csvChunks: AsyncGenerator<string, unknown, unknown>): Promise<boolean> {
+  // eslint-disable-next-line security-node/detect-unhandled-async-errors -- the caller awaits this and owns the error handling
   for (;;) {
     const next = await csvChunks.next();
     if (next.done) {

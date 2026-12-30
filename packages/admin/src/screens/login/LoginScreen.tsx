@@ -268,7 +268,7 @@ export function SignInScreen({ apiDeps = {}, navigate = defaultNavigate, redirec
       <Heading size="xl" as="h1">
         Log in
       </Heading>
-      <form onSubmit={(e) => { void handleSubmit(e); }} noValidate>
+      <form onSubmit={(e) => { handleSubmit(e); }} noValidate>
         <Stack gap="md">
           <Field>
             <FieldLabel id="login-email-label">Email</FieldLabel>

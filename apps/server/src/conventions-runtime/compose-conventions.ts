@@ -75,6 +75,7 @@ interface GenerationContext {
   now: () => Date;
   store: PgConventionRunStore;
   reader: PgCodeContainerReader;
+  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy cannot resolve this type, which makes the union collapse to any
   ruleStore: PgConventionRuleStore | undefined;
 }
 

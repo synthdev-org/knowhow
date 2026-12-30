@@ -206,7 +206,7 @@ function CostVolumeSection({
     <>
       <Row gap="lg" align="start" aria-label="Cost and volume">
         {totalCostSection.error ? (
-          <AsyncErrorAlert label="Cost & volume" error={totalCostSection.error} onRetry={() => { totalCostSection.run(); }} />
+          <AsyncErrorAlert label="Cost & volume" error={totalCostSection.error} onRetry={() => { void totalCostSection.run(); }} />
         ) : (
           <>
             <Stat>
@@ -226,7 +226,7 @@ function CostVolumeSection({
       </Row>
 
       {summarySection.error ? (
-        <AsyncErrorAlert label="Usage over time" error={summarySection.error} onRetry={() => { summarySection.run(); }} />
+        <AsyncErrorAlert label="Usage over time" error={summarySection.error} onRetry={() => { void summarySection.run(); }} />
       ) : (
         <Stack gap="md">
           <Stat>
@@ -256,7 +256,7 @@ function CallSiteChartSection({
     return <Skeleton className="h-32 w-full" />;
   }
   if (section.error) {
-    return <AsyncErrorAlert label="By call site" error={section.error} onRetry={() => { section.run(); }} />;
+    return <AsyncErrorAlert label="By call site" error={section.error} onRetry={() => { void section.run(); }} />;
   }
   return <CallSiteBreakdownChart rows={rows ?? []} onCallSiteClick={onCallSiteClick} />;
 }
@@ -281,7 +281,7 @@ function ProviderModelChartSection({
     return <Skeleton className="h-64 w-full" />;
   }
   if (section.error) {
-    return <AsyncErrorAlert label="By provider / model" error={section.error} onRetry={() => { section.run(); }} />;
+    return <AsyncErrorAlert label="By provider / model" error={section.error} onRetry={() => { void section.run(); }} />;
   }
   return (
     <ProviderModelBreakdownChart providerRows={providerRows ?? []} modelRows={modelRows ?? []} onProviderClick={onProviderClick} onModelClick={onModelClick} />
@@ -679,7 +679,7 @@ export function LlmUsageScreen({ apiDeps = {} }: LlmUsageScreenProps) {
           <UsageEntriesTable
             loading={entriesSection.loading}
             error={entriesSection.error}
-            onRetry={() => { entriesSection.run(undefined); }}
+            onRetry={() => { void entriesSection.run(undefined); }}
             entries={sortedEntries}
             sortColumn={entrySortColumn}
             sortDirection={entrySortDirection}

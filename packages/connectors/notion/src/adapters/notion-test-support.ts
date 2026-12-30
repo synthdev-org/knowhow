@@ -26,7 +26,7 @@ export function fakeNotion(routes: Routes): { fetch: FetchImpl; log: { key: stri
     const key = `${init.method} ${target.pathname}`;
     const body = init.body ? JSON.parse(init.body as string) : undefined;
     log.push({ key, headers: init.headers as Record<string, string>, body });
-    const route = routes[`${key}${target.search}`] ?? routes[key];
+    const route: (typeof routes)[string] | undefined = routes[`${key}${target.search}`] ?? routes[key];
     return toResponse(typeof route === "function" ? route(body) : (route ?? { status: 404 }));
   }) as unknown as FetchImpl;
   return { fetch, log };

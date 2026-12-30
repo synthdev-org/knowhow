@@ -223,7 +223,7 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
       loading={loading}
       hasLoadedOnce={hasLoadedOnce}
       error={loadError}
-      onRetry={() => { load(cursor); }}
+      onRetry={() => { void load(cursor); }}
       pages={sortedPages}
       sortColumn={sortColumn}
       sortDirection={sortDirection}
@@ -233,7 +233,7 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
       searchValue={searchInput}
       onSearchChange={setSearchInput}
       nextCursor={nextCursor}
-      onNextPage={() => { load(nextCursor); }}
+      onNextPage={() => { void load(nextCursor); }}
     />
   );
 }

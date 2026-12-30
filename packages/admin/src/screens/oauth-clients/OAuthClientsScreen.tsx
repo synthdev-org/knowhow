@@ -158,7 +158,7 @@ export function OAuthClientsScreen({ apiDeps = {} }: OAuthClientsScreenProps) {
         <Alert tone="danger" role="alert">
           <Stack gap="2xs">
             <Text>{loadError}</Text>
-            <Button intent="secondary" onClick={() => { load(); }}>
+            <Button intent="secondary" onClick={() => { void load(); }}>
               Retry
             </Button>
           </Stack>
@@ -391,7 +391,7 @@ function RegisterOAuthClientModal({ apiDeps, onClose, onRegistered }: RegisterOA
                 <Alert tone="danger" role="alert">
                   <Stack gap="2xs">
                     <Text>{error}</Text>
-                    <Button type="button" intent="secondary" onClick={() => { submitRegister(); }}>
+                    <Button type="button" intent="secondary" onClick={() => { void submitRegister(); }}>
                       Retry
                     </Button>
                   </Stack>

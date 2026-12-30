@@ -57,11 +57,11 @@ function applyBooleanFlag(scan: Scan, arg: string): boolean {
 
 function scanArgs(argv: readonly string[]): Scan | { error: string } {
   const scan: Scan = { tenantIds: [], excludePathRegexes: [], all: false, dryRun: false, includeExperimental: false };
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] ?? "";
+  const queue = [...argv];
+  for (let arg = queue.shift(); arg !== undefined; arg = queue.shift()) {
     if (applyBooleanFlag(scan, arg)) continue;
     if (VALUE_FLAGS.has(arg)) {
-      const v = argv[++i];
+      const v = queue.shift();
       if (v === undefined || v.startsWith("--")) return { error: `${arg} needs a value` };
       const error = applyValueFlag(scan, arg, v);
       if (error !== undefined) return { error };
@@ -73,7 +73,7 @@ function scanArgs(argv: readonly string[]): Scan | { error: string } {
 function validateScan(s: Scan): string | undefined {
   if (s.includeExperimental && !s.dryRun) return "--include-experimental needs --dry-run (experimental items are never published)";
   if (s.all && s.tenantIds.length > 0) return "--all and --tenant are exclusive";
-  if (!s.all && s.tenantIds.length === 0) return "give --tenant <id> or --all (there is no implicit run for every tenant)";
+  if (!s.all && s.tenantIds.length === 0) return "give --tenant with an id, or --all (there is no implicit run for every tenant)";
   if ((s.repo === undefined) !== (s.branch === undefined)) return "--repo and --branch must be given together";
   if (s.repo !== undefined && s.tenantIds.length !== 1) return "--repo/--branch needs exactly one --tenant (a container key is only meaningful inside a tenant)";
   return undefined;

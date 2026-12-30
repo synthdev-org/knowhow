@@ -179,7 +179,7 @@ export function WikiExportSettingsScreen({ apiDeps = {} }: WikiExportSettingsScr
     <WikiExportSettingsPanel
       loading={loading}
       error={loadError}
-      onRetry={() => { load(); }}
+      onRetry={() => { void load(); }}
       config={config}
       isAdmin={isAdmin}
       saving={saving}

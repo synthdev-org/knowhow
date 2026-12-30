@@ -382,7 +382,7 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
     <ConnectorsPanel
       loading={loading}
       error={loadError}
-      onRetry={() => { load(); }}
+      onRetry={() => { void load(); }}
       allConnectorsCount={allConnectors.length}
       visibleConnectors={visibleConnectors}
       sortColumn={sortColumn}
@@ -404,7 +404,7 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
       toast={toast}
       webhookLoading={webhookLoading}
       webhookError={webhookLoadError}
-      onWebhookRetry={() => { loadWebhook(); }}
+      onWebhookRetry={() => { void loadWebhook(); }}
       allWebhookContainersCount={allWebhookContainers.length}
       webhookFirst={allWebhookContainers.some(webhookNeedsAttention) && !allConnectors.some(connectorNeedsAttention)}
       visibleWebhookContainers={visibleWebhookContainers}

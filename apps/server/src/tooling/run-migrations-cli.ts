@@ -39,6 +39,7 @@ const POSTGRES_DB = process.env.POSTGRES_DB;
 const POSTGRES_USER = process.env.POSTGRES_USER;
 const POSTGRES_PASSWORD = process.env.POSTGRES_PASSWORD;
 
+// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy cannot resolve this type, which makes the union collapse to any
 async function connect(database: string, user: string): Promise<Client | undefined> {
   const client = new Client({
     host: POSTGRES_HOST,

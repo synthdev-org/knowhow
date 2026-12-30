@@ -113,6 +113,7 @@ function stripAdminPrefix(path: string): string {
 
 async function isFile(candidate: string): Promise<boolean> {
   try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- candidate is resolved and confined to the admin root by the caller
     return (await stat(candidate)).isFile();
   } catch {
     // ENOENT (or any other stat failure) — no exact file at this path; the

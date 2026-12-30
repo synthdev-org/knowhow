@@ -29,7 +29,7 @@ const git = (cwd: string, ...args: string[]) =>
 
 function cgiEnv(req: IncomingMessage, root: string): Record<string, string> {
   const [pathInfo, query = ""] = (req.url ?? "").split("?");
-  const header = (name: string) => String(req.headers[name] ?? "");
+  const header = (name: string) => String(new Map(Object.entries(req.headers)).get(name) ?? "");
   return {
     PATH: process.env.PATH ?? "",
     GIT_PROJECT_ROOT: root,
