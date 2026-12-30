@@ -359,9 +359,9 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: SsoRo
     sendFailure(res, ctx, result.reason);
     return;
   }
-  // The client secret is never logged.
+  // The client secret is never logged. groupsClaimSet (a boolean) makes a silent clear-on-PUT visible to operators.
   // eslint-disable-next-line no-console
-  console.info(`accounts: SSO ${route}d`, { tenantId: session.tenantId, userId: session.userId, issuer: result.config.issuer });
+  console.info(`accounts: SSO ${route}d`, { tenantId: session.tenantId, userId: session.userId, issuer: result.config.issuer, groupsClaimSet: result.config.groupsClaim !== undefined });
   sendJson(res, route === "configure" ? 201 : 200, { config: toDto(result.config) } satisfies SsoConfigResponse);
 }
 

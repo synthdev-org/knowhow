@@ -315,6 +315,14 @@ describe("SSO routes - HTTP mapping", () => {
       expect((await call("PUT", "/api/accounts/sso-config", { ...BODY, groupsClaim: "has space" })).status).toBe(400);
     });
 
+    it("logs whether a groups claim is set, never its value", async () => {
+      const info = vi.spyOn(console, "info");
+      const sso = fakeSso({ configureSso: { execute: vi.fn(async () => ({ ok: true as const, config: { ...CONFIG, groupsClaim: "https://acme.test/groups" } })) } });
+      await (await start({ sso }))("POST", "/api/accounts/sso-config", { ...BODY, groupsClaim: "https://acme.test/groups" });
+      expect(info).toHaveBeenCalledWith("accounts: SSO configured", expect.objectContaining({ groupsClaimSet: true }));
+      expect(JSON.stringify(info.mock.calls)).not.toContain("acme.test/groups");
+    });
+
     it("400s an invalid body and never logs the secret", async () => {
       const info = vi.spyOn(console, "info");
       const call = await start({ sso: fakeSso() });
