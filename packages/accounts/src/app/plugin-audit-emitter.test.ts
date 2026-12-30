@@ -82,6 +82,19 @@ describe("PluginAuditEmitter", () => {
     expect(record).toHaveBeenCalledTimes(33);
   });
 
+  it("never throws for an event it cannot read, counts it failed and keeps no slot", async () => {
+    const record = vi.fn(() => Promise.resolve({ ok: true as const }));
+    const { emitter, counts } = setup(record, { maxInFlight: 1 });
+    const unreadable = { get tenantId(): string { throw new Error("hostile getter"); } } as unknown as AuditEvent;
+
+    expect(() => emitter.emit(unreadable)).not.toThrow();
+    emitter.emit(event());
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(counts).toEqual(["failed", "sent"]);
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+
   it("survives a broken counter", async () => {
     const emitter = new PluginAuditEmitter({ sink: { record: () => Promise.resolve({ ok: true }) }, counter: { add: () => { throw new Error("meter"); } }, warn: () => undefined });
 

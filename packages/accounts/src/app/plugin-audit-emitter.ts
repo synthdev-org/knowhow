@@ -43,6 +43,8 @@ export class PluginAuditEmitter implements AuditEmitter {
       this.count("dropped");
       return;
     }
+    // Read before anything is started: an event that cannot be read must fail here, not leave a slot taken.
+    const input = { tenantId: event.tenantId, events: [event] };
     this.inFlight += 1;
     let counted = false;
     const countOnce = (outcome: string): void => {
@@ -56,7 +58,7 @@ export class PluginAuditEmitter implements AuditEmitter {
     timer.unref();
     // Promise.resolve().then also catches a synchronous throw from the plugin.
     Promise.resolve()
-      .then(() => this.deps.sink.record({ tenantId: event.tenantId, events: [event] }))
+      .then(() => this.deps.sink.record(input))
       .then((result) => {
         countOnce(result.ok ? "sent" : "failed");
       })

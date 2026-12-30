@@ -77,18 +77,19 @@ class AuditEmissionLaw extends Law {
             const real = new PluginAuditEmitter({
               sink: {
                 record: async ({ tenantId, events }) => {
+                  const mode = this.mode; // the mode at the time of THIS call: it changes between actions
                   this.sinkTenants.push(tenantId);
                   this.inFlight++;
                   this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
                   try {
-                    if (this.mode === "throw") throw new Error("plugin exploded");
-                    if (this.mode === "notOk") return { ok: false as const, reason: "unavailable" as const };
-                    if (this.mode === "hang") return await new Promise<never>(() => undefined);
-                    if (this.mode === "slow") await new Promise((r) => setTimeout(r, 30));
+                    if (mode === "throw") throw new Error("plugin exploded");
+                    if (mode === "notOk") return { ok: false as const, reason: "unavailable" as const };
+                    if (mode === "hang") return await new Promise<never>(() => undefined);
+                    if (mode === "slow") await new Promise((r) => setTimeout(r, 30));
                     void events;
                     return { ok: true as const };
                   } finally {
-                    if (this.mode !== "hang") this.inFlight--;
+                    if (mode !== "hang") this.inFlight--;
                   }
                 },
               },
