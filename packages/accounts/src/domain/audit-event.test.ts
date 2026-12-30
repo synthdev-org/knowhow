@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+
+import { eventOutcome, MAX_ACTION_LENGTH, normaliseAuditAction } from "./audit-event.js";
+
+const ID = "3f2a9c1e-8b7d-4e5f-9a10-1234567890ab";
+
+describe("normaliseAuditAction", () => {
+  it.each([
+    ["POST", "/api/accounts/api-keys", "POST /api/accounts/api-keys", []],
+    ["DELETE", `/api/accounts/api-keys/${ID}`, "DELETE /api/accounts/api-keys/:id", [ID]],
+    ["POST", `/api/accounts/conflicts/${ID.toUpperCase()}/dismiss`, "POST /api/accounts/conflicts/:id/dismiss", [ID]],
+    ["PATCH", "/api/accounts/members/42/role", "PATCH /api/accounts/members/:id/role", []],
+    ["PUT", "/api/accounts/audit/siem/", "PUT /api/accounts/audit/siem", []],
+    ["POST", "/", "POST /", []],
+    ["POST", "", "POST /", []],
+    ["delete", "/a//b", "DELETE /a/b", []],
+    ["PROPFIND", "/x", "OTHER /x", []],
+  ])("%s %s", (method, path, action, targetIds) => {
+    expect(normaliseAuditAction(method, path)).toEqual({ action, targetIds });
+  });
+
+  it("never lets caller-controlled text survive: newline, quote, markup, unicode, percent-escape and hex", () => {
+    for (const hostile of ["note\nkey", 'a"b', "<script>", "caf\u00e9", "a%2Fb", "dead-beef-00", "UPPER", "1abc", "x".repeat(200), "ab_cd"]) {
+      const { action } = normaliseAuditAction("POST", `/api/accounts/agent-notes/${hostile}`);
+      expect(action).toBe("POST /api/accounts/agent-notes/:id");
+    }
+  });
+
+  it("keeps a segment of lowercase letters and hyphens as a route word (so operator-chosen names of that shape appear as written)", () => {
+    expect(normaliseAuditAction("POST", "/api/accounts/connectors/main-confluence/wiki/retry").action).toBe("POST /api/accounts/connectors/main-confluence/wiki/retry");
+  });
+
+  it("keeps a short lowercase word but not one over 32 chars", () => {
+    expect(normaliseAuditAction("POST", `/${"a".repeat(32)}`).action).toBe(`POST /${"a".repeat(32)}`);
+    expect(normaliseAuditAction("POST", `/${"a".repeat(33)}`).action).toBe("POST /:id");
+  });
+
+  it("caps the length and lifts at most four uuids", () => {
+    const long = normaliseAuditAction("POST", `/${Array.from({ length: 40 }, () => "segment-word").join("/")}`);
+    expect(long.action.length).toBeLessThanOrEqual(MAX_ACTION_LENGTH);
+    const many = normaliseAuditAction("POST", `/${Array.from({ length: 6 }, () => ID).join("/")}`);
+    expect(many.targetIds).toHaveLength(4);
+    expect(many.action).toBe("POST /:id/:id/:id/:id/:id/:id");
+  });
+});
+
+describe("eventOutcome", () => {
+  it.each([
+    [0, "failed"],
+    [200, "success"],
+    [204, "success"],
+    [302, "success"],
+    [400, "failed"],
+    [401, "denied"],
+    [403, "denied"],
+    [404, "failed"],
+    [429, "failed"],
+    [500, "failed"],
+    [503, "failed"],
+  ])("%i is %s", (status, outcome) => {
+    expect(eventOutcome(status)).toBe(outcome);
+  });
+});

@@ -1453,3 +1453,91 @@ export const renameGroupRequestSchema = z.object({ name: z.string() }).strict();
 export type RenameGroupRequest = z.infer<typeof renameGroupRequestSchema>;
 export const addGroupMemberRequestSchema = z.object({ userId: z.uuid() }).strict();
 export type AddGroupMemberRequest = z.infer<typeof addGroupMemberRequestSchema>;
+
+// --- audit (host routes under /api/accounts/audit/) --------------------------------------------------------------
+
+export const AUDIT_EVENTS_DEFAULT_LIMIT = 200;
+export const AUDIT_EVENTS_MAX_LIMIT = 1000;
+
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const isoUtc = z.string().regex(ISO_UTC).refine((v) => !Number.isNaN(Date.parse(v)));
+
+/** Query of `GET audit/events` and `audit/events/export.ndjson` (the export ignores `limit`). Unknown params are ignored; bad ones are a 400. */
+export const auditEventsQuerySchema = z
+  .object({
+    from: isoUtc.optional(),
+    to: isoUtc.optional(),
+    cursor: z.string().min(1).max(512).optional(),
+    limit: z.coerce.number().int().min(1).max(AUDIT_EVENTS_MAX_LIMIT).default(AUDIT_EVENTS_DEFAULT_LIMIT),
+  })
+  .refine((q) => q.from === undefined || q.to === undefined || Date.parse(q.from) <= Date.parse(q.to));
+
+/** Full replace. The plugin applies the stricter rules (secret length in bytes, host checks). */
+export const auditSiemRequestSchema = z.strictObject({
+  url: z.string().max(2048).refine((v) => {
+    try {
+      return new URL(v).protocol === "https:";
+    } catch {
+      return false;
+    }
+  }),
+  hmacSecret: z.string().min(16).max(256),
+  bearerToken: z.string().min(1).max(512).optional(),
+  enabled: z.boolean(),
+});
+
+export const AUDIT_RETENTION_MIN_DAYS = 30;
+export const AUDIT_RETENTION_MAX_DAYS = 3650;
+/** `null` keeps events forever. */
+export const auditRetentionRequestSchema = z.strictObject({ days: z.number().int().min(AUDIT_RETENTION_MIN_DAYS).max(AUDIT_RETENTION_MAX_DAYS).nullable() });
+
+export interface AuditEventDto {
+  schemaVersion: 1;
+  eventId: string;
+  occurredAt: string;
+  recordedAt: string;
+  tenantId: string;
+  actor: { userId: string; role: "admin" | "member" | "system" };
+  action: string;
+  outcome: "success" | "denied" | "failed";
+  status: number;
+  targetIds: string[];
+  clientIp?: string;
+  detail?: Record<string, number>;
+}
+
+export interface ListAuditEventsResponse {
+  events: AuditEventDto[];
+  nextCursor?: string;
+}
+
+export interface AuditSiemConfigDto {
+  url: string;
+  enabled: boolean;
+  hasSecret: boolean;
+  hasBearerToken: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GetAuditSiemResponse {
+  config: AuditSiemConfigDto | null;
+}
+
+export interface TestAuditSiemResponse {
+  ok: boolean;
+  status?: number;
+  reason?: string;
+}
+
+export interface AuditRetentionResponse {
+  days: number | null;
+  isDefault?: boolean;
+}
+
+export interface AuditStatusResponse {
+  backlog: number;
+  lastDeliveredAt?: string;
+  parkedRanges: number;
+  lastError?: string;
+}

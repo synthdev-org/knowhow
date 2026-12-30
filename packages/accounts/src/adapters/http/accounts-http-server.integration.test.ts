@@ -50,6 +50,7 @@ function permissiveRateLimiter(): RateLimiter {
 function defaultRateLimiters(): Required<AccountsRateLimiters> {
   return {
     authIp: permissiveRateLimiter(),
+    auditTenant: permissiveRateLimiter(),
     authEmail: permissiveRateLimiter(),
     inviteTenant: permissiveRateLimiter(),
     joinIp: permissiveRateLimiter(),

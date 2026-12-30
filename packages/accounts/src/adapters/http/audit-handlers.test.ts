@@ -1,0 +1,366 @@
+// HTTP mapping of the audit routes plus the edge capture hook: real node:http socket, every use case and the plugin port faked.
+import { request, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { AuditAdminPort, AuditEvent, StoredAuditEvent } from "@knowhow/tier1-ports";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { PluginAuditEmitter } from "../../app/plugin-audit-emitter.js";
+import { createAccountsServer, type AccountsServerDeps } from "./accounts-http-server.js";
+import { buildDeps } from "./http-test-support.js";
+
+const ADMIN = { ok: true as const, userId: "u1", tenantId: "tenant-1", role: "admin" as const, sessionId: "s-SECRET" };
+const MEMBER = { ...ADMIN, userId: "u2", role: "member" as const };
+const ID = "3f2a9c1e-8b7d-4e5f-9a10-1234567890ab";
+
+const stored = (n: number): StoredAuditEvent => ({
+  schemaVersion: 1, eventId: `e${n}`, occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId: "tenant-1",
+  actor: { userId: "u1", role: "admin" }, action: "POST /x", outcome: "success", status: 200, targetIds: [],
+});
+
+function fakeAdmin(over: Partial<Record<keyof AuditAdminPort, unknown>> = {}) {
+  const siem = { url: "https://siem.example/in", enabled: true, hasSecret: true, hasBearerToken: false, createdAt: "t", updatedAt: "t" };
+  return {
+    list: vi.fn(async () => ({ ok: true, events: [stored(1), stored(2)] })),
+    getSiem: vi.fn(async () => ({ ok: true, config: siem })),
+    putSiem: vi.fn(async () => ({ ok: true, config: siem })),
+    deleteSiem: vi.fn(async () => ({ ok: true })),
+    testSiem: vi.fn(async () => ({ ok: true, status: 204 })),
+    getRetention: vi.fn(async () => ({ ok: true, days: 365, isDefault: true })),
+    putRetention: vi.fn(async () => ({ ok: true, days: 90 })),
+    status: vi.fn(async () => ({ ok: true, status: { backlog: 3, parkedRanges: 0, lastError: "timeout" } })),
+    ...over,
+  } as unknown as AuditAdminPort & Record<string, ReturnType<typeof vi.fn>>;
+}
+
+describe("audit routes and edge capture", () => {
+  let close: (() => Promise<void>) | undefined;
+  afterEach(async () => {
+    await close?.();
+    close = undefined;
+    vi.restoreAllMocks();
+  });
+
+  async function start(opts: { audit?: boolean; admin?: AuditAdminPort; session?: unknown; deps?: Partial<AccountsServerDeps>; exportLimits?: { maxEvents: number; maxMs: number }; emit?: (e: AuditEvent) => void } = {}) {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const events: AuditEvent[] = [];
+    const admin = opts.admin ?? fakeAdmin();
+    const audit = opts.audit === false ? undefined : { emitter: { emit: opts.emit ?? ((e: AuditEvent) => void events.push(e)) }, admin, ...(opts.exportLimits && { exportLimits: opts.exportLimits }) };
+    const server = createAccountsServer(
+      buildDeps({
+        resolveSession: { execute: vi.fn(async (i: { token: string }) => (i.token === "tok" ? (opts.session ?? ADMIN) : { ok: false })) } as never,
+        ...(audit && { audit }),
+        ...opts.deps,
+      }),
+    );
+    await new Promise<void>((resolve) => server.server.listen(0, "127.0.0.1", resolve));
+    close = server.close;
+    const port = (server.server.address() as AddressInfo).port;
+    const call = (method: string, path: string, body?: unknown, cookie: string | null = "knowhow_session=tok") =>
+      fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { ...(cookie && { cookie }), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { call, events, admin: admin as ReturnType<typeof fakeAdmin>, port, server };
+  }
+
+  describe("without a plugin", () => {
+    it("answers 404 audit_unavailable on every audit route, before authentication", async () => {
+      const { call } = await start({ audit: false });
+
+      for (const [m, p] of [["GET", "/api/accounts/audit/events"], ["GET", "/api/accounts/audit/events/export.ndjson"], ["PUT", "/api/accounts/audit/siem"], ["GET", "/api/accounts/audit/status"]]) {
+        const res = await call(m!, p!, undefined, null);
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: "audit_unavailable" });
+      }
+    });
+
+    it("never calls res.on for a request", async () => {
+      const onSpy = vi.spyOn((await import("node:http")).ServerResponse.prototype, "on");
+      const { call } = await start({ audit: false });
+
+      await call("POST", "/api/accounts/logout");
+
+      expect(onSpy.mock.calls.filter(([e]) => e === "close")).toHaveLength(0);
+    });
+  });
+
+  describe("management routes", () => {
+    it("401 without a session, 403 for a member, and no port call either way", async () => {
+      const a = await start();
+      expect((await a.call("GET", "/api/accounts/audit/events", undefined, null)).status).toBe(401);
+      await close?.();
+      const b = await start({ session: MEMBER });
+
+      expect((await b.call("GET", "/api/accounts/audit/events")).status).toBe(403);
+      expect((await b.call("PUT", "/api/accounts/audit/retention", { days: 90 })).status).toBe(403);
+      expect(b.admin.list).not.toHaveBeenCalled();
+      expect(b.admin.putRetention).not.toHaveBeenCalled();
+    });
+
+    it("lists a page with the tenant from the session and validated paging", async () => {
+      const { call, admin } = await start();
+
+      const res = await call("GET", "/api/accounts/audit/events?limit=5&from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00.500Z&cursor=abc&tenantId=evil");
+
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { events: unknown[] }).events).toHaveLength(2);
+      expect(admin.list).toHaveBeenCalledWith({ tenantId: "tenant-1", limit: 5, cursor: "abc", from: "2026-01-01T00:00:00Z", to: "2026-02-01T00:00:00.500Z" });
+    });
+
+    it.each(["limit=0", "limit=1001", "limit=abc", "from=yesterday", "to=2026-13-01T00:00:00Z", "from=2026-02-01T00:00:00Z&to=2026-01-01T00:00:00Z", `cursor=${"x".repeat(513)}`])("answers 400 for %s before any port call", async (qs) => {
+      const { call, admin } = await start();
+
+      const res = await call("GET", `/api/accounts/audit/events?${qs}`);
+
+      expect(res.status).toBe(400);
+      expect(admin.list).not.toHaveBeenCalled();
+    });
+
+    it("maps invalid_cursor to 400 and a plugin outage to 503", async () => {
+      const { call } = await start({ admin: fakeAdmin({ list: vi.fn(async () => ({ ok: false, reason: "invalid_cursor" })) }) });
+      expect(await (await call("GET", "/api/accounts/audit/events?cursor=x")).json()).toEqual({ error: "invalid_cursor" });
+      await close?.();
+      const down = await start({ admin: fakeAdmin({ list: vi.fn(async () => ({ ok: false, reason: "unavailable" })) }) });
+
+      const res = await down.call("GET", "/api/accounts/audit/events");
+
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "audit_unavailable" });
+    });
+
+    it("PUT siem validates, passes the secret to the plugin and never echoes it", async () => {
+      const { call, admin } = await start();
+
+      const ok = await call("PUT", "/api/accounts/audit/siem", { url: "https://siem.example/in", hmacSecret: "0123456789abcdef-SECRET", bearerToken: "BEARER-SECRET", enabled: true });
+      const text = await ok.text();
+
+      expect(ok.status).toBe(200);
+      expect(text).not.toContain("SECRET");
+      expect(admin.putSiem).toHaveBeenCalledWith({ tenantId: "tenant-1", url: "https://siem.example/in", hmacSecret: "0123456789abcdef-SECRET", bearerToken: "BEARER-SECRET", enabled: true });
+      expect(JSON.parse(text).config).toEqual({ url: "https://siem.example/in", enabled: true, hasSecret: true, hasBearerToken: false, createdAt: "t", updatedAt: "t" });
+    });
+
+    it.each([
+      ["http url", { url: "http://siem.example/in", hmacSecret: "0123456789abcdef", enabled: true }],
+      ["short secret", { url: "https://siem.example/in", hmacSecret: "short", enabled: true }],
+      ["unknown field", { url: "https://siem.example/in", hmacSecret: "0123456789abcdef", enabled: true, tenantId: "other" }],
+      ["missing enabled", { url: "https://siem.example/in", hmacSecret: "0123456789abcdef" }],
+    ])("PUT siem answers 400 for %s without a port call", async (_n, body) => {
+      const { call, admin } = await start();
+
+      expect((await call("PUT", "/api/accounts/audit/siem", body)).status).toBe(400);
+      expect(admin.putSiem).not.toHaveBeenCalled();
+    });
+
+    it("GET siem returns flags only, DELETE answers 204 or 404, test reports a closed reason", async () => {
+      const { call } = await start({ admin: fakeAdmin({ deleteSiem: vi.fn(async () => ({ ok: false, reason: "not_found" })), testSiem: vi.fn(async () => ({ ok: false, reason: "ssrf_blocked" })) }) });
+
+      expect(await (await call("GET", "/api/accounts/audit/siem")).json()).toMatchObject({ config: { hasSecret: true } });
+      expect((await call("DELETE", "/api/accounts/audit/siem")).status).toBe(404);
+      expect(await (await call("POST", "/api/accounts/audit/siem/test")).json()).toEqual({ ok: false, reason: "ssrf_blocked" });
+    });
+
+    it("retention accepts 30..3650 or null and refuses everything else", async () => {
+      const { call, admin } = await start();
+
+      expect((await call("PUT", "/api/accounts/audit/retention", { days: 90 })).status).toBe(200);
+      expect((await call("PUT", "/api/accounts/audit/retention", { days: null })).status).toBe(200);
+      for (const days of [29, 3651, 1.5, "90", undefined]) expect((await call("PUT", "/api/accounts/audit/retention", { days })).status).toBe(400);
+      expect(admin.putRetention).toHaveBeenCalledTimes(2);
+      expect(await (await call("GET", "/api/accounts/audit/retention")).json()).toEqual({ days: 365, isDefault: true });
+    });
+
+    it("status relays the plugin's fields", async () => {
+      const { call } = await start();
+
+      expect(await (await call("GET", "/api/accounts/audit/status")).json()).toEqual({ backlog: 3, parkedRanges: 0, lastError: "timeout" });
+    });
+
+    it("rate limits the writes per tenant after the role check", async () => {
+      const calls = { n: 0 };
+      const auditTenant = { tryConsume: () => ++calls.n <= 1 };
+      const { call } = await start({ deps: { rateLimiters: { auditTenant } } });
+
+      expect((await call("PUT", "/api/accounts/audit/retention", { days: 90 })).status).toBe(200);
+      expect((await call("PUT", "/api/accounts/audit/retention", { days: 90 })).status).toBe(429);
+      expect((await call("GET", "/api/accounts/audit/events")).status).toBe(200);
+    });
+  });
+
+  describe("NDJSON export", () => {
+    const pages = (n: number) => {
+      let served = 0;
+      return vi.fn(async (input: { cursor?: string }) => {
+        const page = input.cursor === undefined ? 0 : Number(input.cursor);
+        served += 1;
+        return { ok: true, events: [stored(page * 2 + 1), stored(page * 2 + 2)], ...(page + 1 < n ? { nextCursor: String(page + 1) } : {}), served };
+      });
+    };
+
+    it("streams every page as one line per event, with attachment headers, and records audit.export once", async () => {
+      const { call, events } = await start({ admin: fakeAdmin({ list: pages(3) }) });
+
+      const res = await call("GET", "/api/accounts/audit/events/export.ndjson");
+      const lines = (await res.text()).trim().split("\n");
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(res.headers.get("content-type")).toBe("application/x-ndjson");
+      expect(res.headers.get("content-disposition")).toContain("attachment");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(lines.map((l) => (JSON.parse(l) as { eventId: string }).eventId)).toEqual(["e1", "e2", "e3", "e4", "e5", "e6"]);
+      expect(events.map((e) => e.action)).toEqual(["audit.export"]);
+      expect(events[0]).toMatchObject({ outcome: "success", status: 200, tenantId: "tenant-1", actor: { userId: "u1", role: "admin" } });
+    });
+
+    it("ends with a truncated line and a cursor when a cap is hit", async () => {
+      const { call } = await start({ admin: fakeAdmin({ list: pages(5) }), exportLimits: { maxEvents: 4, maxMs: 60_000 } });
+
+      const lines = (await (await call("GET", "/api/accounts/audit/events/export.ndjson")).text()).trim().split("\n");
+
+      expect(lines).toHaveLength(5);
+      expect(JSON.parse(lines[4]!)).toEqual({ truncated: true, nextCursor: "2" });
+    });
+
+    it("ends with an error line when the store fails mid-stream, but is a clean 503 when it fails first", async () => {
+      let n = 0;
+      const midway = vi.fn(async () => (++n === 1 ? { ok: true, events: [stored(1)], nextCursor: "1" } : { ok: false, reason: "unavailable" }));
+      const a = await start({ admin: fakeAdmin({ list: midway }) });
+      const lines = (await (await a.call("GET", "/api/accounts/audit/events/export.ndjson")).text()).trim().split("\n");
+      expect(JSON.parse(lines.at(-1)!)).toEqual({ error: "unavailable" });
+      await close?.();
+      const b = await start({ admin: fakeAdmin({ list: vi.fn(async () => ({ ok: false, reason: "unavailable" })) }) });
+
+      expect((await b.call("GET", "/api/accounts/audit/events/export.ndjson")).status).toBe(503);
+      expect(b.events).toHaveLength(0);
+    });
+
+    it("stops paging when the client disconnects", async () => {
+      const list = vi.fn(async (input: { cursor?: string }) => ({ ok: true, events: Array.from({ length: 1000 }, (_, i) => stored(i)), nextCursor: String(Number(input.cursor ?? 0) + 1) }));
+      const { port, admin } = await start({ admin: fakeAdmin({ list }) });
+
+      await new Promise<void>((resolve) => {
+        const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } }, (res: IncomingMessage) => {
+          res.once("data", () => {
+            req.destroy();
+            resolve();
+          });
+        });
+        req.on("error", () => undefined);
+        req.end();
+      });
+      await new Promise((r) => setTimeout(r, 200));
+      const settled = admin.list.mock.calls.length;
+      await new Promise((r) => setTimeout(r, 200));
+
+      expect(admin.list.mock.calls.length).toBe(settled);
+      expect(settled).toBeLessThan(500);
+    });
+  });
+
+  describe("edge capture", () => {
+    it("emits exactly one event for an authenticated mutating request, with a normalised action and no secrets", async () => {
+      const { call, events } = await start({ deps: { revokeAccountApiKey: { execute: vi.fn(async () => undefined) } as never } });
+
+      const res = await call("DELETE", `/api/accounts/api-keys/${ID}?secret=QUERY-SECRET`, { password: "BODY-SECRET" });
+      expect(res.status).toBe(204);
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ schemaVersion: 1, tenantId: "tenant-1", actor: { userId: "u1", role: "admin" }, action: "DELETE /api/accounts/api-keys/:id", outcome: "success", status: 204, targetIds: [ID] });
+      const text = JSON.stringify(events);
+      for (const secret of ["QUERY-SECRET", "BODY-SECRET", "s-SECRET", "knowhow_session", "tok"]) expect(text).not.toContain(secret);
+    });
+
+    it("records a refused request as denied and a request with no session as nothing", async () => {
+      const a = await start({ session: MEMBER });
+      await a.call("PUT", "/api/accounts/audit/retention", { days: 90 });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(a.events).toHaveLength(1);
+      expect(a.events[0]).toMatchObject({ action: "PUT /api/accounts/audit/retention", outcome: "denied", status: 403, actor: { role: "member" } });
+      await close?.();
+      const b = await start();
+
+      await b.call("DELETE", `/api/accounts/api-keys/${ID}`, undefined, null);
+      await b.call("POST", "/api/accounts/audit/siem/test", undefined, "knowhow_session=bad");
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(b.events).toHaveLength(0);
+    });
+
+    it("records nothing for a GET (other than the export)", async () => {
+      const { call, events } = await start();
+
+      await call("GET", "/api/accounts/session");
+      await call("GET", "/api/accounts/audit/events");
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(events).toHaveLength(0);
+    });
+
+    it("records one failed event with status 0 when the client aborts before any response", async () => {
+      let release!: () => void;
+      const hang = new Promise<void>((r) => (release = r));
+      const { port, events } = await start({ deps: { revokeAccountApiKey: { execute: vi.fn(() => hang) } as never } });
+
+      await new Promise<void>((resolve) => {
+        const req = request({ port, method: "DELETE", path: `/api/accounts/api-keys/${ID}`, headers: { cookie: "knowhow_session=tok" } });
+        req.on("error", () => undefined);
+        req.end();
+        setTimeout(() => {
+          req.destroy();
+          resolve();
+        }, 100);
+      });
+      await new Promise((r) => setTimeout(r, 100));
+      release();
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ action: "DELETE /api/accounts/api-keys/:id", outcome: "failed", status: 0 });
+    });
+
+    it("emits one auth.logout event instead of the generic route event", async () => {
+      const { call, events } = await start({ deps: { logout: { execute: vi.fn(async () => undefined) } as never } });
+
+      expect((await call("POST", "/api/accounts/logout")).status).toBe(204);
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(events.map((e) => e.action)).toEqual(["auth.logout"]);
+    });
+
+    it("a throwing emitter changes no response", async () => {
+      const { call } = await start({ emit: () => { throw new Error("boom"); }, deps: { revokeAccountApiKey: { execute: vi.fn(async () => undefined) } as never } });
+
+      const res = await call("DELETE", `/api/accounts/api-keys/${ID}`);
+
+      expect(res.status).toBe(204);
+    });
+  });
+
+  describe("regression pins", () => {
+    const activity = { counters: 1 };
+    const getActivity = { execute: vi.fn(async () => activity) } as never;
+
+    it("GET /activity answers the same status and body with and without a plugin", async () => {
+      const without = await start({ audit: false, deps: { getActivity } });
+      const a = await without.call("GET", "/api/accounts/activity");
+      const aBody = await a.text();
+      await close?.();
+      const withPlugin = await start({ deps: { getActivity } });
+
+      const b = await withPlugin.call("GET", "/api/accounts/activity");
+
+      expect([b.status, await b.text()]).toEqual([a.status, aBody]);
+    });
+
+    it("an emitter whose plugin never settles does not delay the response", async () => {
+      const emitter = new PluginAuditEmitter({ sink: { record: () => new Promise(() => undefined) }, warn: () => undefined });
+      const hung = await start({ emit: (e) => emitter.emit(e), deps: { revokeAccountApiKey: { execute: vi.fn(async () => undefined) } as never } });
+
+      const startedAt = Date.now();
+      const res = await hung.call("DELETE", `/api/accounts/api-keys/${ID}`);
+
+      expect(res.status).toBe(204);
+      expect(Date.now() - startedAt).toBeLessThan(1000);
+    });
+  });
+});

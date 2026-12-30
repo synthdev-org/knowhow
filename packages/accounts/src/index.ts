@@ -494,3 +494,10 @@ export { NoOpGroupDirectoryPort } from "./domain/group-directory-noop.js";
 export { DIRECTORY_SYNC_OUTCOMES, SyncDirectoryGroups, type DirectorySyncOutcome, type SyncDirectoryGroupsDeps } from "./app/sync-directory-groups.js";
 export { PgGroupRepository } from "./adapters/postgres/pg-group-repository.js";
 export type { GroupHandlerDeps, GroupHttpMetrics, GroupOutcome, GroupRoute } from "./adapters/http/group-handlers.js";
+
+// --- audit seam (docs/tenant-guides/audit-export.md) ---
+export type { AuditEmitter } from "./domain/audit-emitter.js";
+export { NoopAuditEmitter } from "./domain/audit-emitter.js";
+export { eventOutcome, normaliseAuditAction } from "./domain/audit-event.js";
+export { AUDIT_EMIT_BUDGET_MS, AUDIT_MAX_IN_FLIGHT, PluginAuditEmitter, type PluginAuditEmitterDeps } from "./app/plugin-audit-emitter.js";
+export { guardAuditAdmin } from "./app/audit-admin-guard.js";

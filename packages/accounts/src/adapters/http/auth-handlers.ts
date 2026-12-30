@@ -27,6 +27,7 @@ import type { GetInstallStatus } from "../../app/get-install-status.js";
 import { hashForLog, logSafeKey } from "./rate-limit-log.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
+import { emitExplicitAuditEvent, registerAuditActor, type AuditCapture } from "./audit-capture.js";
 import { clientIpFrom } from "./client-ip.js";
 import type {
   CsrfResponse,
@@ -69,6 +70,8 @@ export interface AuthHandlerDeps {
   sessionTtlMs: number;
   /** D4 — `client-ip.ts`'s trust-boundary depth. */
   trustedProxyHops: number;
+  /** Set only when an audit plugin is installed: `auth.login` and `auth.logout` are emitted explicitly (the edge hook cannot know the tenant before sign-in). */
+  auditCapture?: AuditCapture;
 }
 
 export interface AuthMetrics {
@@ -125,6 +128,8 @@ export async function resolveAuthenticatedSession(req: IncomingMessage, resolveS
     throw new AccountsAuthError("unauthenticated");
   }
 
+  // The edge audit hook reads the actor from here (audit-capture.ts); a request that never reaches this line has none and is not recorded.
+  registerAuditActor(req, { userId: result.userId, tenantId: result.tenantId, role: result.role });
   return { userId: result.userId, tenantId: result.tenantId, role: result.role, sessionId: result.sessionId };
 }
 
@@ -415,6 +420,7 @@ export async function handleLogin(req: IncomingMessage, res: ServerResponse, ctx
 
     const responseBody: LoginResponse = { userId: resolved.userId, tenantId: resolved.tenantId, role: resolved.role };
     sendJson(res, 200, responseBody, { "set-cookie": serializeSessionCookie(loginResult.token, ctx.deps.sessionTtlMs) });
+    emitExplicitAuditEvent(ctx.deps.auditCapture, req, { userId: resolved.userId, tenantId: resolved.tenantId, role: resolved.role }, "auth.login", 200);
   } catch (error) {
     respondForUseCaseError(res, "login", error);
   }
@@ -452,6 +458,7 @@ export async function handleLogout(req: IncomingMessage, res: ServerResponse, ct
   console.info("accounts: session revoked", { userId: session.userId, tenantId: session.tenantId, sessionId: session.sessionId });
   res.writeHead(204, { "set-cookie": serializeClearedSessionCookie() });
   res.end();
+  emitExplicitAuditEvent(ctx.deps.auditCapture, req, session, "auth.logout", 204);
 }
 
 // --- GET /api/accounts/session ------------------------------------------------

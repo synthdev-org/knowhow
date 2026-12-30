@@ -193,11 +193,16 @@ import {
   LOGIN_METHOD_IP_LIMIT,
   LLM_USAGE_EXPORT_TENANT_LIMIT,
   SSO_CONFIG_TENANT_LIMIT,
+  AUDIT_TENANT_LIMIT,
   TokenBucketRateLimiter,
   WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT,
   AGENT_KEY_ISSUE_TENANT_LIMIT,
 } from "./rate-limiter.js";
 import { routeSsoRoutes, type SsoRouteContext } from "./sso-handlers.js";
+import type { AuditAdminPort } from "@knowhow/tier1-ports";
+import type { AuditEmitter } from "../../domain/audit-emitter.js";
+import { routeAuditRoutes, type AuditRouteContext } from "./audit-handlers.js";
+import { watchForAudit, type AuditCapture } from "./audit-capture.js";
 import { NoOpSsoAdminPort } from "../../domain/sso-noop.js";
 import { ConfigureSso, DisableSso, GetSsoConfig, UpdateSsoConfig } from "../../app/sso-config.js";
 import { ResolveLoginMethod } from "../../app/resolve-login-method.js";
@@ -297,6 +302,8 @@ export interface AccountsRateLimiters {
   llmUsageExportTenant?: RateLimiter;
   /** SSO config writes (`SSO_CONFIG_TENANT_LIMIT`). */
   ssoConfigTenant?: RateLimiter;
+  /** Audit writes, the SIEM test and the NDJSON export (`AUDIT_TENANT_LIMIT`). */
+  auditTenant?: RateLimiter;
   /** `GET /login-method` discovery, separate from the login buckets (`LOGIN_METHOD_IP_LIMIT`/`LOGIN_METHOD_EMAIL_LIMIT`). */
   loginMethodIp?: RateLimiter;
   loginMethodEmail?: RateLimiter;
@@ -476,6 +483,13 @@ export interface AccountsServerDeps {
     available: boolean;
   };
 
+  /**
+   * Audit recording and export (docs/tenant-guides/audit-export.md). OPTIONAL and present only when an installed plugin has an audit facet:
+   * absent means no edge hook is registered, nothing is emitted, and `/api/accounts/audit/*` answers 404 `audit_unavailable`.
+   * `admin` is expected to be wrapped fail-closed already (`guardAuditAdmin`).
+   */
+  audit?: { emitter: AuditEmitter; admin: AuditAdminPort; exportLimits?: { maxEvents: number; maxMs: number } };
+
   /** §3's D4 — `client-ip.ts` (WP3)'s `trustedProxyHops` parameter, threaded
    * through so every rate-limit bucket key derives from the same trust
    * boundary. */
@@ -557,6 +571,7 @@ function buildBuckets(deps: AccountsServerDeps, clock: () => number) {
     // A different threat model than connectorActionTenant (see LLM_USAGE_EXPORT_TENANT_LIMIT's doc comment).
     llmUsageExportTenant: mk(o?.llmUsageExportTenant, LLM_USAGE_EXPORT_TENANT_LIMIT),
     ssoConfigTenant: mk(o?.ssoConfigTenant, SSO_CONFIG_TENANT_LIMIT),
+    auditTenant: mk(o?.auditTenant, AUDIT_TENANT_LIMIT),
     loginMethodIp: mk(o?.loginMethodIp, LOGIN_METHOD_IP_LIMIT),
     loginMethodEmail: mk(o?.loginMethodEmail, LOGIN_METHOD_EMAIL_LIMIT),
   };
@@ -573,11 +588,24 @@ function buildMetrics(deps: AccountsServerDeps) {
     joinOutcomes: counter("knowhow.accounts.invite_link.join.outcomes"),
     ssoLoginFailures: counter("knowhow.accounts.sso.login.failures"),
     ssoCallbackErrors: counter("knowhow.accounts.sso.callback.errors"),
+    auditExport: deps.audit === undefined ? undefined : counter("knowhow.accounts.audit.export"),
   };
 }
 type Metrics = ReturnType<typeof buildMetrics>;
 
-function buildSsoContext(deps: AccountsServerDeps, b: Buckets, m: Metrics): SsoRouteContext {
+function buildAuditCapture(deps: AccountsServerDeps): AuditCapture | undefined {
+  return deps.audit === undefined ? undefined : { emitter: deps.audit.emitter, trustedProxyHops: deps.trustedProxyHops, now: deps.now ?? (() => Date.now()) };
+}
+
+function buildAuditContext(deps: AccountsServerDeps, b: Buckets, m: Metrics, capture: AuditCapture | undefined): AuditRouteContext {
+  return {
+    deps: { resolveSession: deps.resolveSession, admin: deps.audit?.admin, capture, now: deps.now ?? (() => Date.now()), ...(deps.audit?.exportLimits && { exportLimits: deps.audit.exportLimits }) },
+    rateLimiters: { auditTenant: b.auditTenant },
+    metrics: { rateLimitRejections: m.rateLimitRejections, auditExport: m.auditExport },
+  };
+}
+
+function buildSsoContext(deps: AccountsServerDeps, b: Buckets, m: Metrics, capture: AuditCapture | undefined): SsoRouteContext {
   const noopAdmin = { admin: NoOpSsoAdminPort };
   const sso = deps.sso ?? {
     resolveLoginMethod: new ResolveLoginMethod(),
@@ -590,18 +618,18 @@ function buildSsoContext(deps: AccountsServerDeps, b: Buckets, m: Metrics): SsoR
     available: false,
   };
   return {
-    deps: { ...sso, resolveSession: deps.resolveSession, sessionTtlMs: deps.sessionTtlMs, trustedProxyHops: deps.trustedProxyHops },
+    deps: { ...sso, resolveSession: deps.resolveSession, sessionTtlMs: deps.sessionTtlMs, trustedProxyHops: deps.trustedProxyHops, ...(capture && { auditCapture: capture }) },
     rateLimiters: { authIp: b.authIp, ssoConfigTenant: b.ssoConfigTenant, loginMethodIp: b.loginMethodIp, loginMethodEmail: b.loginMethodEmail },
     metrics: { rateLimitRejections: m.rateLimitRejections, ssoLoginFailures: m.ssoLoginFailures, ssoCallbackErrors: m.ssoCallbackErrors },
   };
 }
 
 /** Route contexts that always exist. Every 429 site increments the SAME rate-limit-rejections counter (D13). */
-function buildCoreContexts(deps: AccountsServerDeps, b: Buckets, m: Metrics) {
+function buildCoreContexts(deps: AccountsServerDeps, b: Buckets, m: Metrics, capture: AuditCapture | undefined) {
   const rejections = { rateLimitRejections: m.rateLimitRejections };
   return {
     auth: {
-      deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined, agentNotesEnabled: deps.agentNotesEnabled === true, observationsEnabled: deps.memoryCosting !== undefined },
+      deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined, agentNotesEnabled: deps.agentNotesEnabled === true, observationsEnabled: deps.memoryCosting !== undefined, ...(capture && { auditCapture: capture }) },
       rateLimiters: { authIp: b.authIp, authEmail: b.authEmail },
       metrics: { loginFailures: m.loginFailures, rateLimitRejections: m.rateLimitRejections, claimRefusals: m.claimRefusals },
     } satisfies AuthRouteContext,
@@ -660,10 +688,13 @@ function buildWikiExportContext(deps: AccountsServerDeps): WikiExportRouteContex
 function buildRouteContexts(deps: AccountsServerDeps): RouteContexts {
   const buckets = buildBuckets(deps, deps.now ?? (() => Date.now()));
   const metrics = buildMetrics(deps);
+  const capture = buildAuditCapture(deps);
   return {
-    ...buildCoreContexts(deps, buckets, metrics),
+    ...buildCoreContexts(deps, buckets, metrics, capture),
     ...buildOptionalContexts(deps, buckets, metrics),
-    sso: buildSsoContext(deps, buckets, metrics),
+    sso: buildSsoContext(deps, buckets, metrics, capture),
+    audit: buildAuditContext(deps, buckets, metrics, capture),
+    auditCapture: capture,
     wikiExport: buildWikiExportContext(deps),
   };
 }
@@ -720,6 +751,9 @@ interface RouteContexts {
   connectorAction: ConnectorActionRouteContext;
   llmUsage: LlmUsageRouteContext;
   wikiExport: WikiExportRouteContext | undefined;
+  audit: AuditRouteContext;
+  /** Undefined with no audit plugin: the request is then never watched. */
+  auditCapture: AuditCapture | undefined;
 }
 
 async function handleRequest(
@@ -753,9 +787,12 @@ async function handleRequest(
     connectorAction: connectorActionRouteContext,
     llmUsage: llmUsageRouteContext,
     wikiExport: wikiExportRouteContext,
+    audit: auditRouteContext,
+    auditCapture,
   } = routeContexts;
   const url = new URL(req.url ?? "/", "https://internal");
   const method = req.method ?? "GET";
+  watchForAudit(auditCapture, req, res, method, url.pathname);
 
   if (url.pathname === "/health" && method === "GET") {
     sendJson(res, 200, { status: "ok" });
@@ -822,6 +859,9 @@ async function handleRequest(
     return;
   }
   if (await routeWikiExportRoutes(req, res, url, method, wikiExportRouteContext)) {
+    return;
+  }
+  if (await routeAuditRoutes(req, res, url, method, auditRouteContext)) {
     return;
   }
 

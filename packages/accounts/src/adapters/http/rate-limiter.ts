@@ -82,6 +82,10 @@ export const WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 2
  * IdP URL (discovery), so a burst of 20 refilling one token per hour bounds outbound requests. */
 export const SSO_CONFIG_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
 
+/** Per tenant (keyed `tenant:<id>`), on the audit writes, the SIEM test and the NDJSON export (each can make the plugin do outbound or bulk work):
+ * a burst of 20, refilling one token per hour. Plain reads (events page, status, GET config) draw nothing. */
+export const AUDIT_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
+
 /** Per tenant (keyed `tenant:<id>`), on `POST /agent-keys` (spec-agent-notes.md D13):
  * same shape as `APIKEY_ISSUE_TENANT_LIMIT`, a burst of 20, refilling one per hour. */
 export const AGENT_KEY_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
