@@ -26,8 +26,10 @@ export function fakeNotion(routes: Routes): { fetch: FetchImpl; log: { key: stri
     const key = `${init.method} ${target.pathname}`;
     const body = init.body ? JSON.parse(init.body as string) : undefined;
     log.push({ key, headers: init.headers as Record<string, string>, body });
+    /* eslint-disable security/detect-object-injection, @typescript-eslint/no-unnecessary-condition -- Codacy lacks noUncheckedIndexedAccess, so it thinks the lookup never misses */
     const route: (typeof routes)[string] | undefined = routes[`${key}${target.search}`] ?? routes[key];
     return toResponse(typeof route === "function" ? route(body) : (route ?? { status: 404 }));
+    /* eslint-enable security/detect-object-injection, @typescript-eslint/no-unnecessary-condition */
   }) as unknown as FetchImpl;
   return { fetch, log };
 }

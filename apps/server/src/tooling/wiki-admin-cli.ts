@@ -324,6 +324,7 @@ function dispatchNonHandler(command: string | undefined): number {
 
 export async function runWikiAdminCli(argv: string[], deps: WikiAdminCliDeps): Promise<number> {
   const [command, ...rest] = argv;
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Codacy lacks noUncheckedIndexedAccess, so it thinks command is always a string
   const handler = COMMAND_HANDLERS.get(command ?? "");
   try {
     return handler ? await handler(rest, deps) : dispatchNonHandler(command);

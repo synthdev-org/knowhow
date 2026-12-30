@@ -1295,10 +1295,12 @@ function parseProjectPath(path: string): { rawId: string; tail?: string; rawSid?
   if (!path.startsWith(PROJECT_PATH_PREFIX)) return undefined;
   const parts = path.slice(PROJECT_PATH_PREFIX.length).split("/");
   if (parts.length > 4 || parts.some((p) => p === "")) return undefined;
+  /* eslint-disable @typescript-eslint/no-unnecessary-condition -- Codacy lacks noUncheckedIndexedAccess, so it thinks the destructured parts are never undefined */
   const [rawId, tail, rawSid, policy]: (string | undefined)[] = parts;
   if (rawId === undefined || (tail !== undefined && !PROJECT_TAILS.has(tail))) return undefined;
   if (policy !== undefined && policy !== "policy") return undefined;
   return { rawId, tail, rawSid, policy: policy === undefined ? undefined : "/policy" };
+  /* eslint-enable @typescript-eslint/no-unnecessary-condition */
 }
 
 async function routeProjectRoutes(

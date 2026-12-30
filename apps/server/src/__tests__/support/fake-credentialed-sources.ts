@@ -120,9 +120,18 @@ export async function startFakeCredentialedSources(): Promise<FakeCredentialedSo
     const url = new URL(req.url ?? "/", "http://fake.invalid");
     const authorization = req.headers.authorization;
     const bearer = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
-    if (url.pathname.startsWith("/slack/api/")) return serveSlack(url, bearer, authorization, res);
-    if (url.pathname.startsWith("/github/")) return serveGithub(url, bearer, authorization, res);
-    if (url.pathname.startsWith("/wiki/rest/api/content/search")) return serveConfluence(url, bearer, authorization, res);
+    if (url.pathname.startsWith("/slack/api/")) {
+      serveSlack(url, bearer, authorization, res);
+      return;
+    }
+    if (url.pathname.startsWith("/github/")) {
+      serveGithub(url, bearer, authorization, res);
+      return;
+    }
+    if (url.pathname.startsWith("/wiki/rest/api/content/search")) {
+      serveConfluence(url, bearer, authorization, res);
+      return;
+    }
     res.writeHead(404).end();
   };
 
