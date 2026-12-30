@@ -2,7 +2,7 @@
 import type { SsoAdminPort, SsoOidcConfig } from "@knowhow/tier1-ports";
 import { describe, expect, it, vi } from "vitest";
 
-import { ForbiddenError } from "../domain/errors.js";
+import { ForbiddenError, ValidationError } from "../domain/errors.js";
 import { ConfigureSso, DisableSso, GetSsoConfig, UpdateSsoConfig } from "./sso-config.js";
 
 const CONFIG: SsoOidcConfig = {
@@ -47,6 +47,27 @@ describe("SSO management use cases", () => {
 
     expect(port.configure).toHaveBeenCalledWith({ tenantId: "t1", ...FIELDS });
     expect(port.update).toHaveBeenCalledWith({ tenantId: "t1", ...FIELDS, ssoEnforced: true });
+  });
+
+  it("passes groupsClaim to the port when set and omits the key when not", async () => {
+    const port = admin();
+
+    await new ConfigureSso({ admin: port }).execute({ actingRole: "admin", tenantId: "t1", ...FIELDS, groupsClaim: "groups" });
+    await new UpdateSsoConfig({ admin: port }).execute({ actingRole: "admin", tenantId: "t1", ...FIELDS, groupsClaim: "groups" });
+    await new UpdateSsoConfig({ admin: port }).execute({ actingRole: "admin", tenantId: "t1", ...FIELDS });
+
+    expect(port.configure).toHaveBeenCalledWith({ tenantId: "t1", ...FIELDS, groupsClaim: "groups" });
+    expect(port.update).toHaveBeenNthCalledWith(1, { tenantId: "t1", ...FIELDS, groupsClaim: "groups", ssoEnforced: undefined });
+    expect(port.update).toHaveBeenNthCalledWith(2, { tenantId: "t1", ...FIELDS, ssoEnforced: undefined });
+  });
+
+  it.each(["", "has space", "x".repeat(65), "a@b"])("rejects groupsClaim %j before any port call", async (groupsClaim) => {
+    const port = admin();
+
+    await expect(new ConfigureSso({ admin: port }).execute({ actingRole: "admin", tenantId: "t1", ...FIELDS, groupsClaim })).rejects.toThrow(ValidationError);
+    await expect(new UpdateSsoConfig({ admin: port }).execute({ actingRole: "admin", tenantId: "t1", ...FIELDS, groupsClaim })).rejects.toThrow(ValidationError);
+    expect(port.configure).not.toHaveBeenCalled();
+    expect(port.update).not.toHaveBeenCalled();
   });
 
   it("returns the port's typed failure unchanged", async () => {

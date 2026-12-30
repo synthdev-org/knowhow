@@ -78,13 +78,23 @@ describe("M34 SSO plugin fixture - the seam works end to end", () => {
   });
 
   it("lets an admin configure SSO through the API and returns a secret-free config", async () => {
-    const res = await api("POST", "/api/accounts/sso-config", { issuer: "https://idp.fixture.test", clientId: "cid", clientSecret: "TOP-SECRET-VALUE", allowedEmailDomain: "acme.test" });
+    const res = await api("POST", "/api/accounts/sso-config", { issuer: "https://idp.fixture.test", clientId: "cid", clientSecret: "TOP-SECRET-VALUE", allowedEmailDomain: "acme.test", groupsClaim: "groups" });
 
     expect(res.status).toBe(201);
     const text = await res.text();
     expect(text).not.toContain("TOP-SECRET-VALUE");
-    expect(JSON.parse(text).config).toMatchObject({ clientId: "cid", allowedEmailDomain: "acme.test", ssoEnforced: false, status: "active" });
+    expect(JSON.parse(text).config).toMatchObject({ clientId: "cid", allowedEmailDomain: "acme.test", groupsClaim: "groups", ssoEnforced: false, status: "active" });
     expect(boot.logs.join("\n")).not.toContain("TOP-SECRET-VALUE");
+  });
+
+  it("GET echoes groupsClaim, and a PUT that omits it clears it (full replace)", async () => {
+    const body = { issuer: "https://idp.fixture.test", clientId: "cid", clientSecret: "s", allowedEmailDomain: "acme.test" };
+
+    expect((await (await api("GET", "/api/accounts/sso-config")).json()).config).toMatchObject({ groupsClaim: "groups" });
+    expect((await api("PUT", "/api/accounts/sso-config", body)).status).toBe(200);
+    expect((await (await api("GET", "/api/accounts/sso-config")).json()).config).not.toHaveProperty("groupsClaim");
+    expect((await api("PUT", "/api/accounts/sso-config", { ...body, groupsClaim: "groups" })).status).toBe(200);
+    expect((await api("PUT", "/api/accounts/sso-config", { ...body, groupsClaim: "has space" })).status).toBe(400);
   });
 
   it("refuses a second configure with 409 and an unauthenticated caller with 401", async () => {

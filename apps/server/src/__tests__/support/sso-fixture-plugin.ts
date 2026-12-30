@@ -96,7 +96,7 @@ export function createFixtureModule(overrides: Partial<SsoPluginModule> = {}): S
             const domain = input.allowedEmailDomain.trim().toLowerCase();
             if ([...configs.values()].some((c) => c.status === "active" && c.allowedEmailDomain === domain)) return { ok: false, reason: "domain_taken" };
             const config: SsoOidcConfig = {
-              id: `cfg-${input.tenantId}`, tenantId: input.tenantId, issuer: input.issuer, clientId: input.clientId, allowedEmailDomain: domain,
+              id: `cfg-${input.tenantId}`, tenantId: input.tenantId, issuer: input.issuer, clientId: input.clientId, allowedEmailDomain: domain, ...(input.groupsClaim === undefined ? {} : { groupsClaim: input.groupsClaim }),
               ssoEnforced: false, status: "active", hasBeenUsedSuccessfully: false, createdAt: now(), updatedAt: now(),
             };
             configs.set(input.tenantId, config);
@@ -106,7 +106,7 @@ export function createFixtureModule(overrides: Partial<SsoPluginModule> = {}): S
             const config = configs.get(input.tenantId);
             if (!config) return { ok: false, reason: "not_found" };
             if (input.ssoEnforced === true && !config.hasBeenUsedSuccessfully) return { ok: false, reason: "enforcement_not_allowed" };
-            Object.assign(config, { issuer: input.issuer, clientId: input.clientId, allowedEmailDomain: input.allowedEmailDomain.trim().toLowerCase(), ssoEnforced: input.ssoEnforced ?? config.ssoEnforced, updatedAt: now() });
+            Object.assign(config, { issuer: input.issuer, clientId: input.clientId, allowedEmailDomain: input.allowedEmailDomain.trim().toLowerCase(), groupsClaim: input.groupsClaim, ssoEnforced: input.ssoEnforced ?? config.ssoEnforced, updatedAt: now() });
             return { ok: true, config: { ...config } };
           },
           async getConfig(tenantId) {

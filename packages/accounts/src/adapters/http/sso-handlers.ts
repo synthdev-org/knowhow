@@ -66,12 +66,13 @@ function rejectRateLimited(res: ServerResponse, ctx: SsoRouteContext, route: str
   sendJson(res, 429, { error: "rate_limited" } satisfies ErrorResponse);
 }
 
-function toDto(c: { id: string; issuer: string; clientId: string; allowedEmailDomain: string; ssoEnforced: boolean; status: "active" | "disabled"; hasBeenUsedSuccessfully: boolean; createdAt: string; updatedAt: string }): SsoConfigDto {
+function toDto(c: { id: string; issuer: string; clientId: string; allowedEmailDomain: string; groupsClaim?: string; ssoEnforced: boolean; status: "active" | "disabled"; hasBeenUsedSuccessfully: boolean; createdAt: string; updatedAt: string }): SsoConfigDto {
   return {
     id: c.id,
     issuer: c.issuer,
     clientId: c.clientId,
     allowedEmailDomain: c.allowedEmailDomain,
+    ...(c.groupsClaim === undefined ? {} : { groupsClaim: c.groupsClaim }),
     ssoEnforced: c.ssoEnforced,
     status: c.status,
     hasBeenUsedSuccessfully: c.hasBeenUsedSuccessfully,
@@ -358,9 +359,9 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: SsoRo
     sendFailure(res, ctx, result.reason);
     return;
   }
-  // The client secret is never logged.
+  // The client secret is never logged. groupsClaimSet (a boolean) makes a silent clear-on-PUT visible to operators.
   // eslint-disable-next-line no-console
-  console.info(`accounts: SSO ${route}d`, { tenantId: session.tenantId, userId: session.userId, issuer: result.config.issuer });
+  console.info(`accounts: SSO ${route}d`, { tenantId: session.tenantId, userId: session.userId, issuer: result.config.issuer, groupsClaimSet: result.config.groupsClaim !== undefined });
   sendJson(res, route === "configure" ? 201 : 200, { config: toDto(result.config) } satisfies SsoConfigResponse);
 }
 

@@ -277,6 +277,23 @@ describe("SSO routes - HTTP mapping", () => {
       expect(JSON.stringify(await res.json())).not.toContain("TOP-SECRET");
     });
 
+    it("passes a valid groupsClaim through and echoes it from GET", async () => {
+      const sso = fakeSso({ getSsoConfig: { execute: vi.fn(async () => ({ ok: true as const, config: { ...CONFIG, groupsClaim: "groups" } })) } });
+      const call = await start({ sso });
+
+      expect((await call("POST", "/api/accounts/sso-config", { ...BODY, groupsClaim: "https://acme.test/groups" })).status).toBe(201);
+      expect(sso.configureSso.execute).toHaveBeenCalledWith(expect.objectContaining({ groupsClaim: "https://acme.test/groups" }));
+      expect((await (await call("GET", "/api/accounts/sso-config")).json()).config.groupsClaim).toBe("groups");
+    });
+
+    it.each(["", "has space", "x".repeat(65), "gr\noups", "groups;drop"])("400s the groupsClaim %j", async (groupsClaim) => {
+      const sso = fakeSso();
+      const call = await start({ sso });
+
+      expect((await call("POST", "/api/accounts/sso-config", { ...BODY, groupsClaim })).status).toBe(400);
+      expect(sso.configureSso.execute).not.toHaveBeenCalled();
+    });
+
     it("PUT updates, passing ssoEnforced", async () => {
       const sso = fakeSso();
       const call = await start({ sso });
@@ -285,6 +302,25 @@ describe("SSO routes - HTTP mapping", () => {
 
       expect(res.status).toBe(200);
       expect(sso.updateSsoConfig.execute).toHaveBeenCalledWith(expect.objectContaining({ ssoEnforced: true, tenantId: "tenant-1" }));
+    });
+
+    it("PUT passes groupsClaim through, and a body without it passes none (full replace clears)", async () => {
+      const sso = fakeSso();
+      const call = await start({ sso });
+
+      expect((await call("PUT", "/api/accounts/sso-config", { ...BODY, groupsClaim: "groups" })).status).toBe(200);
+      expect((await call("PUT", "/api/accounts/sso-config", BODY)).status).toBe(200);
+      expect(sso.updateSsoConfig.execute).toHaveBeenNthCalledWith(1, expect.objectContaining({ groupsClaim: "groups" }));
+      expect(vi.mocked(sso.updateSsoConfig.execute).mock.calls[1]![0]).not.toHaveProperty("groupsClaim");
+      expect((await call("PUT", "/api/accounts/sso-config", { ...BODY, groupsClaim: "has space" })).status).toBe(400);
+    });
+
+    it("logs whether a groups claim is set, never its value", async () => {
+      const info = vi.spyOn(console, "info");
+      const sso = fakeSso({ configureSso: { execute: vi.fn(async () => ({ ok: true as const, config: { ...CONFIG, groupsClaim: "https://acme.test/groups" } })) } });
+      await (await start({ sso }))("POST", "/api/accounts/sso-config", { ...BODY, groupsClaim: "https://acme.test/groups" });
+      expect(info).toHaveBeenCalledWith("accounts: SSO configured", expect.objectContaining({ groupsClaimSet: true }));
+      expect(JSON.stringify(info.mock.calls)).not.toContain("acme.test/groups");
     });
 
     it("400s an invalid body and never logs the secret", async () => {
