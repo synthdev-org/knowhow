@@ -22,6 +22,7 @@ describe("NOOP_SSO fail-closed truth table", () => {
   });
   it("admin writes are unavailable, read is an empty config", async () => {
     const input = { tenantId: "t", issuer: "i", clientId: "c", clientSecret: "s", allowedEmailDomain: "acme.com" };
+    expect(await admin.configure({ ...input, groupsClaim: "groups" })).toEqual({ ok: false, reason: "unavailable" });
     expect(await admin.configure(input)).toEqual({ ok: false, reason: "unavailable" });
     expect(await admin.update(input)).toEqual({ ok: false, reason: "unavailable" });
     expect(await admin.getConfig("t")).toEqual({ ok: true, config: null });

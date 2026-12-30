@@ -18,6 +18,12 @@ interface GroupDirectoryPort {
 Return it as `directory` on the object `createSsoPlugin` resolves. Nothing else changes: `SSO_PLUGIN_API_VERSION` stays 1 and a plugin
 without `directory` keeps working. The loader refuses to boot when `directory` is present but has no `listUserGroups` function.
 
+## Claim-based plugins and `groupsClaim`
+
+A plugin that reads a group claim from the verified ID token needs the claim name per organisation. The config DTOs carry an optional `groupsClaim`
+(1-64 characters of `A-Z a-z 0-9 _ . : / -`) that the admin sets through `POST` or `PUT /api/accounts/sso-config`. The host validates and passes it to the plugin and
+echoes it on `GET`; the plugin owns what it does with it. A plugin that does not use it can ignore it.
+
 ## What the host does with the answer
 
 The host calls the port once after every successful SSO sign-in, with a 3000 ms budget, then applies the answer itself. The plugin never writes

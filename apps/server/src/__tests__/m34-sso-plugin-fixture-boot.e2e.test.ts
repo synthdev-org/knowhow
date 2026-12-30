@@ -78,12 +78,12 @@ describe("M34 SSO plugin fixture - the seam works end to end", () => {
   });
 
   it("lets an admin configure SSO through the API and returns a secret-free config", async () => {
-    const res = await api("POST", "/api/accounts/sso-config", { issuer: "https://idp.fixture.test", clientId: "cid", clientSecret: "TOP-SECRET-VALUE", allowedEmailDomain: "acme.test" });
+    const res = await api("POST", "/api/accounts/sso-config", { issuer: "https://idp.fixture.test", clientId: "cid", clientSecret: "TOP-SECRET-VALUE", allowedEmailDomain: "acme.test", groupsClaim: "groups" });
 
     expect(res.status).toBe(201);
     const text = await res.text();
     expect(text).not.toContain("TOP-SECRET-VALUE");
-    expect(JSON.parse(text).config).toMatchObject({ clientId: "cid", allowedEmailDomain: "acme.test", ssoEnforced: false, status: "active" });
+    expect(JSON.parse(text).config).toMatchObject({ clientId: "cid", allowedEmailDomain: "acme.test", groupsClaim: "groups", ssoEnforced: false, status: "active" });
     expect(boot.logs.join("\n")).not.toContain("TOP-SECRET-VALUE");
   });
 

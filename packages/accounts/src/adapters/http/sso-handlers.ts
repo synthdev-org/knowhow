@@ -66,12 +66,13 @@ function rejectRateLimited(res: ServerResponse, ctx: SsoRouteContext, route: str
   sendJson(res, 429, { error: "rate_limited" } satisfies ErrorResponse);
 }
 
-function toDto(c: { id: string; issuer: string; clientId: string; allowedEmailDomain: string; ssoEnforced: boolean; status: "active" | "disabled"; hasBeenUsedSuccessfully: boolean; createdAt: string; updatedAt: string }): SsoConfigDto {
+function toDto(c: { id: string; issuer: string; clientId: string; allowedEmailDomain: string; groupsClaim?: string; ssoEnforced: boolean; status: "active" | "disabled"; hasBeenUsedSuccessfully: boolean; createdAt: string; updatedAt: string }): SsoConfigDto {
   return {
     id: c.id,
     issuer: c.issuer,
     clientId: c.clientId,
     allowedEmailDomain: c.allowedEmailDomain,
+    ...(c.groupsClaim === undefined ? {} : { groupsClaim: c.groupsClaim }),
     ssoEnforced: c.ssoEnforced,
     status: c.status,
     hasBeenUsedSuccessfully: c.hasBeenUsedSuccessfully,

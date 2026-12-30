@@ -49,6 +49,18 @@ describe("SSO management use cases", () => {
     expect(port.update).toHaveBeenCalledWith({ tenantId: "t1", ...FIELDS, ssoEnforced: true });
   });
 
+  it("passes groupsClaim to the port when set and omits the key when not", async () => {
+    const port = admin();
+
+    await new ConfigureSso({ admin: port }).execute({ actingRole: "admin", tenantId: "t1", ...FIELDS, groupsClaim: "groups" });
+    await new UpdateSsoConfig({ admin: port }).execute({ actingRole: "admin", tenantId: "t1", ...FIELDS, groupsClaim: "groups" });
+    await new UpdateSsoConfig({ admin: port }).execute({ actingRole: "admin", tenantId: "t1", ...FIELDS });
+
+    expect(port.configure).toHaveBeenCalledWith({ tenantId: "t1", ...FIELDS, groupsClaim: "groups" });
+    expect(port.update).toHaveBeenNthCalledWith(1, { tenantId: "t1", ...FIELDS, groupsClaim: "groups", ssoEnforced: undefined });
+    expect(port.update).toHaveBeenNthCalledWith(2, { tenantId: "t1", ...FIELDS, ssoEnforced: undefined });
+  });
+
   it("returns the port's typed failure unchanged", async () => {
     const port = { ...admin(), configure: vi.fn(async () => ({ ok: false as const, reason: "domain_taken" as const })) };
 

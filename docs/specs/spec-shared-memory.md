@@ -1,6 +1,6 @@
 # Shared Memory — Technical PRD
 
-**Status: proposed (2026-12-25), not decided.** Memory groups (a `group` visibility, Phase 5 below) had their G0 decisions recorded 2026-12-29: see "Phase G decisions"; G1 (groups in `accounts/`), G2 (visibility core) and G3 (write surface and lifecycle) are built and always on (the group flag was removed 2026-12-29), see "G3 verification record"; G5 (enterprise directory) is not built. Phase 1 (visibility core) is built and always on (the `AGENT_NOTES_PRIVATE_ENABLED` flag was removed 2026-12-28, see the decision log); nothing else here is built. It amends `spec-agent-notes.md`,
+**Status: proposed (2026-12-25), not decided.** Memory groups (a `group` visibility, Phase 5 below) had their G0 decisions recorded 2026-12-29: see "Phase G decisions"; G1 (groups in `accounts/`), G2 (visibility core) and G3 (write surface and lifecycle) are built and always on (the group flag was removed 2026-12-29), see "G3 verification record"; G5 (the host side of the enterprise directory port) is built 2026-12-29; the plugin side exists only on an unmerged branch of the private `knowhow-enterprise` repo. Phase 1 (visibility core) is built and always on (the `AGENT_NOTES_PRIVATE_ENABLED` flag was removed 2026-12-28, see the decision log); nothing else here is built. It amends `spec-agent-notes.md`,
 which is built but switched off (`AGENT_NOTES_ENABLED`, default false, enabled on no instance), so no
 live data has to change. Open questions at the end need owner answers before any phase starts.
 
@@ -260,7 +260,7 @@ rules: validation, quotas and the tripwire stay in `agent-notes`.
 3. **Clients and docs.** TypeScript and Python clients, CLI, tenant guide, tool descriptions.
 4. **Derived observations (opt-in, LLM cost).** Owner decision first (OQ4).
 5. **Groups.** A group concept in `accounts/`, a `group` visibility, and optional directory
-   mapping as an enterprise plugin. **Decided 2026-12-29 (G0); sequenced as plan G1 to G5 in `docs/plans/plan-memory-groups.md`; not built.**
+   mapping as an enterprise plugin. **Decided 2026-12-29 (G0); sequenced as plan G1 to G5 in `docs/plans/plan-memory-groups.md`; G1-G3 and the host side of G5 built; the plugin side not shipped.**
 
 ## Verification status
 

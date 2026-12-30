@@ -70,6 +70,10 @@ npm package that lives in a separate repository. This repo must not know its cod
 - The old `accounts.oidc_*` tables and migrations 0005-0009 stay in this repo, unused. Dropping them is a separate
   owner-approved contract-step migration (they hold a non-cascading foreign key to `tenancy.tenant`).
 
+## Amendment 2026-12-30: optional `groupsClaim` setting (additive)
+
+`ConfigureSsoOidcInput`, `UpdateSsoOidcInput` and `SsoOidcConfig` gain an optional `groupsClaim` (1-64 characters of `A-Z a-z 0-9 _ . : / -`): the ID-token claim a claim-based directory plugin reads. The accounts route validates it and passes it through; `PUT` is a full replace, so omitting it clears it. `SSO_PLUGIN_API_VERSION` stays 1 and a plugin that ignores the field keeps working. Only a branch of the private plugin uses it so far.
+
 ## Amendment 2026-12-29: optional directory port (memory groups G5; built)
 
 The loaded plugin may expose an optional `directory?: GroupDirectoryPort` (one method, `listUserGroups`); `checkPlugin` validates it only when present (a `directory` that is not an object with that method aborts boot like any malformed port) and `SSO_PLUGIN_API_VERSION` stays 1. **Built as a pull, not a push:** the host calls `listUserGroups` after a successful SSO sign-in; `SsoCompleteResult.groups` and a plugin-held sink were NOT built (the plugin never writes `accounts`). No flag. See `spec-tier1-sso-extraction-port.md` and `docs/plans/plan-memory-groups.md` D9.

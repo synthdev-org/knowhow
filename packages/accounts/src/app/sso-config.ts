@@ -19,6 +19,7 @@ export interface SsoConfigFields {
   clientId: string;
   clientSecret: string;
   allowedEmailDomain: string;
+  groupsClaim?: string;
 }
 
 // Explicit pick: nothing but these fields (never the acting role) crosses the port.
@@ -28,6 +29,7 @@ const fieldsOf = (i: SsoConfigInput & SsoConfigFields) => ({
   clientId: i.clientId,
   clientSecret: i.clientSecret,
   allowedEmailDomain: i.allowedEmailDomain,
+  ...(i.groupsClaim === undefined ? {} : { groupsClaim: i.groupsClaim }),
 });
 
 /** Host-side domain rule, applied before any plugin sees the value: normalised, and never a public mail provider. */

@@ -69,6 +69,11 @@ export interface ConfigureSsoOidcInput {
   clientId: string;
   clientSecret: string;
   allowedEmailDomain: string;
+  /**
+   * Optional name of the ID-token claim that lists the user's directory groups (1-64 chars of A-Z a-z 0-9 _ . : / -).
+   * Only the directory port reads it. Omitted on `update` means cleared (update is a full replace). Additive: no API version bump.
+   */
+  groupsClaim?: string;
 }
 
 export interface UpdateSsoOidcInput extends ConfigureSsoOidcInput {
@@ -82,6 +87,8 @@ export interface SsoOidcConfig {
   issuer: string;
   clientId: string;
   allowedEmailDomain: string;
+  /** Absent when no groups claim is configured. */
+  groupsClaim?: string;
   ssoEnforced: boolean;
   status: "active" | "disabled";
   hasBeenUsedSuccessfully: boolean;

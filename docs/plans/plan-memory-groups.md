@@ -360,7 +360,7 @@ Extend, never fork, `laws/memory-viewer-isolation.test.ts` and `laws/support/mem
 - **Auto-capture review queue**: captured items are private and unreviewed until the owner shares them (OQ6). The group share is the same promotion step; the queue must not offer "share to group" except through `ShareNote` (tripwire, membership check). Captured items never default to a group.
 - **Migrations**: all items add migrations to indexing, runtime and accounts; take the next free number at build time and re-run `laws/migration-lists-match-directory.test.ts`.
 - **Admin SPA**: one more nav entry and screen; sequence with other admin work to avoid shell conflicts.
-- **Enterprise repo**: the directory plugin is separate (`knowhow-enterprise`); G5 here only freezes the port.
+- **Enterprise repo**: the directory plugin is separate (`knowhow-enterprise`); G5 here only freezes the port. 2026-12-30: a claim-based plugin implementation now exists on the unmerged branch `feat/directory-group-mapping` of `knowhow-enterprise` (not shipped, not verified against a real IdP); this repo gained only the optional `groupsClaim` SSO setting for it (branch `feat/directory-plugin-support`).
 
 ## Owner decisions needed (recommended answers)
 

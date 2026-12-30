@@ -277,6 +277,23 @@ describe("SSO routes - HTTP mapping", () => {
       expect(JSON.stringify(await res.json())).not.toContain("TOP-SECRET");
     });
 
+    it("passes a valid groupsClaim through and echoes it from GET", async () => {
+      const sso = fakeSso({ getSsoConfig: { execute: vi.fn(async () => ({ ok: true as const, config: { ...CONFIG, groupsClaim: "groups" } })) } });
+      const call = await start({ sso });
+
+      expect((await call("POST", "/api/accounts/sso-config", { ...BODY, groupsClaim: "https://acme.test/groups" })).status).toBe(201);
+      expect(sso.configureSso.execute).toHaveBeenCalledWith(expect.objectContaining({ groupsClaim: "https://acme.test/groups" }));
+      expect((await (await call("GET", "/api/accounts/sso-config")).json()).config.groupsClaim).toBe("groups");
+    });
+
+    it.each(["", "has space", "x".repeat(65), "gr\noups", "groups;drop"])("400s the groupsClaim %j", async (groupsClaim) => {
+      const sso = fakeSso();
+      const call = await start({ sso });
+
+      expect((await call("POST", "/api/accounts/sso-config", { ...BODY, groupsClaim })).status).toBe(400);
+      expect(sso.configureSso.execute).not.toHaveBeenCalled();
+    });
+
     it("PUT updates, passing ssoEnforced", async () => {
       const sso = fakeSso();
       const call = await start({ sso });

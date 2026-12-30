@@ -36,7 +36,13 @@ Only people whose email address is exactly on `allowedEmailDomain` can sign in. 
 already_exists` (use `PUT`), `409 domain_taken` (another organisation holds that domain), `400 discovery_failed` (the issuer
 could not be reached or is malformed), `400 invalid_domain`.
 
-To change a setting, send the same body with `PUT` (the secret is required again). Send `"ssoEnforced": true` once at least one
+Optional `"groupsClaim"` (for example `"groups"`) names the ID-token claim that lists the person's groups. Only a plugin that
+maps directory groups reads it (see `sso-directory-plugin.md`); without it no groups are mapped. Use 1-64 characters from
+letters, digits and `_ . : / -`, with no spaces, or the request answers `400 invalid_argument`. The claim must also reach the
+ID token: many identity providers send it only when you add a groups claim to the OIDC client or a scope the server does not
+request, so check this in a test sign-in. Google has no groups claim.
+
+To change a setting, send the same body with `PUT` (the secret is required again). `PUT` replaces the whole setting, so leaving out `groupsClaim` clears it. Send `"ssoEnforced": true` once at least one
 person has signed in with SSO; enforcement turns the password off for the whole organisation.
 
 ## 4. Check it

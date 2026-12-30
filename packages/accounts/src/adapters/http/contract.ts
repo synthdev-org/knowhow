@@ -590,6 +590,8 @@ export const ssoConfigRequestSchema = z.object({
   clientId: z.string().min(1),
   clientSecret: z.string().min(1),
   allowedEmailDomain: z.string().min(1),
+  /** Name of the ID-token claim carrying directory groups; no whitespace, so a pasted "groups " is refused rather than silently never matching. */
+  groupsClaim: z.string().regex(/^[A-Za-z0-9_.:/-]{1,64}$/).optional(),
 });
 
 /** `PUT` may omit the secret only if the plugin supports keeping it; the port requires it, so v1 requires it. */
@@ -601,6 +603,7 @@ export interface SsoConfigDto {
   issuer: string;
   clientId: string;
   allowedEmailDomain: string;
+  groupsClaim?: string;
   ssoEnforced: boolean;
   status: "active" | "disabled";
   hasBeenUsedSuccessfully: boolean;
