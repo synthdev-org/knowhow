@@ -99,8 +99,13 @@ Each line of the NDJSON export is the event above plus `recordedAt`, the time th
 Host counters on the `@knowhow/accounts` meter, closed label sets, no tenant, user or event values:
 
 - `knowhow.accounts.audit.emit{outcome=sent|failed|timeout|dropped}`
+- `knowhow.accounts.audit.admin{method=list|getSiem|putSiem|deleteSiem|testSiem|getRetention|putRetention|status,outcome=failed|timeout}`
 - `knowhow.accounts.audit.tick{outcome=ok|failed|timeout}`
 - `knowhow.accounts.audit.export{outcome=ok|truncated|aborted|failed}`
+
+A metric cannot carry the tenant, so every failure also writes a warn line naming the tenant id (never event content, URLs or secrets). The emit
+warn lines are limited to one per outcome per minute, with a `suppressed` count of the lines held back. Other lines: `accounts: audit admin call
+failed`, `accounts: audit export cut short`, `accounts: audit capture failed` and `audit: tick failed`.
 
 Alert on `dropped` above zero, on a run of `failed` or `timeout` emits, and on a run of non-ok ticks.
 

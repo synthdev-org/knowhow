@@ -2,13 +2,15 @@
 // A throwing, rejecting or hanging call answers `{ ok: false, reason: "unavailable" }`, which the routes map to 503 `audit_unavailable`.
 import type { AuditAdminPort } from "@knowhow/tier1-ports";
 
+import type { MetricCounter } from "../domain/authentication-method.js";
+
 export const AUDIT_ADMIN_BUDGET_MS = 5000;
 // testSiem makes the plugin call the tenant's own endpoint, so it gets a longer budget.
 export const AUDIT_TEST_BUDGET_MS = 8000;
 
 const METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
 
-export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number } = {}): AuditAdminPort {
+export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number; /** `method` is the closed port method name, `outcome` is failed | timeout. */ counter?: MetricCounter } = {}): AuditAdminPort {
   const guarded = {} as Record<string, unknown>;
   for (const name of METHODS) {
     const budget = name === "testSiem" ? (options.testTimeoutMs ?? AUDIT_TEST_BUDGET_MS) : (options.timeoutMs ?? AUDIT_ADMIN_BUDGET_MS);
@@ -23,8 +25,15 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
         const method = admin[name] as (...a: unknown[]) => Promise<unknown>;
         return await Promise.race([Promise.resolve().then(() => method.apply(admin, args)), timeout]);
       } catch (error) {
+        const timedOut = error instanceof Error && error.message === "timeout";
+        try {
+          options.counter?.add(1, { method: name, outcome: timedOut ? "timeout" : "failed" });
+        } catch {
+          // a broken meter must not change the answer
+        }
+        // The tenant is named here because a metric label cannot carry it. Name only: a message could carry event content.
         // eslint-disable-next-line no-console
-        console.warn("accounts: audit admin call failed", { method: name, error: error instanceof Error ? error.name : "unknown" });
+        console.warn("accounts: audit admin call failed", { method: name, tenantId: tenantOf(args[0]), outcome: timedOut ? "timeout" : "failed", error: error instanceof Error ? error.name : "unknown" });
         return { ok: false, reason: "unavailable" };
       } finally {
         clearTimeout(timer);
@@ -32,4 +41,11 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
     };
   }
   return guarded as unknown as AuditAdminPort;
+}
+
+// Every port method takes the tenant id itself or an object carrying it.
+function tenantOf(first: unknown): string {
+  if (typeof first === "string") return first;
+  const t = (first as { tenantId?: unknown } | null)?.tenantId;
+  return typeof t === "string" ? t : "unknown";
 }

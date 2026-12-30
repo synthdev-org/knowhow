@@ -8,6 +8,9 @@ import type { MetricCounter } from "../domain/authentication-method.js";
 
 export const AUDIT_EMIT_BUDGET_MS = 3000;
 export const AUDIT_MAX_IN_FLIGHT = 32;
+// Per failing outcome, at most one warn line per window (with a count of the lines held back): the tenant is named in the log
+// because a metric label cannot carry it, and a plugin outage must not turn into one log line per request.
+export const AUDIT_WARN_WINDOW_MS = 60_000;
 
 export interface PluginAuditEmitterDeps {
   sink: AuditSinkPort;
@@ -21,6 +24,7 @@ export interface PluginAuditEmitterDeps {
 
 export class PluginAuditEmitter implements AuditEmitter {
   private inFlight = 0;
+  private readonly lastWarn = new Map<string, { at: number; held: number }>();
   private readonly budgetMs: number;
   private readonly maxInFlight: number;
 
@@ -34,13 +38,14 @@ export class PluginAuditEmitter implements AuditEmitter {
       this.send(event);
     } catch (error) {
       this.count("failed");
-      this.warn(error);
+      this.warn("failed", this.tenantOf(event), error);
     }
   }
 
   private send(event: AuditEvent): void {
     if (this.inFlight >= this.maxInFlight) {
       this.count("dropped");
+      this.warn("dropped", this.tenantOf(event));
       return;
     }
     // Read before anything is started: an event that cannot be read must fail here, not leave a slot taken.
@@ -54,6 +59,7 @@ export class PluginAuditEmitter implements AuditEmitter {
     };
     const timer = setTimeout(() => {
       countOnce("timeout");
+      this.warn("timeout", input.tenantId);
     }, this.budgetMs);
     timer.unref();
     // Promise.resolve().then also catches a synchronous throw from the plugin.
@@ -61,10 +67,11 @@ export class PluginAuditEmitter implements AuditEmitter {
       .then(() => this.deps.sink.record(input))
       .then((result) => {
         countOnce(result.ok ? "sent" : "failed");
+        if (!result.ok) this.warn("failed", input.tenantId);
       })
       .catch((error: unknown) => {
         countOnce("failed");
-        this.warn(error);
+        this.warn("failed", input.tenantId, error);
       })
       .finally(() => {
         clearTimeout(timer);
@@ -80,10 +87,30 @@ export class PluginAuditEmitter implements AuditEmitter {
     }
   }
 
-  // The error name only: an error message could carry event content.
-  private warn(error: unknown): void {
+  private tenantOf(event: AuditEvent): string {
     try {
-      (this.deps.warn ?? ((m, f) => console.warn(m, f)))("accounts: audit emit failed", { error: error instanceof Error ? error.name : "unknown" });
+      return event.tenantId;
+    } catch {
+      return "unreadable";
+    }
+  }
+
+  // The error name only: an error message could carry event content. Tenant id and outcome are not secrets.
+  private warn(outcome: string, tenantId: string, error?: unknown): void {
+    try {
+      const now = Date.now();
+      const last = this.lastWarn.get(outcome);
+      if (last !== undefined && now - last.at < AUDIT_WARN_WINDOW_MS) {
+        last.held += 1;
+        return;
+      }
+      this.lastWarn.set(outcome, { at: now, held: 0 });
+      (this.deps.warn ?? ((m, f) => console.warn(m, f)))("accounts: audit emit failed", {
+        outcome,
+        tenantId,
+        suppressed: last?.held ?? 0,
+        ...(error === undefined ? {} : { error: error instanceof Error ? error.name : "unknown" }),
+      });
     } catch {
       // never reaches the request
     }

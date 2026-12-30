@@ -226,6 +226,7 @@ describe("audit routes and edge capture", () => {
       const a = await start({ admin: fakeAdmin({ list: midway }) });
       const lines = (await (await a.call("GET", "/api/accounts/audit/events/export.ndjson")).text()).trim().split("\n");
       expect(JSON.parse(lines.at(-1)!)).toEqual({ error: "unavailable" });
+      expect(vi.mocked(console.warn).mock.calls).toContainEqual(["accounts: audit export cut short", { tenantId: expect.any(String), sent: 1 }]);
       await close?.();
       const b = await start({ admin: fakeAdmin({ list: vi.fn(async () => ({ ok: false, reason: "unavailable" })) }) });
 

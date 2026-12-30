@@ -204,6 +204,8 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
     }
     const more = await auth.admin.list({ tenantId, limit: EXPORT_PAGE, cursor: next, ...range });
     if (!more.ok) {
+      // eslint-disable-next-line no-console
+      console.warn("accounts: audit export cut short", { tenantId, sent });
       await writeLine(res, `${JSON.stringify({ error: "unavailable" })}\n`, () => gone);
       count("failed");
       res.end();

@@ -1099,7 +1099,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     const audit: AccountsServerDeps["audit"] = deps.sso.audit
       ? {
           emitter: new PluginAuditEmitter({ sink: deps.sso.audit.sink, counter: accountsMeter.createCounter("knowhow.accounts.audit.emit") }),
-          admin: guardAuditAdmin(deps.sso.audit.admin),
+          admin: guardAuditAdmin(deps.sso.audit.admin, { counter: accountsMeter.createCounter("knowhow.accounts.audit.admin") }),
         }
       : undefined;
 

@@ -101,4 +101,44 @@ describe("PluginAuditEmitter", () => {
     expect(() => emitter.emit(event())).not.toThrow();
     await vi.advanceTimersByTimeAsync(0);
   });
+
+  it("warns with the tenant for each failing outcome, at most once a minute per outcome, and reports how many it held back", async () => {
+    const warns: Record<string, unknown>[] = [];
+    const emitter = new PluginAuditEmitter({
+      sink: { record: () => Promise.reject(new Error("event-content-leak")) }, warn: (_m, f) => void warns.push(f),
+    });
+
+    for (let i = 0; i < 3; i++) emitter.emit(event(i));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warns).toEqual([{ outcome: "failed", tenantId: "t1", suppressed: 0, error: "Error" }]);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    emitter.emit(event(9));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warns[1]).toMatchObject({ outcome: "failed", suppressed: 2 });
+    expect(JSON.stringify(warns)).not.toContain("event-content-leak");
+  });
+
+  it("warns for ok:false, timeout and dropped, each with the tenant", async () => {
+    const warns: Record<string, unknown>[] = [];
+    const settles: ((v: { ok: false; reason: "unavailable" }) => void)[] = [];
+    const emitter = new PluginAuditEmitter({
+      sink: { record: () => new Promise((r) => settles.push(r as never)) }, maxInFlight: 1, budgetMs: 100, warn: (_m, f) => void warns.push(f),
+    });
+
+    emitter.emit(event(1));
+    emitter.emit(event(2));
+    await vi.advanceTimersByTimeAsync(100);
+    settles[0]!({ ok: false, reason: "unavailable" });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(warns.map((w) => [w.outcome, w.tenantId])).toEqual([["dropped", "t1"], ["timeout", "t1"], ["failed", "t1"]]);
+  });
+
+  it("survives a throwing warn", async () => {
+    const emitter = new PluginAuditEmitter({ sink: { record: () => Promise.reject(new Error("x")) }, warn: () => { throw new Error("log"); } });
+
+    expect(() => emitter.emit(event())).not.toThrow();
+    await vi.advanceTimersByTimeAsync(0);
+  });
 });

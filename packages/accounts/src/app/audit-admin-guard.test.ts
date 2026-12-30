@@ -38,4 +38,31 @@ describe("guardAuditAdmin", () => {
 
     expect(await answer).toEqual(UNAVAILABLE);
   });
+
+  it("counts each failure with a closed method and outcome label and names the tenant, never the error message", async () => {
+    const adds: unknown[] = [];
+    const warn = vi.spyOn(console, "warn");
+    const guarded = guardAuditAdmin(
+      port({ status: () => Promise.reject(new Error("secret-token-xyz")), putRetention: () => new Promise(() => undefined) }),
+      { timeoutMs: 100, counter: { add: (_n, a) => void adds.push(a) } },
+    );
+
+    await guarded.status("t-7");
+    const hung = guarded.putRetention({ tenantId: "t-8", days: 5 });
+    await vi.advanceTimersByTimeAsync(100);
+    await hung;
+
+    expect(adds).toEqual([{ method: "status", outcome: "failed" }, { method: "putRetention", outcome: "timeout" }]);
+    expect(warn.mock.calls.map((c) => c[1])).toEqual([
+      { method: "status", tenantId: "t-7", outcome: "failed", error: "Error" },
+      { method: "putRetention", tenantId: "t-8", outcome: "timeout", error: "Error" },
+    ]);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-token-xyz");
+  });
+
+  it("still answers unavailable when the counter throws", async () => {
+    const guarded = guardAuditAdmin(port({ status: () => Promise.reject(new Error("x")) }), { counter: { add: () => { throw new Error("meter"); } } });
+
+    expect(await guarded.status("t")).toEqual(UNAVAILABLE);
+  });
 });
