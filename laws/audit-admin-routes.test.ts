@@ -19,6 +19,7 @@
 //  - with no plugin installed every path under /api/accounts/audit/ answers 404 audit_unavailable before any authentication, for every caller and method, and
 //    records and calls nothing; with a plugin, an unknown path, a wrong method or a path just outside the prefix is the ordinary 404 not_found;
 //  - a plugin that lists an event of another tenant is a clean 503 on the list and the export, nothing of it in the response, and no audit.export recorded;
+//  - from and to reach the plugin as canonical ISO instants (three fraction digits) whatever valid form the caller wrote;
 //  - a status with a count that is not a whole number of at least 0, and a retention reply that is not null or a whole number from 30 to 3650, is a clean 503 audit_unavailable;
 //  - an export stops at the configured event or time cap with a `truncated` line carrying the resume cursor, after a whole page, and never earlier;
 //  - an export the client leaves still records exactly one audit.export and leaves the server answering.
@@ -60,6 +61,7 @@ class AuditAdminRoutesLaw extends Law {
   mode: Mode = "ok";
   counts: { backlog: unknown; parkedRanges: unknown } = { backlog: 0, parkedRanges: 0 };
   days: unknown = 365;
+  ranges: Array<{ from?: string; to?: string }> = [];
   store: Record<string, StoredAuditEvent[]> = {};
   portCalls: Array<{ method: string; tenantId: string }> = [];
   emitted: AuditEvent[] = [];
@@ -109,8 +111,9 @@ class AuditAdminRoutesLaw extends Law {
     };
     const siem = (s: string) => ({ url: s, enabled: true, hasSecret: true, hasBearerToken: true, createdAt: "t", updatedAt: "t" });
     const port = {
-      list: (input: { tenantId: string; cursor?: string; limit: number }) =>
+      list: (input: { tenantId: string; cursor?: string; limit: number; from?: string; to?: string }) =>
         gate("list", input, () => {
+          self.ranges.push({ ...(input.from !== undefined && { from: input.from }), ...(input.to !== undefined && { to: input.to }) });
           if (self.mode === "midFail" && input.cursor !== undefined) return unavailable;
           // A plugin that hands over an event of another tenant (even after a page of the right one).
           if (self.mode === "foreign") return { ok: true, events: [...(self.store[input.tenantId] ?? []).slice(0, 1), { ...self.events("tenant-other", 1)[0]!, eventId: "PLANTED-FOREIGN-EVENT" }] };
@@ -354,6 +357,19 @@ class AuditAdminRoutesLaw extends Law {
       }
     });
 
+    // from and to reach the plugin in canonical form (toISOString, three fraction digits), whatever valid form the caller wrote, so a plugin that compares text orders them right.
+    const range = action("range", { who: Gen.choice(["adminA", "adminB"] as Who[]), path: Gen.choice(["/events", "/events/export.ndjson"]), from: Gen.choice([undefined, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00.5Z", "2026-01-01T00:00:00.50Z", "2026-01-01T00:00:00.500Z"]), to: Gen.choice([undefined, "2026-02-01T00:00:00Z", "2026-02-01T00:00:00.500Z", "2026-02-01T00:00:00.7Z"]) }, async ({ who, path, from, to }) => {
+      this.mode = "ok";
+      this.ranges = [];
+      const qs = [from && `from=${from}`, to && `to=${to}`].filter(Boolean).join("&");
+      const got = await this.call(who, "GET", `${path}?${qs}`);
+      const label = `range ${who} ${path} ${String(from)}..${String(to)}`;
+      const canon = (v: string | undefined) => (v === undefined ? undefined : new Date(v).toISOString());
+      if (got.status !== 200) this.violations.push(`${label}: status ${got.status}`);
+      const seen = this.ranges[0];
+      if (!seen || seen.from !== canon(from) || seen.to !== canon(to)) this.violations.push(`${label}: the plugin saw ${JSON.stringify(seen)}`);
+    });
+
     // Every route, every caller, plugin up: refusal by role, the documented body, the one port call for the session's tenant, a draw from the bucket only where documented.
     const matrix = action("matrix", { who: Gen.choice(WHO), route: Gen.choice(AUDIT_ROUTES), mode: Gen.choice(["ok", "ok", "down", "throw", "hang"] as Mode[]) }, async ({ who, route, mode }) => {
       this.mode = mode;
@@ -506,7 +522,7 @@ class AuditAdminRoutesLaw extends Law {
       const alive = await this.call(who, "GET", "/status");
       if (alive.status !== 200) this.violations.push(`leave ${who}: the server did not answer afterwards (${alive.status})`);
     });
-    return [seed, exportAll, foreign, badCounts, badDays, walk, badQuery, putSiem, retention, exhaust, matrix, refusals, bodies, noPlugin, probe, caps, leave];
+    return [seed, exportAll, foreign, badCounts, badDays, range, walk, badQuery, putSiem, retention, exhaust, matrix, refusals, bodies, noPlugin, probe, caps, leave];
   }
 
   check(c: C) {

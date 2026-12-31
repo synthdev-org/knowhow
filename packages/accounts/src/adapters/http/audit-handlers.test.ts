@@ -103,7 +103,17 @@ describe("audit routes and edge capture", () => {
 
       expect(res.status).toBe(200);
       expect(((await res.json()) as { events: unknown[] }).events).toHaveLength(2);
-      expect(admin.list).toHaveBeenCalledWith({ tenantId: "tenant-1", limit: 5, cursor: "abc", from: "2026-01-01T00:00:00Z", to: "2026-02-01T00:00:00.500Z" });
+      expect(admin.list).toHaveBeenCalledWith({ tenantId: "tenant-1", limit: 5, cursor: "abc", from: "2026-01-01T00:00:00.000Z", to: "2026-02-01T00:00:00.500Z" });
+    });
+
+    it("hands the plugin both bounds in canonical form, however many fraction digits the caller wrote", async () => {
+      const { call, admin } = await start();
+
+      await call("GET", "/api/accounts/audit/events?from=2026-01-01T00:00:00.5Z&to=2026-02-01T00:00:00Z");
+      await call("GET", "/api/accounts/audit/events/export.ndjson?from=2026-01-01T00:00:00.50Z&to=2026-02-01T00:00:00.123Z");
+
+      expect(admin.list).toHaveBeenNthCalledWith(1, expect.objectContaining({ from: "2026-01-01T00:00:00.500Z", to: "2026-02-01T00:00:00.000Z" }));
+      expect(admin.list).toHaveBeenNthCalledWith(2, expect.objectContaining({ from: "2026-01-01T00:00:00.500Z", to: "2026-02-01T00:00:00.123Z" }));
     });
 
     it.each(["limit=0", "limit=1001", "limit=abc", "from=yesterday", "to=2026-13-01T00:00:00Z", "from=2026-02-01T00:00:00Z&to=2026-01-01T00:00:00Z", `cursor=${"x".repeat(513)}`])("answers 400 for %s before any port call", async (qs) => {

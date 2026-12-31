@@ -1460,11 +1460,16 @@ export const AUDIT_EVENTS_DEFAULT_LIMIT = 200;
 export const AUDIT_EVENTS_MAX_LIMIT = 1000;
 
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
-// The date part must survive a round trip: `Date.parse` rolls 2026-02-30 over to March 2 and reads 24:00:00 as the next day, and the plugin gets the raw string.
-const isoUtc = z.string().regex(ISO_UTC).refine((v) => {
-  const t = Date.parse(v);
-  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v.slice(0, 10);
-});
+// The date part must survive a round trip: `Date.parse` rolls 2026-02-30 over to March 2 and reads 24:00:00 as the next day.
+// The plugin gets the canonical `toISOString()` form (always three fraction digits), so a plugin that compares text orders `...00Z` and `...00.500Z` correctly.
+const isoUtc = z
+  .string()
+  .regex(ISO_UTC)
+  .refine((v) => {
+    const t = Date.parse(v);
+    return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v.slice(0, 10);
+  })
+  .transform((v) => new Date(v).toISOString());
 
 /** Query of `GET audit/events` and `audit/events/export.ndjson` (the export ignores `limit`). Unknown params are ignored; bad ones are a 400. */
 export const auditEventsQuerySchema = z
