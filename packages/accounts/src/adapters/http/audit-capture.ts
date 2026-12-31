@@ -34,9 +34,19 @@ function swallowed(error: unknown): void {
   console.warn("accounts: audit capture failed", { error: error instanceof Error ? error.name : "unknown" });
 }
 
+// The client left before the session resolved, yet the handler keeps running and may still mutate: the event is emitted once the actor is known.
+const lateEmitters = new WeakMap<IncomingMessage, (actor: AuditActor) => void>();
+// Requests whose late edge event is already out: an explicit event for the same request would be a second one.
+const lateEmitted = new WeakSet<IncomingMessage>();
+
 /** Called by `resolveAuthenticatedSession` once a session resolved. */
 export function registerAuditActor(req: IncomingMessage, actor: AuditActor): void {
   actors.set(req, actor);
+  const late = lateEmitters.get(req);
+  if (late === undefined) return;
+  lateEmitters.delete(req);
+  lateEmitted.add(req);
+  late(actor);
 }
 
 // Closed charset: the address can come from a header, so anything that is not an IPv4/IPv6 literal is dropped.
@@ -64,7 +74,7 @@ function build(capture: AuditCapture, ip: string | undefined, actor: AuditActor,
 
 /** An explicit event (`auth.login`, `auth.sso_login`, `auth.logout`, `audit.export`). Never throws. */
 export function emitExplicitAuditEvent(capture: AuditCapture | undefined, req: IncomingMessage, actor: AuditActor, action: string, status: number): void {
-  if (capture === undefined) return;
+  if (capture === undefined || lateEmitted.has(req)) return;
   try {
     explicitlyEmitted.add(req);
     capture.emitter.emit(build(capture, ipOf(capture, req), actor, action, [], status));
@@ -78,15 +88,20 @@ export function watchForAudit(capture: AuditCapture | undefined, req: IncomingMe
   if (capture === undefined || SAFE_METHODS.has(method)) return;
   // Read now: once the client has gone the socket no longer knows its address.
   const ip = ipOf(capture, req);
-  res.on("close", () => {
+  const emitFor = (actor: AuditActor, status: number): void => {
     try {
-      const actor = actors.get(req);
-      if (actor === undefined || explicitlyEmitted.has(req)) return;
+      if (explicitlyEmitted.has(req)) return;
       const { action, targetIds } = normaliseAuditAction(method, pathname);
-      // headersSent false means the client went away (or the handler died) before any answer: status 0.
-      capture.emitter.emit(build(capture, ip, actor, action, targetIds, res.headersSent ? res.statusCode : 0));
+      capture.emitter.emit(build(capture, ip, actor, action, targetIds, status));
     } catch (error) {
       swallowed(error);
     }
+  };
+  res.on("close", () => {
+    const actor = actors.get(req);
+    // headersSent false means the client went away (or the handler died) before any answer: status 0.
+    if (actor !== undefined) emitFor(actor, res.headersSent ? res.statusCode : 0);
+    // No actor and no answer yet: the session may still be resolving, and the handler goes on after a disconnect. Emit when it does.
+    else if (!res.headersSent) lateEmitters.set(req, (late) => emitFor(late, 0));
   });
 }

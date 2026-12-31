@@ -6,6 +6,8 @@
 //  - for a state-changing request exactly one event is emitted, at `close`, iff an actor was registered and no explicit event was sent for it;
 //  - the status is the status line actually sent, or 0 when headers never went out (the client went away first), and the outcome follows from it;
 //  - tenant, user and role come from the registered actor only; the action is the normalised route;
+//  - a state-changing request whose client leaves (close, nothing sent) before the actor is known still yields exactly one event, status 0, once the actor registers, even when
+//    an explicit event follows; one answered before the actor registered yields none;
 //  - an explicit event emits once with no target ids and suppresses the edge event for the same request;
 //  - clientIp is present only when it is a bare IP literal, and with 0 trusted hops comes from the socket, never from X-Forwarded-For;
 //  - a throwing emitter never reaches the caller, and a failure in one request does not affect another's event.
@@ -98,6 +100,34 @@ class AuditCaptureLaw extends Law {
               if (Number.isNaN(Date.parse(e.occurredAt)) || new Date(e.occurredAt).toISOString() !== e.occurredAt) this.violations.push(`${label}: occurredAt ${e.occurredAt}`);
               if (e.action === "auth.login" && e.targetIds.length !== 0) this.violations.push(`${label}: explicit event has targets`);
             }
+          } catch (err) {
+            this.violations.push(`${label}: threw ${String(err)}`);
+          }
+        },
+      ),
+      action(
+        "disconnectBeforeSession",
+        { method: Gen.choice(METHODS), headersSent: Gen.bool(), explicit: Gen.bool(), twice: Gen.bool(), role: Gen.choice(["admin", "member"] as const) },
+        (i) => {
+          this.throwing = false;
+          const req = Object.assign(new EventEmitter(), { socket: { remoteAddress: "127.0.0.1" }, headers: {} });
+          const res = Object.assign(new EventEmitter(), { headersSent: i.headersSent, statusCode: 200 });
+          const actor = { userId: "u-1", tenantId: "tenant-z", role: i.role };
+          const capture = this.capture(0);
+          const before = this.events.length;
+          const label = `disconnectBeforeSession ${JSON.stringify(i)}`;
+          try {
+            watchForAudit(capture as never, req as never, res as never, i.method, PATHS[0] ?? "/");
+            res.emit("close");
+            if (this.events.length !== before) this.violations.push(`${label}: emitted before any actor`);
+            registerAuditActor(req as never, actor);
+            if (i.explicit) emitExplicitAuditEvent(capture as never, req as never, actor, "auth.logout", 204);
+            if (i.twice) registerAuditActor(req as never, actor);
+            const added = this.events.slice(before);
+            const expected = SAFE.has(i.method) || i.headersSent ? (i.explicit ? 1 : 0) : 1;
+            if (added.length !== expected) this.violations.push(`${label}: ${added.length} events, expected ${expected}`);
+            const e = added[0];
+            if (!SAFE.has(i.method) && !i.headersSent && e && (e.status !== 0 || e.outcome !== "failed" || e.tenantId !== "tenant-z" || e.actor.userId !== "u-1")) this.violations.push(`${label}: ${JSON.stringify([e.status, e.outcome, e.tenantId])}`);
           } catch (err) {
             this.violations.push(`${label}: threw ${String(err)}`);
           }

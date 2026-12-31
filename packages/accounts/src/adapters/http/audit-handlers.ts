@@ -116,12 +116,14 @@ type ListReply = Awaited<ReturnType<AuditAdminPort["list"]>>;
 type Page = { events: AuditEventDto[]; nextCursor?: string };
 
 /** The plugin is a remote caller: a reply of the wrong shape is "unavailable", and is found out before any response byte goes out. */
-function readPage(reply: ListReply): Page | "invalid_cursor" | "unavailable" {
+function readPage(reply: ListReply, tenantId: string): Page | "invalid_cursor" | "unavailable" {
   try {
     if (typeof reply !== "object" || reply === null) return "unavailable";
     if (!reply.ok) return reply.reason === "invalid_cursor" ? "invalid_cursor" : "unavailable";
     if (!Array.isArray(reply.events)) return "unavailable";
     if (reply.nextCursor !== undefined && (typeof reply.nextCursor !== "string" || reply.nextCursor === "")) return "unavailable";
+    // The tenant is the session's alone: an event of another tenant must never leave, whatever the plugin returned.
+    if (reply.events.some((e) => e.tenantId !== tenantId)) return "unavailable";
     return { events: reply.events.map(toDto), ...(reply.nextCursor === undefined ? {} : { nextCursor: reply.nextCursor }) };
   } catch {
     return "unavailable";
@@ -150,7 +152,7 @@ async function handleListEvents(req: IncomingMessage, res: ServerResponse, ctx: 
   if (auth === undefined) return;
   const q = parseQuery(req, res);
   if (q === undefined) return;
-  const result = readPage(await auth.admin.list({ tenantId: auth.session.tenantId, limit: q.limit, ...(q.cursor && { cursor: q.cursor }), ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) }));
+  const result = readPage(await auth.admin.list({ tenantId: auth.session.tenantId, limit: q.limit, ...(q.cursor && { cursor: q.cursor }), ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) }), auth.session.tenantId);
   if (typeof result === "string") {
     if (result === "invalid_cursor") sendJson(res, 400, { error: "invalid_cursor" } satisfies ErrorResponse);
     else unavailable(res);
@@ -193,7 +195,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
     gone = true;
   });
   // The first page is read before any header goes out, so a store that is down is a clean 503 rather than a half-written 200.
-  const first = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, ...(q.cursor && { cursor: q.cursor }), ...range }));
+  const first = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, ...(q.cursor && { cursor: q.cursor }), ...range }), tenantId);
   if (typeof first === "string") {
     count("failed");
     if (first === "invalid_cursor") sendJson(res, 400, { error: "invalid_cursor" } satisfies ErrorResponse);
@@ -227,7 +229,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
       res.end();
       return;
     }
-    const more = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, cursor: next, ...range }));
+    const more = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, cursor: next, ...range }), tenantId);
     if (typeof more === "string") {
       // eslint-disable-next-line no-console
       console.warn("accounts: audit export cut short", { tenantId, sent });

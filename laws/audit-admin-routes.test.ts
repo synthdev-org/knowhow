@@ -18,6 +18,7 @@
 //  - a body that is not JSON, not an object, empty or over 64 KiB is a 400 or 413 with no plugin call (the bucket is drawn after validation, so these cost nothing);
 //  - with no plugin installed every path under /api/accounts/audit/ answers 404 audit_unavailable before any authentication, for every caller and method, and
 //    records and calls nothing; with a plugin, an unknown path, a wrong method or a path just outside the prefix is the ordinary 404 not_found;
+//  - a plugin that lists an event of another tenant is a clean 503 on the list and the export, nothing of it in the response, and no audit.export recorded;
 //  - an export stops at the configured event or time cap with a `truncated` line carrying the resume cursor, after a whole page, and never earlier;
 //  - an export the client leaves still records exactly one audit.export and leaves the server answering.
 import { request as httpRequest } from "node:http";
@@ -38,7 +39,7 @@ const SESSIONS = {
 } as const;
 type Who = keyof typeof SESSIONS | "bad" | "none";
 const WHO: Who[] = ["adminA", "memberA", "adminB", "bad", "none"];
-type Mode = "ok" | "down" | "throw" | "hang" | "midFail" | "refuse";
+type Mode = "ok" | "down" | "throw" | "hang" | "midFail" | "refuse" | "foreign";
 const MODES: Mode[] = ["ok", "ok", "down", "throw", "hang", "midFail"];
 const A = "/api/accounts";
 const P = `${A}/audit`;
@@ -108,6 +109,8 @@ class AuditAdminRoutesLaw extends Law {
       list: (input: { tenantId: string; cursor?: string; limit: number }) =>
         gate("list", input, () => {
           if (self.mode === "midFail" && input.cursor !== undefined) return unavailable;
+          // A plugin that hands over an event of another tenant (even after a page of the right one).
+          if (self.mode === "foreign") return { ok: true, events: [...(self.store[input.tenantId] ?? []).slice(0, 1), { ...self.events("tenant-other", 1)[0]!, eventId: "PLANTED-FOREIGN-EVENT" }] };
           const all = self.store[input.tenantId] ?? [];
           let from = 0;
           if (input.cursor !== undefined) {
@@ -310,6 +313,18 @@ class AuditAdminRoutesLaw extends Law {
       this.blocked.clear();
     });
 
+    // A plugin that lists an event of another tenant: the list and the export are a clean 503 with nothing of it in the response, and no audit.export is recorded.
+    const foreign = action("foreignTenantEvents", { who: Gen.choice(["adminA", "adminB"] as Who[]), route: Gen.choice(["/events", "/events/export.ndjson"]) }, async ({ who, route }) => {
+      this.mode = "foreign";
+      const before = this.emitted.length;
+      const got = await this.call(who, "GET", route);
+      this.mode = "ok";
+      const label = `foreignTenantEvents ${who} ${route}`;
+      if (got.status !== 503 || !got.type.includes("json") || !got.text.includes("audit_unavailable")) this.violations.push(`${label}: ${got.status} ${got.type} ${got.text.slice(0, 60)}`);
+      if (got.text.includes("PLANTED-FOREIGN") || got.text.includes("tenant-other")) this.violations.push(`${label}: the other tenant's event reached the response`);
+      if (this.emitted.length !== before) this.violations.push(`${label}: an audit event was recorded for a refused export`);
+    });
+
     // Every route, every caller, plugin up: refusal by role, the documented body, the one port call for the session's tenant, a draw from the bucket only where documented.
     const matrix = action("matrix", { who: Gen.choice(WHO), route: Gen.choice(AUDIT_ROUTES), mode: Gen.choice(["ok", "ok", "down", "throw", "hang"] as Mode[]) }, async ({ who, route, mode }) => {
       this.mode = mode;
@@ -462,7 +477,7 @@ class AuditAdminRoutesLaw extends Law {
       const alive = await this.call(who, "GET", "/status");
       if (alive.status !== 200) this.violations.push(`leave ${who}: the server did not answer afterwards (${alive.status})`);
     });
-    return [seed, exportAll, walk, badQuery, putSiem, retention, exhaust, matrix, refusals, bodies, noPlugin, probe, caps, leave];
+    return [seed, exportAll, foreign, walk, badQuery, putSiem, retention, exhaust, matrix, refusals, bodies, noPlugin, probe, caps, leave];
   }
 
   check(c: C) {

@@ -250,7 +250,7 @@ describe("audit routes and edge capture", () => {
     });
 
     it("answers a garbled list reply as 503 audit_unavailable, on the page route and before any export header", async () => {
-      const garbled: unknown[] = [undefined, null, "oops", { ok: true }, { ok: true, events: "x" }, { ok: true, events: [null] }, { ok: true, events: [{ eventId: "e1" }] }, { ok: true, events: [], nextCursor: 5 }];
+      const garbled: unknown[] = [undefined, null, "oops", { ok: true }, { ok: true, events: "x" }, { ok: true, events: [null] }, { ok: true, events: [{ eventId: "e1" }] }, { ok: true, events: [], nextCursor: 5 }, { ok: true, events: [{ ...stored(1), tenantId: "tenant-2" }] }];
       for (const reply of garbled) {
         await close?.();
         close = undefined;

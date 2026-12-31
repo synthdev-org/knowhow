@@ -19,6 +19,8 @@
 //    nothing from the rate bucket and an admin of another tenant never sees these events, through the list or the export;
 //  - the rate-limit bucket grants exactly what the integer model grants, whatever the clock does, and a request refused for its input (bad JSON, too big, invalid) draws nothing;
 //  - a garbled reply from the management port is a clean 503 `audit_unavailable` before any export header, never a 500 or a half-written 200;
+//  - a state-changing request whose client leaves before the session resolves still yields exactly one event (status 0, failed) for that session once it does;
+//  - a plugin that lists an event of another tenant is a 503 on the list and the export, and none of it reaches a response;
 //  - after everything settles, what each tenant lists is exactly what the plugin was handed for that tenant.
 import { request, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -52,7 +54,7 @@ const A = "/api/accounts";
 const P = `${A}/audit`;
 const ACCESS_STORE = ["store", "store", "store", "throw", "reject", "notOk", "garbage", "gate"] as const;
 type SinkMode = (typeof ACCESS_STORE)[number];
-const ADMIN_MODES = ["ok", "ok", "ok", "down", "throw", "reject", "hang", "garbled", "refuses"] as const;
+const ADMIN_MODES = ["ok", "ok", "ok", "down", "throw", "reject", "hang", "garbled", "refuses", "foreignTenantEvents"] as const;
 type AdminMode = (typeof ADMIN_MODES)[number];
 const CAP = 32;
 const BUDGET = 30;
@@ -122,6 +124,7 @@ class AuditHostSeamLaw extends Law {
   sessions = new Map<string, { userId: string; tenantId: string; role: "admin" | "member"; sessionId: string }>();
   current: Record<string, string> = {};
   gen = 0;
+  sessionGate: { entered: () => void; wait: Promise<void> } | undefined;
   revokeGate: { entered: () => void; wait: Promise<void>; release: () => void } | undefined;
   clock = 0;
   bucket: Record<string, number> = {};
@@ -188,6 +191,8 @@ class AuditHostSeamLaw extends Law {
     const siem = (s: string) => ({ url: s, enabled: true, hasSecret: true, hasBearerToken: true, createdAt: "t", updatedAt: "t" });
     return {
       list: (i: { tenantId: string; cursor?: string; limit: number }) => gate(i, () => {
+        // A plugin that hands over an event of another tenant: the host must answer 503 and let none of it out.
+        if (self.adminMode === "foreignTenantEvents") return { ok: true, events: [{ schemaVersion: 1, eventId: "PLANTED-late-foreign-event", occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId: "tenant-foreign", actor: { userId: "u", role: "admin" }, action: "x", outcome: "success", status: 200, targetIds: [] }] };
         const all = self.store[i.tenantId] ?? [];
         let from = 0;
         if (i.cursor !== undefined) {
@@ -210,7 +215,7 @@ class AuditHostSeamLaw extends Law {
 
   private async serve(withAudit: boolean): Promise<string> {
     const self = this;
-    const resolveSession = { execute: async ({ token }: { token: string }) => { const s = self.sessions.get(token); return s ? { ok: true, ...s } : { ok: false }; } };
+    const resolveSession = { execute: async ({ token }: { token: string }) => { if (self.sessionGate) { self.sessionGate.entered(); await self.sessionGate.wait; } const s = self.sessions.get(token); return s ? { ok: true, ...s } : { ok: false }; } };
     const open = { tryConsume: () => true };
     const audit = withAudit
       ? {
@@ -266,7 +271,7 @@ class AuditHostSeamLaw extends Law {
 
   async given() {
     this.sinkMode = "store"; this.adminMode = "ok"; this.store = {}; this.received = []; this.recorded = []; this.counted = []; this.warns = 0;
-    this.gates = []; this.gateOpen = 0; this.inFlight = 0; this.maxInFlight = 0; this.sessions = new Map(); this.current = {}; this.gen = 0; this.revokeGate = undefined;
+    this.gates = []; this.gateOpen = 0; this.inFlight = 0; this.maxInFlight = 0; this.sessions = new Map(); this.current = {}; this.gen = 0; this.revokeGate = undefined; this.sessionGate = undefined;
     this.clock = 1_700_000_000_000; this.bucket = {}; this.touched = {}; this.planted = []; this.responses = []; this.violations = []; this.n = 0; this.closers = [];
     for (const u of USER_IDS) this.mint(u);
     for (const k of ["warn", "error", "info"] as const) {
@@ -280,6 +285,7 @@ class AuditHostSeamLaw extends Law {
   async afterRun() {
     for (const release of this.gates.splice(0)) release("ok");
     this.revokeGate?.release();
+    this.sessionGate = undefined;
     for (const close of this.closers) await close();
     for (const r of this.restore.splice(0)) r();
   }
@@ -361,6 +367,7 @@ class AuditHostSeamLaw extends Law {
     const mode = this.adminMode;
     if (mode === "down" || mode === "throw" || mode === "reject" || mode === "hang") return [503];
     // A garbled reply is `{ ok: true }` with nothing in it: only the two routes whose reply carries nothing are well formed, every other is a clean 503 (never a 500, never an export 200).
+    if (mode === "foreignTenantEvents" && (route === "events" || route === "export")) return [503];
     if (mode === "garbled") return route === "siemDel" ? [204] : route === "siemTest" ? [200] : [503];
     if (mode === "refuses") return route === "events" || route === "export" || route === "siemPut" || route === "retPut" ? [400] : route === "siemDel" ? [404] : route === "siemTest" ? [200] : [503];
     if (route === "siemDel") return [204];
@@ -536,6 +543,29 @@ class AuditHostSeamLaw extends Law {
       if (added.length !== 1 || added[0]?.status !== 0 || added[0]?.outcome !== "failed" || added[0]?.tenantId !== USERS[who].tenantId || added[0]?.actor.userId !== `id-${who}`) this.violations.push(`abort ${who}: ${JSON.stringify(added.map((e) => [e.status, e.outcome, e.tenantId, e.actor.userId]))}`);
     }).when(() => liveUsers().length > 0);
 
+    // The client goes away before the session resolved, and the handler runs on: still exactly one event, status 0, with the actor of that session.
+    const disconnectBeforeSession = action("disconnectBeforeSession", { who: Gen.choice(liveUsers), route: Gen.choice(["DELETE", "POST"] as const) }, async ({ who, route }) => {
+      let entered!: () => void;
+      let release!: () => void;
+      const wait = new Promise<void>((r) => { release = r; });
+      const enteredP = new Promise<void>((r) => { entered = r; });
+      this.sessionGate = { entered, wait };
+      const planted = `PLANTED-SECRET-${++this.n}`;
+      this.planted.push(planted);
+      const before = this.recorded.length;
+      const path = route === "DELETE" ? `${A}/api-keys/${UUIDS[0]}` : `${A}/logout`;
+      const got = await this.http(this.base, route, path, who, planted, { abortWhen: () => enteredP, ...(route === "POST" && { body: "{}" }) });
+      // Let the server notice the departure before the session is allowed to resolve.
+      for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+      this.sessionGate = undefined;
+      release();
+      await this.settle(before + 1);
+      const added = this.recorded.slice(before);
+      if (!got.failed) this.violations.push("disconnectBeforeSession: the client was not cut off");
+      if (added.length !== 1 || added[0]?.status !== 0 || added[0]?.outcome !== "failed" || added[0]?.tenantId !== USERS[who].tenantId || added[0]?.actor.userId !== `id-${who}`) this.violations.push(`disconnectBeforeSession ${route} ${who}: ${JSON.stringify(added.map((e) => [e.action, e.status, e.outcome, e.tenantId, e.actor.userId]))}`);
+      if (route === "POST") this.mint(who);
+    }).when(() => liveUsers().length > 0);
+
     // A logout while another request of the same session is in flight: both are recorded, each once, with the actor of that session.
     const logoutRace = action("logoutRace", { who: Gen.choice(liveUsers) }, async ({ who }) => {
       let entered!: () => void;
@@ -600,7 +630,7 @@ class AuditHostSeamLaw extends Law {
       for (const release of this.gates.splice(0, count)) release(how);
       for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
     });
-    return [setup, mkCall("audit call", WHO_AUDIT, AUDIT_SCENARIOS), mkCall("audit call again", WHO_AUDIT, AUDIT_SCENARIOS), mkCall("audit call once more", WHO_AUDIT, AUDIT_SCENARIOS), mkCall("app call", WHO, APP_SCENARIOS), mkCall("app call again", WHO, APP_SCENARIOS), pin, concurrent, burst, abort, logoutRace, leaveExport, advance, wait, settleSome];
+    return [setup, mkCall("audit call", WHO_AUDIT, AUDIT_SCENARIOS), mkCall("audit call again", WHO_AUDIT, AUDIT_SCENARIOS), mkCall("audit call once more", WHO_AUDIT, AUDIT_SCENARIOS), mkCall("app call", WHO, APP_SCENARIOS), mkCall("app call again", WHO, APP_SCENARIOS), pin, concurrent, burst, abort, disconnectBeforeSession, logoutRace, leaveExport, advance, wait, settleSome];
   }
 
   async check(c: C) {
