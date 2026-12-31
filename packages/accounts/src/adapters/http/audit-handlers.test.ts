@@ -383,6 +383,56 @@ describe("audit routes and edge capture", () => {
       expect(events[0]).toMatchObject({ outcome: "success", status: 200, tenantId: "tenant-1", actor: { userId: "u1", role: "admin" } });
     });
 
+    const exportWith = async (headers: Record<string, string>, path = "/api/accounts/audit/events/export.ndjson") => {
+      const adds: Array<Record<string, unknown>> = [];
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push(a)) }), createHistogram: () => ({ record: () => undefined }) };
+      const tryConsume = vi.fn(() => true);
+      const list = pages(1);
+      const s = await start({ admin: fakeAdmin({ list }), deps: { meter: meter as never, rateLimiters: { auditTenant: { tryConsume } } as never } });
+      const res = await fetch(`http://127.0.0.1:${s.port}${path}`, { headers: { cookie: "knowhow_session=tok", ...headers } });
+      return { res, text: await res.text(), adds, tryConsume, list, events: s.events };
+    };
+
+    it("refuses an export started cross-site: 403 forbidden, counted rejected, no token drawn, no plugin call, nothing recorded", async () => {
+      const { res, text, adds, tryConsume, list, events } = await exportWith({ "sec-fetch-site": "cross-site" });
+      await flush();
+
+      expect(res.status).toBe(403);
+      expect(JSON.parse(text)).toEqual({ error: "forbidden" });
+      expect(adds).toEqual([{ outcome: "rejected" }]);
+      expect(tryConsume).not.toHaveBeenCalled();
+      expect(list).not.toHaveBeenCalled();
+      expect(events).toEqual([]);
+    });
+
+    it.each(["same-origin", "same-site", "none"])("starts an export whose Sec-Fetch-Site is %s", async (value) => {
+      const { res, text } = await exportWith({ "sec-fetch-site": value });
+
+      expect(res.status).toBe(200);
+      expect(text.trim().split("\n")).toHaveLength(2);
+    });
+
+    it("starts an export with no Sec-Fetch-Site header (a non-browser client)", async () => {
+      expect((await exportWith({})).res.status).toBe(200);
+    });
+
+    it("answers a cross-site request from a member 403 like any member, and one with no session 401", async () => {
+      const member = await start({ session: { ...ADMIN, role: "member" } });
+      const anon = await start();
+
+      const a = await fetch(`http://127.0.0.1:${member.port}/api/accounts/audit/events/export.ndjson`, { headers: { cookie: "knowhow_session=tok", "sec-fetch-site": "cross-site" } });
+      const b = await fetch(`http://127.0.0.1:${anon.port}/api/accounts/audit/events/export.ndjson`, { headers: { "sec-fetch-site": "cross-site" } });
+
+      expect([a.status, b.status]).toEqual([403, 401]);
+    });
+
+    it.each(["5000", "abc", "0", "-1"])("ignores limit=%s: the export streams normally in pages of 1000", async (limit) => {
+      const { res, list } = await exportWith({}, `/api/accounts/audit/events/export.ndjson?limit=${limit}`);
+
+      expect(res.status).toBe(200);
+      expect(list).toHaveBeenCalledWith(expect.objectContaining({ limit: 1000 }));
+    });
+
     it("ends with a truncated line and a cursor when a cap is hit", async () => {
       const { call } = await start({ admin: fakeAdmin({ list: pages(5) }), exportLimits: { maxEvents: 4, maxMs: 60_000 } });
 

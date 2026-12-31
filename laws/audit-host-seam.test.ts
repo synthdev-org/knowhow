@@ -376,7 +376,9 @@ class AuditHostSeamLaw extends Law {
     if (s.variant === "badInput") {
       if (s.routeKey === "siemPut") body = JSON.stringify({ url: "http://siem.example/in", hmacSecret: "short", enabled: true, planted });
       else if (s.routeKey === "retPut") body = JSON.stringify({ days: 3 });
-      else if (s.routeKey === "events" || s.routeKey === "export") path += "?limit=0";
+      else if (s.routeKey === "events") path += "?limit=0";
+      // The export never parses `limit`, so its bad input is a bad date.
+      else if (s.routeKey === "export") path += "?from=nope";
     }
     if (s.variant === "longQuery") path += `?${"a=b&".repeat(1500)}`;
     if (s.variant === "nonAscii") path = path.includes("api-keys") ? `${A}/api-keys/caf\u00e9-\u20ac` : `${path}/\u00e9\u20ac`;

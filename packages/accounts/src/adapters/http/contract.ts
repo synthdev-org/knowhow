@@ -1471,7 +1471,7 @@ const isoUtc = z
   })
   .transform((v) => new Date(v).toISOString());
 
-/** Query of `GET audit/events` and `audit/events/export.ndjson` (the export ignores `limit`). Unknown params are ignored; bad ones are a 400. */
+/** Query of `GET audit/events` and `audit/events/export.ndjson` (the export ignores `limit` and does not parse it). Unknown params are ignored; bad ones are a 400. */
 export const auditEventsQuerySchema = z
   .object({
     from: isoUtc.optional(),

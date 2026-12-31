@@ -22,6 +22,8 @@
 //  - from and to reach the plugin as canonical ISO instants (three fraction digits) whatever valid form the caller wrote;
 //  - a status with a count that is not a whole number of at least 0, and a retention reply that is not null or a whole number from 30 to 3650, is a clean 503 audit_unavailable;
 //  - an export stops at the configured event or time cap with a `truncated` line carrying the resume cursor, after a whole page, and never earlier;
+//  - an export started cross-site (Sec-Fetch-Site: cross-site) is a 403 forbidden after the role check, with no plugin call, no bucket draw and no event; same-site, same-origin, none and an absent header start it;
+//  - the export ignores a `limit` it would reject on the page route (limit=abc streams normally);
 //  - an export the client leaves still records exactly one audit.export and leaves the server answering.
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -184,11 +186,11 @@ class AuditAdminRoutesLaw extends Law {
     for (const r of this.restore.splice(0)) r();
   }
 
-  private async call(who: Who, method: string, path: string, body?: unknown, opts: { raw?: string; base?: string; absolute?: boolean } = {}) {
+  private async call(who: Who, method: string, path: string, body?: unknown, opts: { raw?: string; base?: string; absolute?: boolean; headers?: Record<string, string> } = {}) {
     const token = who === "none" ? undefined : who === "bad" ? "tok-bad" : SESSIONS[who].token;
     const res = await fetch(`${opts.base ?? this.base}${opts.absolute ? "" : P}${path}`, {
       method,
-      headers: { ...(token && { cookie: `knowhow_session=${token}` }), "content-type": "application/json", "x-tenant-id": "tenant-b" },
+      headers: { ...(token && { cookie: `knowhow_session=${token}` }), "content-type": "application/json", "x-tenant-id": "tenant-b", ...opts.headers },
       ...(opts.raw !== undefined ? { body: opts.raw } : body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(12_000),
     }).catch((e: unknown) => { this.violations.push(`${method} ${path}: no answer (${String(e)})`); return undefined; });
@@ -278,9 +280,29 @@ class AuditAdminRoutesLaw extends Law {
     });
 
     const badQuery = action("badQuery", { q: Gen.choice(["limit=0", "limit=1001", "limit=abc", "limit=1.5", "limit=-1", "from=yesterday", "to=2026-13-45T00:00:00Z", "cursor=", "from=2026-02-01T00:00:00Z&to=2026-01-01T00:00:00Z", `cursor=${"x".repeat(513)}`]), path: Gen.choice(["/events", "/events/export.ndjson"]) }, async ({ q, path }) => {
+      this.mode = "ok";
       const calls = this.portCalls.length;
       const got = await this.call("adminA", "GET", `${path}?${q}`);
+      // The export pages itself and never parses `limit`: a bad one streams normally there (one plugin call per page), and is a 400 only on the page route.
+      if (path.includes("export") && q.startsWith("limit=")) {
+        if (got.status !== 200) this.violations.push(`badQuery ${path}?${q}: the export refused a limit it ignores (${got.status})`);
+        return;
+      }
       if (got.status !== 400 || this.portCalls.length !== calls) this.violations.push(`badQuery ${path}?${q}: status ${got.status}, plugin calls ${this.portCalls.length - calls}`);
+    });
+
+    // An export started cross-site (Sec-Fetch-Site: cross-site, which a Lax session cookie does not stop) is a 403 `forbidden` after the role check: no plugin call, no bucket draw, nothing recorded.
+    // Every other value of the header, and its absence, starts the export as usual; a refused role or session still answers 403 or 401 first.
+    const crossSite = action("crossSite", { who: Gen.choice(WHO), site: Gen.choice(["cross-site", "same-site", "same-origin", "none", undefined] as const), mode: Gen.choice(["ok", "down"] as Mode[]) }, async ({ who, site, mode }) => {
+      this.mode = mode;
+      const label = `crossSite ${who} ${String(site)}/${mode}`;
+      const calls = this.portCalls.length; const keys = this.limiterKeys.length; const emitted = this.emitted.length;
+      const got = await this.call(who, "GET", "/events/export.ndjson", undefined, { headers: site === undefined ? {} : { "sec-fetch-site": site } });
+      if (this.refusal(label, who, got.status, calls)) return;
+      if (site === "cross-site") {
+        if (got.status !== 403 || !got.type.includes("json") || !got.text.includes("forbidden")) this.violations.push(`${label}: ${got.status} ${got.type} ${got.text.slice(0, 60)}`);
+        if (this.portCalls.length !== calls || this.limiterKeys.length !== keys || this.emitted.length !== emitted) this.violations.push(`${label}: a cross-site export reached the plugin, drew a token or was recorded`);
+      } else if (mode === "ok" && got.status !== 200) this.violations.push(`${label}: status ${got.status}`);
     });
 
     const putSiem = action("putSiem", { who: Gen.choice(WHO), variant: Gen.choice(["valid", "valid", "http", "short", "extraTenant", "extraField", "noEnabled"]) }, async ({ who, variant }) => {
@@ -565,7 +587,7 @@ class AuditAdminRoutesLaw extends Law {
       const alive = await this.call(who, "GET", "/status");
       if (alive.status !== 200) this.violations.push(`leave ${who}: the server did not answer afterwards (${alive.status})`);
     });
-    return [seed, exportAll, foreign, badPage, badCounts, badDays, range, walk, badQuery, putSiem, retention, exhaust, matrix, refusals, bodies, noPlugin, probe, caps, leave];
+    return [seed, exportAll, foreign, badPage, badCounts, badDays, range, walk, badQuery, crossSite, putSiem, retention, exhaust, matrix, refusals, bodies, noPlugin, probe, caps, leave];
   }
 
   check(c: C) {

@@ -179,13 +179,14 @@ function readPage(reply: ListReply, tenantId: string, limit: number, requestedCu
   return fault;
 }
 
-function parseQuery(req: IncomingMessage, res: ServerResponse) {
+/** `ignoreLimit`: the export pages itself and ignores `limit`, so a `limit` it would reject (or never use) is not an error there. */
+function parseQuery(req: IncomingMessage, res: ServerResponse, ignoreLimit = false) {
   const params = new URL(req.url ?? "/", "https://internal").searchParams;
   const parsed = auditEventsQuerySchema.safeParse({
     from: params.get("from") ?? undefined,
     to: params.get("to") ?? undefined,
     cursor: params.get("cursor") ?? undefined,
-    limit: params.get("limit") ?? undefined,
+    limit: ignoreLimit ? undefined : (params.get("limit") ?? undefined),
   });
   if (!parsed.success) {
     invalid(res);
@@ -235,8 +236,6 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
   });
   const auth = await requireAdmin(req, res, ctx);
   if (auth === undefined) return;
-  const q = parseQuery(req, res);
-  if (q === undefined) return;
   const startedMs = ctx.deps.now();
   let sent = 0;
   const count = (outcome: (typeof AUDIT_EXPORT_OUTCOMES)[number]): void => {
@@ -248,6 +247,16 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
       // A broken meter must not change the answer.
     }
   };
+  // A SameSite=Lax session cookie rides along on a cross-site top-level GET, so another site could start (and spend a rate-limit token on) an export for a signed-in admin.
+  // Browsers say where the request came from; `same-origin`, `same-site`, `none` (typed address, bookmark) and an absent header (non-browser clients) are allowed. The other audit GETs draw no token and their answer is unreadable cross-site.
+  if (req.headers["sec-fetch-site"] === "cross-site") {
+    denied(req, 403, auth.session.role);
+    count("rejected");
+    sendJson(res, 403, { error: "forbidden" } satisfies ErrorResponse);
+    return;
+  }
+  const q = parseQuery(req, res, true);
+  if (q === undefined) return;
   // Gone during the session lookup: no token is drawn and the plugin is not called.
   if (gone) {
     count("aborted");
