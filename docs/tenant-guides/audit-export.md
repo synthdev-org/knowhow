@@ -101,7 +101,7 @@ tenant (20 requests, one more per hour); plain reads do not draw from it. The to
 | `GET events/export.ndjson?from&to` | Streams `application/x-ndjson` (`Content-Disposition: attachment`, `Cache-Control: no-store`), one event per line, paging through the plugin in blocks of 1000 with backpressure. It stops after 5,000,000 events or 10 minutes with a last line `{"truncated":true,"nextCursor":"..."}` that can be passed as `cursor` to continue |
 | `GET`, `PUT`, `DELETE siem` | Read, replace and remove the push target. `PUT` takes `{ url, hmacSecret, bearerToken?, enabled }` (`url` must be https, at most 2048 characters, with no whitespace or control character) and is a full replace. `GET` answers `{ config: { url, enabled, hasSecret, hasBearerToken, createdAt, updatedAt } \| null }`; a secret is never returned |
 | `POST siem/test` | Asks the plugin to send one synthetic event now. Answers `{ ok, status?, reason? }` with a closed reason set |
-| `GET`, `PUT retention` | `{ days: integer \| null }`. `PUT` is a full replace and takes `null` (keep forever) or 30 to 3650 days; anything else is a 400. The plugin's documentation says what the numbers mean |
+| `GET`, `PUT retention` | `{ days: integer \| null }`. `PUT` is a full replace and takes `null` (keep forever) or 30 to 3650 days; anything else is a 400. The plugin's documentation says what the numbers mean. A plugin reply outside `null` or 30 to 3650 whole days is answered as 503 `audit_unavailable` |
 | `GET status` | `{ backlog, lastDeliveredAt?, parkedRanges, lastError? }` |
 
 Each line of the NDJSON export is the event above plus `recordedAt`, the time the plugin stored it.

@@ -14,6 +14,8 @@ import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter }
 import { emitExplicitAuditEvent, type AuditCapture } from "./audit-capture.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
 import {
+  AUDIT_RETENTION_MAX_DAYS,
+  AUDIT_RETENTION_MIN_DAYS,
   auditEventsQuerySchema,
   auditRetentionRequestSchema,
   auditSiemRequestSchema,
@@ -30,7 +32,8 @@ import { logSafeKey } from "./rate-limit-log.js";
 const PREFIX = "/api/accounts/audit/";
 const TEST_REASONS: ReadonlySet<string> = new Set(["not_configured", "ssrf_blocked", "timeout", "rejected", "unreachable", "unavailable"] satisfies AuditSiemTestReason[]);
 const LAST_ERROR_MAX = 64;
-const validDays = (days: unknown): days is number | null => days === null || Number.isInteger(days);
+// The plugin's answer is held to the bounds the host accepts on PUT: null, or a whole number of days from 30 to 3650.
+const validDays = (days: unknown): days is number | null => days === null || (Number.isInteger(days) && (days as number) >= AUDIT_RETENTION_MIN_DAYS && (days as number) <= AUDIT_RETENTION_MAX_DAYS);
 const EXPORT_PAGE = 1000;
 export const AUDIT_EXPORT_MAX_EVENTS = 5_000_000;
 export const AUDIT_EXPORT_MAX_MS = 10 * 60 * 1000;

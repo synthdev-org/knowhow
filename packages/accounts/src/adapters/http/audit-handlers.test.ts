@@ -277,6 +277,22 @@ describe("audit routes and edge capture", () => {
       expect(vi.mocked(console.warn).mock.calls.filter((c) => c[0] === "accounts: audit route failed").length).toBeGreaterThan(0);
     });
 
+    it("answers 503 for a retention reply that is not null or a whole number of days from 30 to 3650", async () => {
+      for (const days of [-1, 0, 29, 3651, 1.5, Number.NaN, "90", undefined]) {
+        await close?.();
+        close = undefined;
+        const { call } = await start({ admin: fakeAdmin({ getRetention: vi.fn(async () => ({ ok: true, days, isDefault: true })), putRetention: vi.fn(async () => ({ ok: true, days })) }) });
+        expect((await call("GET", "/api/accounts/audit/retention")).status, `GET ${String(days)}`).toBe(503);
+        expect((await call("PUT", "/api/accounts/audit/retention", { days: 90 })).status, `PUT ${String(days)}`).toBe(503);
+      }
+      for (const days of [30, 3650, null]) {
+        await close?.();
+        close = undefined;
+        const { call } = await start({ admin: fakeAdmin({ getRetention: vi.fn(async () => ({ ok: true, days, isDefault: false })) }) });
+        expect((await call("GET", "/api/accounts/audit/retention")).status).toBe(200);
+      }
+    });
+
     it("answers 503 for a status whose counts are not whole numbers of at least 0", async () => {
       for (const [backlog, parkedRanges] of [[-1, 0], [1.5, 0], [Number.NaN, 0], [Number.POSITIVE_INFINITY, 0], [0, -2], [0, 0.5], [0, Number.NaN], [0, "1"]]) {
         await close?.();

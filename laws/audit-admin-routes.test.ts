@@ -19,7 +19,7 @@
 //  - with no plugin installed every path under /api/accounts/audit/ answers 404 audit_unavailable before any authentication, for every caller and method, and
 //    records and calls nothing; with a plugin, an unknown path, a wrong method or a path just outside the prefix is the ordinary 404 not_found;
 //  - a plugin that lists an event of another tenant is a clean 503 on the list and the export, nothing of it in the response, and no audit.export recorded;
-//  - a status with a count that is not a whole number of at least 0 is a clean 503 audit_unavailable;
+//  - a status with a count that is not a whole number of at least 0, and a retention reply that is not null or a whole number from 30 to 3650, is a clean 503 audit_unavailable;
 //  - an export stops at the configured event or time cap with a `truncated` line carrying the resume cursor, after a whole page, and never earlier;
 //  - an export the client leaves still records exactly one audit.export and leaves the server answering.
 import { request as httpRequest } from "node:http";
@@ -40,7 +40,7 @@ const SESSIONS = {
 } as const;
 type Who = keyof typeof SESSIONS | "bad" | "none";
 const WHO: Who[] = ["adminA", "memberA", "adminB", "bad", "none"];
-type Mode = "ok" | "down" | "throw" | "hang" | "midFail" | "refuse" | "foreign" | "badCounts";
+type Mode = "ok" | "down" | "throw" | "hang" | "midFail" | "refuse" | "foreign" | "badCounts" | "badDays";
 const MODES: Mode[] = ["ok", "ok", "down", "throw", "hang", "midFail"];
 const A = "/api/accounts";
 const P = `${A}/audit`;
@@ -59,6 +59,7 @@ class AuditAdminRoutesLaw extends Law {
   closers: Array<() => Promise<void>> = [];
   mode: Mode = "ok";
   counts: { backlog: unknown; parkedRanges: unknown } = { backlog: 0, parkedRanges: 0 };
+  days: unknown = 365;
   store: Record<string, StoredAuditEvent[]> = {};
   portCalls: Array<{ method: string; tenantId: string }> = [];
   emitted: AuditEvent[] = [];
@@ -126,8 +127,8 @@ class AuditAdminRoutesLaw extends Law {
       putSiem: (i: { tenantId: string; url: string }) => gate("putSiem", i, () => ({ ok: true, config: siem(i.url) }), { ok: false, reason: "invalid" }),
       deleteSiem: (t: string) => gate("deleteSiem", t, () => ({ ok: true }), { ok: false, reason: "not_found" }),
       testSiem: (t: string) => gate("testSiem", t, () => ({ ok: true, status: 204 }), { ok: false, reason: "ssrf_blocked", status: 0 }),
-      getRetention: (t: string) => gate("getRetention", t, () => ({ ok: true, days: 365, isDefault: true })),
-      putRetention: (i: { tenantId: string; days: number | null }) => gate("putRetention", i, () => ({ ok: true, days: i.days }), { ok: false, reason: "invalid" }),
+      getRetention: (t: string) => gate("getRetention", t, () => ({ ok: true, days: self.mode === "badDays" ? self.days : 365, isDefault: true })),
+      putRetention: (i: { tenantId: string; days: number | null }) => gate("putRetention", i, () => ({ ok: true, days: self.mode === "badDays" ? self.days : i.days }), { ok: false, reason: "invalid" }),
       status: (t: string) => gate("status", t, () => ({ ok: true, status: self.mode === "badCounts" ? self.counts : { backlog: 0, parkedRanges: 0 } })),
     } as unknown as AuditAdminPort;
     const resolveSession = { execute: async ({ token }: { token: string }) => Object.values(SESSIONS).find((x) => x.token === token)?.s ?? { ok: false } };
@@ -339,6 +340,20 @@ class AuditAdminRoutesLaw extends Law {
       else if (got.status !== 503 || !got.text.includes("audit_unavailable")) this.violations.push(`${label}: ${got.status} ${got.text.slice(0, 60)}`);
     });
 
+    // A retention reply outside what the host itself accepts (a plugin bug): a clean 503 on GET and PUT, never relayed.
+    const badDays = action("badDays", { who: Gen.choice(["adminA", "adminB"] as Who[]), days: Gen.choice([-1, 0, 29, 3651, 1.5, Number.NaN, "90", undefined, null, 30, 365, 3650]) }, async ({ who, days }) => {
+      this.mode = "badDays";
+      this.days = days;
+      const got = [await this.call(who, "GET", "/retention"), await this.call(who, "PUT", "/retention", { days: 90 })];
+      this.mode = "ok";
+      const good = days === null || (typeof days === "number" && Number.isInteger(days) && days >= 30 && days <= 3650);
+      for (const g of got) {
+        const label = `badDays ${who} ${String(days)}`;
+        if (good) { if (g.status !== 200) this.violations.push(`${label}: ${g.status}, expected 200`); }
+        else if (g.status !== 503 || !g.text.includes("audit_unavailable")) this.violations.push(`${label}: ${g.status} ${g.text.slice(0, 60)}`);
+      }
+    });
+
     // Every route, every caller, plugin up: refusal by role, the documented body, the one port call for the session's tenant, a draw from the bucket only where documented.
     const matrix = action("matrix", { who: Gen.choice(WHO), route: Gen.choice(AUDIT_ROUTES), mode: Gen.choice(["ok", "ok", "down", "throw", "hang"] as Mode[]) }, async ({ who, route, mode }) => {
       this.mode = mode;
@@ -491,7 +506,7 @@ class AuditAdminRoutesLaw extends Law {
       const alive = await this.call(who, "GET", "/status");
       if (alive.status !== 200) this.violations.push(`leave ${who}: the server did not answer afterwards (${alive.status})`);
     });
-    return [seed, exportAll, foreign, badCounts, walk, badQuery, putSiem, retention, exhaust, matrix, refusals, bodies, noPlugin, probe, caps, leave];
+    return [seed, exportAll, foreign, badCounts, badDays, walk, badQuery, putSiem, retention, exhaust, matrix, refusals, bodies, noPlugin, probe, caps, leave];
   }
 
   check(c: C) {
