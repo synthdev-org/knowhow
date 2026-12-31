@@ -21,7 +21,7 @@ interface AuditPlugin {
 
 `SSO_PLUGIN_API_VERSION` stays 1 and a plugin without `audit` keeps working. The loader checks the facet by method name and refuses to boot
 when it is present but incomplete. Every method resolves and never throws. The host passes `tick` no arguments and calls it about every 15
-seconds, never overlapping, with a 25 second timeout; the plugin owns no timers. The admin methods get a 5 second budget (8 seconds for
+seconds, never overlapping, with a 25 second timeout (a call that outlives its timeout is counted `timeout` and abandoned, and the next tick may then start); the plugin owns no timers. The admin methods get a 5 second budget (8 seconds for
 `testSiem`) and a failure of any kind reaches the caller as 503 `audit_unavailable`.
 
 ## What the host emits
@@ -85,11 +85,11 @@ tenant (20 requests, one more per hour); plain reads do not draw from it.
 
 | Route | Purpose |
 |---|---|
-| `GET events?from&to&cursor&limit` | One page of events. `from` and `to` are ISO 8601 UTC, `limit` is 1 to 1000 (default 200). Answers `{ events, nextCursor? }`. A cursor is opaque; an invalid one is 400 `invalid_cursor` |
+| `GET events?from&to&cursor&limit` | One page of events. `from` and `to` are ISO 8601 UTC instants of the form `YYYY-MM-DDTHH:MM:SS[.fff]Z` (a date that does not exist, such as 30 February, is a 400), `limit` is 1 to 1000 (default 200). Answers `{ events, nextCursor? }`. A cursor is opaque; an invalid one is 400 `invalid_cursor` |
 | `GET events/export.ndjson?from&to` | Streams `application/x-ndjson` (`Content-Disposition: attachment`, `Cache-Control: no-store`), one event per line, paging through the plugin in blocks of 1000 with backpressure. It stops after 5,000,000 events or 10 minutes with a last line `{"truncated":true,"nextCursor":"..."}` that can be passed as `cursor` to continue |
-| `GET`, `PUT`, `DELETE siem` | Read, replace and remove the push target. `PUT` takes `{ url, hmacSecret, bearerToken?, enabled }` (`url` must be https) and is a full replace. `GET` answers `{ config: { url, enabled, hasSecret, hasBearerToken, createdAt, updatedAt } \| null }`; a secret is never returned |
+| `GET`, `PUT`, `DELETE siem` | Read, replace and remove the push target. `PUT` takes `{ url, hmacSecret, bearerToken?, enabled }` (`url` must be https, at most 2048 characters, with no whitespace or control character) and is a full replace. `GET` answers `{ config: { url, enabled, hasSecret, hasBearerToken, createdAt, updatedAt } \| null }`; a secret is never returned |
 | `POST siem/test` | Asks the plugin to send one synthetic event now. Answers `{ ok, status?, reason? }` with a closed reason set |
-| `GET`, `PUT retention` | `{ days: integer \| null }`. `PUT` is a full replace. The plugin's documentation says what the numbers mean |
+| `GET`, `PUT retention` | `{ days: integer \| null }`. `PUT` is a full replace and takes `null` (keep forever) or 30 to 3650 days; anything else is a 400. The plugin's documentation says what the numbers mean |
 | `GET status` | `{ backlog, lastDeliveredAt?, parkedRanges, lastError? }` |
 
 Each line of the NDJSON export is the event above plus `recordedAt`, the time the plugin stored it.
