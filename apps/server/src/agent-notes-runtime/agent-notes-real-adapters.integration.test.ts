@@ -468,9 +468,11 @@ describe("agent-notes over real use cases and real adapters (fake embedder only)
       recorder.record({ tenantId, provider: "p-obs", model, host: "h", callSite, usage: { inputTokens, outputTokens: 0 }, latencyMs: 1, status: "success" });
     await rec(tenantA, "observations_grouping", "priced", 1000); // 1 USD
     await rec(tenantA, "layer5_hyde", "priced", 5000); // another call site: never counted
-    const guard = new BudgetGuard(query, () => new Date());
+    // The ledger stamps rows with microsecond `created_at` and the window ends at `now` cut to the millisecond (`created_at < to`): a clock read in the same millisecond as the insert can leave the newest row out (about 1 run in 12). The clocks run a few ms ahead.
+    const ahead = (): Date => new Date(Date.now() + 5);
+    const guard = new BudgetGuard(query, ahead);
     const readout = (tenantId: string) =>
-      new GetMemoryCostingSpend({ memoryCostingAdmin: costingStore, usageSummary: new GetUsageSummary(resolver, query) }).execute({ actingRole: "member", tenantId });
+      new GetMemoryCostingSpend({ memoryCostingAdmin: costingStore, usageSummary: new GetUsageSummary(resolver, query), now: ahead }).execute({ actingRole: "member", tenantId });
     const check = (tenantId: string, limitMicroUsd: number | null) => guard.checkBeforeCall({ tenantId, limitMicroUsd, period: "monthly", perRunTokenCap: 100, runTokensSoFar: 0 });
 
     expect(await readout(tenantA)).toMatchObject({ spendUsd: 1, unpriced: false, callCount: 1 });
