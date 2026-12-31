@@ -49,8 +49,10 @@ const toDto = (c: GithubConnection): GithubConnectionDto => ({ id: c.id, account
 const acting = (s: AuthenticatedSession) => ({ actingRole: s.role, actingUserId: s.userId, tenantId: s.tenantId, sessionId: s.sessionId });
 
 // A GET never reaches the edge audit hook, so the two callbacks that record a GitHub App say so themselves.
-// The browser sees a redirect either way; a rejected callback is recorded as the 400 it amounts to.
+// The browser sees a redirect either way; a rejected callback is recorded as the 400 it amounts to, or the 403 (denied) when the caller was not allowed, as the edge hook would.
 const REJECTED = 400;
+const FORBIDDEN = 403;
+const rejectionStatus = (error: unknown): number => (error instanceof ForbiddenError ? FORBIDDEN : REJECTED);
 function audited(ctx: ProjectRouteContext, req: IncomingMessage, s: AuthenticatedSession, action: string, status: number): void {
   emitExplicitAuditEvent(ctx.auditCapture, req, { userId: s.userId, tenantId: s.tenantId, role: s.role }, action, status);
 }
@@ -68,7 +70,7 @@ function finishCallback(ctx: ProjectRouteContext, req: IncomingMessage, res: Ser
   try {
     redirect(res, outcome.location);
   } catch {
-    status = REJECTED;
+    status = outcome.status === 302 ? REJECTED : outcome.status;
     try {
       redirect(res, back("error"));
     } catch {
@@ -161,6 +163,7 @@ export async function handleGithubManifestCallback(req: IncomingMessage, res: Se
     status = 302;
     location = installUrl;
   } catch (error) {
+    status = rejectionStatus(error);
     // eslint-disable-next-line no-console
     console.warn("accounts: github manifest callback rejected", error instanceof Error ? error.name : "error");
   }
@@ -187,6 +190,7 @@ export async function handleGithubSetupCallback(req: IncomingMessage, res: Serve
     status = 302;
     location = back("connected");
   } catch (error) {
+    status = rejectionStatus(error);
     // eslint-disable-next-line no-console
     console.warn("accounts: github setup callback rejected", error instanceof Error ? error.name : "error");
   }

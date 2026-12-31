@@ -191,6 +191,22 @@ describe("GitHub routes — HTTP mapping", () => {
     ]);
   });
 
+  it("records a callback the caller was not allowed to make as 403 denied, like the edge hook, while the browser still gets the error redirect", async () => {
+    const events: Array<{ action: string; status: number; outcome: string }> = [];
+    const audit = { audit: { emitter: { emit: (e: { action: string; status: number; outcome: string }) => void events.push(e) }, admin: {} as never } };
+    const forbidden = () => { throw new ForbiddenError("manage", "Project"); };
+    const deps = githubDeps({ completeAccountGithubManifest: { execute: vi.fn(async () => forbidden()) }, completeAccountGithubInstall: { execute: vi.fn(async () => forbidden()) } });
+    for (const path of ["/api/accounts/github/manifest-callback?code=abc&state=xyz", "/api/accounts/github/setup-callback?installation_id=42&code=c&state=s"]) {
+      await close?.();
+      const res = await (await start(deps, ADMIN, "knowhow_session=tok", audit))("GET", path);
+      expect(res.status).toBe(302);
+    }
+    expect(events.map((e) => [e.action, e.status, e.outcome])).toEqual([
+      ["integrations.github_app.manifest_callback", 403, "denied"],
+      ["integrations.github_app.setup_callback", 403, "denied"],
+    ]);
+  });
+
   it("falls back to the error redirect and records that one event as the 400 it became when writing the success redirect throws", async () => {
     const { ServerResponse } = await import("node:http");
     for (const [path, action] of [["/api/accounts/github/manifest-callback?code=abc&state=xyz", "integrations.github_app.manifest_callback"], ["/api/accounts/github/setup-callback?installation_id=42&code=c&state=s", "integrations.github_app.setup_callback"]] as const) {
