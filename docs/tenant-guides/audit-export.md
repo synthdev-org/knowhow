@@ -67,8 +67,9 @@ Auditing never blocks or slows the audited request: the event is handed over aft
 | Situation | What happens |
 |---|---|
 | No plugin, or no `audit` facet | No hook is registered, no timer starts, the routes answer 404 `audit_unavailable` |
-| `record` throws, returns `ok: false` or takes over 3 seconds | The request is unaffected. The event is counted as `failed` or `timeout` and is not retried by the host |
+| `record` throws, returns `ok: false` or takes over 3 seconds | The request is unaffected. The event is counted once, as `failed` or `timeout` (a call that times out and then fails later is not counted or warned about again), and is not retried by the host |
 | 32 `record` calls already in flight | The event is dropped and counted as `dropped`. A slot is freed when the plugin call actually finishes, not when the 3 seconds run out |
+| A `record` call has not finished after 30 seconds (10 times the budget) | The slot is taken back so one hung call cannot silence auditing for good. The call is counted `reclaimed` (in addition to its `timeout`) and warned about. When it finally settles it frees nothing a second time |
 | The process stops with an event in flight | The event is lost |
 | A management route and the plugin is down | 503 `audit_unavailable` |
 | Export and the plugin fails after streaming began | The stream ends with the line `{"error":"unavailable"}` |
@@ -98,7 +99,7 @@ Each line of the NDJSON export is the event above plus `recordedAt`, the time th
 
 Host counters on the `@knowhow/accounts` meter, closed label sets, no tenant, user or event values:
 
-- `knowhow.accounts.audit.emit{outcome=sent|failed|timeout|dropped}`
+- `knowhow.accounts.audit.emit{outcome=sent|failed|timeout|dropped|reclaimed}`
 - `knowhow.accounts.audit.admin{method=list|getSiem|putSiem|deleteSiem|testSiem|getRetention|putRetention|status,outcome=failed|timeout}`
 - `knowhow.accounts.audit.tick{outcome=ok|failed|timeout|skipped}`
 - `knowhow.accounts.audit.export{outcome=ok|truncated|aborted|failed}`
@@ -107,7 +108,7 @@ A metric cannot carry the tenant, so every failure also writes a warn line namin
 warn lines are limited to one per outcome per minute, with a `suppressed` count of the lines held back. Other lines: `accounts: audit admin call
 failed`, `accounts: audit export cut short`, `accounts: audit capture failed`, `audit: tick failed` and `audit: plugin tick still outstanding`.
 
-Alert on `dropped` above zero, on a run of `failed` or `timeout` emits, and on a run of non-ok ticks (`skipped` means a plugin tick is hung).
+Alert on `dropped` or `reclaimed` above zero (`reclaimed` means a plugin call never settled), on a run of `failed` or `timeout` emits, and on a run of non-ok ticks (`skipped` means a plugin tick is hung).
 
 A plugin reports its own counters through `deps.counter`; the host exposes them as `knowhow.sso.plugin.<name>` with the limits described in
 `docs/specs/spec-tier1-sso-extraction-port.md`.

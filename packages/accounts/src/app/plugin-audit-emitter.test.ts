@@ -119,7 +119,7 @@ describe("PluginAuditEmitter", () => {
     expect(JSON.stringify(warns)).not.toContain("event-content-leak");
   });
 
-  it("warns for ok:false, timeout and dropped, each with the tenant", async () => {
+  it("warns for timeout and dropped with the tenant, and not again when the timed-out call later fails", async () => {
     const warns: Record<string, unknown>[] = [];
     const settles: ((v: { ok: false; reason: "unavailable" }) => void)[] = [];
     const emitter = new PluginAuditEmitter({
@@ -132,7 +132,62 @@ describe("PluginAuditEmitter", () => {
     settles[0]!({ ok: false, reason: "unavailable" });
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(warns.map((w) => [w.outcome, w.tenantId])).toEqual([["dropped", "t1"], ["timeout", "t1"], ["failed", "t1"]]);
+    expect(warns.map((w) => [w.outcome, w.tenantId])).toEqual([["dropped", "t1"], ["timeout", "t1"]]);
+  });
+
+  it("counts a timed-out call that later fails or rejects once, as timeout", async () => {
+    for (const late of [(r: (v: unknown) => void) => r({ ok: false, reason: "unavailable" }), undefined]) {
+      let settle!: (v: unknown) => void;
+      let fail!: (e: Error) => void;
+      const { emitter, counts } = setup(() => new Promise((r, j) => { settle = r; fail = j; }) as never);
+
+      emitter.emit(event());
+      await vi.advanceTimersByTimeAsync(3000);
+      if (late) late(settle);
+      else fail(new Error("late"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(counts).toEqual(["timeout"]);
+    }
+  });
+
+  it("reclaims the slot of a call that never settles after 10 budgets, counts reclaimed, and keeps accepting events", async () => {
+    const warns: Record<string, unknown>[] = [];
+    const record = vi.fn(() => new Promise<never>(() => undefined));
+    const counts: string[] = [];
+    const emitter = new PluginAuditEmitter({ sink: { record }, maxInFlight: 2, counter: { add: (_n, a) => void counts.push(a?.outcome ?? "") }, warn: (_m, f) => void warns.push(f) });
+
+    emitter.emit(event(1));
+    emitter.emit(event(2));
+    emitter.emit(event(3));
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(counts).toEqual(["dropped", "timeout", "timeout"]);
+    await vi.advanceTimersByTimeAsync(1);
+    emitter.emit(event(4));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(counts).toEqual(["dropped", "timeout", "timeout", "reclaimed", "reclaimed"]);
+    expect(record).toHaveBeenCalledTimes(3);
+    expect(warns.map((w) => w.outcome)).toContain("reclaimed");
+  });
+
+  it("does not free a second slot when a reclaimed call finally settles", async () => {
+    const settles: Array<() => void> = [];
+    const record = vi.fn(() => new Promise<{ ok: true }>((r) => settles.push(() => r({ ok: true }))));
+    const { emitter, counts } = setup(record, { maxInFlight: 2 });
+
+    emitter.emit(event(1));
+    await vi.advanceTimersByTimeAsync(30_000); // reclaimed
+    emitter.emit(event(2));
+    emitter.emit(event(3)); // slots: event 2 and event 3 are now in flight
+    await vi.advanceTimersByTimeAsync(0);
+    settles[0]!(); // the reclaimed call settles late: must release nothing
+    await vi.advanceTimersByTimeAsync(0);
+    emitter.emit(event(4));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(record).toHaveBeenCalledTimes(3);
+    expect(counts.filter((c) => c === "dropped")).toHaveLength(1);
   });
 
   it("survives a throwing warn", async () => {

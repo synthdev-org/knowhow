@@ -3,8 +3,10 @@
 //  - the emitter gives the plugin 3 s per event: an answer at 2.999 s is `sent`, one at 3.001 s (or never) is `timeout`, never both, and a late answer is not counted again;
 //  - at most 32 events are with the plugin at once, however long they hang: the 33rd and every later one is `dropped` without a sink call, even after the budgets have run out
 //    (a slot is held until the plugin call settles), and one answer frees exactly one slot;
+//  - a call that never settles keeps its slot for 30 s (10 budgets) and then gives it back: every such call is counted `reclaimed` (once), the slots take the next
+//    32 events, and the hung calls settling afterwards free nothing a second time (the 33rd event is still dropped);
 //  - the management port gets 5 s per call and `testSiem` 8 s: an answer at 6 s is accepted by `testSiem` and refused (503 path: `unavailable`, counted `timeout`) by every other method;
-//  - the exported constants are the numbers the guide states (audit bucket 20 tokens refilling one an hour, 15 s tick, 25 s tick timeout, 60 s tick warn window, 3 s, 32, 60 s, 5 s, 8 s, 5,000,000 events, 10 minutes).
+//  - the exported constants are the numbers the guide states (audit bucket 20 tokens refilling one an hour, 15 s tick, 25 s tick timeout, 60 s tick warn window, 3 s, 32, 30 s reclaim ceiling, 60 s, 5 s, 8 s, 5,000,000 events, 10 minutes).
 import { vi } from "vitest";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
@@ -14,7 +16,7 @@ import { AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, AUDIT_TICK_WARN_WINDOW_M
 import { AUDIT_TENANT_LIMIT } from "../packages/accounts/src/adapters/http/rate-limiter.ts";
 import { AUDIT_EXPORT_MAX_EVENTS, AUDIT_EXPORT_MAX_MS } from "../packages/accounts/src/adapters/http/audit-handlers.ts";
 import { AUDIT_ADMIN_BUDGET_MS, AUDIT_TEST_BUDGET_MS, guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.ts";
-import { AUDIT_EMIT_BUDGET_MS, AUDIT_MAX_IN_FLIGHT, AUDIT_WARN_WINDOW_MS, PluginAuditEmitter } from "../packages/accounts/src/app/plugin-audit-emitter.ts";
+import { AUDIT_EMIT_BUDGET_MS, AUDIT_EMIT_RECLAIM_FACTOR, AUDIT_EMIT_RECLAIM_MS, AUDIT_MAX_IN_FLIGHT, AUDIT_WARN_WINDOW_MS, PluginAuditEmitter } from "../packages/accounts/src/app/plugin-audit-emitter.ts";
 
 const METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
 const event = (n: number): AuditEvent => ({ schemaVersion: 1, eventId: `e-${n}`, occurredAt: "2026-01-01T00:00:00.000Z", tenantId: "t", actor: { userId: "u", role: "admin" }, action: "POST /x", outcome: "success", status: 200, targetIds: [] });
@@ -78,6 +80,39 @@ class AuditDefaultBudgetsLaw extends Law {
         await vi.advanceTimersByTimeAsync(1);
       }),
 
+      // The hard ceiling: hung calls give their slots back after 30 s, are counted once, and a late settle frees nothing twice.
+      action("hang past the ceiling", { extra: Gen.int(1, 4), settleLate: Gen.bool() }, async ({ extra, settleLate }) => {
+        const counts: string[] = [];
+        const resolvers: Array<() => void> = [];
+        let calls = 0;
+        const emitter = new PluginAuditEmitter({
+          sink: { record: () => { calls++; return new Promise((r) => resolvers.push(() => r({ ok: true as const }))); } },
+          counter: { add: (_v: number, a?: Record<string, string>) => void counts.push(String(a?.outcome)) } as never,
+        });
+        for (let i = 0; i < AUDIT_MAX_IN_FLIGHT + extra; i++) emitter.emit(event(i));
+        await vi.advanceTimersByTimeAsync(AUDIT_EMIT_RECLAIM_MS - 1);
+        emitter.emit(event(800));
+        await vi.advanceTimersByTimeAsync(0);
+        if (calls !== AUDIT_MAX_IN_FLIGHT) this.violations.push(`a slot was reclaimed before the ceiling (${calls} sink calls)`);
+        if (counts.includes("reclaimed")) this.violations.push("a call was counted reclaimed before the ceiling");
+        await vi.advanceTimersByTimeAsync(1);
+        const reclaimed = counts.filter((c) => c === "reclaimed").length;
+        if (reclaimed !== AUDIT_MAX_IN_FLIGHT) this.violations.push(`${reclaimed} calls counted reclaimed at the ceiling, expected ${AUDIT_MAX_IN_FLIGHT}`);
+        for (let i = 0; i < AUDIT_MAX_IN_FLIGHT + 1; i++) emitter.emit(event(900 + i));
+        await vi.advanceTimersByTimeAsync(0);
+        if (calls !== 2 * AUDIT_MAX_IN_FLIGHT) this.violations.push(`${calls - AUDIT_MAX_IN_FLIGHT} events sent after the reclaim, expected ${AUDIT_MAX_IN_FLIGHT}`);
+        if (settleLate) {
+          for (const r of resolvers.slice(0, AUDIT_MAX_IN_FLIGHT)) r();
+          await vi.advanceTimersByTimeAsync(0);
+          emitter.emit(event(990));
+          await vi.advanceTimersByTimeAsync(0);
+          if (calls !== 2 * AUDIT_MAX_IN_FLIGHT) this.violations.push("a reclaimed call settling late freed a second slot");
+        }
+        for (const r of resolvers) r();
+        await vi.advanceTimersByTimeAsync(AUDIT_EMIT_RECLAIM_MS * 2);
+        if (counts.filter((c) => c === "reclaimed").length !== AUDIT_MAX_IN_FLIGHT) this.violations.push(`reclaimed counted ${counts.filter((c) => c === "reclaimed").length} in all, expected ${AUDIT_MAX_IN_FLIGHT}`);
+      }),
+
       // The management port at its budgets: 5 s for every method, 8 s for testSiem.
       action("guard at the edge", { method: Gen.choice([...METHODS]), delay: Gen.choice([1, AUDIT_ADMIN_BUDGET_MS - 1, AUDIT_ADMIN_BUDGET_MS + 1, 6000, AUDIT_TEST_BUDGET_MS - 1, AUDIT_TEST_BUDGET_MS + 1]) }, async ({ method, delay }) => {
         const counts: Array<Record<string, string> | undefined> = [];
@@ -97,7 +132,7 @@ class AuditDefaultBudgetsLaw extends Law {
 
       action("constants", {}, () => {
         const want: Record<string, [number, number]> = {
-          "tick interval": [AUDIT_TICK_INTERVAL_MS, 15_000], "tick timeout": [AUDIT_TICK_TIMEOUT_MS, 25_000], "tick warn window": [AUDIT_TICK_WARN_WINDOW_MS, 60_000], "emit budget": [AUDIT_EMIT_BUDGET_MS, 3000], "in flight": [AUDIT_MAX_IN_FLIGHT, 32],
+          "tick interval": [AUDIT_TICK_INTERVAL_MS, 15_000], "tick timeout": [AUDIT_TICK_TIMEOUT_MS, 25_000], "tick warn window": [AUDIT_TICK_WARN_WINDOW_MS, 60_000], "emit budget": [AUDIT_EMIT_BUDGET_MS, 3000], "in flight": [AUDIT_MAX_IN_FLIGHT, 32], "reclaim ceiling": [AUDIT_EMIT_RECLAIM_MS, 30_000], "reclaim factor": [AUDIT_EMIT_RECLAIM_FACTOR, 10],
           "warn window": [AUDIT_WARN_WINDOW_MS, 60_000], "admin budget": [AUDIT_ADMIN_BUDGET_MS, 5000], "test budget": [AUDIT_TEST_BUDGET_MS, 8000], "export events": [AUDIT_EXPORT_MAX_EVENTS, 5_000_000], "export time": [AUDIT_EXPORT_MAX_MS, 600_000], "audit bucket capacity": [AUDIT_TENANT_LIMIT.capacity, 20], "audit bucket seconds per token": [Math.round(1 / AUDIT_TENANT_LIMIT.refillPerSecond), 3600],
         };
         for (const [name, [have, doc]] of Object.entries(want)) if (have !== doc) this.violations.push(`${name} is ${have}, the guide says ${doc}`);
