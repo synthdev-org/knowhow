@@ -253,17 +253,6 @@ async function readCallback(req: IncomingMessage, res: ServerResponse, ctx: SsoR
   return undefined;
 }
 
-/** The session carries no role, so it is resolved once more for the event; a failure here only means no event. */
-async function emitSsoLogin(req: IncomingMessage, ctx: SsoRouteContext, token: string): Promise<void> {
-  if (ctx.deps.auditCapture === undefined) return;
-  try {
-    const resolved = await ctx.deps.resolveSession.execute({ token });
-    if (resolved.ok) emitExplicitAuditEvent(ctx.deps.auditCapture, req, { userId: resolved.userId, tenantId: resolved.tenantId, role: resolved.role }, "auth.sso_login", 302);
-  } catch {
-    // an audit gap, counted nowhere on the host: the request has already been answered
-  }
-}
-
 export async function handleSsoCallback(req: IncomingMessage, res: ServerResponse, ctx: SsoRouteContext): Promise<void> {
   const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
   if (!ctx.rateLimiters.authIp.tryConsume(ip)) {
@@ -298,7 +287,7 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
     console.info("accounts: sso session created", { userId: result.session.userId, tenantId: result.session.tenantId });
     res.writeHead(302, { ...CALLBACK_REDIRECT_HEADERS, location: ADMIN_DASHBOARD_ROUTE, "set-cookie": [serializeSessionCookie(result.token, ctx.deps.sessionTtlMs), clearBinding] });
     res.end();
-    await emitSsoLogin(req, ctx, result.token);
+    emitExplicitAuditEvent(ctx.deps.auditCapture, req, { userId: result.session.userId, tenantId: result.session.tenantId, role: result.role }, "auth.sso_login", 302);
   } catch (error) {
     // A real top-level navigation: no JSON to answer with, so fold an infra failure into the generic redirect.
     // eslint-disable-next-line no-console
