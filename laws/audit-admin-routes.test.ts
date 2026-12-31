@@ -41,7 +41,7 @@ const SESSIONS = {
 } as const;
 type Who = keyof typeof SESSIONS | "bad" | "none";
 const WHO: Who[] = ["adminA", "memberA", "adminB", "bad", "none"];
-type Mode = "ok" | "down" | "throw" | "hang" | "midFail" | "refuse" | "foreign" | "badCounts" | "badDays";
+type Mode = "ok" | "down" | "throw" | "hang" | "midFail" | "refuse" | "foreign" | "badCounts" | "badDays" | "badPage";
 const MODES: Mode[] = ["ok", "ok", "down", "throw", "hang", "midFail"];
 const A = "/api/accounts";
 const P = `${A}/audit`;
@@ -52,6 +52,7 @@ const AUDIT_ROUTES: Array<[string, string, string]> = [
 ];
 const DRAWS = new Set(["export", "siemPut", "siemDel", "siemTest", "retPut"]);
 const SIEM_KEYS = ["createdAt", "enabled", "hasBearerToken", "hasSecret", "updatedAt", "url"];
+// The hostile text sits in actor.userId: the action, outcome and status of an event are held to bounds by the host (a hostile action is a `badPage`).
 const HOSTILE = ["POST /x\ny", "a\u2028b\u2029c", 'q"uote', "back\\slash", "</script>", "caf\u00e9 \u202e"];
 
 class AuditAdminRoutesLaw extends Law {
@@ -60,6 +61,7 @@ class AuditAdminRoutesLaw extends Law {
   closers: Array<() => Promise<void>> = [];
   private modeNow: Mode = "ok";
   modesSeen = new Set<Mode>();
+  badKind: "empty" | "stuck" | "tooMany" | "action" | "outcome" | "status" = "empty";
   replies: Array<Record<string, string> | undefined> = [];
   get mode(): Mode { return this.modeNow; }
   set mode(m: Mode) { this.modeNow = m; this.modesSeen.add(m); }
@@ -87,7 +89,7 @@ class AuditAdminRoutesLaw extends Law {
   private events(tenant: string, count: number): StoredAuditEvent[] {
     return Array.from({ length: count }, (_, i) => ({
       schemaVersion: 1 as const, eventId: `${tenant}-${i}`, occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId: tenant,
-      actor: { userId: "u", role: "admin" as const }, action: HOSTILE[i % HOSTILE.length] ?? "x", outcome: "success" as const, status: 200, targetIds: [],
+      actor: { userId: HOSTILE[i % HOSTILE.length] ?? "u", role: "admin" as const }, action: "POST /api/accounts/x", outcome: "success" as const, status: 200, targetIds: [],
       leak: "PLANTED-EXTRA-FIELD",
     })) as StoredAuditEvent[];
   }
@@ -123,6 +125,18 @@ class AuditAdminRoutesLaw extends Law {
           // A plugin that hands over an event of another tenant (even after a page of the right one).
           if (self.mode === "foreign") return { ok: true, events: [...(self.store[input.tenantId] ?? []).slice(0, 1), { ...self.events("tenant-other", 1)[0]!, eventId: "PLANTED-FOREIGN-EVENT" }] };
           const all = self.store[input.tenantId] ?? [];
+          // A page the host must refuse: an empty page that promises more, a cursor that does not move, more events than asked, or an event outside the documented bounds.
+          if (self.mode === "badPage") {
+            const one = self.events(input.tenantId, 1);
+            switch (self.badKind) {
+              case "empty": return { ok: true, events: [], nextCursor: "c1" };
+              case "stuck": return { ok: true, events: one, nextCursor: input.cursor ?? "c1" };
+              case "tooMany": return { ok: true, events: self.events(input.tenantId, input.limit + 1) };
+              case "action": return { ok: true, events: [{ ...one[0]!, action: "POST /x\n{\"forged\":true}" }] };
+              case "outcome": return { ok: true, events: [{ ...one[0]!, outcome: "maybe" }] };
+              case "status": return { ok: true, events: [{ ...one[0]!, status: 1000 }] };
+            }
+          }
           let from = 0;
           if (input.cursor !== undefined) {
             if (!/^c\d+$/.test(input.cursor)) return { ok: false, reason: "invalid_cursor" };
@@ -337,6 +351,27 @@ class AuditAdminRoutesLaw extends Law {
       if (this.emitted.length !== before) this.violations.push(`${label}: an audit event was recorded for a refused export`);
     });
 
+    // A page that overruns the limit, loops on a cursor, is empty with a cursor, or carries an out-of-bounds action, outcome or status: a clean 503, nothing of it relayed;
+    // a stuck cursor after a good first page ends the export with an error line instead, and no event of the bad page is written.
+    const badPage = action("badPage", { who: Gen.choice(["adminA", "adminB"] as Who[]), kind: Gen.choice(["empty", "stuck", "tooMany", "action", "outcome", "status"] as const), route: Gen.choice(["/events", "/events?limit=1", "/events?cursor=c1", "/events/export.ndjson"]) }, async ({ who, kind, route }) => {
+      this.badKind = kind;
+      this.mode = "badPage";
+      const before = this.emitted.length;
+      const got = await this.call(who, "GET", route);
+      this.mode = "ok";
+      const label = `badPage ${kind} ${who} ${route}`;
+      const isExport = route.includes("export");
+      // `stuck` repeats the cursor it was sent: harmless on a first page (no cursor sent), refused when the caller sent one, and on the export it ends the stream after the first page.
+      const refusedAtOnce = kind !== "stuck" || route === "/events?cursor=c1";
+      if (refusedAtOnce) {
+        if (got.status !== 503 || !got.type.includes("json") || !got.text.includes("audit_unavailable")) this.violations.push(`${label}: ${got.status} ${got.type} ${got.text.slice(0, 60)}`);
+      } else if (isExport) {
+        if (got.status !== 200 || !got.text.trimEnd().endsWith('{"error":"unavailable"}')) this.violations.push(`${label}: ${got.status} ${got.text.slice(-60)}`);
+      } else if (got.status !== 200) this.violations.push(`${label}: a first page with a moving cursor was refused (${got.status})`);
+      if (got.text.includes("forged") || got.text.includes("maybe")) this.violations.push(`${label}: the bad event reached the response`);
+      if (isExport && refusedAtOnce && this.emitted.length !== before) this.violations.push(`${label}: an audit event was recorded for a refused export`);
+    });
+
     // A status whose counts are not whole numbers of at least 0 (a plugin bug): a clean 503, never relayed.
     const badCounts = action("badCounts", { who: Gen.choice(["adminA", "adminB"] as Who[]), backlog: Gen.choice([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "3", null, 0, 7]), parked: Gen.choice([-2, 0.5, Number.NaN, "x", undefined, 0, 4]) }, async ({ who, backlog, parked }) => {
       this.mode = "badCounts";
@@ -511,7 +546,7 @@ class AuditAdminRoutesLaw extends Law {
       // Several MB of events, more than the socket buffers hold, so the server is waiting for the client to drain when the client goes.
       const tenant = this.tenantFor(who)!;
       const kept = this.store[tenant];
-      this.store[tenant] = this.events(tenant, 1500).map((e) => ({ ...e, action: "x".repeat(4000) }));
+      this.store[tenant] = this.events(tenant, 1500).map((e) => ({ ...e, actor: { userId: "x".repeat(4000), role: "admin" as const } }));
       const emitted = this.emitted.length;
       await new Promise<void>((resolve) => {
         const req = httpRequest(`${this.base}${P}/events/export.ndjson`, { method: "GET", agent: false, headers: { cookie: `knowhow_session=${SESSIONS[who].token}`, connection: "close" } }, (res) => {
@@ -528,7 +563,7 @@ class AuditAdminRoutesLaw extends Law {
       const alive = await this.call(who, "GET", "/status");
       if (alive.status !== 200) this.violations.push(`leave ${who}: the server did not answer afterwards (${alive.status})`);
     });
-    return [seed, exportAll, foreign, badCounts, badDays, range, walk, badQuery, putSiem, retention, exhaust, matrix, refusals, bodies, noPlugin, probe, caps, leave];
+    return [seed, exportAll, foreign, badPage, badCounts, badDays, range, walk, badQuery, putSiem, retention, exhaust, matrix, refusals, bodies, noPlugin, probe, caps, leave];
   }
 
   check(c: C) {
@@ -543,9 +578,9 @@ class AuditAdminRoutesLaw extends Law {
       if (a === undefined || !METHODS.includes(a.method ?? "") || !RESULTS.includes(a.result ?? "") || Object.keys(a).length !== 2) this.violations.push(`reply counter attributes ${JSON.stringify(a)}`);
     }
     const seen = (r: string) => this.replies.some((a) => a?.result === r);
-    if (seen("malformed")) this.violations.push("a reply was counted malformed although the model never sends one");
+    if (seen("malformed") && !this.modesSeen.has("badPage")) this.violations.push("a reply was counted malformed although the model never sends one");
     if (seen("foreign_tenant") && !this.modesSeen.has("foreign")) this.violations.push("foreign_tenant counted with no foreign event");
-    if (seen("out_of_bounds") && !this.modesSeen.has("badDays") && !this.modesSeen.has("badCounts")) this.violations.push("out_of_bounds counted with no out-of-bounds reply");
+    if (seen("out_of_bounds") && !this.modesSeen.has("badDays") && !this.modesSeen.has("badCounts") && !this.modesSeen.has("badPage")) this.violations.push("out_of_bounds counted with no out-of-bounds reply");
     if (seen("plugin_unavailable") && !["down", "throw", "hang", "midFail", "refuse"].some((m) => this.modesSeen.has(m as Mode))) this.violations.push("plugin_unavailable counted with the plugin healthy");
     c.verify(this.violations.length === 0, this.violations.slice(0, 5).join("; "));
   }
