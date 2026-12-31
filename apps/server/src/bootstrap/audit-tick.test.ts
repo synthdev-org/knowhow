@@ -122,6 +122,15 @@ describe("startAuditTick", () => {
     stop();
   });
 
+  it("survives a meter that throws when a skipped interval is counted", async () => {
+    const meter = { createCounter: () => ({ add: (v: number, a?: { outcome: string }) => { if (v > 0 && a?.outcome === "skipped") throw new Error("meter down"); } }) } as unknown as Meter;
+    const stop = startAuditTick(() => new Promise<void>(() => undefined), meter);
+
+    await expect(vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 3)).resolves.not.toThrow();
+
+    stop();
+  });
+
   it("stops when asked", async () => {
     const m = fakeMeter();
     const tick = vi.fn(async () => undefined);

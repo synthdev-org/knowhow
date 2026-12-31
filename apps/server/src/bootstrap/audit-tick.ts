@@ -21,7 +21,11 @@ export function startAuditTick(tick: (() => Promise<void>) | undefined, meter: M
   let lastWarnAt = -Infinity;
   const timer = setInterval(() => {
     if (outstandingSince !== undefined) {
-      runs.add(1, { outcome: "skipped" });
+      try {
+        runs.add(1, { outcome: "skipped" });
+      } catch {
+        // A broken meter must not throw out of the timer callback: that would be an uncaught exception.
+      }
       const now = Date.now();
       if (now - lastWarnAt >= AUDIT_TICK_WARN_WINDOW_MS) {
         lastWarnAt = now;
