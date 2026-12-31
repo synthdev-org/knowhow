@@ -35,6 +35,16 @@ describe("normaliseAuditAction", () => {
     expect(normaliseAuditAction("POST", `/${"a".repeat(33)}`).action).toBe("POST /:id");
   });
 
+  it("cuts an over-long action at a segment boundary, so it stays a fixed point and never ends in a partial token", () => {
+    for (const lead of [0, 1, 2, 3, 4, 5]) {
+      const path = `/${[...Array.from({ length: lead }, () => "a".repeat(30)), ...Array.from({ length: 20 }, () => ID)].join("/")}`;
+      const { action } = normaliseAuditAction("POST", path);
+      expect(action.length).toBeLessThanOrEqual(MAX_ACTION_LENGTH);
+      expect(action).toMatch(/^POST \/(([a-z]+|:id)(\/([a-z]+|:id))*)?$/);
+      expect(normaliseAuditAction("POST", action.slice("POST ".length)).action).toBe(action);
+    }
+  });
+
   it("caps the length and lifts at most four uuids", () => {
     const long = normaliseAuditAction("POST", `/${Array.from({ length: 40 }, () => "segment-word").join("/")}`);
     expect(long.action.length).toBeLessThanOrEqual(MAX_ACTION_LENGTH);

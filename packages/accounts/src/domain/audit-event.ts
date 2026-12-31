@@ -32,7 +32,14 @@ export function normaliseAuditAction(method: string, pathname: string): Normalis
       if (UUID.test(s) && targetIds.length < MAX_TARGET_IDS) targetIds.push(s.toLowerCase());
       return ":id";
     });
-  return { action: `${verb} /${segments.join("/")}`.slice(0, MAX_ACTION_LENGTH), targetIds };
+  // Cut at a segment boundary: a blind slice could leave `:i` or a trailing `/`, and the result would no longer normalise to itself.
+  let action = `${verb} /`;
+  for (const [i, segment] of segments.entries()) {
+    const next = `${action}${i === 0 ? "" : "/"}${segment}`;
+    if (next.length > MAX_ACTION_LENGTH) break;
+    action = next;
+  }
+  return { action, targetIds };
 }
 
 /** 2xx and 3xx succeeded, 401 and 403 were refused, everything else (including 0, no response sent) failed. */
