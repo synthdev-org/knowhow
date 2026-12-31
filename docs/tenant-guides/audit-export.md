@@ -77,7 +77,7 @@ Auditing never blocks or slows the audited request: the event is handed over aft
 | No plugin, or no `audit` facet | No hook is registered, no timer starts, the routes answer 404 `audit_unavailable` |
 | `record` throws, returns `ok: false` or takes over 3 seconds | The request is unaffected. The event is counted once, as `failed` or `timeout` (a call that times out and then fails later is not counted or warned about again), and is not retried by the host |
 | 32 `record` calls already in flight | The event is dropped and counted as `dropped`. A slot is freed when the plugin call actually finishes, not when the 3 seconds run out |
-| A `record` call has not finished after 30 seconds (10 times the budget) | The slot is taken back so one hung call cannot silence auditing for good. The call is counted `reclaimed` (in addition to its `timeout`) and warned about. When it finally settles it frees nothing a second time |
+| A `record` call has not finished after 30 seconds (10 times the budget) | The slot is taken back so one hung call cannot silence auditing for good. The call is counted on `knowhow.accounts.audit.emit.reclaimed` (it was already counted `timeout` once its 3 s budget ran out, and that is its one `emit` outcome) and warned about. When it finally settles it frees nothing a second time |
 | The process stops with an event in flight | The event is lost |
 | A management route and the plugin is down | 503 `audit_unavailable` |
 | Export and the plugin fails after streaming began | The stream ends with the line `{"error":"unavailable"}` |
@@ -108,18 +108,25 @@ Each line of the NDJSON export is the event above plus `recordedAt`, the time th
 
 ## Metrics
 
-Host counters on the `@knowhow/accounts` meter, closed label sets, no tenant, user or event values:
+Host instruments on the `@knowhow/accounts` meter. Label sets are closed: no tenant, user, route with ids, or free text. Every closed series is
+created at 0 when the server starts, so "absent" and "zero" differ on a dashboard. Counters are cumulative; alert on a rate or an increase.
 
-- `knowhow.accounts.audit.emit{outcome=sent|failed|timeout|dropped|reclaimed}`
-- `knowhow.accounts.audit.admin{method=list|getSiem|putSiem|deleteSiem|testSiem|getRetention|putRetention|status,outcome=failed|timeout}`
-- `knowhow.accounts.audit.tick{outcome=ok|failed|timeout|skipped}`
-- `knowhow.accounts.audit.export{outcome=ok|truncated|aborted|failed}`
+| Name | Type | Labels | Question it answers | Suggested alert |
+|---|---|---|---|---|
+| `knowhow.accounts.audit.emit` | counter | `outcome` = `sent`, `failed`, `timeout`, `dropped`, `capture_failed` | Of the events the host wanted to record, what became of each? Every offered event counts exactly one outcome, so the five sum to the events offered. `capture_failed` is an event lost before it reached the emitter (the capture hook could not build or hand it over) | Any increase of `dropped` or `capture_failed`; a run of `failed` or `timeout`; the loss ratio `(dropped + capture_failed + failed + timeout) / sum` above 1% for 10 minutes |
+| `knowhow.accounts.audit.emit.reclaimed` | counter | none | How many plugin calls never settled and had their slot taken back after 10 budgets (30 s)? Separate from `emit`, so a reclaimed call is not also counted a second outcome | Any increase: the plugin has a call that never returns |
+| `knowhow.accounts.audit.emit.in_flight` | observable gauge | none | How many sink calls hold a slot right now? The cap is **32** (`AUDIT_MAX_IN_FLIGHT`); an event offered at the cap is `dropped`. Pair the gauge with a constant 32 on the dashboard | Above 24 (75% of the cap) for 5 minutes: a slow sink, before drops start |
+| `knowhow.accounts.audit.admin` | counter | `method` = `list`, `getSiem`, `putSiem`, `deleteSiem`, `testSiem`, `getRetention`, `putRetention`, `status`; `outcome` = `failed`, `timeout` | Which port method threw, rejected or overran its budget (5 s, 8 s for `testSiem`)? This is the cause of a `plugin_unavailable` reply below, not an extra failure | Increase of `timeout` for one method over 15 minutes |
+| `knowhow.accounts.audit.admin.reply` | counter | `method` (as above); `result` = `ok`, `plugin_unavailable`, `malformed`, `foreign_tenant`, `out_of_bounds` | What did the host make of each port reply? One count per port call that returned, so a sum over `result` is the number of port calls. `ok` also covers answers that are the caller's doing and no plugin fault: `invalid_cursor`, `invalid`, `not_found`, and a SIEM probe that failed with a closed reason. `plugin_unavailable` is a reply of `unavailable` or any other `ok: false`, and includes the guard's answer for a throw or timeout (the same call is also in `audit.admin`, which says why). `malformed` is a reply of the wrong shape (not an object, events not a list, a bad cursor, a field missing, a reason outside the closed set) or a reply the host could not read. `foreign_tenant` is an event of another tenant in a page (it never leaves the host). `out_of_bounds` is a retention, `isDefault`, backlog or parked count outside what the host accepts | Any increase of `foreign_tenant` (page someone: a plugin is leaking across tenants); a sustained increase of `malformed` or `out_of_bounds` (a plugin bug); `plugin_unavailable` above 5% of replies for 10 minutes |
+| `knowhow.accounts.audit.tick` | counter | `outcome` = `ok`, `failed`, `timeout`, `skipped` | Is the plugin's periodic work (delivery, retention) running? `skipped` means the previous tick is still outstanding | A run of non-`ok` outcomes (4 in a row, one minute) |
+| `knowhow.accounts.audit.export` | counter | `outcome` = `ok`, `truncated_events`, `truncated_time`, `aborted`, `failed_first_page`, `failed_midstream`, `rejected`, `rate_limited` | How do exports end? `truncated_events` hit the 5,000,000-event limit and `truncated_time` the 10-minute limit (the last line carries a cursor to continue). `failed_first_page` is a clean 503, `failed_midstream` a stream cut short after the headers. `rejected` is a cursor the client made up (400, not a store fault). `rate_limited` is a 429. `aborted` is a client that left | Increase of `failed_first_page` or `failed_midstream`; `truncated_time` as a share of exports rising (the plugin is slow) |
+| `knowhow.accounts.audit.export.duration` | histogram, seconds | `outcome` (the same set) | How long do exports take, by how they end? Buckets 0.1 to 600 s | p95 of `ok` above 300 s |
+| `knowhow.accounts.audit.export.events` | counter | none | How many events were written to exports (including exports the client left)? | None: a volume figure |
 
 A metric cannot carry the tenant, so every failure also writes a warn line naming the tenant id (never event content, URLs or secrets). The emit
 warn lines are limited to one per outcome per minute, with a `suppressed` count of the lines held back. Other lines: `accounts: audit admin call
 failed`, `accounts: audit export cut short`, `accounts: audit capture failed`, `audit: tick failed` and `audit: plugin tick still outstanding`.
-
-Alert on `dropped` or `reclaimed` above zero (`reclaimed` means a plugin call never settled), on a run of `failed` or `timeout` emits, and on a run of non-ok ticks (`skipped` means a plugin tick is hung).
+A refused audit request (401, 403) writes one info line, `accounts: audit route denied`, with the route class, HTTP method, status and (when known) the role: no tenant, no user.
 
 A plugin reports its own counters through `deps.counter`; the host exposes them as `knowhow.sso.plugin.<name>` with the limits described in
 `docs/specs/spec-tier1-sso-extraction-port.md`.

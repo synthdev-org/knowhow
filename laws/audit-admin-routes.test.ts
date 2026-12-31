@@ -58,7 +58,11 @@ class AuditAdminRoutesLaw extends Law {
   base = "";
   close: (() => Promise<void>) | undefined;
   closers: Array<() => Promise<void>> = [];
-  mode: Mode = "ok";
+  private modeNow: Mode = "ok";
+  modesSeen = new Set<Mode>();
+  replies: Array<Record<string, string> | undefined> = [];
+  get mode(): Mode { return this.modeNow; }
+  set mode(m: Mode) { this.modeNow = m; this.modesSeen.add(m); }
   counts: { backlog: unknown; parkedRanges: unknown } = { backlog: 0, parkedRanges: 0 };
   days: unknown = 365;
   ranges: Array<{ from?: string; to?: string }> = [];
@@ -91,6 +95,7 @@ class AuditAdminRoutesLaw extends Law {
   private tenantOf(first: unknown) { return typeof first === "string" ? first : (first as { tenantId: string }).tenantId; }
 
   async given() {
+    this.modesSeen = new Set(); this.replies = [];
     this.mode = "ok"; this.store = { "tenant-a": this.events("tenant-a", 2100), "tenant-b": this.events("tenant-b", 1001) }; this.portCalls = []; this.emitted = []; this.limiterKeys = []; this.blocked = new Set();
     this.responses = []; this.planted = []; this.violations = []; this.n = 0;
     this.limits = { maxEvents: 5_000_000, maxMs: 600_000 }; this.clock = 1_700_000_000_000; this.tickMs = 0; this.closers = [];
@@ -145,6 +150,7 @@ class AuditAdminRoutesLaw extends Law {
         rateLimiters: { authIp: open, authEmail: open, auditTenant: limiter, ssoConfigTenant: open, inviteTenant: open },
         now: () => (this.clock += this.tickMs),
         audit: { emitter: { emit: (e: AuditEvent) => void this.emitted.push(e) }, admin: guardAuditAdmin(port, { timeoutMs: 40 }), exportLimits: this.limits },
+        meter: { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.admin.reply" && n > 0 && this.replies.push(a)) }), createHistogram: () => ({ record: () => undefined }) } as never,
       }),
     );
     await new Promise<void>((r) => server.server.listen(0, "127.0.0.1", r));
@@ -530,6 +536,17 @@ class AuditAdminRoutesLaw extends Law {
     for (const s of this.planted) if (out.includes(s)) this.violations.push(`secret ${s} reached a response or an audit event`);
     if (out.includes("PLANTED-EXTRA-FIELD")) this.violations.push("an extra plugin field reached a response");
     for (const t of Object.values(SESSIONS).map((x) => x.token)) if (JSON.stringify(this.emitted).includes(t)) this.violations.push("a session token reached an event");
+    // `audit.admin.reply`: closed labels, and each fault result only when the model made that fault (it never sends a reply of the wrong shape, and a throw or hang is `plugin_unavailable`).
+    const METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"];
+    const RESULTS = ["ok", "plugin_unavailable", "malformed", "foreign_tenant", "out_of_bounds"];
+    for (const a of this.replies) {
+      if (a === undefined || !METHODS.includes(a.method ?? "") || !RESULTS.includes(a.result ?? "") || Object.keys(a).length !== 2) this.violations.push(`reply counter attributes ${JSON.stringify(a)}`);
+    }
+    const seen = (r: string) => this.replies.some((a) => a?.result === r);
+    if (seen("malformed")) this.violations.push("a reply was counted malformed although the model never sends one");
+    if (seen("foreign_tenant") && !this.modesSeen.has("foreign")) this.violations.push("foreign_tenant counted with no foreign event");
+    if (seen("out_of_bounds") && !this.modesSeen.has("badDays") && !this.modesSeen.has("badCounts")) this.violations.push("out_of_bounds counted with no out-of-bounds reply");
+    if (seen("plugin_unavailable") && !["down", "throw", "hang", "midFail", "refuse"].some((m) => this.modesSeen.has(m as Mode))) this.violations.push("plugin_unavailable counted with the plugin healthy");
     c.verify(this.violations.length === 0, this.violations.slice(0, 5).join("; "));
   }
 }

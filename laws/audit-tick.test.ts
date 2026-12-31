@@ -40,6 +40,7 @@ class AuditTickLaw extends Law {
   warned: unknown[][] = [];
   actualCalls: Array<{ at: number; args: number }> = [];
   counted: string[] = [];
+  seeded: string[] = [];
   logged: unknown[][] = [];
   violations: string[] = [];
   restore: Array<() => void> = [];
@@ -49,7 +50,7 @@ class AuditTickLaw extends Law {
 
   given() {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
-    this.mode = "ok"; this.duration = 0; this.now = Date.now(); this.stopped = undefined; this.calls = []; this.actualCalls = []; this.counted = [];
+    this.mode = "ok"; this.duration = 0; this.now = Date.now(); this.stopped = undefined; this.calls = []; this.actualCalls = []; this.counted = []; this.seeded = [];
     this.logged = []; this.violations = []; this.skipped = 0; this.lastWarnAt = -Infinity; this.expectedWarns = []; this.warned = [];
     this.nextBoundary = this.now + AUDIT_TICK_INTERVAL_MS;
     this.slotFreeAt = -Infinity;
@@ -58,7 +59,7 @@ class AuditTickLaw extends Law {
     const origWarn = console.warn;
     console.warn = (...a: unknown[]) => void this.warned.push(a);
     this.restore.push(() => { console.error = orig; console.warn = origWarn; });
-    const meter = { createCounter: () => ({ add: (_v: number, a?: Record<string, string>) => void this.counted.push(String(a?.outcome)) }) };
+    const meter = { createCounter: () => ({ add: (v: number, a?: Record<string, string>) => void (v > 0 ? this.counted : this.seeded).push(String(a?.outcome)) }) };
     const self = this;
     // A plain function, so a call with arguments is visible.
     const tick = function (this: unknown, ...args: unknown[]): Promise<void> {
@@ -151,6 +152,7 @@ class AuditTickLaw extends Law {
   }
 
   check(c: C) {
+    if (this.seeded.length > 0 && JSON.stringify(this.seeded) !== JSON.stringify(["ok", "failed", "timeout", "skipped"])) this.violations.push(`counter seeded as ${JSON.stringify(this.seeded)}`);
     for (const call of this.actualCalls) if (call.args !== 0) this.violations.push(`the plugin was called with ${call.args} argument(s)`);
     for (const o of this.counted) if (!["ok", "failed", "timeout", "skipped"].includes(o)) this.violations.push(`outcome ${o}`);
     const text = JSON.stringify(this.logged);

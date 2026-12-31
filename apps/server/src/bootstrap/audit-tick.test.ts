@@ -6,8 +6,9 @@ import { AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, startAuditTick } from ".
 function fakeMeter() {
   const runs: Array<Record<string, string> | undefined> = [];
   const names: string[] = [];
-  const meter = { createCounter: (name: string) => (names.push(name), { add: (_v: number, a?: Record<string, string>) => void runs.push(a) }) } as unknown as Meter;
-  return { meter, runs, names };
+  const seeded: Array<Record<string, string> | undefined> = [];
+  const meter = { createCounter: (name: string) => (names.push(name), { add: (v: number, a?: Record<string, string>) => void (v === 0 ? seeded : runs).push(a) }) } as unknown as Meter;
+  return { meter, runs, names, seeded };
 }
 
 describe("startAuditTick", () => {
@@ -29,6 +30,15 @@ describe("startAuditTick", () => {
 
     expect(vi.getTimerCount()).toBe(0);
     expect(m.names).toEqual([]);
+  });
+
+  it("seeds every outcome at 0 so absent and zero differ", () => {
+    const m = fakeMeter();
+
+    startAuditTick(async () => undefined, m.meter)();
+
+    expect(m.seeded).toEqual([{ outcome: "ok" }, { outcome: "failed" }, { outcome: "timeout" }, { outcome: "skipped" }]);
+    expect(m.runs).toEqual([]);
   });
 
   it("calls the tick with no arguments every 15 s and counts ok", async () => {

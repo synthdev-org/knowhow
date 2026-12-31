@@ -134,6 +134,7 @@ class AuditHostSeamLaw extends Law {
   /** Plugin list calls and outcomes the export handler counted. */
   listCalls = 0;
   exportOutcomes: string[] = [];
+  exportDurations: string[] = [];
   clock = 0;
   bucket: Record<string, number> = {};
   planted: string[] = [];
@@ -234,7 +235,7 @@ class AuditHostSeamLaw extends Law {
             const real = new PluginAuditEmitter({
               sink: this.sink,
               budgetMs: BUDGET,
-              counter: { add: (_v: number, a?: Record<string, string>) => void this.counted.push(String(a?.outcome)) } as never,
+              counter: { add: (v: number, a?: Record<string, string>) => void (v > 0 && this.counted.push(String(a?.outcome))) } as never,
               warn: () => void this.warns++,
             });
             return { emit: (e: AuditEvent) => { this.recorded.push(e); real.emit(e); } };
@@ -266,7 +267,7 @@ class AuditHostSeamLaw extends Law {
         } as never,
         getActivity: { execute: async ({ tenantId, actingRole }: { tenantId: string; actingRole: string }) => ({ generatedAt: "2026-01-01T00:00:00.000Z", syncsInFlight: null, queries: null, indexing: null, llm: null, marker: `${tenantId}/${actingRole}` }) } as never,
         trustedProxyHops: 0,
-        meter: { createCounter: (name: string) => ({ add: (_n: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.export" && self.exportOutcomes.push(String(a?.outcome))) }) } as never,
+        meter: { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.export" && n > 0 && self.exportOutcomes.push(String(a?.outcome))) }), createHistogram: (name: string) => ({ record: (_v: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.export.duration" && self.exportDurations.push(String(a?.outcome))) }) } as never,
         rateLimiters: { authIp: open, authEmail: open, auditTenant: counting, ssoConfigTenant: open, inviteTenant: open },
         ...(audit && { audit }),
       }),
@@ -285,7 +286,7 @@ class AuditHostSeamLaw extends Law {
 
   async given() {
     this.sinkMode = "store"; this.adminMode = "ok"; this.store = {}; this.received = []; this.recorded = []; this.counted = []; this.warns = 0;
-    this.gates = []; this.gateOpen = 0; this.inFlight = 0; this.maxInFlight = 0; this.sessions = new Map(); this.current = {}; this.gen = 0; this.revokeGate = undefined; this.sessionGate = undefined; this.holds = {}; this.listCalls = 0; this.exportOutcomes = [];
+    this.gates = []; this.gateOpen = 0; this.inFlight = 0; this.maxInFlight = 0; this.sessions = new Map(); this.current = {}; this.gen = 0; this.revokeGate = undefined; this.sessionGate = undefined; this.holds = {}; this.listCalls = 0; this.exportOutcomes = []; this.exportDurations = [];
     this.clock = 1_700_000_000_000; this.bucket = {}; this.touched = {}; this.planted = []; this.responses = []; this.violations = []; this.n = 0; this.closers = [];
     for (const u of USER_IDS) this.mint(u);
     for (const k of ["warn", "error", "info"] as const) {
@@ -745,6 +746,9 @@ class AuditHostSeamLaw extends Law {
     const tally: Record<string, number> = {};
     for (const o of this.counted) tally[o] = (tally[o] ?? 0) + 1;
     for (const o of Object.keys(tally)) if (!["sent", "failed", "timeout", "dropped"].includes(o)) this.violations.push(`outcome ${o}`);
+    // Every export ends in one outcome from the closed set, with one duration of the same outcome.
+    for (const o of this.exportOutcomes) if (!["ok", "truncated_events", "truncated_time", "aborted", "failed_first_page", "failed_midstream", "rejected", "rate_limited"].includes(o)) this.violations.push(`export outcome ${o}`);
+    if (JSON.stringify(this.exportDurations) !== JSON.stringify(this.exportOutcomes)) this.violations.push(`export outcomes ${JSON.stringify(this.exportOutcomes)} but durations ${JSON.stringify(this.exportDurations)}`);
     if (this.counted.length !== this.recorded.length) this.violations.push(`${this.recorded.length} events emitted, ${this.counted.length} counted (${JSON.stringify(tally)})`);
     const delivered = this.received.flatMap((r) => r.events.map((e) => e.eventId));
     if (new Set(delivered).size !== delivered.length) this.violations.push("an event reached the plugin twice");

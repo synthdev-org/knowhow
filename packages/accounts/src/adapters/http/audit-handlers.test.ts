@@ -413,7 +413,7 @@ describe("audit routes and edge capture", () => {
         return { ok: true, events: [stored(1)], nextCursor: "1" };
       });
       const adds: Array<[number, Record<string, unknown>]> = [];
-      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && adds.push([n, a])) }) };
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push([n, a])) }), createHistogram: () => ({ record: () => undefined }) };
       const { port, events } = await start({ admin: fakeAdmin({ list }), deps: { meter: meter as never } });
 
       const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } });
@@ -447,7 +447,7 @@ describe("audit routes and edge capture", () => {
         }),
       };
       const adds: Array<[number, Record<string, unknown>]> = [];
-      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && adds.push([n, a])) }) };
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push([n, a])) }), createHistogram: () => ({ record: () => undefined }) };
       const { port, admin } = await start({ deps: { resolveSession: resolveSession as never, meter: meter as never } });
 
       const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } });

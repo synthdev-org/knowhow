@@ -15,6 +15,8 @@ export function startAuditTick(tick: (() => Promise<void>) | undefined, meter: M
   if (tick === undefined) return () => undefined;
   // `outcome` is ok | failed | timeout | skipped. Alert on a run of non-ok outcomes: delivery and retention both depend on this tick.
   const runs = meter.createCounter("knowhow.accounts.audit.tick");
+  // Seeded so "absent" and "zero" differ on a dashboard.
+  for (const outcome of ["ok", "failed", "timeout", "skipped"]) runs.add(0, { outcome });
   let outstandingSince: number | undefined;
   let lastWarnAt = -Infinity;
   const timer = setInterval(() => {

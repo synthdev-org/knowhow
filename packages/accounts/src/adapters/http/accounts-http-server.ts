@@ -201,7 +201,9 @@ import {
 import { routeSsoRoutes, type SsoRouteContext } from "./sso-handlers.js";
 import type { AuditAdminPort } from "@knowhow/tier1-ports";
 import type { AuditEmitter } from "../../domain/audit-emitter.js";
-import { routeAuditRoutes, type AuditRouteContext } from "./audit-handlers.js";
+import type { MetricCounter } from "../../domain/authentication-method.js";
+import { AUDIT_EXPORT_OUTCOMES, AUDIT_REPLY_RESULTS, routeAuditRoutes, type AuditRouteContext } from "./audit-handlers.js";
+import { AUDIT_ADMIN_METHODS } from "../../app/audit-admin-guard.js";
 import { watchForAudit, type AuditCapture } from "./audit-capture.js";
 import { NoOpSsoAdminPort } from "../../domain/sso-noop.js";
 import { ConfigureSso, DisableSso, GetSsoConfig, UpdateSsoConfig } from "../../app/sso-config.js";
@@ -488,7 +490,7 @@ export interface AccountsServerDeps {
    * absent means no edge hook is registered, nothing is emitted, and `/api/accounts/audit/*` answers 404 `audit_unavailable`.
    * `admin` is expected to be wrapped fail-closed already (`guardAuditAdmin`).
    */
-  audit?: { emitter: AuditEmitter; admin: AuditAdminPort; exportLimits?: { maxEvents: number; maxMs: number } };
+  audit?: { emitter: AuditEmitter; admin: AuditAdminPort; /** The emit counter, shared with the capture hook for `capture_failed`. */ emitCounter?: MetricCounter; exportLimits?: { maxEvents: number; maxMs: number } };
 
   /** §3's D4 — `client-ip.ts` (WP3)'s `trustedProxyHops` parameter, threaded
    * through so every rate-limit bucket key derives from the same trust
@@ -588,20 +590,36 @@ function buildMetrics(deps: AccountsServerDeps) {
     joinOutcomes: counter("knowhow.accounts.invite_link.join.outcomes"),
     ssoLoginFailures: counter("knowhow.accounts.sso.login.failures"),
     ssoCallbackErrors: counter("knowhow.accounts.sso.callback.errors"),
-    auditExport: deps.audit === undefined ? undefined : counter("knowhow.accounts.audit.export"),
+    ...buildAuditMetrics(deps),
+  };
+}
+
+/** Audit export and reply instruments, created once with their closed series seeded at 0 (docs/tenant-guides/audit-export.md "Metrics"). */
+function buildAuditMetrics(deps: AccountsServerDeps): Pick<AuditRouteContext["metrics"], "auditExport" | "auditExportDuration" | "auditExportEvents" | "auditReply"> {
+  const meter = deps.audit === undefined ? undefined : deps.meter;
+  if (meter === undefined) return {};
+  const auditExport = meter.createCounter("knowhow.accounts.audit.export", { description: "audit export requests by outcome" });
+  const auditReply = meter.createCounter("knowhow.accounts.audit.admin.reply", { description: "audit admin port replies the host judged, by method and result (a guard throw or timeout is a plugin_unavailable here and also counts in knowhow.accounts.audit.admin)" });
+  for (const outcome of AUDIT_EXPORT_OUTCOMES) auditExport.add(0, { outcome });
+  for (const method of AUDIT_ADMIN_METHODS) for (const result of AUDIT_REPLY_RESULTS) auditReply.add(0, { method, result });
+  return {
+    auditExport,
+    auditReply,
+    auditExportEvents: meter.createCounter("knowhow.accounts.audit.export.events", { description: "events written to audit exports" }),
+    auditExportDuration: meter.createHistogram("knowhow.accounts.audit.export.duration", { description: "audit export request duration by outcome", unit: "s", advice: { explicitBucketBoundaries: [0.1, 0.5, 1, 5, 15, 60, 300, 600] } }),
   };
 }
 type Metrics = ReturnType<typeof buildMetrics>;
 
 function buildAuditCapture(deps: AccountsServerDeps): AuditCapture | undefined {
-  return deps.audit === undefined ? undefined : { emitter: deps.audit.emitter, trustedProxyHops: deps.trustedProxyHops, now: deps.now ?? (() => Date.now()) };
+  return deps.audit === undefined ? undefined : { emitter: deps.audit.emitter, trustedProxyHops: deps.trustedProxyHops, now: deps.now ?? (() => Date.now()), ...(deps.audit.emitCounter && { counter: deps.audit.emitCounter }) };
 }
 
 function buildAuditContext(deps: AccountsServerDeps, b: Buckets, m: Metrics, capture: AuditCapture | undefined): AuditRouteContext {
   return {
     deps: { resolveSession: deps.resolveSession, admin: deps.audit?.admin, capture, now: deps.now ?? (() => Date.now()), ...(deps.audit?.exportLimits && { exportLimits: deps.audit.exportLimits }) },
     rateLimiters: { auditTenant: b.auditTenant },
-    metrics: { rateLimitRejections: m.rateLimitRejections, auditExport: m.auditExport },
+    metrics: { rateLimitRejections: m.rateLimitRejections, auditExport: m.auditExport, auditExportDuration: m.auditExportDuration, auditExportEvents: m.auditExportEvents, auditReply: m.auditReply },
   };
 }
 

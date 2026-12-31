@@ -37,6 +37,7 @@ import { describeSearchSourceTypes, recordQueryOutcomeCount, recordResultSourceT
 // migrations — seam K — so this file does not call that separately.)
 import { type ExtraMigrationModule, runMigrations } from "./bootstrap/migrate.js";
 import { startAuditTick } from "./bootstrap/audit-tick.js";
+import { registerAuditEmitInFlightGauge } from "./bootstrap/audit-emit-gauge.js";
 import { loadSsoPlugin } from "./bootstrap/sso-plugin.js";
 import { makePluginCounter, registerSsoPluginInfo } from "./bootstrap/sso-plugin-metrics.js";
 import { startSsoAttemptPurge } from "./bootstrap/sso-purge.js";
@@ -1096,13 +1097,15 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     };
 
     // Audit export: present only when the installed plugin has an audit facet (docs/tenant-guides/audit-export.md).
+    // `emit` counts every offered event once (sent|failed|timeout|dropped|capture_failed); a call that never settles is `emit.reclaimed`, so the outcomes sum to the events offered.
     const audit: AccountsServerDeps["audit"] = deps.sso.audit
-      ? {
-          emitter: new PluginAuditEmitter({ sink: deps.sso.audit.sink, counter: accountsMeter.createCounter("knowhow.accounts.audit.emit") }),
-          admin: guardAuditAdmin(deps.sso.audit.admin, { counter: accountsMeter.createCounter("knowhow.accounts.audit.admin") }),
-        }
+      ? ((facet) => {
+          const emitCounter = accountsMeter.createCounter("knowhow.accounts.audit.emit");
+          const emitter = new PluginAuditEmitter({ sink: facet.sink, counter: emitCounter, reclaimedCounter: accountsMeter.createCounter("knowhow.accounts.audit.emit.reclaimed") });
+          registerAuditEmitInFlightGauge(accountsMeter, emitter);
+          return { emitter, emitCounter, admin: guardAuditAdmin(facet.admin, { counter: accountsMeter.createCounter("knowhow.accounts.audit.admin") }) };
+        })(deps.sso.audit)
       : undefined;
-
     const login = new Login({
       userRepository: accountsUserRepository,
       passwordHasher: accountsPasswordHasher,
