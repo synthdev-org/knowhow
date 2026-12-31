@@ -338,7 +338,8 @@ async function handleStatus(req: IncomingMessage, res: ServerResponse, ctx: Audi
   const result = await auth.admin.status(auth.session.tenantId);
   if (!result.ok) return unavailable(res);
   const s = result.status;
-  if (typeof s.backlog !== "number" || typeof s.parkedRanges !== "number") return unavailable(res);
+  // A count is a whole number of at least 0: a negative, fractional, NaN or infinite one is a plugin bug, not something to relay.
+  if (!Number.isInteger(s.backlog) || s.backlog < 0 || !Number.isInteger(s.parkedRanges) || s.parkedRanges < 0) return unavailable(res);
   // The port says a closed code; the host holds the plugin to it: short and made of code characters only.
   const lastError = typeof s.lastError === "string" ? s.lastError.slice(0, LAST_ERROR_MAX).replace(/[^A-Za-z0-9_.:-]/g, "_") : undefined;
   sendJson(res, 200, { backlog: s.backlog, parkedRanges: s.parkedRanges, ...(s.lastDeliveredAt === undefined ? {} : { lastDeliveredAt: s.lastDeliveredAt }), ...(lastError === undefined || lastError === "" ? {} : { lastError }) } satisfies AuditStatusResponse, { "cache-control": "no-store" });

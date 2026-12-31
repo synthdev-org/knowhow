@@ -277,6 +277,20 @@ describe("audit routes and edge capture", () => {
       expect(vi.mocked(console.warn).mock.calls.filter((c) => c[0] === "accounts: audit route failed").length).toBeGreaterThan(0);
     });
 
+    it("answers 503 for a status whose counts are not whole numbers of at least 0", async () => {
+      for (const [backlog, parkedRanges] of [[-1, 0], [1.5, 0], [Number.NaN, 0], [Number.POSITIVE_INFINITY, 0], [0, -2], [0, 0.5], [0, Number.NaN], [0, "1"]]) {
+        await close?.();
+        close = undefined;
+        const { call } = await start({ admin: fakeAdmin({ status: vi.fn(async () => ({ ok: true, status: { backlog, parkedRanges } })) }) });
+        const res = await call("GET", "/api/accounts/audit/status");
+        expect([backlog, parkedRanges, res.status]).toEqual([backlog, parkedRanges, 503]);
+      }
+      await close?.();
+      close = undefined;
+      const { call } = await start({ admin: fakeAdmin({ status: vi.fn(async () => ({ ok: true, status: { backlog: 0, parkedRanges: 2 } })) }) });
+      expect(await (await call("GET", "/api/accounts/audit/status")).json()).toEqual({ backlog: 0, parkedRanges: 2 });
+    });
+
     it("ends the export with an error line when a later page is garbled", async () => {
       let n = 0;
       const list = vi.fn(async () => (++n === 1 ? { ok: true, events: [stored(1)], nextCursor: "1" } : { ok: true, events: [{ eventId: "bad" }] }));
