@@ -2,6 +2,7 @@
 // The REAL accounts HTTP server runs on a loopback socket with the REAL PluginAuditEmitter in front of a model plugin sink, next to a control
 // server with the same use cases and NO emitter. Every action sends one request to both. Sessions are cookies: admin and member of tenant A,
 // admin of tenant B, a bad token and none. The routes are real state-changing routes that authenticate through the session resolver, plus reads and an unknown route.
+// DELETE api-keys answers 204 for an admin and 403 for a member, so success and denied events come from a real route (the other routes answer 5xx through their unexercised use cases).
 // The plugin sink is in one of five modes: stores, throws, returns ok:false, hangs forever, or is slow. The emitter wrapper is optionally broken (throws).
 // Properties:
 //  - each authenticated state-changing request produces exactly one event, with the session's tenant and actor, a normalised action
@@ -21,6 +22,7 @@ import type { AuditEvent } from "@knowhow/tier1-ports";
 import { createAccountsServer } from "../packages/accounts/src/adapters/http/accounts-http-server.ts";
 import { buildDeps } from "../packages/accounts/src/adapters/http/http-test-support.ts";
 import { PluginAuditEmitter } from "../packages/accounts/src/app/plugin-audit-emitter.ts";
+import { ForbiddenError } from "../packages/accounts/src/domain/errors.ts";
 import { eventOutcome, normaliseAuditAction } from "../packages/accounts/src/domain/audit-event.ts";
 
 const UUIDS = ["3f2a9c1e-8b7d-4e5f-9a10-1234567890ab", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"];
@@ -43,6 +45,8 @@ const ROUTES = [
   ["GET", "/api/accounts/session", true],
   ["GET", "/api/accounts/members", true],
   ["GET", "/api/accounts/api-keys", true],
+  ["HEAD", "/api/accounts/session", false],
+  ["OPTIONS", "/api/accounts/api-keys/{id}", false],
   ["POST", "/api/accounts/does/not/exist", false],
 ] as const;
 const MODES = ["store", "throw", "notOk", "hang", "slow"] as const;
@@ -105,6 +109,8 @@ class AuditEmissionLaw extends Law {
       buildDeps({
         resolveSession: resolveSession as never,
         logout: { execute: async () => undefined } as never,
+        // A revoke that succeeds for an admin (204) and is refused for a member (403), so the success and denied outcomes are reached through a real route.
+        revokeAccountApiKey: { execute: async ({ actingRole }: { actingRole: string }) => { if (actingRole !== "admin") throw new ForbiddenError("manage", "ApiKey"); } } as never,
         trustedProxyHops: 0,
         rateLimiters: { authIp: open, authEmail: open, auditTenant: open, ssoConfigTenant: open, inviteTenant: open },
         ...(audit && { audit }),

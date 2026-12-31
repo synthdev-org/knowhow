@@ -11,7 +11,8 @@
 //  - an event that cannot be read is counted failed and takes no slot and calls no sink;
 //  - the plugin only receives the event's own tenant and exactly that one event;
 //  - an error message planted in a thrown error or a rejection reaches neither a counter label nor a warn line (error name only), and warn lines are rate
-//    limited to one per outcome per window.
+//    limited to one per outcome per 60 s window on a clock an action moves (a model of the limiter predicts every `failed` and `dropped` line and the exact count
+//    of lines it held back; a timeout line is only held to the window, because when a timer fires is real time).
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 import type { AuditEvent } from "@knowhow/tier1-ports";
@@ -42,6 +43,12 @@ class AuditEmitterBoundsLaw extends Law {
   expectedUnreadable = 0;
   n = 0;
   startedAt = 0;
+  offset = 0;
+  realNow = Date.now;
+  model: Record<string, { at: number; held: number }> = {};
+  expectedLines: Array<{ outcome: string; suppressed: number }> = [];
+  warnAt: number[] = [];
+  restore: Array<() => void> = [];
 
   override runs() { return 40; }
   override maxActions() { return 25; }
@@ -49,12 +56,16 @@ class AuditEmitterBoundsLaw extends Law {
   given() {
     this.mode = "ok"; this.broken = false; this.pending = []; this.calls = []; this.inFlight = 0; this.maxInFlight = 0;
     this.counts = []; this.warns = []; this.violations = []; this.offered = 0; this.expectedDropped = 0; this.expectedUnreadable = 0; this.n = 0;
+    this.offset = 0; this.model = {}; this.expectedLines = []; this.warnAt = [];
+    const real = Date.now;
+    Date.now = () => real() + this.offset;
+    this.restore.push(() => { Date.now = real; });
     this.startedAt = Date.now();
     this.emitter = new PluginAuditEmitter({
       budgetMs: BUDGET,
       maxInFlight: MAX,
       counter: { add: (_v: number, a?: Record<string, string>) => { this.counts.push(a); if (this.broken) throw new Error("meter exploded"); } } as never,
-      warn: (_m, fields) => { this.warns.push(fields); if (this.broken) throw new Error("logger exploded"); },
+      warn: (_m, fields) => { this.warns.push(fields); this.warnAt.push(Date.now()); if (this.broken) throw new Error("logger exploded"); },
       sink: {
         record: (input) => {
           this.calls.push(input);
@@ -89,6 +100,17 @@ class AuditEmitterBoundsLaw extends Law {
     return e;
   }
 
+  /** The limiter's rule, written down: one line per outcome per window, carrying how many were held back since the last line. */
+  private attempt(outcome: string) {
+    const now = Date.now();
+    const last = this.model[outcome];
+    if (last !== undefined && now - last.at < AUDIT_WARN_WINDOW_MS) { last.held += 1; return; }
+    this.expectedLines.push({ outcome, suppressed: last?.held ?? 0 });
+    this.model[outcome] = { at: now, held: 0 };
+  }
+
+  afterRun() { for (const r of this.restore.splice(0)) r(); }
+
   private async flush() { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); }
 
   actions() {
@@ -105,12 +127,15 @@ class AuditEmitterBoundsLaw extends Law {
         const held = pendingBefore;
         if (held >= MAX) {
           this.expectedDropped++;
+          this.attempt("dropped");
           if (this.calls.length !== callsBefore) this.violations.push(`an event was sent with ${held} calls pending`);
         } else if (poisoned) {
           this.expectedUnreadable++;
+          this.attempt("failed");
           if (this.calls.length !== callsBefore) this.violations.push("an unreadable event reached the sink");
           if (this.pending.length !== pendingBefore) this.violations.push("an unreadable event took a slot");
         } else {
+          if (mode === "throw" || mode === "notOk" || mode === "reject") this.attempt("failed");
           if (this.calls.length !== callsBefore + 1) this.violations.push(`readable event with ${held} pending made ${this.calls.length - callsBefore} sink calls`);
           const call = this.calls[this.calls.length - 1];
           if (call && (call.tenantId !== tenant || call.events.length !== 1 || call.events[0] !== e)) this.violations.push("the sink got a different tenant or event set");
@@ -127,6 +152,7 @@ class AuditEmitterBoundsLaw extends Law {
           await this.flush();
           if (held >= MAX) {
             this.expectedDropped++;
+            this.attempt("dropped");
             if (this.calls.length !== callsBefore) this.violations.push(`an event was sent with ${held} calls pending`);
           } else if (this.calls.length !== callsBefore + 1) this.violations.push(`a readable event with ${held} pending was not sent`);
         }
@@ -135,8 +161,10 @@ class AuditEmitterBoundsLaw extends Law {
         const p = this.pending.splice(which % Math.max(1, this.pending.length), 1)[0];
         if (!p) return;
         p.settle(how);
+        if (how !== "ok") this.attempt("failed");
         await this.flush();
       }),
+      action("clock", { by: Gen.choice([0, 30_000, 58_000, 62_000, 125_000]) }, ({ by }) => { this.offset += by; }),
       action("wait", {}, async () => { await new Promise((r) => setTimeout(r, BUDGET + 12)); }),
     ];
   }
@@ -167,15 +195,20 @@ class AuditEmitterBoundsLaw extends Law {
     if ((tally.failed ?? 0) < this.expectedUnreadable) this.violations.push(`unreadable events counted failed ${tally.failed ?? 0} < ${this.expectedUnreadable}`);
     if ((tally.sent ?? 0) + (tally.failed ?? 0) + (tally.timeout ?? 0) !== this.calls.length + this.expectedUnreadable) this.violations.push("sent+failed+timeout does not match sink calls plus unreadable events");
 
-    const perOutcome: Record<string, number> = {};
-    const windows = 1 + Math.floor((Date.now() - this.startedAt) / AUDIT_WARN_WINDOW_MS);
+    const lines = this.warns.map((w) => ({ outcome: String(w.outcome), suppressed: Number(w.suppressed) }));
     for (const w of this.warns) {
-      const o = String(w.outcome);
-      perOutcome[o] = (perOutcome[o] ?? 0) + 1;
       if (JSON.stringify(w).includes("PLANTED")) this.violations.push(`a warn line carried an error message: ${JSON.stringify(w)}`);
       for (const k of Object.keys(w)) if (!["outcome", "tenantId", "suppressed", "error"].includes(k)) this.violations.push(`warn field ${k}`);
     }
-    for (const [o, count] of Object.entries(perOutcome)) if (count > windows) this.violations.push(`${count} warn lines for ${o} in ${windows} window(s)`);
+    for (const o of ["failed", "dropped"]) {
+      const have = JSON.stringify(lines.filter((l) => l.outcome === o));
+      const want = JSON.stringify(this.expectedLines.filter((l) => l.outcome === o));
+      if (have !== want) this.violations.push(`${o} warn lines ${have}, the limiter model says ${want}`);
+    }
+    // Timeouts fire on real time, so only the window itself is held to: two timeout lines are never closer than a window.
+    const timeoutAt = this.warns.map((w, i) => (String(w.outcome) === "timeout" ? this.warnAt[i]! : undefined)).filter((x): x is number => x !== undefined);
+    for (let i = 1; i < timeoutAt.length; i++) if (timeoutAt[i]! - timeoutAt[i - 1]! < AUDIT_WARN_WINDOW_MS) this.violations.push("two timeout lines inside one window");
+    for (const l of lines) if (!["failed", "dropped", "timeout"].includes(l.outcome)) this.violations.push(`warn outcome ${l.outcome}`);
     c.verify(this.violations.length === 0, this.violations.slice(0, 5).join("; "));
   }
 }
