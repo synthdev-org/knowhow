@@ -10,7 +10,7 @@ const event = (n = 0): AuditEvent => ({
 
 function setup(record: (input: { tenantId: string; events: AuditEvent[] }) => Promise<{ ok: true } | { ok: false; reason: "unavailable" }>, extra: { maxInFlight?: number } = {}) {
   const counts: string[] = [];
-  const emitter = new PluginAuditEmitter({ sink: { record }, counter: { add: (_n, a) => void counts.push(a?.outcome ?? "") }, warn: () => undefined, ...extra });
+  const emitter = new PluginAuditEmitter({ sink: { record }, counter: { add: (n, a) => void (n > 0 && counts.push(a?.outcome ?? "")) }, warn: () => undefined, ...extra });
   return { emitter, counts };
 }
 
@@ -155,7 +155,8 @@ describe("PluginAuditEmitter", () => {
     const warns: Record<string, unknown>[] = [];
     const record = vi.fn(() => new Promise<never>(() => undefined));
     const counts: string[] = [];
-    const emitter = new PluginAuditEmitter({ sink: { record }, maxInFlight: 2, counter: { add: (_n, a) => void counts.push(a?.outcome ?? "") }, warn: (_m, f) => void warns.push(f) });
+    const reclaimed: number[] = [];
+    const emitter = new PluginAuditEmitter({ sink: { record }, maxInFlight: 2, reclaimedCounter: { add: (n) => void (n > 0 && reclaimed.push(n)) }, counter: { add: (n, a) => void (n > 0 && counts.push(a?.outcome ?? "")) }, warn: (_m, f) => void warns.push(f) });
 
     emitter.emit(event(1));
     emitter.emit(event(2));
@@ -166,7 +167,9 @@ describe("PluginAuditEmitter", () => {
     emitter.emit(event(4));
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(counts).toEqual(["dropped", "timeout", "timeout", "reclaimed", "reclaimed"]);
+    // The reclaim is on its own counter: the outcomes still sum to the events offered (3 calls + 1 dropped here, plus event 4).
+    expect(counts).toEqual(["dropped", "timeout", "timeout"]);
+    expect(reclaimed).toEqual([1, 1]);
     expect(record).toHaveBeenCalledTimes(3);
     expect(warns.map((w) => w.outcome)).toContain("reclaimed");
   });
@@ -195,5 +198,18 @@ describe("PluginAuditEmitter", () => {
 
     expect(() => emitter.emit(event())).not.toThrow();
     await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("seeds every closed series at 0, and exposes the held slots", async () => {
+    const seeded: Array<[number, unknown]> = [];
+    const reclaimedSeed: number[] = [];
+    const emitter = new PluginAuditEmitter({ sink: { record: () => new Promise<never>(() => undefined) }, counter: { add: (n, a) => void seeded.push([n, a]) }, reclaimedCounter: { add: (n) => void reclaimedSeed.push(n) }, warn: () => undefined });
+
+    expect(seeded).toEqual(["sent", "failed", "timeout", "dropped", "capture_failed"].map((outcome) => [0, { outcome }]));
+    expect(reclaimedSeed).toEqual([0]);
+    expect(emitter.inFlightSlots).toBe(0);
+    emitter.emit(event(1));
+    emitter.emit(event(2));
+    expect(emitter.inFlightSlots).toBe(2);
   });
 });

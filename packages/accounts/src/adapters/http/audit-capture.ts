@@ -9,6 +9,7 @@ import { isIP } from "node:net";
 import type { AuditEvent } from "@knowhow/tier1-ports";
 
 import type { AuditEmitter } from "../../domain/audit-emitter.js";
+import type { MetricCounter } from "../../domain/authentication-method.js";
 import { eventOutcome, normaliseAuditAction } from "../../domain/audit-event.js";
 import { clientIpFrom } from "./client-ip.js";
 
@@ -22,6 +23,8 @@ export interface AuditCapture {
   emitter: AuditEmitter;
   trustedProxyHops: number;
   now: () => number;
+  /** The emit counter: an event lost before it reached the emitter is counted `capture_failed`. */
+  counter?: MetricCounter;
 }
 
 const SAFE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -30,7 +33,12 @@ const actors = new WeakMap<IncomingMessage, AuditActor>();
 const explicitlyEmitted = new WeakSet<IncomingMessage>();
 
 // Never reaches the request, but is not silent either. Error name only, and no tenant to name: the event was not built.
-function swallowed(error: unknown): void {
+function swallowed(capture: AuditCapture, error: unknown): void {
+  try {
+    capture.counter?.add(1, { outcome: "capture_failed" });
+  } catch {
+    // A broken meter must not reach the request.
+  }
   // eslint-disable-next-line no-console
   console.warn("accounts: audit capture failed", { error: error instanceof Error ? error.name : "unknown" });
 }
@@ -89,7 +97,7 @@ export function emitExplicitAuditEvent(capture: AuditCapture | undefined, req: I
     explicitlyEmitted.add(req);
     capture.emitter.emit(build(capture, ipOf(capture, req), actor, action, [], status));
   } catch (error) {
-    swallowed(error);
+    swallowed(capture, error);
   }
 }
 
@@ -104,7 +112,7 @@ export function watchForAudit(capture: AuditCapture | undefined, req: IncomingMe
       const { action, targetIds } = normaliseAuditAction(method, pathname);
       capture.emitter.emit(build(capture, ip, actor, action, targetIds, status));
     } catch (error) {
-      swallowed(error);
+      swallowed(capture, error);
     }
   };
   res.on("close", () => {

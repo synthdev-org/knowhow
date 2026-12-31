@@ -6,10 +6,10 @@
 //  - an event offered while 4 calls hold a slot is dropped (no sink call), never queued;
 //  - a slot is released when the plugin call settles, not before: while a call is pending (even past its budget) the slot stays taken, and once
 //    every call has settled a fresh event is sent, so no slot leaks;
-//  - the one exception is the hard ceiling (10 budgets): a call still pending after it gives its slot back, is counted `reclaimed` (in addition to its
-//    `timeout`) and warned about under the limiter; settling it afterwards frees nothing a second time and counts nothing;
-//  - every offered event is counted exactly once, as one of sent | failed | timeout | dropped, with a closed label set (only `outcome`; `reclaimed` is the
-//    extra count of a leaked call, not an event outcome); a late settle after a timeout is not counted a second time and is not warned about as `failed`;
+//  - the one exception is the hard ceiling (10 budgets): a call still pending after it gives its slot back, is counted once on its own `reclaimed` counter (it was already counted
+//    `timeout`, its one outcome) and warned about under the limiter; settling it afterwards frees nothing a second time and counts nothing;
+//  - every offered event is counted exactly once, as one of sent | failed | timeout | dropped, with a closed label set (only `outcome`; the outcomes sum to the events
+//    offered, and the leaked call is on the separate `reclaimed` counter); a late settle after a timeout is not counted a second time and is not warned about as `failed`;
 //  - an event that cannot be read is counted failed and takes no slot and calls no sink;
 //  - the plugin only receives the event's own tenant and exactly that one event;
 //  - an error message planted in a thrown error or a rejection reaches neither a counter label nor a warn line (error name only), and warn lines are rate
@@ -26,7 +26,7 @@ const MAX = 4;
 const BUDGET = 8;
 type Mode = "ok" | "throw" | "notOk" | "reject" | "pending";
 const MODES: Mode[] = ["ok", "throw", "notOk", "reject", "pending"];
-const OUTCOMES = ["sent", "failed", "timeout", "dropped", "reclaimed"];
+const OUTCOMES = ["sent", "failed", "timeout", "dropped"];
 const RECLAIM = 10 * BUDGET;
 // Margins around a timer's due time inside which the model does not guess whether it has fired.
 const BEFORE = 3;
@@ -48,6 +48,7 @@ class AuditEmitterBoundsLaw extends Law {
   expectedDropped = 0;
   expectedUnreadable = 0;
   expectedReclaimed = 0;
+  reclaimedAdds: Array<[number, Record<string, string> | undefined]> = [];
   n = 0;
   startedAt = 0;
   offset = 0;
@@ -62,7 +63,7 @@ class AuditEmitterBoundsLaw extends Law {
 
   given() {
     this.mode = "ok"; this.broken = false; this.pending = []; this.calls = []; this.inFlight = 0;
-    this.counts = []; this.warns = []; this.violations = []; this.offered = 0; this.expectedDropped = 0; this.expectedUnreadable = 0; this.expectedReclaimed = 0; this.n = 0;
+    this.counts = []; this.warns = []; this.violations = []; this.offered = 0; this.expectedDropped = 0; this.expectedUnreadable = 0; this.expectedReclaimed = 0; this.reclaimedAdds = []; this.n = 0;
     this.offset = 0; this.model = {}; this.expectedLines = []; this.warnAt = [];
     const real = Date.now;
     Date.now = () => real() + this.offset;
@@ -72,7 +73,8 @@ class AuditEmitterBoundsLaw extends Law {
       budgetMs: BUDGET,
       reclaimMs: RECLAIM,
       maxInFlight: MAX,
-      counter: { add: (_v: number, a?: Record<string, string>) => { this.counts.push(a); if (this.broken) throw new Error("meter exploded"); } } as never,
+      counter: { add: (v: number, a?: Record<string, string>) => { if (v > 0) this.counts.push(a); if (this.broken) throw new Error("meter exploded"); } } as never,
+      reclaimedCounter: { add: (v: number, a?: Record<string, string>) => { if (v > 0) { this.reclaimedAdds.push([v, a]); } if (this.broken) throw new Error("meter exploded"); } } as never,
       warn: (_m, fields) => { this.warns.push(fields); this.warnAt.push(Date.now()); if (this.broken) throw new Error("logger exploded"); },
       sink: {
         record: (input) => {
@@ -233,8 +235,9 @@ class AuditEmitterBoundsLaw extends Law {
       if (keys.length !== 1 || keys[0] !== "outcome" || !OUTCOMES.includes(a?.outcome ?? "")) this.violations.push(`counter attributes ${JSON.stringify(a)}`);
       tally[a?.outcome ?? "?"] = (tally[a?.outcome ?? "?"] ?? 0) + 1;
     }
-    const total = Object.entries(tally).reduce((x, [k, y]) => x + (k === "reclaimed" ? 0 : y), 0);
-    if ((tally.reclaimed ?? 0) !== this.expectedReclaimed) this.violations.push(`reclaimed counted ${tally.reclaimed ?? 0}, model says ${this.expectedReclaimed}`);
+    const total = Object.values(tally).reduce((x, y) => x + y, 0);
+    // The reclaim has its own counter (no labels, one each), so the outcomes above sum to the events offered.
+    if (this.reclaimedAdds.length !== this.expectedReclaimed || this.reclaimedAdds.some(([v, a]) => v !== 1 || a !== undefined)) this.violations.push(`reclaimed counted ${JSON.stringify(this.reclaimedAdds)}, model says ${this.expectedReclaimed} of 1 with no labels`);
     if (total !== this.offered) this.violations.push(`${this.offered} events offered but ${total} counted (${JSON.stringify(tally)})`);
     if ((tally.dropped ?? 0) !== this.expectedDropped) this.violations.push(`dropped counted ${tally.dropped ?? 0}, model says ${this.expectedDropped}`);
     if ((tally.failed ?? 0) < this.expectedUnreadable) this.violations.push(`unreadable events counted failed ${tally.failed ?? 0} < ${this.expectedUnreadable}`);

@@ -12,7 +12,7 @@
 //  - a state-changing request whose client leaves with the actor known and no answer sent yields one event, status 0 and the route action, and a later explicit event (any of the six names)
 //    adds none; on a GET, or when the explicit event came first, the explicit event is the one;
 //  - clientIp is present only when it is a valid IP address (an `ip:port` or `[ip6]:port` entry is reduced to the address, anything else is omitted and the event is still emitted), and with 0 trusted hops comes from the socket, never from X-Forwarded-For;
-//  - a throwing emitter never reaches the caller, and a failure in one request does not affect another's event.
+//  - a throwing emitter never reaches the caller, is counted `capture_failed` once per lost event (and nothing is counted otherwise), and a failure in one request does not affect another's event.
 import { EventEmitter } from "node:events";
 import { isIP } from "node:net";
 
@@ -45,15 +45,17 @@ class AuditCaptureLaw extends Law {
   events: AuditEvent[] = [];
   violations: string[] = [];
   throwing = false;
+  thrown = 0;
+  lost: Array<Record<string, string> | undefined> = [];
   now = 1_700_000_000_000;
 
   override runs() { return 60; }
   override maxActions() { return 10; }
 
-  given() { this.events = []; this.violations = []; this.throwing = false; }
+  given() { this.events = []; this.violations = []; this.throwing = false; this.thrown = 0; this.lost = []; }
 
   private capture(hops: number) {
-    return { emitter: { emit: (e: AuditEvent) => { this.events.push(e); if (this.throwing) throw new Error("PLANTED-EMITTER"); } }, trustedProxyHops: hops, now: () => (this.now += 1000) };
+    return { emitter: { emit: (e: AuditEvent) => { this.events.push(e); if (this.throwing) { this.thrown++; throw new Error("PLANTED-EMITTER"); } } }, trustedProxyHops: hops, now: () => (this.now += 1000), counter: { add: (_v: number, a?: Record<string, string>) => void this.lost.push(a) } };
   }
 
   actions() {
@@ -181,6 +183,8 @@ class AuditCaptureLaw extends Law {
   check(c: C) {
     const ids = this.events.map((e) => e.eventId);
     if (new Set(ids).size !== ids.length) this.violations.push("duplicate eventId");
+    // An event lost on its way to the emitter is counted `capture_failed`, once each, and nothing else is.
+    if (this.lost.length !== this.thrown || this.lost.some((a) => JSON.stringify(a) !== JSON.stringify({ outcome: "capture_failed" }))) this.violations.push(`${this.thrown} events lost, counted ${JSON.stringify(this.lost)}`);
     if (JSON.stringify(this.events).includes("PLANTED")) this.violations.push("emitter error text reached an event");
     c.verify(this.violations.length === 0, this.violations.slice(0, 5).join("; "));
   }

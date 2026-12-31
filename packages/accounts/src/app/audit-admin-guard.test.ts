@@ -43,7 +43,7 @@ describe("guardAuditAdmin", () => {
     const adds: unknown[] = [];
     const guarded = guardAuditAdmin(
       port({ status: () => Promise.reject(new Error("timeout")), getSiem: () => new Promise(() => undefined) }),
-      { timeoutMs: 100, counter: { add: (_n, a) => void adds.push(a) } },
+      { timeoutMs: 100, counter: { add: (n, a) => void (n > 0 && adds.push(a)) } },
     );
 
     expect(await guarded.status("t")).toEqual(UNAVAILABLE);
@@ -68,7 +68,7 @@ describe("guardAuditAdmin", () => {
     const warn = vi.spyOn(console, "warn");
     const guarded = guardAuditAdmin(
       port({ status: () => Promise.reject(new Error("secret-token-xyz")), putRetention: () => new Promise(() => undefined) }),
-      { timeoutMs: 100, counter: { add: (_n, a) => void adds.push(a) } },
+      { timeoutMs: 100, counter: { add: (n, a) => void (n > 0 && adds.push(a)) } },
     );
 
     await guarded.status("t-7");
@@ -88,5 +88,14 @@ describe("guardAuditAdmin", () => {
     const guarded = guardAuditAdmin(port({ status: () => Promise.reject(new Error("x")) }), { counter: { add: () => { throw new Error("meter"); } } });
 
     expect(await guarded.status("t")).toEqual(UNAVAILABLE);
+  });
+
+  it("seeds every method and outcome at 0", () => {
+    const seeded: Array<[number, unknown]> = [];
+    guardAuditAdmin(port({}), { counter: { add: (n, a) => void seeded.push([n, a]) } });
+
+    expect(seeded).toHaveLength(16);
+    expect(seeded.every(([n]) => n === 0)).toBe(true);
+    expect(new Set(seeded.map(([, a]) => JSON.stringify(a))).size).toBe(16);
   });
 });

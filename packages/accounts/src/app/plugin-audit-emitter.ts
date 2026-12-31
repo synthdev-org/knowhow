@@ -1,7 +1,7 @@
 // Emits audit events to the plugin's sink, after the fact and fire-and-forget (docs/tenant-guides/audit-export.md).
 // Bounded: each call has a time budget and at most `maxInFlight` calls run at once. The slot is released when the plugin call
 // actually settles, not when the budget runs out, so a plugin that hangs cannot pile up abandoned calls. A call that never settles
-// would hold its slot forever, so after a hard ceiling (10 budgets) the slot is reclaimed and the leak is counted `reclaimed`.
+// would hold its slot forever, so after a hard ceiling (10 budgets) the slot is reclaimed and the leak is counted on its own counter.
 // Never throws, never retries.
 import type { AuditEvent, AuditSinkPort } from "@knowhow/tier1-ports";
 
@@ -15,6 +15,8 @@ export const AUDIT_EMIT_RECLAIM_MS = AUDIT_EMIT_RECLAIM_FACTOR * AUDIT_EMIT_BUDG
 // Per failing outcome, at most one warn line per window (with a count of the lines held back): the tenant is named in the log
 // because a metric label cannot carry it, and a plugin outage must not turn into one log line per request.
 export const AUDIT_WARN_WINDOW_MS = 60_000;
+/** The closed outcome set of the emit counter, seeded at 0 so "absent" and "zero" differ on a dashboard. */
+export const AUDIT_EMIT_OUTCOMES = ["sent", "failed", "timeout", "dropped", "capture_failed"] as const;
 
 export interface PluginAuditEmitterDeps {
   sink: AuditSinkPort;
@@ -22,8 +24,10 @@ export interface PluginAuditEmitterDeps {
   maxInFlight?: number;
   /** Hard ceiling after which a call that has not settled gives its slot back; defaults to 10 times the budget. */
   reclaimMs?: number;
-  /** `outcome` is one of sent | failed | timeout | dropped | reclaimed. A call counts one of sent | failed | timeout, plus `reclaimed` if it never settles. */
+  /** `outcome` is one of sent | failed | timeout | dropped | capture_failed; every offered event counts exactly one (capture_failed is counted by the capture hook, which never reached this emitter). */
   counter?: MetricCounter;
+  /** Counts a call that never settled and had its slot reclaimed. Separate from `counter`, so the outcomes there sum to the events offered. */
+  reclaimedCounter?: MetricCounter;
   // eslint-disable-next-line no-unused-vars -- parameter names in a type signature
   warn?: (message: string, fields: Record<string, unknown>) => void;
 }
@@ -39,6 +43,17 @@ export class PluginAuditEmitter implements AuditEmitter {
     this.budgetMs = deps.budgetMs ?? AUDIT_EMIT_BUDGET_MS;
     this.maxInFlight = deps.maxInFlight ?? AUDIT_MAX_IN_FLIGHT;
     this.reclaimMs = deps.reclaimMs ?? AUDIT_EMIT_RECLAIM_FACTOR * this.budgetMs;
+    try {
+      for (const outcome of AUDIT_EMIT_OUTCOMES) deps.counter?.add(0, { outcome });
+      deps.reclaimedCounter?.add(0);
+    } catch {
+      // A broken meter must not stop the host starting.
+    }
+  }
+
+  /** Slots held by plugin calls that have not settled (an observable gauge reads this). */
+  get inFlightSlots(): number {
+    return this.inFlight;
   }
 
   emit(event: AuditEvent): void {
@@ -81,7 +96,11 @@ export class PluginAuditEmitter implements AuditEmitter {
     const reclaim = setTimeout(() => {
       if (released) return;
       release();
-      this.count("reclaimed");
+      try {
+        this.deps.reclaimedCounter?.add(1);
+      } catch {
+        // A broken meter must not reach the request.
+      }
       this.warn("reclaimed", input.tenantId);
     }, this.reclaimMs);
     reclaim.unref();

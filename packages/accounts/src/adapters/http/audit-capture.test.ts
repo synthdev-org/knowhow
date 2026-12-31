@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AuditEvent } from "@knowhow/tier1-ports";
 
 import { auditClientIp, emitExplicitAuditEvent, registerAuditActor, watchForAudit } from "./audit-capture.js";
@@ -43,6 +43,33 @@ describe("watchForAudit", () => {
     res.emit("close");
     registerAuditActor(req as never, actor);
     expect(events).toHaveLength(0);
+  });
+});
+
+describe("capture_failed", () => {
+  const throwing = (counter: { add: (n: number, a?: Record<string, string>) => void }) => ({ emitter: { emit: () => { throw new Error("PLANTED"); } }, trustedProxyHops: 0, now: () => 0, counter });
+
+  it("counts an event that was lost before it reached the emitter, on the edge hook and on an explicit event", () => {
+    const adds: Array<[number, unknown]> = [];
+    const capture = throwing({ add: (n, a) => void adds.push([n, a]) });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const req = Object.assign(new EventEmitter(), { socket: { remoteAddress: "127.0.0.1" }, headers: {} });
+    const res = Object.assign(new EventEmitter(), { headersSent: true, statusCode: 200 });
+    watchForAudit(capture, req as never, res as never, "POST", "/api/accounts/logout");
+    registerAuditActor(req as never, actor);
+    res.emit("close");
+    emitExplicitAuditEvent(capture, Object.assign(new EventEmitter(), { socket: {}, headers: {} }) as never, actor, "auth.login", 200);
+
+    expect(adds).toEqual([[1, { outcome: "capture_failed" }], [1, { outcome: "capture_failed" }]]);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("PLANTED");
+    warn.mockRestore();
+  });
+
+  it("still swallows the error when the meter itself throws", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const capture = throwing({ add: () => { throw new Error("meter"); } });
+
+    expect(() => emitExplicitAuditEvent(capture, Object.assign(new EventEmitter(), { socket: {}, headers: {} }) as never, actor, "auth.login", 200)).not.toThrow();
   });
 });
 

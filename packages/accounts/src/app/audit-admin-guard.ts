@@ -11,11 +11,16 @@ export const AUDIT_TEST_BUDGET_MS = 8000;
 /** Private to this file: only the guard's own timer makes one, so a plugin that rejects `Error("timeout")` is still `failed`. */
 class BudgetExceeded extends Error {}
 
-const METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
+export const AUDIT_ADMIN_METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
 
 export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number; /** `method` is the closed port method name, `outcome` is failed | timeout. */ counter?: MetricCounter } = {}): AuditAdminPort {
   const guarded = {} as Record<string, unknown>;
-  for (const name of METHODS) {
+  try {
+    for (const name of AUDIT_ADMIN_METHODS) for (const outcome of ["failed", "timeout"]) options.counter?.add(0, { method: name, outcome });
+  } catch {
+    // A broken meter must not stop the host starting.
+  }
+  for (const name of AUDIT_ADMIN_METHODS) {
     const budget = name === "testSiem" ? (options.testTimeoutMs ?? AUDIT_TEST_BUDGET_MS) : (options.timeoutMs ?? AUDIT_ADMIN_BUDGET_MS);
     guarded[name] = async (...args: unknown[]): Promise<unknown> => {
       let timer: ReturnType<typeof setTimeout> | undefined;

@@ -3,7 +3,7 @@
 //  - the emitter gives the plugin 3 s per event: an answer at 2.999 s is `sent`, one at 3.001 s (or never) is `timeout`, never both, and a late answer is not counted again;
 //  - at most 32 events are with the plugin at once, however long they hang: the 33rd and every later one is `dropped` without a sink call, even after the budgets have run out
 //    (a slot is held until the plugin call settles), and one answer frees exactly one slot;
-//  - a call that never settles keeps its slot for 30 s (10 budgets) and then gives it back: every such call is counted `reclaimed` (once), the slots take the next
+//  - a call that never settles keeps its slot for 30 s (10 budgets) and then gives it back: every such call is counted once on the separate `reclaimed` counter (it already has its one `timeout` outcome), the slots take the next
 //    32 events, and the hung calls settling afterwards free nothing a second time (the 33rd event is still dropped);
 //  - the management port gets 5 s per call and `testSiem` 8 s: an answer at 6 s is accepted by `testSiem` and refused (503 path: `unavailable`, counted `timeout`) by every other method;
 //  - the exported constants are the numbers the guide states (audit bucket 20 tokens refilling one an hour, 15 s tick, 25 s tick timeout, 60 s tick warn window, 3 s, 32, 30 s reclaim ceiling, 60 s, 5 s, 8 s, 5,000,000 events, 10 minutes).
@@ -38,7 +38,7 @@ class AuditDefaultBudgetsLaw extends Law {
         let calls = 0;
         const emitter = new PluginAuditEmitter({
           sink: { record: () => { calls++; return delay < 0 ? new Promise<never>(() => undefined) : new Promise((r) => setTimeout(() => r({ ok: true as const }), delay)); } },
-          counter: { add: (_v: number, a?: Record<string, string>) => void counts.push(String(a?.outcome)) } as never,
+          counter: { add: (v: number, a?: Record<string, string>) => void (v > 0 && counts.push(String(a?.outcome))) } as never,
         });
         emitter.emit(event(1));
         await vi.advanceTimersByTimeAsync(AUDIT_EMIT_BUDGET_MS - 2);
@@ -57,7 +57,7 @@ class AuditDefaultBudgetsLaw extends Law {
         let calls = 0;
         const emitter = new PluginAuditEmitter({
           sink: { record: () => { calls++; return new Promise((r) => resolvers.push(() => r({ ok: true as const }))); } },
-          counter: { add: (_v: number, a?: Record<string, string>) => void counts.push(String(a?.outcome)) } as never,
+          counter: { add: (v: number, a?: Record<string, string>) => void (v > 0 && counts.push(String(a?.outcome))) } as never,
         });
         for (let i = 0; i < AUDIT_MAX_IN_FLIGHT + extra; i++) emitter.emit(event(i));
         await vi.advanceTimersByTimeAsync(1);
@@ -85,18 +85,20 @@ class AuditDefaultBudgetsLaw extends Law {
         const counts: string[] = [];
         const resolvers: Array<() => void> = [];
         let calls = 0;
+        const reclaimedAdds: number[] = [];
         const emitter = new PluginAuditEmitter({
           sink: { record: () => { calls++; return new Promise((r) => resolvers.push(() => r({ ok: true as const }))); } },
-          counter: { add: (_v: number, a?: Record<string, string>) => void counts.push(String(a?.outcome)) } as never,
+          counter: { add: (v: number, a?: Record<string, string>) => void (v > 0 && counts.push(String(a?.outcome))) } as never,
+          reclaimedCounter: { add: (v: number) => void (v > 0 && reclaimedAdds.push(v)) } as never,
         });
         for (let i = 0; i < AUDIT_MAX_IN_FLIGHT + extra; i++) emitter.emit(event(i));
         await vi.advanceTimersByTimeAsync(AUDIT_EMIT_RECLAIM_MS - 1);
         emitter.emit(event(800));
         await vi.advanceTimersByTimeAsync(0);
         if (calls !== AUDIT_MAX_IN_FLIGHT) this.violations.push(`a slot was reclaimed before the ceiling (${calls} sink calls)`);
-        if (counts.includes("reclaimed")) this.violations.push("a call was counted reclaimed before the ceiling");
+        if (reclaimedAdds.length > 0) this.violations.push("a call was counted reclaimed before the ceiling");
         await vi.advanceTimersByTimeAsync(1);
-        const reclaimed = counts.filter((c) => c === "reclaimed").length;
+        const reclaimed = reclaimedAdds.length;
         if (reclaimed !== AUDIT_MAX_IN_FLIGHT) this.violations.push(`${reclaimed} calls counted reclaimed at the ceiling, expected ${AUDIT_MAX_IN_FLIGHT}`);
         for (let i = 0; i < AUDIT_MAX_IN_FLIGHT + 1; i++) emitter.emit(event(900 + i));
         await vi.advanceTimersByTimeAsync(0);
@@ -110,14 +112,17 @@ class AuditDefaultBudgetsLaw extends Law {
         }
         for (const r of resolvers) r();
         await vi.advanceTimersByTimeAsync(AUDIT_EMIT_RECLAIM_MS * 2);
-        if (counts.filter((c) => c === "reclaimed").length !== AUDIT_MAX_IN_FLIGHT) this.violations.push(`reclaimed counted ${counts.filter((c) => c === "reclaimed").length} in all, expected ${AUDIT_MAX_IN_FLIGHT}`);
+        if (reclaimedAdds.length !== AUDIT_MAX_IN_FLIGHT || reclaimedAdds.some((v) => v !== 1)) this.violations.push(`reclaimed counted ${JSON.stringify(reclaimedAdds)} in all, expected ${AUDIT_MAX_IN_FLIGHT} ones`);
+        // One outcome per offered event: the reclaim is not a second outcome of a call that already timed out.
+        const offered = 2 * AUDIT_MAX_IN_FLIGHT + extra + 1 + 1 + (settleLate ? 1 : 0);
+        if (counts.length !== offered) this.violations.push(`${offered} events offered but ${counts.length} outcomes counted (${JSON.stringify(counts)})`);
       }),
 
       // The management port at its budgets: 5 s for every method, 8 s for testSiem.
       action("guard at the edge", { method: Gen.choice([...METHODS]), delay: Gen.choice([1, AUDIT_ADMIN_BUDGET_MS - 1, AUDIT_ADMIN_BUDGET_MS + 1, 6000, AUDIT_TEST_BUDGET_MS - 1, AUDIT_TEST_BUDGET_MS + 1]) }, async ({ method, delay }) => {
         const counts: Array<Record<string, string> | undefined> = [];
         const port = Object.fromEntries(METHODS.map((m) => [m, () => new Promise((r) => setTimeout(() => r({ ok: true, from: m }), delay))])) as unknown as AuditAdminPort;
-        const guarded = guardAuditAdmin(port, { counter: { add: (_v: number, a?: Record<string, string>) => void counts.push(a) } as never });
+        const guarded = guardAuditAdmin(port, { counter: { add: (v: number, a?: Record<string, string>) => void (v > 0 && counts.push(a)) } as never });
         let result: unknown;
         const pending = (guarded[method] as (...a: unknown[]) => Promise<unknown>)(method === "list" ? { tenantId: "t", limit: 1 } : "t").then((r) => { result = r; });
         const budget = method === "testSiem" ? AUDIT_TEST_BUDGET_MS : AUDIT_ADMIN_BUDGET_MS;
