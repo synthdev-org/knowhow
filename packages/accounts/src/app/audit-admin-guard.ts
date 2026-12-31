@@ -8,21 +8,41 @@ export const AUDIT_ADMIN_BUDGET_MS = 5000;
 // testSiem makes the plugin call the tenant's own endpoint, so it gets a longer budget.
 export const AUDIT_TEST_BUDGET_MS = 8000;
 
+/**
+ * At most this many calls of one port method may be running at once. A call that overran its budget still holds its slot until the plugin's own promise
+ * settles, so a plugin that hangs cannot pile up abandoned calls; above the cap a call is answered `unavailable` at once and counted `saturated`.
+ * Per method, so a hung `list` cannot starve `status`.
+ */
+export const AUDIT_ADMIN_MAX_IN_FLIGHT = 4;
+/** The closed `outcome` set of the admin counter. */
+export const AUDIT_ADMIN_OUTCOMES = ["failed", "timeout", "saturated"] as const;
+
 /** Private to this file: only the guard's own timer makes one, so a plugin that rejects `Error("timeout")` is still `failed`. */
 class BudgetExceeded extends Error {}
 
 export const AUDIT_ADMIN_METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
 
-export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number; /** `method` is the closed port method name, `outcome` is failed | timeout. */ counter?: MetricCounter } = {}): AuditAdminPort {
+export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number; /** `method` is the closed port method name, `outcome` is failed | timeout | saturated. */ counter?: MetricCounter } = {}): AuditAdminPort {
   const guarded = {} as Record<string, unknown>;
   try {
-    for (const name of AUDIT_ADMIN_METHODS) for (const outcome of ["failed", "timeout"]) options.counter?.add(0, { method: name, outcome });
+    for (const name of AUDIT_ADMIN_METHODS) for (const outcome of AUDIT_ADMIN_OUTCOMES) options.counter?.add(0, { method: name, outcome });
   } catch {
     // A broken meter must not stop the host starting.
   }
   for (const name of AUDIT_ADMIN_METHODS) {
     const budget = name === "testSiem" ? (options.testTimeoutMs ?? AUDIT_TEST_BUDGET_MS) : (options.timeoutMs ?? AUDIT_ADMIN_BUDGET_MS);
+    let inFlight = 0;
     guarded[name] = async (...args: unknown[]): Promise<unknown> => {
+      if (inFlight >= AUDIT_ADMIN_MAX_IN_FLIGHT) {
+        try {
+          options.counter?.add(1, { method: name, outcome: "saturated" });
+        } catch {
+          // a broken meter must not change the answer
+        }
+        // eslint-disable-next-line no-console
+        console.warn("accounts: audit admin call failed", { method: name, tenantId: tenantOf(args[0]), outcome: "saturated" });
+        return { ok: false, reason: "unavailable" };
+      }
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const timeout = new Promise<never>((_resolve, reject) => {
@@ -32,7 +52,12 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
           timer.unref();
         });
         const method = admin[name] as (...a: unknown[]) => Promise<unknown>;
-        return await Promise.race([Promise.resolve().then(() => method.apply(admin, args)), timeout]);
+        // The slot is held until the plugin's own promise settles, not until the budget runs out.
+        inFlight += 1;
+        const call = Promise.resolve().then(() => method.apply(admin, args));
+        const release = (): void => void (inFlight -= 1);
+        call.then(release, release);
+        return await Promise.race([call, timeout]);
       } catch (error) {
         const timedOut = error instanceof BudgetExceeded;
         try {

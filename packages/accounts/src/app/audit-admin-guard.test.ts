@@ -1,7 +1,7 @@
 import type { AuditAdminPort } from "@knowhow/tier1-ports";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { guardAuditAdmin } from "./audit-admin-guard.js";
+import { AUDIT_ADMIN_MAX_IN_FLIGHT, guardAuditAdmin } from "./audit-admin-guard.js";
 
 const UNAVAILABLE = { ok: false, reason: "unavailable" };
 const port = (over: Partial<Record<keyof AuditAdminPort, unknown>>): AuditAdminPort => ({ ...over }) as unknown as AuditAdminPort;
@@ -94,8 +94,68 @@ describe("guardAuditAdmin", () => {
     const seeded: Array<[number, unknown]> = [];
     guardAuditAdmin(port({}), { counter: { add: (n, a) => void seeded.push([n, a]) } });
 
-    expect(seeded).toHaveLength(16);
+    expect(seeded).toHaveLength(24);
     expect(seeded.every(([n]) => n === 0)).toBe(true);
-    expect(new Set(seeded.map(([, a]) => JSON.stringify(a))).size).toBe(16);
+    expect(new Set(seeded.map(([, a]) => JSON.stringify(a))).size).toBe(24);
+  });
+
+  describe("in-flight cap per method", () => {
+    it("answers unavailable at once, uncalled and counted saturated, above the cap", async () => {
+      const adds: unknown[] = [];
+      const list = vi.fn(() => new Promise(() => undefined));
+      const guarded = guardAuditAdmin(port({ list }), { timeoutMs: 100, counter: { add: (n, a) => void (n > 0 && adds.push(a)) } });
+      const held = Array.from({ length: AUDIT_ADMIN_MAX_IN_FLIGHT }, () => guarded.list({ tenantId: "t", limit: 1 }));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await guarded.list({ tenantId: "t", limit: 1 })).toEqual(UNAVAILABLE);
+
+      expect(list).toHaveBeenCalledTimes(AUDIT_ADMIN_MAX_IN_FLIGHT);
+      expect(adds).toEqual([{ method: "list", outcome: "saturated" }]);
+      await vi.advanceTimersByTimeAsync(100);
+      await Promise.all(held);
+    });
+
+    it("keeps the slot after the budget until the plugin's promise settles, then gives it back", async () => {
+      const settles: Array<() => void> = [];
+      const status = vi.fn(() => new Promise<unknown>((r) => settles.push(() => r({ ok: true, status: { backlog: 0, parkedRanges: 0 } }))));
+      const guarded = guardAuditAdmin(port({ status }), { timeoutMs: 100 });
+      const held = Array.from({ length: AUDIT_ADMIN_MAX_IN_FLIGHT }, () => guarded.status("t"));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await Promise.all(held)).toEqual(Array(AUDIT_ADMIN_MAX_IN_FLIGHT).fill(UNAVAILABLE));
+
+      expect(await guarded.status("t")).toEqual(UNAVAILABLE);
+      expect(status).toHaveBeenCalledTimes(AUDIT_ADMIN_MAX_IN_FLIGHT);
+
+      settles[0]!();
+      await vi.advanceTimersByTimeAsync(0);
+      const next = guarded.status("t");
+      await vi.advanceTimersByTimeAsync(0);
+      settles[AUDIT_ADMIN_MAX_IN_FLIGHT]!();
+      expect(await next).toEqual({ ok: true, status: { backlog: 0, parkedRanges: 0 } });
+    });
+
+    it("counts per method: a stuck list does not block status", async () => {
+      const guarded = guardAuditAdmin(port({ list: () => new Promise(() => undefined), status: () => Promise.resolve({ ok: true }) }), { timeoutMs: 100 });
+      const held = Array.from({ length: AUDIT_ADMIN_MAX_IN_FLIGHT }, () => guarded.list({ tenantId: "t", limit: 1 }));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await guarded.status("t")).toEqual({ ok: true });
+      await vi.advanceTimersByTimeAsync(100);
+      await Promise.all(held);
+    });
+
+    it("gives the slot back when the call throws or rejects, so failures never fill the cap", async () => {
+      const guarded = guardAuditAdmin(port({ status: () => Promise.reject(new Error("x")), getSiem: () => { throw new Error("y"); } }));
+
+      for (let i = 0; i < AUDIT_ADMIN_MAX_IN_FLIGHT * 3; i++) {
+        await guarded.status("t");
+        await guarded.getSiem("t");
+      }
+      const adds: unknown[] = [];
+      const again = guardAuditAdmin(port({ status: () => Promise.reject(new Error("x")) }), { counter: { add: (n, a) => void (n > 0 && adds.push(a)) } });
+      for (let i = 0; i < AUDIT_ADMIN_MAX_IN_FLIGHT * 3; i++) await again.status("t");
+
+      expect(adds.every((a) => (a as { outcome: string }).outcome === "failed")).toBe(true);
+    });
   });
 });
