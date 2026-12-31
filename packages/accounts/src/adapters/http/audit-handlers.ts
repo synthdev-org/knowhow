@@ -178,22 +178,27 @@ async function writeLine(res: ServerResponse, line: string, closed: () => boolea
 }
 
 async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
+  // Registered before the first await (the session lookup): a client that leaves during any await below would otherwise never be noticed, and
+  // `writeLine` would wait for a `drain` or `close` that has already happened, holding the handler forever.
+  let gone = res.destroyed;
+  res.on("close", () => {
+    gone = true;
+  });
   const auth = await requireAdmin(req, res, ctx);
   if (auth === undefined) return;
   const q = parseQuery(req, res);
   if (q === undefined) return;
+  const count = (outcome: string): void => ctx.metrics.auditExport?.add(1, { outcome });
+  // Gone during the session lookup: no token is drawn and the plugin is not called.
+  if (gone) {
+    count("aborted");
+    return;
+  }
   if (!admit(res, ctx, auth.session)) return;
   const { tenantId } = auth.session;
   const limits = ctx.deps.exportLimits ?? { maxEvents: AUDIT_EXPORT_MAX_EVENTS, maxMs: AUDIT_EXPORT_MAX_MS };
   const range = { ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) };
-  const count = (outcome: string): void => ctx.metrics.auditExport?.add(1, { outcome });
 
-  // Registered before the first await: a client that leaves while the first page is read would otherwise never be noticed, and
-  // `writeLine` would wait for a `drain` or `close` that has already happened.
-  let gone = false;
-  res.on("close", () => {
-    gone = true;
-  });
   // The first page is read before any header goes out, so a store that is down is a clean 503 rather than a half-written 200.
   const first = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, ...(q.cursor && { cursor: q.cursor }), ...range }), tenantId);
   if (typeof first === "string") {

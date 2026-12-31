@@ -36,8 +36,9 @@ function swallowed(error: unknown): void {
 
 // The client left before the session resolved, yet the handler keeps running and may still mutate: the event is emitted once the actor is known.
 const lateEmitters = new WeakMap<IncomingMessage, (actor: AuditActor) => void>();
-// Requests whose late edge event is already out: an explicit event for the same request would be a second one.
-const lateEmitted = new WeakSet<IncomingMessage>();
+// Requests whose edge event is already out because the client left first (late, or at close with the actor known): an explicit event
+// the handler emits afterwards for the same request would be a second one.
+const edgeEmitted = new WeakSet<IncomingMessage>();
 
 /** Called by `resolveAuthenticatedSession` once a session resolved. */
 export function registerAuditActor(req: IncomingMessage, actor: AuditActor): void {
@@ -45,7 +46,7 @@ export function registerAuditActor(req: IncomingMessage, actor: AuditActor): voi
   const late = lateEmitters.get(req);
   if (late === undefined) return;
   lateEmitters.delete(req);
-  lateEmitted.add(req);
+  edgeEmitted.add(req);
   late(actor);
 }
 
@@ -74,7 +75,7 @@ function build(capture: AuditCapture, ip: string | undefined, actor: AuditActor,
 
 /** An explicit event (`auth.login`, `auth.sso_login`, `auth.logout`, `audit.export`, `integrations.github_app.*_callback`). Never throws. */
 export function emitExplicitAuditEvent(capture: AuditCapture | undefined, req: IncomingMessage, actor: AuditActor, action: string, status: number): void {
-  if (capture === undefined || lateEmitted.has(req)) return;
+  if (capture === undefined || edgeEmitted.has(req)) return;
   try {
     explicitlyEmitted.add(req);
     capture.emitter.emit(build(capture, ipOf(capture, req), actor, action, [], status));
@@ -100,7 +101,11 @@ export function watchForAudit(capture: AuditCapture | undefined, req: IncomingMe
   res.on("close", () => {
     const actor = actors.get(req);
     // headersSent false means the client went away (or the handler died) before any answer: status 0.
-    if (actor !== undefined) emitFor(actor, res.headersSent ? res.statusCode : 0);
+    if (actor !== undefined) {
+      // No answer was sent: the handler may still reach an explicit emit (`auth.logout`), which must not add a second event.
+      if (!res.headersSent) edgeEmitted.add(req);
+      emitFor(actor, res.headersSent ? res.statusCode : 0);
+    }
     // No actor and no answer yet: the session may still be resolving, and the handler goes on after a disconnect. Emit when it does.
     else if (!res.headersSent) lateEmitters.set(req, (late) => emitFor(late, 0));
   });

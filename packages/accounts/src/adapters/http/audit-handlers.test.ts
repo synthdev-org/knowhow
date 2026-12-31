@@ -404,6 +404,37 @@ describe("audit routes and edge capture", () => {
       expect(list).toHaveBeenCalledTimes(1);
       expect(events).toHaveLength(0);
     });
+    it("counts aborted, draws no token and calls no plugin when the client leaves during the session lookup", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let entered!: () => void;
+      const looking = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const resolveSession = {
+        execute: vi.fn(async () => {
+          entered();
+          await gate;
+          return ADMIN;
+        }),
+      };
+      const adds: Array<[number, Record<string, unknown>]> = [];
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && adds.push([n, a])) }) };
+      const { port, admin } = await start({ deps: { resolveSession: resolveSession as never, meter: meter as never } });
+
+      const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } });
+      req.on("error", () => undefined);
+      req.end();
+      await looking;
+      req.destroy();
+      await new Promise((r) => setTimeout(r, 50));
+      release();
+      await vi.waitFor(() => expect(adds).toEqual([[1, { outcome: "aborted" }]]));
+
+      expect(admin.list).not.toHaveBeenCalled();
+    });
   });
 
   describe("edge capture", () => {
@@ -475,6 +506,27 @@ describe("audit routes and edge capture", () => {
       await new Promise((r) => setTimeout(r, 20));
 
       expect(events.map((e) => e.action)).toEqual(["auth.logout"]);
+    });
+
+    it("emits one event, not two, when the client leaves before the logout answer is written", async () => {
+      let release!: () => void;
+      const hang = new Promise<void>((r) => (release = r));
+      const { port, events } = await start({ deps: { logout: { execute: vi.fn(() => hang) } as never } });
+
+      await new Promise<void>((resolve) => {
+        const req = request({ port, method: "POST", path: "/api/accounts/logout", headers: { cookie: "knowhow_session=tok" } });
+        req.on("error", () => undefined);
+        req.end();
+        setTimeout(() => {
+          req.destroy();
+          resolve();
+        }, 100);
+      });
+      await new Promise((r) => setTimeout(r, 100));
+      release();
+      await new Promise((r) => setTimeout(r, 50));
+
+      expect(events).toHaveLength(1);
     });
 
     it("a throwing emitter changes no response", async () => {
