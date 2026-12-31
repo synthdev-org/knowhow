@@ -122,6 +122,14 @@ describe("audit host metrics", () => {
     expect(reply(m)).toEqual({ [JSON.stringify({ method: "status", result: "malformed" })]: 1 });
   });
 
+  it("counts no reply when the session lookup itself breaks, since no plugin was asked", async () => {
+    const { call, m } = await start({}, { resolveSession: { execute: async () => { throw new Error("db down"); } } as never });
+
+    expect((await call("GET", "status")).status).toBe(503);
+
+    expect(reply(m)).toEqual({});
+  });
+
   it("counts nothing for a refused request and logs the denial once, with the role and no tenant", async () => {
     const { call, m, info } = await start({}, { session: { ...ADMIN, role: "member" } });
 
