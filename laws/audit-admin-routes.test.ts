@@ -311,10 +311,10 @@ class AuditAdminRoutesLaw extends Law {
     });
 
     // Every route, every caller, plugin up: refusal by role, the documented body, the one port call for the session's tenant, a draw from the bucket only where documented.
-    const matrix = action("matrix", { who: Gen.choice(WHO), route: Gen.choice(AUDIT_ROUTES) }, async ({ who, route }) => {
-      this.mode = "ok";
+    const matrix = action("matrix", { who: Gen.choice(WHO), route: Gen.choice(AUDIT_ROUTES), mode: Gen.choice(["ok", "ok", "down", "throw", "hang"] as Mode[]) }, async ({ who, route, mode }) => {
+      this.mode = mode;
       const [method, path, name] = route;
-      const label = `matrix ${who} ${method} ${path}`;
+      const label = `matrix ${who} ${method} ${path} (${mode})`;
       const calls = this.portCalls.length; const keys = this.limiterKeys.length;
       const body = name === "siemPut" ? { url: "https://siem.example/in", hmacSecret: "s".repeat(20), enabled: true } : name === "retPut" ? { days: 90 } : undefined;
       const got = await this.call(who, method, path, body);
@@ -323,9 +323,14 @@ class AuditAdminRoutesLaw extends Law {
         return;
       }
       this.checkTenants(label, calls, this.tenantFor(who)!);
-      const pages = name === "export" ? Math.max(1, Math.ceil((this.store[this.tenantFor(who)!]?.length ?? 0) / 1000)) : 1;
+      const pages = name === "export" && mode === "ok" ? Math.max(1, Math.ceil((this.store[this.tenantFor(who)!]?.length ?? 0) / 1000)) : 1;
       if (this.portCalls.length !== calls + pages) this.violations.push(`${label}: ${this.portCalls.length - calls} plugin calls, expected ${pages}`);
       if (this.limiterKeys.length !== keys + (DRAWS.has(name) ? 1 : 0)) this.violations.push(`${label}: ${this.limiterKeys.length - keys} bucket draws`);
+      if (mode !== "ok") {
+        // The plugin is down, throws or hangs: a clean 503 with a JSON body whatever the route.
+        if (got.status !== 503 || !got.type.includes("json") || !got.text.includes("audit_unavailable")) this.violations.push(`${label} (${mode}): ${got.status} ${got.type} ${got.text.slice(0, 60)}`);
+        return;
+      }
       const want = name === "siemDel" ? 204 : 200;
       if (got.status !== want) { this.violations.push(`${label}: status ${got.status}, expected ${want}`); return; }
       if (name === "siemDel") { if (got.text !== "") this.violations.push(`${label}: a 204 with a body`); return; }
@@ -337,7 +342,10 @@ class AuditAdminRoutesLaw extends Law {
       else if (name === "retPut") { if (keysOf(j) !== "days" || j.days !== 90) this.violations.push(`${label}: body ${got.text}`); }
       else if (name === "status") { if (keysOf(j) !== "backlog,parkedRanges") this.violations.push(`${label}: body ${got.text}`); }
       else if (name === "siemTest") { if (keysOf(j) !== "ok,status" || j.ok !== true || j.status !== 204) this.violations.push(`${label}: body ${got.text}`); }
-      else if (name === "events") { if (keysOf(j) !== "events,nextCursor" || j.events.length !== 200 || j.events.some((e: Record<string, unknown>) => "leak" in e)) this.violations.push(`${label}: body shape ${keysOf(j)}`); }
+      else if (name === "events") {
+        const size = this.store[this.tenantFor(who)!]?.length ?? 0;
+        if (keysOf(j) !== (size > 200 ? "events,nextCursor" : "events") || j.events.length !== Math.min(200, size) || j.events.some((e: Record<string, unknown>) => "leak" in e)) this.violations.push(`${label}: body shape ${keysOf(j)}, ${j.events.length} events for a store of ${size}`);
+      }
       if (!got.type.includes("json")) this.violations.push(`${label}: content-type ${got.type}`);
     });
 
