@@ -11,6 +11,7 @@
 //  - an explicit event emits once with no target ids and suppresses the edge event for the same request;
 //  - a state-changing request whose client leaves with the actor known and no answer sent yields one event, status 0 and the route action, and a later explicit event (any of the six names)
 //    adds none; on a GET, or when the explicit event came first, the explicit event is the one;
+//  - every event of a request (edge, late or explicit, GET or not) carries `occurredAt` = the clock as it read when the request began, and the hook reads the clock once per request;
 //  - clientIp is present only when it is a valid IP address (an `ip:port` or `[ip6]:port` entry is reduced to the address, anything else is omitted and the event is still emitted), and with 0 trusted hops comes from the socket, never from X-Forwarded-For;
 //  - a throwing emitter never reaches the caller, is counted `capture_failed` once per lost event (and nothing is counted otherwise), and a failure in one request does not affect another's event.
 import { EventEmitter } from "node:events";
@@ -54,8 +55,10 @@ class AuditCaptureLaw extends Law {
 
   given() { this.events = []; this.violations = []; this.throwing = false; this.thrown = 0; this.lost = []; }
 
+  /** `stamps` records every read of the clock: the hook reads it once, when the request starts, and every event of that request carries that reading. */
   private capture(hops: number) {
-    return { emitter: { emit: (e: AuditEvent) => { this.events.push(e); if (this.throwing) { this.thrown++; throw new Error("PLANTED-EMITTER"); } } }, trustedProxyHops: hops, now: () => (this.now += 1000), counter: { add: (_v: number, a?: Record<string, string>) => void this.lost.push(a) } };
+    const stamps: number[] = [];
+    return { stamps, emitter: { emit: (e: AuditEvent) => { this.events.push(e); if (this.throwing) { this.thrown++; throw new Error("PLANTED-EMITTER"); } } }, trustedProxyHops: hops, now: () => { this.now += 1000; stamps.push(this.now); return this.now; }, counter: { add: (_v: number, a?: Record<string, string>) => void this.lost.push(a) } };
   }
 
   actions() {
@@ -112,6 +115,7 @@ class AuditCaptureLaw extends Law {
               }
               if (i.hops === 0 && e.clientIp === undefined && modelIp(i.socket) !== undefined) this.violations.push(`${label}: clientIp missing`);
               if (Number.isNaN(Date.parse(e.occurredAt)) || new Date(e.occurredAt).toISOString() !== e.occurredAt) this.violations.push(`${label}: occurredAt ${e.occurredAt}`);
+              if (capture !== undefined && (capture.stamps.length !== 1 || e.occurredAt !== new Date(capture.stamps[0]!).toISOString())) this.violations.push(`${label}: occurredAt ${e.occurredAt} is not the request start ${JSON.stringify(capture.stamps)}`);
               if (e.action === "auth.login" && e.targetIds.length !== 0) this.violations.push(`${label}: explicit event has targets`);
             }
           } catch (err) {
@@ -141,6 +145,7 @@ class AuditCaptureLaw extends Law {
             const expected = SAFE.has(i.method) || i.headersSent ? (i.explicit ? 1 : 0) : 1;
             if (added.length !== expected) this.violations.push(`${label}: ${added.length} events, expected ${expected}`);
             const e = added[0];
+            for (const x of added) if (capture.stamps.length !== 1 || x.occurredAt !== new Date(capture.stamps[0]!).toISOString()) this.violations.push(`${label}: occurredAt ${x.occurredAt} is not the request start ${JSON.stringify(capture.stamps)}`);
             if (!SAFE.has(i.method) && !i.headersSent && e && (e.status !== 0 || e.outcome !== "failed" || e.tenantId !== "tenant-z" || e.actor.userId !== "u-1")) this.violations.push(`${label}: ${JSON.stringify([e.status, e.outcome, e.tenantId])}`);
           } catch (err) {
             this.violations.push(`${label}: threw ${String(err)}`);
@@ -168,6 +173,7 @@ class AuditCaptureLaw extends Law {
             const added = this.events.slice(before);
             if (added.length !== 1) { this.violations.push(`${label}: ${added.length} events, expected 1`); return; }
             const e = added[0];
+            if (capture.stamps.length !== 1 || e?.occurredAt !== new Date(capture.stamps[0]!).toISOString()) this.violations.push(`${label}: occurredAt ${e?.occurredAt} is not the request start ${JSON.stringify(capture.stamps)}`);
             // Closed first on a state-changing route: the edge event says what the client saw (nothing). Otherwise the handler's own explicit event stands.
             const edge = i.closeFirst && !SAFE.has(i.method);
             const wantAction = edge ? normaliseAuditAction(i.method, PATHS[1] ?? "/").action : i.explicitAction;

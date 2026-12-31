@@ -7,6 +7,7 @@
 // Properties:
 //  - each authenticated state-changing request produces exactly one event, with the session's tenant and actor, a normalised action
 //    (or auth.logout when a sign-out succeeded), the status the client actually received and the outcome derived from it;
+//  - the event's `occurredAt` lies between the moment the client sent the request and the moment it had the answer (the request start, not the end);
 //  - GET requests (but the two GitHub App callbacks, which name their own explicit event, with the status the client saw), unauthenticated requests, bad sessions and unknown routes produce no event;
 //  - the response (status, body, content-type, set-cookie) is identical with and without the emitter, whatever the plugin does;
 //  - a secret planted in the body, query string, an authorization header, a second cookie or the session cookie never appears in any event;
@@ -186,7 +187,9 @@ class AuditEmissionLaw extends Law {
       const s: Sent = { who, method, path: template.replace("{id}", uuid), authenticates, planted };
       const before = this.recorded.length;
 
+      const t0 = Date.now();
       const got = await this.send(this.withBase, s);
+      const t1 = Date.now();
       const control = await this.send(this.controlBase, s);
       const mutating = !SAFE.has(method);
       const session = who === "adminA" || who === "memberA" || who === "adminB" ? SESSIONS[who].s : undefined;
@@ -201,6 +204,9 @@ class AuditEmissionLaw extends Law {
         const e = added[0];
         const { action: act, targetIds } = normaliseAuditAction(method, s.path);
         const wantAction = explicitGet ?? (method === "POST" && s.path.endsWith("/logout") && got.status === 204 ? "auth.logout" : act);
+        // The event carries the moment the request began: after the client sent it and before the client had the answer.
+        const at = Date.parse(e.occurredAt);
+        if (Number.isNaN(at) || at < t0 || at > t1) this.violations.push(`${label}: occurredAt ${e.occurredAt} outside the request window ${new Date(t0).toISOString()}..${new Date(t1).toISOString()}`);
         if (e.tenantId !== session.tenantId) this.violations.push(`${label}: tenant ${e.tenantId}`);
         if (e.actor.userId !== session.userId || e.actor.role !== session.role) this.violations.push(`${label}: actor ${JSON.stringify(e.actor)}`);
         if (e.action !== wantAction) this.violations.push(`${label}: action ${e.action}, expected ${wantAction}`);
