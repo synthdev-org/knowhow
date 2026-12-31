@@ -276,6 +276,18 @@ describe("audit routes and edge capture", () => {
       }
     });
 
+    it("relays status.lastDeliveredAt only when it is a string", async () => {
+      for (const [lastDeliveredAt, want] of [["2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z"], [{ x: 1 }, undefined], [42, undefined]] as Array<[unknown, unknown]>) {
+        await close?.();
+        close = undefined;
+        const { call } = await start({ admin: fakeAdmin({ status: vi.fn(async () => ({ ok: true, status: { backlog: 1, parkedRanges: 0, lastDeliveredAt } })) }) });
+
+        const body = (await (await call("GET", "/api/accounts/audit/status")).json()) as { lastDeliveredAt?: unknown };
+
+        expect(body.lastDeliveredAt).toEqual(want);
+      }
+    });
+
     it("answers a garbled list reply as 503 audit_unavailable, on the page route and before any export header", async () => {
       const garbled: unknown[] = [undefined, null, "oops", { ok: true }, { ok: true, events: "x" }, { ok: true, events: [null] }, { ok: true, events: [{ eventId: "e1" }] }, { ok: true, events: [], nextCursor: 5 }, { ok: true, events: [{ ...stored(1), tenantId: "tenant-2" }] }];
       for (const reply of garbled) {

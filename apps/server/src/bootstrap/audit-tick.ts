@@ -16,7 +16,11 @@ export function startAuditTick(tick: (() => Promise<void>) | undefined, meter: M
   // `outcome` is ok | failed | timeout | skipped. Alert on a run of non-ok outcomes: delivery and retention both depend on this tick.
   const runs = meter.createCounter("knowhow.accounts.audit.tick");
   // Seeded so "absent" and "zero" differ on a dashboard.
-  for (const outcome of ["ok", "failed", "timeout", "skipped"]) runs.add(0, { outcome });
+  try {
+    for (const outcome of ["ok", "failed", "timeout", "skipped"]) runs.add(0, { outcome });
+  } catch {
+    // A broken meter must not stop the host starting.
+  }
   let outstandingSince: number | undefined;
   let lastWarnAt = -Infinity;
   const timer = setInterval(() => {
@@ -40,7 +44,11 @@ export function startAuditTick(tick: (() => Promise<void>) | undefined, meter: M
     const finish = (outcome: "ok" | "failed" | "timeout", error?: unknown): void => {
       if (counted) return;
       counted = true;
-      runs.add(1, { outcome });
+      try {
+        runs.add(1, { outcome });
+      } catch {
+        // `finish("timeout")` runs from a timer callback: a throw here would be an uncaught exception.
+      }
       if (outcome === "ok") return;
       // eslint-disable-next-line no-console
       console.error("audit: tick failed", { error: outcome === "timeout" ? "TimeoutError" : error instanceof Error ? error.name : "unknown" });

@@ -438,7 +438,7 @@ async function handleStatus(req: IncomingMessage, res: ServerResponse, ctx: Audi
   noteReply(ctx, req, "status", "ok");
   // The port says a closed code; the host holds the plugin to it: short and made of code characters only.
   const lastError = typeof s.lastError === "string" ? s.lastError.slice(0, LAST_ERROR_MAX).replace(/[^A-Za-z0-9_.:-]/g, "_") : undefined;
-  sendJson(res, 200, { backlog: s.backlog, parkedRanges: s.parkedRanges, ...(s.lastDeliveredAt === undefined ? {} : { lastDeliveredAt: s.lastDeliveredAt }), ...(lastError === undefined || lastError === "" ? {} : { lastError }) } satisfies AuditStatusResponse, { "cache-control": "no-store" });
+  sendJson(res, 200, { backlog: s.backlog, parkedRanges: s.parkedRanges, ...(typeof s.lastDeliveredAt === "string" ? { lastDeliveredAt: s.lastDeliveredAt } : {}), ...(lastError === undefined || lastError === "" ? {} : { lastError }) } satisfies AuditStatusResponse, { "cache-control": "no-store" });
 }
 
 // --- dispatch -----------------------------------------------------------------------------------------------------

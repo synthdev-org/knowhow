@@ -131,6 +131,15 @@ describe("startAuditTick", () => {
     stop();
   });
 
+  it("survives a meter that throws when a timeout is counted from the timer callback", async () => {
+    const meter = { createCounter: () => ({ add: (v: number) => { if (v > 0) throw new Error("meter down"); } }) } as unknown as Meter;
+    const stop = startAuditTick(() => new Promise<void>(() => undefined), meter);
+
+    await expect(vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS + AUDIT_TICK_TIMEOUT_MS + 1)).resolves.not.toThrow();
+
+    stop();
+  });
+
   it("stops when asked", async () => {
     const m = fakeMeter();
     const tick = vi.fn(async () => undefined);
