@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { AuditAdminPort, AuditEvent, StoredAuditEvent } from "@knowhow/tier1-ports";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { InstallClaimedError } from "../../domain/errors.js";
 import { PluginAuditEmitter } from "../../app/plugin-audit-emitter.js";
 import { createAccountsServer, type AccountsServerDeps } from "./accounts-http-server.js";
 import { buildDeps } from "./http-test-support.js";
@@ -604,6 +605,59 @@ describe("audit routes and edge capture", () => {
       await vi.waitFor(() => expect(adds).toEqual([[1, { outcome: "aborted" }]]));
 
       expect(admin.list).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("sign-ins that set a session cookie", () => {
+    const REGISTER = { companyKey: "acme", companyName: "Acme", adminEmail: "admin@acme.test", adminPassword: "pw" };
+    const post = (port: number, path: string, body: unknown) =>
+      fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { cookie: "knowhow_csrf=csrf-1", "x-csrf-token": "csrf-1", "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    it("records registration as one auth.login (201, role admin, the new tenant), and a refused one as nothing", async () => {
+      const registerAccount = { execute: vi.fn(async () => ({ userId: "u9", tenantId: "tenant-9" })) };
+      const login = { execute: vi.fn(async () => ({ ok: true, token: "t9", session: {} })) };
+      const a = await start({ deps: { registerAccount: registerAccount as never, login: login as never } });
+
+      expect((await post(a.port, "/api/accounts/register", REGISTER)).status).toBe(201);
+      await vi.waitFor(() => expect(a.events).toHaveLength(1));
+      await flush();
+
+      expect(a.events).toHaveLength(1);
+      expect(a.events[0]).toMatchObject({ action: "auth.login", status: 201, outcome: "success", tenantId: "tenant-9", actor: { userId: "u9", role: "admin" } });
+      await close?.();
+      const refused = await start({ deps: { registerAccount: { execute: vi.fn(async () => { throw new InstallClaimedError(); }) } as never } });
+
+      expect((await post(refused.port, "/api/accounts/register", REGISTER)).status).toBe(409);
+      await flush();
+      expect(refused.events).toEqual([]);
+    });
+
+    it("records an accepted invitation as one auth.login (200, the member's role), and a refused one as nothing", async () => {
+      const accept = { execute: vi.fn(async () => ({ ok: true, token: "t9", session: {} })) };
+      const a = await start({ deps: { acceptInvitation: accept as never, resolveSession: { execute: vi.fn(async (i: { token: string }) => (i.token === "t9" ? { ok: true, userId: "u9", tenantId: "tenant-9", role: "member" } : { ok: false })) } as never } });
+
+      expect((await post(a.port, "/api/accounts/invitations/accept", { token: "x", password: "pw" })).status).toBe(200);
+      await vi.waitFor(() => expect(a.events).toHaveLength(1));
+      await flush();
+
+      expect(a.events).toHaveLength(1);
+      expect(a.events[0]).toMatchObject({ action: "auth.login", status: 200, tenantId: "tenant-9", actor: { userId: "u9", role: "member" } });
+      await close?.();
+      const refused = await start({ deps: { acceptInvitation: { execute: vi.fn(async () => ({ ok: false, reason: "invalid_or_expired_token" })) } as never } });
+
+      expect((await post(refused.port, "/api/accounts/invitations/accept", { token: "x", password: "pw" })).status).toBe(401);
+      await flush();
+      expect(refused.events).toEqual([]);
+    });
+
+    it("records nothing for a password reset, which sets no session cookie", async () => {
+      const a = await start({ deps: { resetPassword: { execute: vi.fn(async () => undefined) } as never } });
+
+      const res = await post(a.port, "/api/accounts/password-reset/confirm", { token: "x", newPassword: "correct-horse-battery" });
+      await flush();
+
+      expect(res.headers.get("set-cookie")).toBeNull();
+      expect(a.events).toEqual([]);
     });
   });
 

@@ -8,7 +8,7 @@
 // burst from several tenants, a burst of 40 into a hung sink, a client that goes away mid-request, a logout racing an in-flight request, a client that
 // leaves mid-export, a client that leaves during the export's session lookup, a client that leaves before the logout, login or export answer, the rate-limit clock, a real-time wait, and settling the pending sink calls.
 // Properties:
-//  - every authenticated state-changing request (and every audit.export, auth.login (a password sign-in or an invite-link join), auth.logout) yields exactly one event with the session's tenant and
+//  - every authenticated state-changing request (and every audit.export, auth.login (a password sign-in, an invite-link join, a registration or an accepted invitation, each a sign-in that sets a session cookie; a refused attempt yields none), auth.logout) yields exactly one event with the session's tenant and
 //    actor, a closed-set action, and the status and outcome the client actually saw (0 and failed when it went away); nothing else yields one;
 //  - each emitted event is counted exactly once as sent | failed | timeout | dropped, a dropped event never reaches the plugin and no event reaches it twice;
 //  - at most 32 sink calls are ever in flight, and a burst into a hung sink delivers exactly the free slots and drops the rest;
@@ -36,7 +36,7 @@ import { buildDeps } from "../packages/accounts/src/adapters/http/http-test-supp
 import { TokenBucketRateLimiter } from "../packages/accounts/src/adapters/http/rate-limiter.ts";
 import { guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.ts";
 import { PluginAuditEmitter } from "../packages/accounts/src/app/plugin-audit-emitter.ts";
-import { ForbiddenError } from "../packages/accounts/src/domain/errors.ts";
+import { ForbiddenError, InstallClaimedError } from "../packages/accounts/src/domain/errors.ts";
 import { eventOutcome, normaliseAuditAction } from "../packages/accounts/src/domain/audit-event.ts";
 
 const UUIDS = ["3f2a9c1e-8b7d-4e5f-9a10-1234567890ab", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"];
@@ -74,6 +74,8 @@ const ROUTES = {
   logout: ["POST", `${A}/logout`, "logout"],
   login: ["POST", `${A}/login`, "login"],
   join: ["POST", `${A}/join`, "login"],
+  register: ["POST", `${A}/register`, "login"],
+  accept: ["POST", `${A}/invitations/accept`, "login"],
   unknownPost: ["POST", `${A}/does/not/exist`, "none"],
   session: ["GET", `${A}/session`, "safe"],
   activity: ["GET", `${A}/activity`, "safe"],
@@ -97,7 +99,7 @@ const VARIANTS = ["plain", "plain", "plain", "badJson", "bigBody", "longQuery", 
 type Variant = (typeof VARIANTS)[number];
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 // Scenarios are (route, variant) pairs that make sense, so a rare variant is not diluted by routes that ignore it; admins are over-represented on the audit routes.
-const BODY_ROUTES: RouteKey[] = ["siemPut", "retPut", "login", "join"];
+const BODY_ROUTES: RouteKey[] = ["siemPut", "retPut", "login", "join", "register", "accept"];
 const scenarios = (routes: RouteKey[]): Array<[RouteKey, Variant]> =>
   routes.flatMap((r) => [
     [r, "plain"] as [RouteKey, Variant], [r, "plain"] as [RouteKey, Variant], [r, "longQuery"] as [RouteKey, Variant], [r, "nonAscii"] as [RouteKey, Variant], [r, "dotSegments"] as [RouteKey, Variant],
@@ -105,7 +107,7 @@ const scenarios = (routes: RouteKey[]): Array<[RouteKey, Variant]> =>
     ...(r === "siemPut" || r === "retPut" || r === "events" || r === "export" ? ([[r, "badInput"]] as Array<[RouteKey, Variant]>) : []),
   ]);
 const AUDIT_SCENARIOS = scenarios(["events", "export", "siemGet", "siemPut", "siemDel", "siemTest", "retGet", "retPut", "status", "wrongMethod", "unknownAudit"]);
-const APP_SCENARIOS = scenarios(["revoke", "logout", "login", "join", "unknownPost", "session", "activity", "head", "options"]);
+const APP_SCENARIOS = scenarios(["revoke", "logout", "login", "join", "register", "accept", "unknownPost", "session", "activity", "head", "options"]);
 const WHO_AUDIT: Who[] = ["a1", "a1", "a2", "a2", "a3", "m1", "m2", "bad", "none"];
 const EVENT_KEYS = new Set(["schemaVersion", "eventId", "occurredAt", "tenantId", "actor", "action", "outcome", "status", "targetIds", "clientIp", "detail"]);
 const EXPLICIT = new Set(["auth.login", "auth.sso_login", "auth.logout", "audit.export", "integrations.github_app.manifest_callback", "integrations.github_app.setup_callback"]);
@@ -266,6 +268,20 @@ class AuditHostSeamLaw extends Law {
             return { ok: true, token: self.mint(user) };
           },
         } as never,
+        registerAccount: {
+          execute: async ({ adminEmail, adminPassword }: { adminEmail: string; adminPassword: string }) => {
+            const user = adminEmail.split("@")[0] as User;
+            if (!(user in USERS) || adminPassword !== "pw") throw new InstallClaimedError();
+            return { userId: uid(user), tenantId: USERS[user].tenantId };
+          },
+        } as never,
+        acceptInvitation: {
+          execute: async ({ token, password }: { token: string; password: string }) => {
+            const user = token.split(":")[0] as User;
+            if (!(user in USERS) || password !== "pw") return { ok: false, reason: "invalid_or_expired_token" };
+            return { ok: true, token: self.mint(user) };
+          },
+        } as never,
         inviteLink: {
           joinViaInviteLink: {
             execute: async ({ email, password }: { email: string; password: string }) => {
@@ -372,7 +388,9 @@ class AuditHostSeamLaw extends Law {
     if (s.routeKey === "retPut") body = JSON.stringify({ days: 90 });
     if (s.routeKey === "login") body = JSON.stringify({ email: `${s.who in USERS ? s.who : "a1"}@x.test`, password: s.password ?? "pw" });
     if (s.routeKey === "join") body = JSON.stringify({ token: "link-token", email: `${s.who in USERS ? s.who : "m1"}@x.test`, password: s.password ?? "pw" });
-    const hasBody = s.routeKey === "siemPut" || s.routeKey === "retPut" || s.routeKey === "login" || s.routeKey === "join";
+    if (s.routeKey === "register") body = JSON.stringify({ companyKey: "acme", companyName: "Acme", adminEmail: `${s.who in USERS ? s.who : "a1"}@x.test`, adminPassword: s.password ?? "pw" });
+    if (s.routeKey === "accept") body = JSON.stringify({ token: `${s.who in USERS ? s.who : "m1"}:link`, password: s.password ?? "pw" });
+    const hasBody = s.routeKey === "siemPut" || s.routeKey === "retPut" || s.routeKey === "login" || s.routeKey === "join" || s.routeKey === "register" || s.routeKey === "accept";
     if (s.variant === "badJson" && hasBody) body = `{"planted":"${planted}",`;
     if (s.variant === "bigBody" && hasBody) body = JSON.stringify({ planted, pad: "x".repeat(70_000) });
     if (s.variant === "badInput") {
@@ -440,6 +458,16 @@ class AuditHostSeamLaw extends Law {
       if (plain && s.password !== "wrong" && status !== undefined && status !== 201) bad(`join answered ${status}`);
       return status === 201 ? { tenantId: USERS[u].tenantId, userId: uid(u), role: "member", explicit: "auth.login", got, path: pathname, method } : undefined;
     }
+    // Registration signs the new admin in (201, role admin) and accepting an invitation signs the member in (200, their role): each is the one auth.login, whoever (if anyone) holds a session. A refused attempt records nothing.
+    if (s.routeKey === "register" || s.routeKey === "accept") {
+      const reg = s.routeKey === "register";
+      const u = (s.who in USERS ? s.who : reg ? "a1" : "m1") as User;
+      const plain = s.variant === "plain" || s.variant === "longQuery" || s.variant === "dotSegments" || s.variant === "badInput";
+      const [okStatus, refusedStatus] = reg ? [201, 409] : [200, 401];
+      if (plain && s.password === "wrong" && status !== undefined && status !== refusedStatus) bad(`a refused ${s.routeKey} answered ${status}`);
+      if (plain && s.password !== "wrong" && status !== undefined && status !== okStatus) bad(`${s.routeKey} answered ${status}`);
+      return status === okStatus ? { tenantId: USERS[u].tenantId, userId: uid(u), role: reg ? "admin" : USERS[u].role, explicit: "auth.login", got, path: pathname, method } : undefined;
+    }
     const user = s.live ? (s.who as User) : undefined;
     if (user === undefined) {
       if (status !== undefined && status !== 401) bad(`no session answered ${status}`);
@@ -504,7 +532,7 @@ class AuditHostSeamLaw extends Law {
       const pendingBefore = this.pendingSlots();
       const attemptsBefore = this.attempts;
       this.expectedDraw = 0;
-      const got = await this.http(this.base, built.method, built.path, who, planted, { ...(built.body !== undefined && { body: built.body }), csrf: route === "login" || route === "join" });
+      const got = await this.http(this.base, built.method, built.path, who, planted, { ...(built.body !== undefined && { body: built.body }), csrf: route === "login" || route === "join" || route === "register" || route === "accept" });
       this.responses.push(got.body);
       if (got.failed && variant !== "bigBody") this.violations.push(`${label}: no answer`);
       const x = this.judge(s, got, built, label);

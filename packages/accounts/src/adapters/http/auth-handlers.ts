@@ -315,6 +315,8 @@ export async function handleRegister(req: IncomingMessage, res: ServerResponse, 
 
     const responseBody: RegisterResponse = { userId: registerResult.userId, tenantId: registerResult.tenantId, role: "admin" };
     sendJson(res, 201, responseBody, { "set-cookie": serializeSessionCookie(loginResult.token, ctx.deps.sessionTtlMs) });
+    // Registration signs the new admin in, and no session exists at the edge: one explicit `auth.login`, only after success (a refused attempt records nothing).
+    emitExplicitAuditEvent(ctx.deps.auditCapture, req, { userId: registerResult.userId, tenantId: registerResult.tenantId, role: "admin" }, "auth.login", 201);
   } catch (error) {
     logClaimRefusal(ctx, error, ip);
     respondForUseCaseError(res, "register", error);
