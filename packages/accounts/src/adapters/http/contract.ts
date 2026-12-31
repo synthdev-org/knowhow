@@ -1460,7 +1460,11 @@ export const AUDIT_EVENTS_DEFAULT_LIMIT = 200;
 export const AUDIT_EVENTS_MAX_LIMIT = 1000;
 
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
-const isoUtc = z.string().regex(ISO_UTC).refine((v) => !Number.isNaN(Date.parse(v)));
+// The date part must survive a round trip: `Date.parse` rolls 2026-02-30 over to March 2 and reads 24:00:00 as the next day, and the plugin gets the raw string.
+const isoUtc = z.string().regex(ISO_UTC).refine((v) => {
+  const t = Date.parse(v);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v.slice(0, 10);
+});
 
 /** Query of `GET audit/events` and `audit/events/export.ndjson` (the export ignores `limit`). Unknown params are ignored; bad ones are a 400. */
 export const auditEventsQuerySchema = z
@@ -1474,7 +1478,8 @@ export const auditEventsQuerySchema = z
 
 /** Full replace. The plugin applies the stricter rules (secret length in bytes, host checks). */
 export const auditSiemRequestSchema = z.strictObject({
-  url: z.string().max(2048).refine((v) => {
+  // No whitespace or control character: `new URL` strips tabs and newlines and trims the ends, so the plugin would otherwise be handed (and may log) text the parser quietly changed.
+  url: z.string().max(2048).refine((v) => !/[\u0000-\u0020\u007f]/.test(v)).refine((v) => {
     try {
       return new URL(v).protocol === "https:";
     } catch {

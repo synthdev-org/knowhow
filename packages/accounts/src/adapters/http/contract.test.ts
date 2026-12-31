@@ -11,6 +11,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   acceptInvitationRequestSchema,
+  auditEventsQuerySchema,
+  auditSiemRequestSchema,
   addProjectSourceRequestSchema,
   changeRoleRequestSchema,
   createWebhookContainerRequestSchema,
@@ -559,5 +561,23 @@ describe("ssoConfigRequestSchema groupsClaim", () => {
 
   it("allows omitting it", () => {
     expect(ssoConfigRequestSchema.safeParse(base).success).toBe(true);
+  });
+});
+
+describe("audit request schemas", () => {
+  it.each(["2026-02-30T00:00:00Z", "2026-02-29T00:00:00Z", "2026-04-31T00:00:00Z", "2026-01-01T24:00:00Z"])("refuses the instant %s, which Date.parse would roll into another day", (from) => {
+    expect(auditEventsQuerySchema.safeParse({ from }).success).toBe(false);
+  });
+
+  it.each(["2026-01-01T00:00:00Z", "2024-02-29T12:00:00.5Z", "2026-12-31T23:59:59.999Z"])("accepts the instant %s", (from) => {
+    expect(auditEventsQuerySchema.safeParse({ from }).success).toBe(true);
+  });
+
+  it.each([" https://siem.example/in", "https://siem.example/in ", "https://siem.example/in\n", "https://siem.exa\tmple/in", "https://siem.example/\u0000in"])("refuses the SIEM url %j, which `new URL` would quietly change", (url) => {
+    expect(auditSiemRequestSchema.safeParse({ url, hmacSecret: "s".repeat(16), enabled: true }).success).toBe(false);
+  });
+
+  it("accepts a plain https SIEM url", () => {
+    expect(auditSiemRequestSchema.safeParse({ url: "https://siem.example/in", hmacSecret: "s".repeat(16), enabled: true }).success).toBe(true);
   });
 });
