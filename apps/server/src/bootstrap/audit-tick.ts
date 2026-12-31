@@ -1,35 +1,58 @@
 import type { Meter } from "@opentelemetry/api";
-import { TimeoutError, withTimeout } from "@knowhow/timeouts";
 
 export const AUDIT_TICK_INTERVAL_MS = 15_000;
 export const AUDIT_TICK_TIMEOUT_MS = 25_000;
+// While a plugin tick stays outstanding, at most one warn line per window.
+export const AUDIT_TICK_WARN_WINDOW_MS = 60_000;
 
 /**
  * Drives the audit plugin's periodic work. The plugin owns no timers, so the host calls `tick()` with no arguments every 15 s.
- * Never overlapping, bounded by a timeout, errors counted and never fatal. Nothing starts when there is no audit facet.
+ * Strictly non-overlapping: the slot is released only when the plugin's promise settles. The 25 s timeout only classifies the
+ * outcome (`timeout`, logged); a call that is still outstanding at a later interval makes that interval `skipped`, so a plugin that
+ * never settles costs one stuck call, not one per interval. Errors are counted and never fatal. Nothing starts without an audit facet.
  */
 export function startAuditTick(tick: (() => Promise<void>) | undefined, meter: Meter): () => void {
   if (tick === undefined) return () => undefined;
-  // `outcome` is ok | failed | timeout. Alert on a run of non-ok outcomes: delivery and retention both depend on this tick.
+  // `outcome` is ok | failed | timeout | skipped. Alert on a run of non-ok outcomes: delivery and retention both depend on this tick.
   const runs = meter.createCounter("knowhow.accounts.audit.tick");
-  let running = false;
+  let outstandingSince: number | undefined;
+  let lastWarnAt = -Infinity;
   const timer = setInterval(() => {
-    if (running) return;
-    running = true;
-    // Promise.resolve().then also catches a synchronous throw from the plugin, which would otherwise crash the process.
-    withTimeout(Promise.resolve().then(() => tick()), AUDIT_TICK_TIMEOUT_MS, "audit tick")
-      .then(() => {
-        runs.add(1, { outcome: "ok" });
-      })
-      .catch((error: unknown) => {
-        runs.add(1, { outcome: error instanceof TimeoutError ? "timeout" : "failed" });
-        // The error name only: a message could carry event content.
+    if (outstandingSince !== undefined) {
+      runs.add(1, { outcome: "skipped" });
+      const now = Date.now();
+      if (now - lastWarnAt >= AUDIT_TICK_WARN_WINDOW_MS) {
+        lastWarnAt = now;
         // eslint-disable-next-line no-console
-        console.error("audit: tick failed", { error: error instanceof Error ? error.name : "unknown" });
-      })
+        console.warn("audit: plugin tick still outstanding", { outstandingSeconds: Math.round((now - outstandingSince) / 1000) });
+      }
+      return;
+    }
+    outstandingSince = Date.now();
+    let counted = false;
+    // The error name only: a message could carry event content.
+    const finish = (outcome: "ok" | "failed" | "timeout", error?: unknown): void => {
+      if (counted) return;
+      counted = true;
+      runs.add(1, { outcome });
+      if (outcome === "ok") return;
+      // eslint-disable-next-line no-console
+      console.error("audit: tick failed", { error: outcome === "timeout" ? "TimeoutError" : error instanceof Error ? error.name : "unknown" });
+    };
+    const timeout = setTimeout(() => finish("timeout"), AUDIT_TICK_TIMEOUT_MS);
+    timeout.unref();
+    // Promise.resolve().then also catches a synchronous throw from the plugin, which would otherwise crash the process.
+    Promise.resolve()
+      .then(() => tick())
+      .then(
+        () => finish("ok"),
+        (error: unknown) => finish("failed", error),
+      )
       .finally(() => {
-        running = false;
-      });
+        clearTimeout(timeout);
+        outstandingSince = undefined;
+      })
+      .catch(() => undefined); // a broken meter must not become an unhandled rejection
   }, AUDIT_TICK_INTERVAL_MS);
   timer.unref();
   return () => {

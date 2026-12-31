@@ -14,6 +14,7 @@ describe("startAuditTick", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -55,19 +56,59 @@ describe("startAuditTick", () => {
     }
   });
 
-  it("times a hung tick out, never overlaps, and runs again after", async () => {
+  it("times a hung tick out once, skips later intervals and never starts a second call while it is outstanding", async () => {
     const m = fakeMeter();
     let started = 0;
     const stop = startAuditTick(() => { started += 1; return new Promise<void>(() => undefined); }, m.meter);
 
-    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 1); // first run starts
-    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS); // still running: skipped
-    expect(started).toBe(1);
-    await vi.advanceTimersByTimeAsync(AUDIT_TICK_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 10);
 
-    expect(m.runs).toContainEqual({ outcome: "timeout" });
+    expect(started).toBe(1);
+    expect(m.runs.filter((r) => r?.outcome === "timeout")).toHaveLength(1);
+    expect(m.runs.filter((r) => r?.outcome === "skipped")).toHaveLength(9);
+    stop();
+  });
+
+  it("frees the slot only when the late call settles, and counts that settle nowhere", async () => {
+    const m = fakeMeter();
+    const settle: Array<() => void> = [];
+    let started = 0;
+    const stop = startAuditTick(() => { started += 1; return new Promise<void>((r) => settle.push(r)); }, m.meter);
+
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 3); // started at 15 s, timeout at 40 s, skipped at 30 s
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 2); // 45 s and 60 s: still outstanding after the timeout
+    expect(started).toBe(1);
+    settle[0]!();
     await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS);
-    expect(started).toBeGreaterThan(1);
+
+    expect(started).toBe(2);
+    expect(m.runs.filter((r) => r?.outcome === "ok")).toHaveLength(0);
+    expect(m.runs.filter((r) => r?.outcome === "timeout")).toHaveLength(1);
+    stop();
+  });
+
+  it("warns at most once a minute, with the seconds the call has been outstanding and no error text", async () => {
+    const m = fakeMeter();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const stop = startAuditTick(() => new Promise<void>(() => undefined), m.meter);
+
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 21); // 315 s: skipped from 30 s on
+
+    expect(warn.mock.calls.map((c) => c[1])).toEqual([{ outstandingSeconds: 15 }, { outstandingSeconds: 75 }, { outstandingSeconds: 135 }, { outstandingSeconds: 195 }, { outstandingSeconds: 255 }]);
+    stop();
+  });
+
+  it("does not count a late rejection after the timeout a second time", async () => {
+    const m = fakeMeter();
+    let reject!: (e: Error) => void;
+    const stop = startAuditTick(() => new Promise<void>((_r, rej) => { reject = rej; }), m.meter);
+
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS + AUDIT_TICK_TIMEOUT_MS);
+    reject(new Error("PLANTED"));
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(m.runs.filter((r) => r?.outcome === "failed")).toHaveLength(0);
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("PLANTED");
     stop();
   });
 

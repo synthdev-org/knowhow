@@ -86,6 +86,6 @@ export interface AuditAdminPort {
 export interface AuditPlugin {
   sink: AuditSinkPort;
   admin: AuditAdminPort;
-  /** Host-driven periodic work, called with no arguments about every 15 s, never overlapping. Resolves; the host wraps it with a timeout. */
+  /** Host-driven periodic work, called with no arguments about every 15 s. Never overlapping: the host starts the next call only after this one has settled. A call still running after 25 s is counted and logged as a timeout but is not abandoned; later intervals are skipped until it settles, so a tick that never settles stops delivery and retention. Resolve, and keep each call short. */
   tick(): Promise<void>;
 }

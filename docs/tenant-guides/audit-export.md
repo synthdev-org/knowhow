@@ -21,7 +21,7 @@ interface AuditPlugin {
 
 `SSO_PLUGIN_API_VERSION` stays 1 and a plugin without `audit` keeps working. The loader checks the facet by method name and refuses to boot
 when it is present but incomplete. Every method resolves and never throws. The host passes `tick` no arguments and calls it about every 15
-seconds, never overlapping, with a 25 second timeout (a call that outlives its timeout is counted `timeout` and abandoned, and the next tick may then start); the plugin owns no timers. The admin methods get a 5 second budget (8 seconds for
+seconds, never overlapping: the next call starts only after the previous one has settled. A call still running after 25 seconds is counted `timeout` and logged but keeps its place, and every later interval until it settles is counted `skipped` (with one warn line a minute saying how long the call has been outstanding). A tick that never settles therefore stops delivery and retention until the process restarts, and costs one stuck call, not one per interval; the plugin owns no timers. The admin methods get a 5 second budget (8 seconds for
 `testSiem`) and a failure of any kind reaches the caller as 503 `audit_unavailable`.
 
 ## What the host emits
@@ -100,14 +100,14 @@ Host counters on the `@knowhow/accounts` meter, closed label sets, no tenant, us
 
 - `knowhow.accounts.audit.emit{outcome=sent|failed|timeout|dropped}`
 - `knowhow.accounts.audit.admin{method=list|getSiem|putSiem|deleteSiem|testSiem|getRetention|putRetention|status,outcome=failed|timeout}`
-- `knowhow.accounts.audit.tick{outcome=ok|failed|timeout}`
+- `knowhow.accounts.audit.tick{outcome=ok|failed|timeout|skipped}`
 - `knowhow.accounts.audit.export{outcome=ok|truncated|aborted|failed}`
 
 A metric cannot carry the tenant, so every failure also writes a warn line naming the tenant id (never event content, URLs or secrets). The emit
 warn lines are limited to one per outcome per minute, with a `suppressed` count of the lines held back. Other lines: `accounts: audit admin call
-failed`, `accounts: audit export cut short`, `accounts: audit capture failed` and `audit: tick failed`.
+failed`, `accounts: audit export cut short`, `accounts: audit capture failed`, `audit: tick failed` and `audit: plugin tick still outstanding`.
 
-Alert on `dropped` above zero, on a run of `failed` or `timeout` emits, and on a run of non-ok ticks.
+Alert on `dropped` above zero, on a run of `failed` or `timeout` emits, and on a run of non-ok ticks (`skipped` means a plugin tick is hung).
 
 A plugin reports its own counters through `deps.counter`; the host exposes them as `knowhow.sso.plugin.<name>` with the limits described in
 `docs/specs/spec-tier1-sso-extraction-port.md`.
