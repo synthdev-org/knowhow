@@ -63,6 +63,18 @@ describe("startAuditTick", () => {
     stop();
   });
 
+  it("clears its timer on stop and starts no tick afterwards", async () => {
+    const tick = vi.fn(async () => undefined);
+    const stop = startAuditTick(tick, fakeMeter().meter);
+    expect(vi.getTimerCount()).toBe(1);
+
+    stop();
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 3);
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(tick).not.toHaveBeenCalled();
+  });
+
   it("counts a rejection and a synchronous throw as failed without crashing", async () => {
     for (const tick of [async () => { throw new Error("db"); }, () => { throw new Error("sync"); }]) {
       const m = fakeMeter();
