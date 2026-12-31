@@ -37,7 +37,7 @@ async function quiesce(read: () => number, stable = 40, deadlineMs = 5_000): Pro
 const connectionsOpen = (server: { getConnections: (cb: (e: Error | null, n: number) => void) => void }) => new Promise<number>((r) => server.getConnections((_e, n) => r(n)));
 
 function fakeAdmin(over: Partial<Record<keyof AuditAdminPort, unknown>> = {}) {
-  const siem = { url: "https://siem.example/in", enabled: true, hasSecret: true, hasBearerToken: false, createdAt: "t", updatedAt: "t" };
+  const siem = { url: "https://siem.example/in", enabled: true, hasSecret: true, hasBearerToken: false, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-02T00:00:00.000Z" };
   return {
     list: vi.fn(async () => ({ ok: true, events: [stored(1), stored(2)] })),
     getSiem: vi.fn(async () => ({ ok: true, config: siem })),
@@ -165,7 +165,7 @@ describe("audit routes and edge capture", () => {
       expect(ok.status).toBe(200);
       expect(text).not.toContain("SECRET");
       expect(admin.putSiem).toHaveBeenCalledWith({ tenantId: "tenant-1", url: "https://siem.example/in", hmacSecret: "0123456789abcdef-SECRET", bearerToken: "BEARER-SECRET", enabled: true });
-      expect(JSON.parse(text).config).toEqual({ url: "https://siem.example/in", enabled: true, hasSecret: true, hasBearerToken: false, createdAt: "t", updatedAt: "t" });
+      expect(JSON.parse(text).config).toEqual({ url: "https://siem.example/in", enabled: true, hasSecret: true, hasBearerToken: false, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-02T00:00:00.000Z" });
     });
 
     it.each([
@@ -278,16 +278,74 @@ describe("audit routes and edge capture", () => {
       }
     });
 
-    it("relays status.lastDeliveredAt only when it is a string", async () => {
-      for (const [lastDeliveredAt, want] of [["2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z"], [{ x: 1 }, undefined], [42, undefined]] as Array<[unknown, unknown]>) {
+    it("relays status.lastDeliveredAt when it is a full ISO 8601 UTC instant or absent", async () => {
+      for (const lastDeliveredAt of ["2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00Z", undefined]) {
         await close?.();
         close = undefined;
         const { call } = await start({ admin: fakeAdmin({ status: vi.fn(async () => ({ ok: true, status: { backlog: 1, parkedRanges: 0, lastDeliveredAt } })) }) });
 
         const body = (await (await call("GET", "/api/accounts/audit/status")).json()) as { lastDeliveredAt?: unknown };
 
-        expect(body.lastDeliveredAt).toEqual(want);
+        expect(body.lastDeliveredAt).toBe(lastDeliveredAt);
       }
+    });
+
+    it.each([
+      ["an object", { x: 1 }],
+      ["a number", 42],
+      ["a date alone", "2026-01-01"],
+      ["markup", "<b>2026-01-01T00:00:00Z</b>"],
+      ["a date that does not exist", "2026-02-30T00:00:00Z"],
+      ["a very long text", `2026-01-01T00:00:00.${"0".repeat(5000)}Z`],
+      ["null", null],
+    ])("answers 503 for a status.lastDeliveredAt that is %s, before relaying anything", async (_name, lastDeliveredAt) => {
+      const { call } = await start({ admin: fakeAdmin({ status: vi.fn(async () => ({ ok: true, status: { backlog: 1, parkedRanges: 0, lastDeliveredAt } })) }) });
+
+      const res = await call("GET", "/api/accounts/audit/status");
+
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "audit_unavailable" });
+    });
+
+    const GOOD = { url: "https://siem.example/in", enabled: true, hasSecret: true, hasBearerToken: false, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-02T00:00:00.000Z" };
+    const BAD_SIEM: Array<[string, unknown]> = [
+      ["url that is not text", { ...GOOD, url: 7 }],
+      ["url over 2048 characters", { ...GOOD, url: `https://siem.example/${"a".repeat(2030)}` }],
+      ["url that is plain http", { ...GOOD, url: "http://siem.example/in" }],
+      ["url that does not parse", { ...GOOD, url: "https://" }],
+      ["url that is not a URL", { ...GOOD, url: "<script>alert(1)</script>" }],
+      ["enabled that is not a boolean", { ...GOOD, enabled: "yes" }],
+      ["hasSecret that is not a boolean", { ...GOOD, hasSecret: 1 }],
+      ["hasBearerToken that is not a boolean", { ...GOOD, hasBearerToken: {} }],
+      ["no hasSecret", { ...GOOD, hasSecret: undefined }],
+      ["createdAt that is not ISO", { ...GOOD, createdAt: "t" }],
+      ["createdAt that is a date alone", { ...GOOD, createdAt: "2026-01-01" }],
+      ["updatedAt that is not text", { ...GOOD, updatedAt: 1767225600000 }],
+      ["updatedAt with markup", { ...GOOD, updatedAt: "<i>x</i>" }],
+    ];
+
+    it.each(BAD_SIEM)("answers 503 for a getSiem and a putSiem reply with a %s, and relays none of it", async (_name, config) => {
+      const { call } = await start({ admin: fakeAdmin({ getSiem: vi.fn(async () => ({ ok: true, config })), putSiem: vi.fn(async () => ({ ok: true, config })) }) });
+
+      const got = await call("GET", "/api/accounts/audit/siem");
+      const put = await call("PUT", "/api/accounts/audit/siem", { url: "https://siem.example/in", hmacSecret: "0123456789abcdef", enabled: true });
+
+      expect([got.status, put.status]).toEqual([503, 503]);
+      expect(await got.json()).toEqual({ error: "audit_unavailable" });
+      expect(await put.json()).toEqual({ error: "audit_unavailable" });
+    });
+
+    it.each([["no config", undefined], ["a config that is a string", "https://siem.example/in"], ["a config that is a list", []]])("answers 503 for a getSiem and a putSiem reply with %s", async (_name, config) => {
+      const { call } = await start({ admin: fakeAdmin({ getSiem: vi.fn(async () => ({ ok: true, config })), putSiem: vi.fn(async () => ({ ok: true, config })) }) });
+
+      expect((await call("GET", "/api/accounts/audit/siem")).status).toBe(503);
+      expect((await call("PUT", "/api/accounts/audit/siem", { url: "https://siem.example/in", hmacSecret: "0123456789abcdef", enabled: true })).status).toBe(503);
+    });
+
+    it("relays a getSiem reply of null as config null", async () => {
+      const { call } = await start({ admin: fakeAdmin({ getSiem: vi.fn(async () => ({ ok: true, config: null })) }) });
+
+      expect(await (await call("GET", "/api/accounts/audit/siem")).json()).toEqual({ config: null });
     });
 
     it("answers a garbled list reply as 503 audit_unavailable, on the page route and before any export header", async () => {

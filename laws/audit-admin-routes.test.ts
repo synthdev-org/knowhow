@@ -123,7 +123,7 @@ class AuditAdminRoutesLaw extends Law {
       if (self.mode === "down") return unavailable;
       return ok();
     };
-    const siem = (s: string) => ({ url: s, enabled: true, hasSecret: true, hasBearerToken: true, createdAt: "t", updatedAt: "t" });
+    const siem = (s: string) => ({ url: s, enabled: true, hasSecret: true, hasBearerToken: true, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-02T00:00:00.000Z" });
     const port = {
       list: (input: { tenantId: string; cursor?: string; limit: number; from?: string; to?: string }) =>
         gate("list", input, () => {

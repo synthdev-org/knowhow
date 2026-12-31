@@ -9,7 +9,7 @@ import type { AuditAdminPort, AuditSiemTestReason, StoredAuditEvent } from "@kno
 
 import type { ResolveSession } from "../../app/resolve-session.js";
 import { defineAbilityFor } from "../../domain/authorization.js";
-import { auditEventWithinBounds } from "../../domain/audit-event.js";
+import { auditEventWithinBounds, isIsoUtcTimestamp } from "../../domain/audit-event.js";
 import { AUDIT_ADMIN_METHODS } from "../../app/audit-admin-guard.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
@@ -34,6 +34,24 @@ import { logSafeKey } from "./rate-limit-log.js";
 const PREFIX = "/api/accounts/audit/";
 const TEST_REASONS: ReadonlySet<string> = new Set(["not_configured", "ssrf_blocked", "timeout", "rejected", "unreachable", "unavailable"] satisfies AuditSiemTestReason[]);
 const LAST_ERROR_MAX = 64;
+const SIEM_URL_MAX = 2048;
+const isHttpsUrl = (v: string): boolean => {
+  try {
+    return new URL(v).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+/**
+ * A SIEM view from the plugin is text on its way to a browser. One that is no object is `malformed`; a field of the wrong type or outside what the host accepts
+ * is `out_of_bounds` (as for retention's `isDefault`): `url` an https URL of at most 2048 characters, the flags booleans, both timestamps full ISO 8601 UTC.
+ */
+function siemFault(c: unknown): "malformed" | "out_of_bounds" | undefined {
+  if (typeof c !== "object" || c === null || Array.isArray(c)) return "malformed";
+  const { url, enabled, hasSecret, hasBearerToken, createdAt, updatedAt } = c as Record<string, unknown>;
+  const ok = typeof url === "string" && url.length <= SIEM_URL_MAX && isHttpsUrl(url) && [enabled, hasSecret, hasBearerToken].every((f) => typeof f === "boolean") && isIsoUtcTimestamp(createdAt) && isIsoUtcTimestamp(updatedAt);
+  return ok ? undefined : "out_of_bounds";
+}
 // The plugin's answer is held to the bounds the host accepts on PUT: null, or a whole number of days from 30 to 3650.
 const validDays = (days: unknown): days is number | null => days === null || (Number.isInteger(days) && (days as number) >= AUDIT_RETENTION_MIN_DAYS && (days as number) <= AUDIT_RETENTION_MAX_DAYS);
 const EXPORT_PAGE = 1000;
@@ -336,6 +354,11 @@ async function handleGetSiem(req: IncomingMessage, res: ServerResponse, ctx: Aud
     return unavailable(res);
   }
   const c = result.config;
+  const fault = c === null ? undefined : siemFault(c);
+  if (fault !== undefined) {
+    noteReply(ctx, req, "getSiem", fault);
+    return unavailable(res);
+  }
   const body: GetAuditSiemResponse = { config: c === null ? null : { url: c.url, enabled: c.enabled, hasSecret: c.hasSecret, hasBearerToken: c.hasBearerToken, createdAt: c.createdAt, updatedAt: c.updatedAt } };
   noteReply(ctx, req, "getSiem", "ok");
   sendJson(res, 200, body, { "cache-control": "no-store" });
@@ -358,6 +381,11 @@ async function handlePutSiem(req: IncomingMessage, res: ServerResponse, ctx: Aud
     return;
   }
   const c = result.config;
+  const fault = siemFault(c);
+  if (fault !== undefined) {
+    noteReply(ctx, req, "putSiem", fault);
+    return unavailable(res);
+  }
   const dto: GetAuditSiemResponse = { config: { url: c.url, enabled: c.enabled, hasSecret: c.hasSecret, hasBearerToken: c.hasBearerToken, createdAt: c.createdAt, updatedAt: c.updatedAt } };
   noteReply(ctx, req, "putSiem", "ok");
   sendJson(res, 200, dto);
@@ -448,10 +476,15 @@ async function handleStatus(req: IncomingMessage, res: ServerResponse, ctx: Audi
     noteReply(ctx, req, "status", "out_of_bounds");
     return unavailable(res);
   }
+  // `lastDeliveredAt` is relayed to a browser: absent, or a full ISO 8601 UTC instant.
+  if (s.lastDeliveredAt !== undefined && !isIsoUtcTimestamp(s.lastDeliveredAt)) {
+    noteReply(ctx, req, "status", "out_of_bounds");
+    return unavailable(res);
+  }
   noteReply(ctx, req, "status", "ok");
   // The port says a closed code; the host holds the plugin to it: short and made of code characters only.
   const lastError = typeof s.lastError === "string" ? s.lastError.slice(0, LAST_ERROR_MAX).replace(/[^A-Za-z0-9_.:-]/g, "_") : undefined;
-  sendJson(res, 200, { backlog: s.backlog, parkedRanges: s.parkedRanges, ...(typeof s.lastDeliveredAt === "string" ? { lastDeliveredAt: s.lastDeliveredAt } : {}), ...(lastError === undefined || lastError === "" ? {} : { lastError }) } satisfies AuditStatusResponse, { "cache-control": "no-store" });
+  sendJson(res, 200, { backlog: s.backlog, parkedRanges: s.parkedRanges, ...(s.lastDeliveredAt === undefined ? {} : { lastDeliveredAt: s.lastDeliveredAt }), ...(lastError === undefined || lastError === "" ? {} : { lastError }) } satisfies AuditStatusResponse, { "cache-control": "no-store" });
 }
 
 // --- dispatch -----------------------------------------------------------------------------------------------------

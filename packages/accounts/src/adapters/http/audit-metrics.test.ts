@@ -11,7 +11,7 @@ const stored = (n: number, tenantId = "tenant-1"): StoredAuditEvent => ({
   schemaVersion: 1, eventId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId,
   actor: { userId: "3f2a9c1e-8b7d-4e5f-9a10-1234567890ab", role: "admin" }, action: "POST /x", outcome: "success", status: 200, targetIds: [],
 });
-const siem = { url: "https://siem.example/in", enabled: true, hasSecret: true, hasBearerToken: false, createdAt: "t", updatedAt: "t" };
+const siem = { url: "https://siem.example/in", enabled: true, hasSecret: true, hasBearerToken: false, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-02T00:00:00.000Z" };
 
 function meterOf() {
   const adds: Array<[string, number, Record<string, string> | undefined]> = [];
@@ -114,6 +114,13 @@ describe("audit host metrics", () => {
     ["list", "GET", "events", undefined, { list: async () => ({ ok: true, events: [{ ...stored(1), status: 200.5 }] }) }, "out_of_bounds"],
     ["list", "GET", "events", undefined, { list: async () => ({ ok: true, events: [{ ...stored(1), action: "audit.export" }, { ...stored(2), action: "integrations.github_app.setup_callback", status: 0 }] }) }, "ok"],
     ["status", "GET", "status", undefined, { status: async () => ({ ok: true }) }, "malformed"],
+    ["getSiem", "GET", "siem", undefined, { getSiem: async () => ({ ok: true }) }, "malformed"],
+    ["getSiem", "GET", "siem", undefined, { getSiem: async () => ({ ok: true, config: null }) }, "ok"],
+    ["getSiem", "GET", "siem", undefined, { getSiem: async () => ({ ok: true, config: { ...siem, url: "http://siem.example/in" } }) }, "out_of_bounds"],
+    ["getSiem", "GET", "siem", undefined, { getSiem: async () => ({ ok: true, config: { ...siem, createdAt: "t" } }) }, "out_of_bounds"],
+    ["putSiem", "PUT", "siem", { url: "https://siem.example/in", hmacSecret: "0123456789abcdef", enabled: true }, { putSiem: async () => ({ ok: true }) }, "malformed"],
+    ["putSiem", "PUT", "siem", { url: "https://siem.example/in", hmacSecret: "0123456789abcdef", enabled: true }, { putSiem: async () => ({ ok: true, config: { ...siem, hasSecret: "yes" } }) }, "out_of_bounds"],
+    ["status", "GET", "status", undefined, { status: async () => ({ ok: true, status: { backlog: 1, parkedRanges: 0, lastDeliveredAt: "yesterday" } }) }, "out_of_bounds"],
     ["status", "GET", "status", undefined, { status: async () => ({ ok: true, status: { backlog: 1, parkedRanges: 0 } }) }, "ok"],
   ];
   it.each(cases)("counts a %s reply once, as the host judged it (%#)", async (method, verb, path, body, over, result) => {

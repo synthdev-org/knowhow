@@ -206,7 +206,7 @@ class AuditHostSeamLaw extends Law {
       if (mode === "garbled") return { ok: true };
       return ok();
     };
-    const siem = (s: string) => ({ url: s, enabled: true, hasSecret: true, hasBearerToken: true, createdAt: "t", updatedAt: "t" });
+    const siem = (s: string) => ({ url: s, enabled: true, hasSecret: true, hasBearerToken: true, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-02T00:00:00.000Z" });
     return {
       list: (i: { tenantId: string; cursor?: string; limit: number }) => gate(i, async () => {
         self.listCalls++;
