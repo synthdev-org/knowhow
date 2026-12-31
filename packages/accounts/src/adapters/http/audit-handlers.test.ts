@@ -676,6 +676,37 @@ describe("audit routes and edge capture", () => {
       expect(list).toHaveBeenCalledTimes(1);
       expect(events).toHaveLength(0);
     });
+    it("counts aborted, not ok, when the client leaves during the last list call of an export", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let entered!: () => void;
+      const reading = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      let calls = 0;
+      const list = vi.fn(async () => {
+        calls += 1;
+        if (calls === 1) return { ok: true, events: [stored(1)], nextCursor: "1" };
+        entered();
+        await gate;
+        return { ok: true, events: [] };
+      });
+      const adds: Array<[number, Record<string, unknown>]> = [];
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push([n, a])) }), createHistogram: () => ({ record: () => undefined }) };
+      const { port, server } = await start({ admin: fakeAdmin({ list }), deps: { meter: meter as never } });
+
+      const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } });
+      req.on("error", () => undefined);
+      req.end();
+      await reading;
+      req.destroy();
+      await vi.waitFor(async () => expect(await connectionsOpen(server.server)).toBe(0));
+      await flush();
+      release();
+      await vi.waitFor(() => expect(adds).toEqual([[1, { outcome: "aborted" }]]));
+    });
     it("counts aborted, draws no token and calls no plugin when the client leaves during the session lookup", async () => {
       let release!: () => void;
       const gate = new Promise<void>((resolve) => {

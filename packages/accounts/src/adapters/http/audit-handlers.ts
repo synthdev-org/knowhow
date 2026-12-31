@@ -348,6 +348,11 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
       }
       page = more;
     }
+    // A client that left during the last list call (an empty final page writes nothing, so no write noticed) did not receive the whole export.
+    if (gone) {
+      countOnce("aborted");
+      return;
+    }
     countOnce("ok");
     res.end();
   } catch (error) {
