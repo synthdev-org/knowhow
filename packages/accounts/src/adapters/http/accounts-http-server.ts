@@ -652,7 +652,7 @@ function buildCoreContexts(deps: AccountsServerDeps, b: Buckets, m: Metrics, cap
       metrics: { loginFailures: m.loginFailures, rateLimitRejections: m.rateLimitRejections, claimRefusals: m.claimRefusals },
     } satisfies AuthRouteContext,
     member: {
-      deps: { ...deps, ...(capture && { auditCapture: capture }) },
+      deps: capture === undefined ? deps : { ...deps, auditCapture: capture },
       rateLimiters: { authIp: b.authIp, authEmail: b.authEmail, inviteTenant: b.inviteTenant, joinIp: b.joinIp },
       metrics: { ...rejections, joinOutcomes: m.joinOutcomes },
     } satisfies MemberRouteContext,
