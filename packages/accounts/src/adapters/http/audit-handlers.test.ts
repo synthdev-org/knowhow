@@ -17,6 +17,23 @@ const stored = (n: number): StoredAuditEvent => ({
   actor: { userId: "u1", role: "admin" }, action: "POST /x", outcome: "success", status: 200, targetIds: [],
 });
 
+// Deterministic waits (rule 6): yield to the event loop a bounded number of times instead of sleeping for a fixed time.
+const flush = async (rounds = 25) => { for (let i = 0; i < rounds; i++) await new Promise((r) => setImmediate(r)); };
+// Wait until `read()` has stopped changing for `stable` consecutive loop turns, within a deadline.
+async function quiesce(read: () => number, stable = 40, deadlineMs = 5_000): Promise<number> {
+  const end = Date.now() + deadlineMs;
+  let last = read();
+  let same = 0;
+  while (same < stable && Date.now() < end) {
+    await new Promise((r) => setImmediate(r));
+    const now = read();
+    same = now === last ? same + 1 : 0;
+    last = now;
+  }
+  return last;
+}
+const connectionsOpen = (server: { getConnections: (cb: (e: Error | null, n: number) => void) => void }) => new Promise<number>((r) => server.getConnections((_e, n) => r(n)));
+
 function fakeAdmin(over: Partial<Record<keyof AuditAdminPort, unknown>> = {}) {
   const siem = { url: "https://siem.example/in", enabled: true, hasSecret: true, hasBearerToken: false, createdAt: "t", updatedAt: "t" };
   return {
@@ -343,7 +360,8 @@ describe("audit routes and edge capture", () => {
 
       const res = await call("GET", "/api/accounts/audit/events/export.ndjson");
       const lines = (await res.text()).trim().split("\n");
-      await new Promise((r) => setTimeout(r, 20));
+      await vi.waitFor(() => expect(events).toHaveLength(1));
+      await flush();
 
       expect(res.headers.get("content-type")).toBe("application/x-ndjson");
       expect(res.headers.get("content-disposition")).toContain("attachment");
@@ -390,9 +408,8 @@ describe("audit routes and edge capture", () => {
         req.on("error", () => undefined);
         req.end();
       });
-      await new Promise((r) => setTimeout(r, 200));
-      const settled = vi.mocked(admin.list).mock.calls.length;
-      await new Promise((r) => setTimeout(r, 200));
+      const settled = await quiesce(() => vi.mocked(admin.list).mock.calls.length);
+      await flush();
 
       expect(vi.mocked(admin.list).mock.calls.length).toBe(settled);
       expect(settled).toBeLessThan(500);
@@ -414,7 +431,7 @@ describe("audit routes and edge capture", () => {
       });
       const adds: Array<[number, Record<string, unknown>]> = [];
       const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push([n, a])) }), createHistogram: () => ({ record: () => undefined }) };
-      const { port, events } = await start({ admin: fakeAdmin({ list }), deps: { meter: meter as never } });
+      const { port, events, server } = await start({ admin: fakeAdmin({ list }), deps: { meter: meter as never } });
 
       const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } });
       req.on("error", () => undefined);
@@ -423,7 +440,8 @@ describe("audit routes and edge capture", () => {
       req.destroy();
       await vi.waitFor(() => expect(req.destroyed).toBe(true));
       // The server notices the close asynchronously; let it, then let the store answer.
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(async () => expect(await connectionsOpen(server.server)).toBe(0));
+      await flush();
       release();
       await vi.waitFor(() => expect(adds).toEqual([[1, { outcome: "aborted" }]]));
 
@@ -448,14 +466,15 @@ describe("audit routes and edge capture", () => {
       };
       const adds: Array<[number, Record<string, unknown>]> = [];
       const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push([n, a])) }), createHistogram: () => ({ record: () => undefined }) };
-      const { port, admin } = await start({ deps: { resolveSession: resolveSession as never, meter: meter as never } });
+      const { port, admin, server } = await start({ deps: { resolveSession: resolveSession as never, meter: meter as never } });
 
       const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } });
       req.on("error", () => undefined);
       req.end();
       await looking;
       req.destroy();
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(async () => expect(await connectionsOpen(server.server)).toBe(0));
+      await flush();
       release();
       await vi.waitFor(() => expect(adds).toEqual([[1, { outcome: "aborted" }]]));
 
@@ -469,7 +488,7 @@ describe("audit routes and edge capture", () => {
 
       const res = await call("DELETE", `/api/accounts/api-keys/${ID}?secret=QUERY-SECRET`, { password: "BODY-SECRET" });
       expect(res.status).toBe(204);
-      await new Promise((r) => setTimeout(r, 20));
+      await flush();
 
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({ schemaVersion: 1, tenantId: "tenant-1", actor: { userId: "u1", role: "admin" }, action: "DELETE /api/accounts/api-keys/:id", outcome: "success", status: 204, targetIds: [ID] });
@@ -480,7 +499,7 @@ describe("audit routes and edge capture", () => {
     it("records a refused request as denied and a request with no session as nothing", async () => {
       const a = await start({ session: MEMBER });
       await a.call("PUT", "/api/accounts/audit/retention", { days: 90 });
-      await new Promise((r) => setTimeout(r, 20));
+      await flush();
       expect(a.events).toHaveLength(1);
       expect(a.events[0]).toMatchObject({ action: "PUT /api/accounts/audit/retention", outcome: "denied", status: 403, actor: { role: "member" } });
       await close?.();
@@ -488,7 +507,7 @@ describe("audit routes and edge capture", () => {
 
       await b.call("DELETE", `/api/accounts/api-keys/${ID}`, undefined, null);
       await b.call("POST", "/api/accounts/audit/siem/test", undefined, "knowhow_session=bad");
-      await new Promise((r) => setTimeout(r, 20));
+      await flush();
 
       expect(b.events).toHaveLength(0);
     });
@@ -498,7 +517,7 @@ describe("audit routes and edge capture", () => {
 
       await call("GET", "/api/accounts/session");
       await call("GET", "/api/accounts/audit/events");
-      await new Promise((r) => setTimeout(r, 20));
+      await flush();
 
       expect(events).toHaveLength(0);
     });
@@ -506,20 +525,20 @@ describe("audit routes and edge capture", () => {
     it("records one failed event with status 0 when the client aborts before any response", async () => {
       let release!: () => void;
       const hang = new Promise<void>((r) => (release = r));
-      const { port, events } = await start({ deps: { revokeAccountApiKey: { execute: vi.fn(() => hang) } as never } });
+      let entered!: () => void;
+      const reached = new Promise<void>((r) => (entered = r));
+      const { port, events, server } = await start({ deps: { revokeAccountApiKey: { execute: vi.fn(() => { entered(); return hang; }) } as never } });
 
-      await new Promise<void>((resolve) => {
-        const req = request({ port, method: "DELETE", path: `/api/accounts/api-keys/${ID}`, headers: { cookie: "knowhow_session=tok" } });
-        req.on("error", () => undefined);
-        req.end();
-        setTimeout(() => {
-          req.destroy();
-          resolve();
-        }, 100);
-      });
-      await new Promise((r) => setTimeout(r, 100));
+      const req = request({ port, method: "DELETE", path: `/api/accounts/api-keys/${ID}`, headers: { cookie: "knowhow_session=tok" } });
+      req.on("error", () => undefined);
+      req.end();
+      await reached;
+      req.destroy();
+      await vi.waitFor(async () => expect(await connectionsOpen(server.server)).toBe(0));
+      await flush();
       release();
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(() => expect(events).toHaveLength(1));
+      await flush();
 
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({ action: "DELETE /api/accounts/api-keys/:id", outcome: "failed", status: 0 });
@@ -529,7 +548,7 @@ describe("audit routes and edge capture", () => {
       const { call, events } = await start({ deps: { logout: { execute: vi.fn(async () => undefined) } as never } });
 
       expect((await call("POST", "/api/accounts/logout")).status).toBe(204);
-      await new Promise((r) => setTimeout(r, 20));
+      await flush();
 
       expect(events.map((e) => e.action)).toEqual(["auth.logout"]);
     });
@@ -537,20 +556,20 @@ describe("audit routes and edge capture", () => {
     it("emits one event, not two, when the client leaves before the logout answer is written", async () => {
       let release!: () => void;
       const hang = new Promise<void>((r) => (release = r));
-      const { port, events } = await start({ deps: { logout: { execute: vi.fn(() => hang) } as never } });
+      let entered!: () => void;
+      const reached = new Promise<void>((r) => (entered = r));
+      const { port, events, server } = await start({ deps: { logout: { execute: vi.fn(() => { entered(); return hang; }) } as never } });
 
-      await new Promise<void>((resolve) => {
-        const req = request({ port, method: "POST", path: "/api/accounts/logout", headers: { cookie: "knowhow_session=tok" } });
-        req.on("error", () => undefined);
-        req.end();
-        setTimeout(() => {
-          req.destroy();
-          resolve();
-        }, 100);
-      });
-      await new Promise((r) => setTimeout(r, 100));
+      const req = request({ port, method: "POST", path: "/api/accounts/logout", headers: { cookie: "knowhow_session=tok" } });
+      req.on("error", () => undefined);
+      req.end();
+      await reached;
+      req.destroy();
+      await vi.waitFor(async () => expect(await connectionsOpen(server.server)).toBe(0));
+      await flush();
       release();
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(() => expect(events).toHaveLength(1));
+      await flush();
 
       expect(events).toHaveLength(1);
     });
