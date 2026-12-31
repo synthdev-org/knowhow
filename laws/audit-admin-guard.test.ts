@@ -5,7 +5,7 @@
 //  - a guarded call never throws and always settles: the plugin's own answer when it answers in budget, else exactly { ok: false, reason: "unavailable" };
 //  - arguments reach the plugin unchanged and with the plugin as `this`;
 //  - the slow answer (35 ms) is accepted by testSiem (longer budget) and refused by every other method;
-//  - a failure is counted once with exactly { method, outcome } where method is the closed method name and outcome is failed | timeout; an answer is not counted;
+//  - a failure is counted once with exactly { method, outcome } where method is the closed method name and outcome is failed | timeout (`timeout` only when the host's own budget ran out: a plugin that rejects Error("timeout") is `failed`); an answer is not counted;
 //  - the warn line names the method, the tenant and the error name, never the error message (a planted secret in a message never leaves);
 //  - the guarded object has every method of the port;
 //  - a late rejection after the budget, a missing method and a meter that throws change nothing: still the same closed answer, counted once.
@@ -17,8 +17,8 @@ import { guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.
 
 const METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
 type Name = (typeof METHODS)[number];
-type Mode = "answer" | "throw" | "reject" | "hang" | "slow" | "lateReject" | "missing";
-const MODES: Mode[] = ["answer", "throw", "reject", "hang", "slow", "lateReject", "missing"];
+type Mode = "answer" | "throw" | "reject" | "rejectTimeoutText" | "hang" | "slow" | "lateReject" | "missing";
+const MODES: Mode[] = ["answer", "throw", "reject", "rejectTimeoutText", "hang", "slow", "lateReject", "missing"];
 const FIRST_ARG: Record<Name, unknown> = {
   list: { tenantId: "tenant-a", limit: 5 }, getSiem: "tenant-a", putSiem: { tenantId: "tenant-a", url: "https://x.test", hmacSecret: "PLANTED-HMAC-SECRET-0001", enabled: true },
   deleteSiem: "tenant-a", testSiem: "tenant-a", getRetention: "tenant-a", putRetention: { tenantId: "tenant-a", days: 90 }, status: "tenant-a",
@@ -48,6 +48,8 @@ class AuditAdminGuardLaw extends Law {
         switch (self.mode) {
           case "throw": throw new Error("PLANTED-MESSAGE-THROW");
           case "reject": return Promise.reject(new Error("PLANTED-MESSAGE-REJECT"));
+          // The plugin itself fails with the word the host once used to recognise its own timeout: still `failed`, not `timeout`.
+          case "rejectTimeoutText": return Promise.reject(new Error("timeout"));
           case "hang": return new Promise(() => undefined);
           case "slow": return new Promise((r) => setTimeout(() => r({ ok: true, from: name }), 35));
           // Rejects after every budget is up: the late rejection must be absorbed, not become an unhandled rejection.

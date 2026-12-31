@@ -8,6 +8,9 @@ export const AUDIT_ADMIN_BUDGET_MS = 5000;
 // testSiem makes the plugin call the tenant's own endpoint, so it gets a longer budget.
 export const AUDIT_TEST_BUDGET_MS = 8000;
 
+/** Private to this file: only the guard's own timer makes one, so a plugin that rejects `Error("timeout")` is still `failed`. */
+class BudgetExceeded extends Error {}
+
 const METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
 
 export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number; /** `method` is the closed port method name, `outcome` is failed | timeout. */ counter?: MetricCounter } = {}): AuditAdminPort {
@@ -19,13 +22,14 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
       try {
         const timeout = new Promise<never>((_resolve, reject) => {
           timer = setTimeout(() => {
-            reject(new Error("timeout"));
+            reject(new BudgetExceeded());
           }, budget);
+          timer.unref();
         });
         const method = admin[name] as (...a: unknown[]) => Promise<unknown>;
         return await Promise.race([Promise.resolve().then(() => method.apply(admin, args)), timeout]);
       } catch (error) {
-        const timedOut = error instanceof Error && error.message === "timeout";
+        const timedOut = error instanceof BudgetExceeded;
         try {
           options.counter?.add(1, { method: name, outcome: timedOut ? "timeout" : "failed" });
         } catch {

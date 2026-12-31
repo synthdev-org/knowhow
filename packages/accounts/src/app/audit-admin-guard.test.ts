@@ -39,6 +39,30 @@ describe("guardAuditAdmin", () => {
     expect(await answer).toEqual(UNAVAILABLE);
   });
 
+  it("counts a plugin that itself rejects Error('timeout') as failed, and only a budget overrun as timeout", async () => {
+    const adds: unknown[] = [];
+    const guarded = guardAuditAdmin(
+      port({ status: () => Promise.reject(new Error("timeout")), getSiem: () => new Promise(() => undefined) }),
+      { timeoutMs: 100, counter: { add: (_n, a) => void adds.push(a) } },
+    );
+
+    expect(await guarded.status("t")).toEqual(UNAVAILABLE);
+    const hung = guarded.getSiem("t");
+    await vi.advanceTimersByTimeAsync(100);
+    await hung;
+
+    expect(adds).toEqual([{ method: "status", outcome: "failed" }, { method: "getSiem", outcome: "timeout" }]);
+  });
+
+  it("does not keep the process alive on its timer", async () => {
+    const unref = vi.spyOn(globalThis, "setTimeout");
+    await guardAuditAdmin(port({ status: () => Promise.resolve({ ok: true }) })).status("t");
+
+    expect(unref).toHaveBeenCalled();
+    const timer = unref.mock.results[0]!.value as { hasRef?: () => boolean };
+    expect(timer.hasRef?.()).toBe(false);
+  });
+
   it("counts each failure with a closed method and outcome label and names the tenant, never the error message", async () => {
     const adds: unknown[] = [];
     const warn = vi.spyOn(console, "warn");
