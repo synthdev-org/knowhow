@@ -25,6 +25,7 @@ import { ForbiddenError, ValidationError } from "../../domain/errors.js";
 import { ValidationError as ProjectsValidationError, SecretOpenError } from "@knowhow/projects";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { readBoundedJsonBody, sendJson, PayloadTooLargeError } from "./accounts-http-server.js";
+import { emitExplicitAuditEvent } from "./audit-capture.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
 import { startGithubConnectionRequestSchema, type ErrorResponse, type GithubConnectionDto, type GithubRepositoriesResponse, type ListGithubConnectionsResponse, type StartGithubConnectionResponse } from "./contract.js";
 import type { ProjectRouteContext } from "./project-handlers.js";
@@ -46,6 +47,13 @@ const back = (outcome: "connected" | "error" | "requested") => `/admin/projects?
 
 const toDto = (c: GithubConnection): GithubConnectionDto => ({ id: c.id, accountLogin: c.accountLogin, accountType: c.accountType, appSlug: c.appSlug, status: c.status, createdAt: c.createdAt });
 const acting = (s: AuthenticatedSession) => ({ actingRole: s.role, actingUserId: s.userId, tenantId: s.tenantId, sessionId: s.sessionId });
+
+// A GET never reaches the edge audit hook, so the two callbacks that record a GitHub App say so themselves.
+// The browser sees a redirect either way; a rejected callback is recorded as the 400 it amounts to.
+const REJECTED = 400;
+function audited(ctx: ProjectRouteContext, req: IncomingMessage, s: AuthenticatedSession, action: string, status: number): void {
+  emitExplicitAuditEvent(ctx.auditCapture, req, { userId: s.userId, tenantId: s.tenantId, role: s.role }, action, status);
+}
 
 function redirect(res: ServerResponse, location: string): void {
   res.writeHead(302, { location, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
@@ -127,8 +135,10 @@ export async function handleGithubManifestCallback(req: IncomingMessage, res: Se
   if (!s) return;
   try {
     const { installUrl } = await github(ctx).completeAccountGithubManifest.execute({ ...acting(s), code: param(url, "code"), state: param(url, "state") });
+    audited(ctx, req, s, "integrations.github_app.manifest_callback", 302);
     redirect(res, installUrl);
   } catch (error) {
+    audited(ctx, req, s, "integrations.github_app.manifest_callback", REJECTED);
     // eslint-disable-next-line no-console
     console.warn("accounts: github manifest callback rejected", error instanceof Error ? error.name : "error");
     redirect(res, back("error"));
@@ -150,8 +160,10 @@ export async function handleGithubSetupCallback(req: IncomingMessage, res: Serve
       code: param(url, "code"),
       state: param(url, "state"),
     });
+    audited(ctx, req, s, "integrations.github_app.setup_callback", 302);
     redirect(res, back("connected"));
   } catch (error) {
+    audited(ctx, req, s, "integrations.github_app.setup_callback", REJECTED);
     // eslint-disable-next-line no-console
     console.warn("accounts: github setup callback rejected", error instanceof Error ? error.name : "error");
     redirect(res, back("error"));

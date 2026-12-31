@@ -171,6 +171,26 @@ describe("GitHub routes — HTTP mapping", () => {
     expect(res.headers.get("location")).not.toMatch(/SECRETCODE|999/);
   });
 
+  it("records each state-changing GitHub callback as one explicit audit event, a rejected one as 400, and never an unauthenticated or non-owner one", async () => {
+    const events: Array<{ action: string; status: number; tenantId: string }> = [];
+    const audit = { audit: { emitter: { emit: (e: { action: string; status: number; tenantId: string }) => void events.push(e) }, admin: {} as never } };
+    const rejecting = githubDeps({ completeAccountGithubInstall: { execute: vi.fn(async () => { throw new ProjectsValidationError("installation_id", "x"); }) } });
+    await (await start(githubDeps(), ADMIN, "knowhow_session=tok", audit))("GET", "/api/accounts/github/manifest-callback?code=abc&state=xyz");
+    await close?.();
+    await (await start(githubDeps(), ADMIN, "knowhow_session=tok", audit))("GET", "/api/accounts/github/setup-callback?installation_id=42&code=c&state=s");
+    await close?.();
+    await (await start(rejecting, ADMIN, "knowhow_session=tok", audit))("GET", "/api/accounts/github/setup-callback?installation_id=9&code=c&state=s");
+    await close?.();
+    await (await start(githubDeps(), ADMIN, "knowhow_session=tok", audit))("GET", "/api/accounts/github/setup-callback?setup_action=request&state=S");
+    await close?.();
+    await (await start(githubDeps(), { ok: false, reason: "unauthenticated" }, "knowhow_session=tok", audit))("GET", "/api/accounts/github/setup-callback?installation_id=1&code=c&state=s");
+    expect(events.map((e) => [e.action, e.status, e.tenantId])).toEqual([
+      ["integrations.github_app.manifest_callback", 302, "tenant-1"],
+      ["integrations.github_app.setup_callback", 302, "tenant-1"],
+      ["integrations.github_app.setup_callback", 400, "tenant-1"],
+    ]);
+  });
+
   it("a non-owner's install request is not an error and records nothing", async () => {
     const deps = githubDeps();
     const res = await (await start(deps))("GET", "/api/accounts/github/setup-callback?setup_action=request&state=S");

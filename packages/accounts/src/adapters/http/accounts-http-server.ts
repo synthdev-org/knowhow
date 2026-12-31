@@ -653,10 +653,10 @@ function buildCoreContexts(deps: AccountsServerDeps, b: Buckets, m: Metrics, cap
 
 /** Route contexts that exist only when the corresponding optional feature deps are wired; `undefined` makes
  * `handleRequest` 404 those routes. */
-function buildOptionalContexts(deps: AccountsServerDeps, b: Buckets, m: Metrics) {
+function buildOptionalContexts(deps: AccountsServerDeps, b: Buckets, m: Metrics, capture: AuditCapture | undefined) {
   const session = { resolveSession: deps.resolveSession };
   const projects: ProjectRouteContext | undefined = deps.projects
-    ? { deps: { ...deps.projects, ...session }, rateLimiters: { projectDiscovery: b.projectDiscovery }, metrics: { rateLimitRejections: m.rateLimitRejections } }
+    ? { deps: { ...deps.projects, ...session }, rateLimiters: { projectDiscovery: b.projectDiscovery }, metrics: { rateLimitRejections: m.rateLimitRejections }, ...(capture && { auditCapture: capture }) }
     : undefined;
   const agentKeys: AgentKeyRouteContext | undefined = deps.agentKeys
     ? { deps: { ...deps.agentKeys, ...session }, rateLimiters: { agentKeyIssueTenant: b.agentKeyIssueTenant }, metrics: { rateLimitRejections: m.rateLimitRejections } }
@@ -691,7 +691,7 @@ function buildRouteContexts(deps: AccountsServerDeps): RouteContexts {
   const capture = buildAuditCapture(deps);
   return {
     ...buildCoreContexts(deps, buckets, metrics, capture),
-    ...buildOptionalContexts(deps, buckets, metrics),
+    ...buildOptionalContexts(deps, buckets, metrics, capture),
     sso: buildSsoContext(deps, buckets, metrics, capture),
     audit: buildAuditContext(deps, buckets, metrics, capture),
     auditCapture: capture,

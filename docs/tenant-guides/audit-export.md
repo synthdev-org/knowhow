@@ -35,7 +35,7 @@ The host hands the plugin one event after each audited request has been handled:
 | `occurredAt` | ISO 8601 UTC |
 | `tenantId` | From the session, never from the request |
 | `actor` | `{ userId, role }`, `admin` or `member` (the plugin may add its own `system` events) |
-| `action` | A normalised route such as `DELETE /api/accounts/api-keys/:id`, or `auth.login`, `auth.sso_login`, `auth.logout`, `audit.export` |
+| `action` | A normalised route such as `DELETE /api/accounts/api-keys/:id`, or `auth.login`, `auth.sso_login`, `auth.logout`, `audit.export`, `integrations.github_app.manifest_callback`, `integrations.github_app.setup_callback` |
 | `outcome` | `success` (2xx, 3xx), `denied` (401, 403) or `failed` (anything else, including no response) |
 | `status` | The HTTP status; `0` when the client went away before any answer was sent |
 | `targetIds` | UUID path segments only, at most 4, lowercased |
@@ -51,7 +51,7 @@ operator chose that is a short lowercase word (a connector instance name, for ex
 ### What is recorded
 
 - Every request that changes state (any method except GET, HEAD and OPTIONS) and that reached the point of session resolution: one event, including requests that were refused (`denied`) or failed, and including requests whose client disconnected before an answer (`status` 0).
-- Sign-in with a password (`auth.login`), sign-in through SSO (`auth.sso_login`), sign-out (`auth.logout`) and an export of the audit trail (`audit.export`, the one GET that is recorded). Each produces exactly one event, not two.
+- Sign-in with a password (`auth.login`), sign-in through SSO (`auth.sso_login`), sign-out (`auth.logout`) and an export of the audit trail (`audit.export`, a GET that is recorded). Two other GETs change state and are recorded the same way: the GitHub App callbacks (`integrations.github_app.manifest_callback`, `integrations.github_app.setup_callback`), one event each with `status` 302 when GitHub's answer was accepted and 400 when it was rejected (the browser is redirected either way); a non-owner's install request and an unauthenticated call record nothing. Every other GET is never recorded. Each produces exactly one event, not two.
 
 ### What is not recorded
 

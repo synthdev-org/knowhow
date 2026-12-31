@@ -7,7 +7,7 @@
 // Properties:
 //  - each authenticated state-changing request produces exactly one event, with the session's tenant and actor, a normalised action
 //    (or auth.logout when a sign-out succeeded), the status the client actually received and the outcome derived from it;
-//  - GET requests, unauthenticated requests, bad sessions and unknown routes produce no event;
+//  - GET requests (but the two GitHub App callbacks, which name their own explicit event, with the status the client saw), unauthenticated requests, bad sessions and unknown routes produce no event;
 //  - the response (status, body, content-type, set-cookie) is identical with and without the emitter, whatever the plugin does;
 //  - a secret planted in the body, query string, an authorization header, a second cookie or the session cookie never appears in any event;
 //  - at most 32 sink calls are ever in flight (a hung plugin cannot pile up work);
@@ -45,6 +45,9 @@ const ROUTES = [
   ["GET", "/api/accounts/session", true],
   ["GET", "/api/accounts/members", true],
   ["GET", "/api/accounts/api-keys", true],
+  ["GET", "/api/accounts/github/manifest-callback", true],
+  ["GET", "/api/accounts/github/setup-callback", true],
+  ["GET", "/api/accounts/github/connections", true],
   ["HEAD", "/api/accounts/session", false],
   ["OPTIONS", "/api/accounts/api-keys/{id}", false],
   ["POST", "/api/accounts/does/not/exist", false],
@@ -52,6 +55,18 @@ const ROUTES = [
 const MODES = ["store", "throw", "notOk", "hang", "slow"] as const;
 type Mode = (typeof MODES)[number];
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
+// The only GETs that change state: they name their own event, because the edge hook never listens to a GET.
+const EXPLICIT_GET: Record<string, string> = {
+  "/api/accounts/github/manifest-callback": "integrations.github_app.manifest_callback",
+  "/api/accounts/github/setup-callback": "integrations.github_app.setup_callback",
+};
+// A GitHub App connection that always succeeds, so the callbacks answer 302 and are recorded.
+const GITHUB_STUB = {
+  completeAccountGithubManifest: { execute: async () => ({ installUrl: "https://github.com/apps/x/installations/new" }) },
+  completeAccountGithubInstall: { execute: async () => ({}) },
+  listAccountGithubConnections: { execute: async () => [] },
+  flags: { app: true, pat: true },
+};
 
 interface Sent { who: Who; method: string; path: string; authenticates: boolean; planted: string }
 
@@ -111,6 +126,7 @@ class AuditEmissionLaw extends Law {
         logout: { execute: async () => undefined } as never,
         // A revoke that succeeds for an admin (204) and is refused for a member (403), so the success and denied outcomes are reached through a real route.
         revokeAccountApiKey: { execute: async ({ actingRole }: { actingRole: string }) => { if (actingRole !== "admin") throw new ForbiddenError("manage", "ApiKey"); } } as never,
+        projects: { github: GITHUB_STUB } as never,
         trustedProxyHops: 0,
         rateLimiters: { authIp: open, authEmail: open, auditTenant: open, ssoConfigTenant: open, inviteTenant: open },
         ...(audit && { audit }),
@@ -174,7 +190,8 @@ class AuditEmissionLaw extends Law {
       const control = await this.send(this.controlBase, s);
       const mutating = !SAFE.has(method);
       const session = who === "adminA" || who === "memberA" || who === "adminB" ? SESSIONS[who].s : undefined;
-      const expected = session !== undefined && mutating && authenticates ? 1 : 0;
+      const explicitGet = EXPLICIT_GET[s.path];
+      const expected = session !== undefined && (mutating || explicitGet !== undefined) && authenticates ? 1 : 0;
       await this.settle(before + expected);
       const added = this.recorded.slice(before);
       const label = `${who} ${method} ${s.path} (${mode}${brokenEmitter ? ", broken emitter" : ""})`;
@@ -183,12 +200,12 @@ class AuditEmissionLaw extends Law {
       if (expected === 1 && added[0] && session) {
         const e = added[0];
         const { action: act, targetIds } = normaliseAuditAction(method, s.path);
-        const wantAction = method === "POST" && s.path.endsWith("/logout") && got.status === 204 ? "auth.logout" : act;
+        const wantAction = explicitGet ?? (method === "POST" && s.path.endsWith("/logout") && got.status === 204 ? "auth.logout" : act);
         if (e.tenantId !== session.tenantId) this.violations.push(`${label}: tenant ${e.tenantId}`);
         if (e.actor.userId !== session.userId || e.actor.role !== session.role) this.violations.push(`${label}: actor ${JSON.stringify(e.actor)}`);
         if (e.action !== wantAction) this.violations.push(`${label}: action ${e.action}, expected ${wantAction}`);
         if (e.status !== got.status || e.outcome !== eventOutcome(got.status)) this.violations.push(`${label}: status/outcome ${e.status}/${e.outcome}, client saw ${got.status}`);
-        if (wantAction === act && JSON.stringify(e.targetIds) !== JSON.stringify(targetIds)) this.violations.push(`${label}: targetIds ${JSON.stringify(e.targetIds)}`);
+        if (wantAction === act && explicitGet === undefined && JSON.stringify(e.targetIds) !== JSON.stringify(targetIds)) this.violations.push(`${label}: targetIds ${JSON.stringify(e.targetIds)}`);
       }
       if (JSON.stringify([got.status, got.body, got.type, got.cookie]) !== JSON.stringify([control.status, control.body, control.type, control.cookie])) {
         this.violations.push(`${label}: response differs with the emitter: ${got.status} ${got.body} vs ${control.status} ${control.body}`);

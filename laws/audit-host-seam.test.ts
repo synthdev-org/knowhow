@@ -103,7 +103,7 @@ const AUDIT_SCENARIOS = scenarios(["events", "export", "siemGet", "siemPut", "si
 const APP_SCENARIOS = scenarios(["revoke", "logout", "login", "unknownPost", "session", "activity", "head", "options"]);
 const WHO_AUDIT: Who[] = ["a1", "a1", "a2", "a2", "a3", "m1", "m2", "bad", "none"];
 const EVENT_KEYS = new Set(["schemaVersion", "eventId", "occurredAt", "tenantId", "actor", "action", "outcome", "status", "targetIds", "clientIp", "detail"]);
-const EXPLICIT = new Set(["auth.login", "auth.sso_login", "auth.logout", "audit.export"]);
+const EXPLICIT = new Set(["auth.login", "auth.sso_login", "auth.logout", "audit.export", "integrations.github_app.manifest_callback", "integrations.github_app.setup_callback"]);
 
 interface Sent { who: Who; routeKey: RouteKey; variant: Variant; uuid: string; password?: string; /** Whether the caller's session was live when the request was sent. */ live: boolean }
 interface Got { status: number; body: string; type: string | undefined; cookie: string; failed: boolean }

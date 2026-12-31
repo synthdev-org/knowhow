@@ -72,7 +72,7 @@ function build(capture: AuditCapture, ip: string | undefined, actor: AuditActor,
   };
 }
 
-/** An explicit event (`auth.login`, `auth.sso_login`, `auth.logout`, `audit.export`). Never throws. */
+/** An explicit event (`auth.login`, `auth.sso_login`, `auth.logout`, `audit.export`, `integrations.github_app.*_callback`). Never throws. */
 export function emitExplicitAuditEvent(capture: AuditCapture | undefined, req: IncomingMessage, actor: AuditActor, action: string, status: number): void {
   if (capture === undefined || lateEmitted.has(req)) return;
   try {
