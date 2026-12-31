@@ -7,14 +7,15 @@ import type { AuditEvent, AuditSinkPort } from "@knowhow/tier1-ports";
 
 import type { AuditEmitter } from "../domain/audit-emitter.js";
 import type { MetricCounter } from "../domain/authentication-method.js";
+import { AUDIT_WARN_WINDOW_MS, createWarnWindow } from "./warn-window.js";
 
 export const AUDIT_EMIT_BUDGET_MS = 3000;
 export const AUDIT_MAX_IN_FLIGHT = 32;
 export const AUDIT_EMIT_RECLAIM_FACTOR = 10;
 export const AUDIT_EMIT_RECLAIM_MS = AUDIT_EMIT_RECLAIM_FACTOR * AUDIT_EMIT_BUDGET_MS;
-// Per failing outcome, at most one warn line per window (with a count of the lines held back): the tenant is named in the log
+// Per failing outcome, at most one warn line per window (warn-window.ts): the tenant is named in the log
 // because a metric label cannot carry it, and a plugin outage must not turn into one log line per request.
-export const AUDIT_WARN_WINDOW_MS = 60_000;
+export { AUDIT_WARN_WINDOW_MS };
 /** The closed outcome set of the emit counter, seeded at 0 so "absent" and "zero" differ on a dashboard. */
 export const AUDIT_EMIT_OUTCOMES = ["sent", "failed", "timeout", "dropped", "capture_failed"] as const;
 
@@ -34,7 +35,7 @@ export interface PluginAuditEmitterDeps {
 
 export class PluginAuditEmitter implements AuditEmitter {
   private inFlight = 0;
-  private readonly lastWarn = new Map<string, { at: number; held: number }>();
+  private readonly warnWindow = createWarnWindow();
   private readonly budgetMs: number;
   private readonly maxInFlight: number;
   private readonly reclaimMs: number;
@@ -139,17 +140,12 @@ export class PluginAuditEmitter implements AuditEmitter {
   // The error name only: an error message could carry event content. Tenant id and outcome are not secrets.
   private warn(outcome: string, tenantId: string, error?: unknown): void {
     try {
-      const now = Date.now();
-      const last = this.lastWarn.get(outcome);
-      if (last !== undefined && now - last.at < AUDIT_WARN_WINDOW_MS) {
-        last.held += 1;
-        return;
-      }
-      this.lastWarn.set(outcome, { at: now, held: 0 });
+      const suppressed = this.warnWindow.admit(outcome);
+      if (suppressed === undefined) return;
       (this.deps.warn ?? ((m, f) => console.warn(m, f)))("accounts: audit emit failed", {
         outcome,
         tenantId,
-        suppressed: last?.held ?? 0,
+        suppressed,
         ...(error === undefined ? {} : { error: error instanceof Error ? error.name : "unknown" }),
       });
     } catch {

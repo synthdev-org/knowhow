@@ -3,6 +3,7 @@
 import type { AuditAdminPort } from "@knowhow/tier1-ports";
 
 import type { MetricCounter } from "../domain/authentication-method.js";
+import { createWarnWindow } from "./warn-window.js";
 
 export const AUDIT_ADMIN_BUDGET_MS = 5000;
 // testSiem makes the plugin call the tenant's own endpoint, so it gets a longer budget.
@@ -29,6 +30,8 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
   } catch {
     // A broken meter must not stop the host starting.
   }
+  // A saturated method answers every call at once, so under a hung plugin it would log once per request: one line per method per window, with the count held back.
+  const saturatedWarn = createWarnWindow();
   for (const name of AUDIT_ADMIN_METHODS) {
     const budget = name === "testSiem" ? (options.testTimeoutMs ?? AUDIT_TEST_BUDGET_MS) : (options.timeoutMs ?? AUDIT_ADMIN_BUDGET_MS);
     let inFlight = 0;
@@ -39,8 +42,9 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
         } catch {
           // a broken meter must not change the answer
         }
+        const suppressed = saturatedWarn.admit(name);
         // eslint-disable-next-line no-console
-        console.warn("accounts: audit admin call failed", { method: name, tenantId: tenantOf(args[0]), outcome: "saturated" });
+        if (suppressed !== undefined) console.warn("accounts: audit admin call failed", { method: name, tenantId: tenantOf(args[0]), outcome: "saturated", suppressed });
         return { ok: false, reason: "unavailable" };
       }
       let timer: ReturnType<typeof setTimeout> | undefined;

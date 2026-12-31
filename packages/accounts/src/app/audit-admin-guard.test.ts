@@ -2,6 +2,7 @@ import type { AuditAdminPort } from "@knowhow/tier1-ports";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AUDIT_ADMIN_MAX_IN_FLIGHT, guardAuditAdmin } from "./audit-admin-guard.js";
+import { AUDIT_WARN_WINDOW_MS } from "./warn-window.js";
 
 const UNAVAILABLE = { ok: false, reason: "unavailable" };
 const port = (over: Partial<Record<keyof AuditAdminPort, unknown>>): AuditAdminPort => ({ ...over }) as unknown as AuditAdminPort;
@@ -112,6 +113,35 @@ describe("guardAuditAdmin", () => {
       expect(list).toHaveBeenCalledTimes(AUDIT_ADMIN_MAX_IN_FLIGHT);
       expect(adds).toEqual([{ method: "list", outcome: "saturated" }]);
       await vi.advanceTimersByTimeAsync(100);
+      await Promise.all(held);
+    });
+
+    it("logs a saturated call once per method per minute, with the count of the lines held back, and still counts every one", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const adds: unknown[] = [];
+      const guarded = guardAuditAdmin(port({ list: vi.fn(() => new Promise(() => undefined)), status: vi.fn(() => new Promise(() => undefined)) }), { timeoutMs: 100, counter: { add: (n, a) => void (n > 0 && adds.push(a)) } });
+      const held = [
+        ...Array.from({ length: AUDIT_ADMIN_MAX_IN_FLIGHT }, () => guarded.list({ tenantId: "t", limit: 1 })),
+        ...Array.from({ length: AUDIT_ADMIN_MAX_IN_FLIGHT }, () => guarded.status("t")),
+      ];
+      await vi.advanceTimersByTimeAsync(0);
+      warn.mockClear();
+
+      for (let i = 0; i < 5; i++) await guarded.list({ tenantId: "t", limit: 1 });
+      await guarded.status("t");
+      const saturated = (): unknown[] => warn.mock.calls.filter((c) => (c[1] as { outcome?: string }).outcome === "saturated").map((c) => c[1]);
+
+      expect(saturated()).toEqual([
+        { method: "list", tenantId: "t", outcome: "saturated", suppressed: 0 },
+        { method: "status", tenantId: "t", outcome: "saturated", suppressed: 0 },
+      ]);
+      expect(adds).toHaveLength(6);
+
+      warn.mockClear();
+      await vi.advanceTimersByTimeAsync(AUDIT_WARN_WINDOW_MS);
+      await guarded.list({ tenantId: "t", limit: 1 });
+
+      expect(saturated()).toEqual([{ method: "list", tenantId: "t", outcome: "saturated", suppressed: 4 }]);
       await Promise.all(held);
     });
 
