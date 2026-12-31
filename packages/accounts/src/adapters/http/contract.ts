@@ -1459,6 +1459,8 @@ export type AddGroupMemberRequest = z.infer<typeof addGroupMemberRequestSchema>;
 
 export const AUDIT_EVENTS_DEFAULT_LIMIT = 200;
 export const AUDIT_EVENTS_MAX_LIMIT = 1000;
+/** Longest cursor the host accepts back; a `nextCursor` the plugin hands out is held to it, or the client could not follow it. */
+export const AUDIT_CURSOR_MAX_LENGTH = 512;
 
 // The date part must survive a round trip: `Date.parse` rolls 2026-02-30 over to March 2 and reads 24:00:00 as the next day.
 // The plugin gets the canonical `toISOString()` form (always three fraction digits), so a plugin that compares text orders `...00Z` and `...00.500Z` correctly.
@@ -1476,7 +1478,7 @@ export const auditEventsQuerySchema = z
   .object({
     from: isoUtc.optional(),
     to: isoUtc.optional(),
-    cursor: z.string().min(1).max(512).optional(),
+    cursor: z.string().min(1).max(AUDIT_CURSOR_MAX_LENGTH).optional(),
     limit: z.coerce.number().int().min(1).max(AUDIT_EVENTS_MAX_LIMIT).default(AUDIT_EVENTS_DEFAULT_LIMIT),
   })
   .refine((q) => q.from === undefined || q.to === undefined || Date.parse(q.from) <= Date.parse(q.to));

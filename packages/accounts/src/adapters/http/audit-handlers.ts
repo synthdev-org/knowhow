@@ -16,6 +16,7 @@ import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter }
 import { emitExplicitAuditEvent, type AuditCapture } from "./audit-capture.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
 import {
+  AUDIT_CURSOR_MAX_LENGTH,
   AUDIT_RETENTION_MAX_DAYS,
   AUDIT_RETENTION_MIN_DAYS,
   auditEventsQuerySchema,
@@ -44,12 +45,12 @@ const isHttpsUrl = (v: string): boolean => {
 };
 /**
  * A SIEM view from the plugin is text on its way to a browser. One that is no object is `malformed`; a field of the wrong type or outside what the host accepts
- * is `out_of_bounds` (as for retention's `isDefault`): `url` an https URL of at most 2048 characters, the flags booleans, both timestamps full ISO 8601 UTC.
+ * is `out_of_bounds` (as for retention's `isDefault`): `url` an https URL of at most 2048 characters with no whitespace or control character (as PUT requires), the flags booleans, both timestamps full ISO 8601 UTC.
  */
 function siemFault(c: unknown): "malformed" | "out_of_bounds" | undefined {
   if (typeof c !== "object" || c === null || Array.isArray(c)) return "malformed";
   const { url, enabled, hasSecret, hasBearerToken, createdAt, updatedAt } = c as Record<string, unknown>;
-  const ok = typeof url === "string" && url.length <= SIEM_URL_MAX && isHttpsUrl(url) && [enabled, hasSecret, hasBearerToken].every((f) => typeof f === "boolean") && isIsoUtcTimestamp(createdAt) && isIsoUtcTimestamp(updatedAt);
+  const ok = typeof url === "string" && url.length <= SIEM_URL_MAX && !/[\u0000-\u0020\u007f]/.test(url) && isHttpsUrl(url) && [enabled, hasSecret, hasBearerToken].every((f) => typeof f === "boolean") && isIsoUtcTimestamp(createdAt) && isIsoUtcTimestamp(updatedAt);
   return ok ? undefined : "out_of_bounds";
 }
 // The plugin's answer is held to the bounds the host accepts on PUT: null, or a whole number of days from 30 to 3650.
@@ -181,7 +182,7 @@ function readPage(reply: ListReply, tenantId: string, limit: number, requestedCu
       if (typeof reply !== "object" || reply === null) return "malformed";
       if (!reply.ok) return reply.reason === "invalid_cursor" ? "invalid_cursor" : "plugin_unavailable";
       if (!Array.isArray(reply.events)) return "malformed";
-      if (reply.nextCursor !== undefined && (typeof reply.nextCursor !== "string" || reply.nextCursor === "")) return "malformed";
+      if (reply.nextCursor !== undefined && (typeof reply.nextCursor !== "string" || reply.nextCursor === "" || reply.nextCursor.length > AUDIT_CURSOR_MAX_LENGTH)) return "malformed";
       // A page longer than asked, an empty page that promises more, or a cursor that does not move would make an export loop or flood: a plugin bug.
       if (reply.events.length > limit) return "malformed";
       if (reply.nextCursor !== undefined && (reply.events.length === 0 || reply.nextCursor === requestedCursor)) return "malformed";

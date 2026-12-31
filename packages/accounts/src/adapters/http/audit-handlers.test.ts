@@ -313,6 +313,7 @@ describe("audit routes and edge capture", () => {
       ["url over 2048 characters", { ...GOOD, url: `https://siem.example/${"a".repeat(2030)}` }],
       ["url that is plain http", { ...GOOD, url: "http://siem.example/in" }],
       ["url that does not parse", { ...GOOD, url: "https://" }],
+      ["url with a newline the URL parser would strip", { ...GOOD, url: "https://siem.example/in\nx" }],
       ["url that is not a URL", { ...GOOD, url: "<script>alert(1)</script>" }],
       ["enabled that is not a boolean", { ...GOOD, enabled: "yes" }],
       ["hasSecret that is not a boolean", { ...GOOD, hasSecret: 1 }],
@@ -349,7 +350,7 @@ describe("audit routes and edge capture", () => {
     });
 
     it("answers a garbled list reply as 503 audit_unavailable, on the page route and before any export header", async () => {
-      const garbled: unknown[] = [undefined, null, "oops", { ok: true }, { ok: true, events: "x" }, { ok: true, events: [null] }, { ok: true, events: [{ eventId: "e1" }] }, { ok: true, events: [], nextCursor: 5 }, { ok: true, events: [{ ...stored(1), tenantId: "tenant-2" }] }];
+      const garbled: unknown[] = [undefined, null, "oops", { ok: true }, { ok: true, events: "x" }, { ok: true, events: [null] }, { ok: true, events: [{ eventId: "e1" }] }, { ok: true, events: [], nextCursor: 5 }, { ok: true, events: [stored(1)], nextCursor: "c".repeat(513) }, { ok: true, events: [{ ...stored(1), tenantId: "tenant-2" }] }];
       for (const reply of garbled) {
         await close?.();
         close = undefined;
