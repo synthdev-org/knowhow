@@ -104,7 +104,7 @@ class AuditEmissionLaw extends Law {
                     if (mode === "throw") throw new Error("plugin exploded");
                     if (mode === "notOk") return { ok: false as const, reason: "unavailable" as const };
                     if (mode === "hang") return await new Promise<never>(() => undefined);
-                    if (mode === "slow") await new Promise((r) => setTimeout(r, 30));
+                    if (mode === "slow") for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); // slow = several loop turns; no clock is under test here
                     void events;
                     return { ok: true as const };
                   } finally {

@@ -15,7 +15,8 @@
 //  - an error message planted in a thrown error or a rejection reaches neither a counter label nor a warn line (error name only), and warn lines are rate
 //    limited to one per outcome per 60 s window on a clock an action moves (a model of the limiter predicts every `failed` and `dropped` line and the exact count
 //    of lines it held back; a timeout or reclaimed line is only held to the window, because when a timer fires is real time).
-// The model reads real ages: actions that depend on whether a timer has fired wait until the call is clearly before or clearly after the line (a few ms).
+// Timers and the clock are fake (setTimeout, Date, performance): time moves only when an action advances it, so ages and timer firing are exact.
+import { vi } from "vitest";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 import type { AuditEvent } from "@knowhow/tier1-ports";
@@ -28,9 +29,7 @@ type Mode = "ok" | "throw" | "notOk" | "reject" | "pending";
 const MODES: Mode[] = ["ok", "throw", "notOk", "reject", "pending"];
 const OUTCOMES = ["sent", "failed", "timeout", "dropped"];
 const RECLAIM = 10 * BUDGET;
-// Margins around a timer's due time inside which the model does not guess whether it has fired.
-const BEFORE = 3;
-const AFTER = 10;
+const AFTER = 2;
 
 interface Pending { settle: (how: "ok" | "notOk" | "reject") => void; born: number }
 
@@ -65,9 +64,10 @@ class AuditEmitterBoundsLaw extends Law {
     this.mode = "ok"; this.broken = false; this.pending = []; this.calls = []; this.inFlight = 0;
     this.counts = []; this.warns = []; this.violations = []; this.offered = 0; this.expectedDropped = 0; this.expectedUnreadable = 0; this.expectedReclaimed = 0; this.reclaimedAdds = []; this.n = 0;
     this.offset = 0; this.model = {}; this.expectedLines = []; this.warnAt = [];
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     const real = Date.now;
     Date.now = () => real() + this.offset;
-    this.restore.push(() => { Date.now = real; });
+    this.restore.push(() => { Date.now = real; vi.clearAllTimers(); vi.useRealTimers(); });
     this.startedAt = Date.now();
     this.emitter = new PluginAuditEmitter({
       budgetMs: BUDGET,
@@ -125,7 +125,6 @@ class AuditEmitterBoundsLaw extends Law {
   private async offerPending(count: number) {
     this.mode = "pending"; this.broken = false;
     for (let k = 0; k < count; k++) {
-      await this.clearBands([RECLAIM]);
       const held = this.holding();
       const callsBefore = this.calls.length;
       this.offered++;
@@ -141,25 +140,11 @@ class AuditEmitterBoundsLaw extends Law {
 
   private async flush() { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); }
 
-  /** Waits until no pending call is close to a timer's due time, so what the timers did is certain. */
-  private async clearBands(due: number[]) {
-    for (;;) {
-      let wait = 0;
-      for (const p of this.pending) {
-        const age = performance.now() - p.born;
-        for (const d of due) if (age > d - BEFORE && age < d + AFTER) wait = Math.max(wait, d + AFTER - age + 1);
-      }
-      if (wait === 0) return;
-      await new Promise((r) => setTimeout(r, wait));
-    }
-  }
-
-  /** Calls that still hold a slot: pending and not yet past the ceiling. Call after `clearBands([RECLAIM])`. */
+  /** Calls that still hold a slot: pending and not yet past the ceiling. */
   private holding() { return this.pending.filter((p) => performance.now() - p.born < RECLAIM).length; }
 
   /** Settles one pending call and books what the host must do about it: nothing is counted or warned for a call that already timed out. */
   private async settleOne(p: Pending, how: "ok" | "notOk" | "reject") {
-    await this.clearBands([BUDGET, RECLAIM]);
     const age = performance.now() - p.born;
     if (age >= RECLAIM) this.expectedReclaimed++;
     if (age < BUDGET && how !== "ok") this.attempt("failed");
@@ -171,8 +156,7 @@ class AuditEmitterBoundsLaw extends Law {
     return [
       action("emit", { mode: Gen.choice(MODES), tenant: Gen.choice(["tenant-a", "tenant-b"]), poisoned: Gen.choice([false, false, false, true]), broken: Gen.choice([false, false, true]) }, async ({ mode, tenant, poisoned, broken }) => {
         this.mode = mode; this.broken = broken;
-        await this.clearBands([RECLAIM]);
-        const pendingBefore = this.pending.length;
+          const pendingBefore = this.pending.length;
         const heldBefore = this.holding();
         const callsBefore = this.calls.length;
         const e = this.event(tenant, poisoned);
@@ -202,7 +186,7 @@ class AuditEmitterBoundsLaw extends Law {
       // The ceiling: slots are filled with hung calls, the clock runs past it, the hung calls may settle late, and the slots must have been given back exactly once.
       action("ceiling", { late: Gen.bool() }, async ({ late }) => {
         await this.offerPending(MAX + 1);
-        await new Promise((r) => setTimeout(r, RECLAIM + AFTER + 2));
+        await vi.advanceTimersByTimeAsync(RECLAIM + AFTER);
         if (late) for (const p of this.pending.splice(0)) await this.settleOne(p, "ok");
         await this.offerPending(MAX + 1);
       }),
@@ -212,13 +196,13 @@ class AuditEmitterBoundsLaw extends Law {
         await this.settleOne(p, how);
       }),
       action("clock", { by: Gen.choice([0, 30_000, 58_000, 62_000, 125_000]) }, ({ by }) => { this.offset += by; }),
-      action("wait", {}, async () => { await new Promise((r) => setTimeout(r, BUDGET + 12)); }),
+      action("wait", {}, async () => { await vi.advanceTimersByTimeAsync(BUDGET + 12); }),
     ];
   }
 
   async check(c: C) {
     // Drain: settle everything still pending, let any timers fire, then a fresh event must be sent (no slot leaked).
-    await new Promise((r) => setTimeout(r, BUDGET + 12));
+    await vi.advanceTimersByTimeAsync(BUDGET + 12);
     for (const p of this.pending.splice(0)) await this.settleOne(p, "ok");
     await this.flush();
     this.mode = "ok"; this.broken = false;
@@ -227,7 +211,7 @@ class AuditEmitterBoundsLaw extends Law {
     this.emitter.emit(this.event("tenant-a", false));
     await this.flush();
     if (this.calls.length !== before + 1) this.violations.push("a slot leaked: a fresh event was not sent after every call settled");
-    await new Promise((r) => setTimeout(r, BUDGET + 12));
+    await vi.advanceTimersByTimeAsync(BUDGET + 12);
 
     const tally: Record<string, number> = {};
     for (const a of this.counts) {

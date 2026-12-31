@@ -336,6 +336,12 @@ class AuditHostSeamLaw extends Law {
     });
   }
 
+  /** Polls (event-loop turns, no fixed sleep) until every recorded event has an outcome, or `ms` pass; `full` keeps polling the whole window to catch a late extra outcome. */
+  private async untilCounted(ms: number, full = false) {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline && (full || this.counted.length < this.recorded.length)) await new Promise((r) => setImmediate(r));
+  }
+
   private async settle(count: number) {
     const deadline = Date.now() + 1500;
     while (this.recorded.length < count && Date.now() < deadline) await new Promise((r) => setImmediate(r));
@@ -725,7 +731,8 @@ class AuditHostSeamLaw extends Law {
   }).when(() => liveAdmins().length > 0);
 
     const advance = action("advance", { ms: Gen.choice([0, 1, 999, 60_000, TOKEN_MS - 1, TOKEN_MS, TOKEN_MS + 1, 10 * TOKEN_MS, 25 * TOKEN_MS]) }, ({ ms }) => { this.clock += ms; });
-    const wait = action("wait", {}, async () => { await new Promise((r) => setTimeout(r, BUDGET + 25)); });
+    // The budgets are measured by the host's own real timers inside a real HTTP server, so a fake clock cannot drive them: poll (bounded) until every event has its one outcome.
+    const wait = action("wait", {}, async () => { await this.untilCounted(BUDGET + 25); });
     const settleSome = action("settleSink", { how: Gen.choice(["ok", "reject"] as const), count: Gen.int(1, 40) }, async ({ how, count }) => {
       for (const release of this.gates.splice(0, count)) release(how);
       for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
@@ -737,9 +744,9 @@ class AuditHostSeamLaw extends Law {
     // Quiesce: settle every pending sink call, wait for the budgets, then every event must have been counted once.
     this.sinkMode = "store"; this.adminMode = "ok";
     for (const release of this.gates.splice(0)) release("ok");
-    const deadline = Date.now() + 2500;
-    while (this.counted.length < this.recorded.length && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    await new Promise((r) => setTimeout(r, BUDGET + 20));
+    await this.untilCounted(2500);
+    // A budget timer that fired late would add a second outcome: keep polling for one more budget (bounded, real timers under test) and count again.
+    await this.untilCounted(BUDGET + 20, true);
 
     const ids = this.recorded.map((e) => e.eventId);
     if (new Set(ids).size !== ids.length) this.violations.push("a duplicate eventId was emitted");

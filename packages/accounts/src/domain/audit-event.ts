@@ -18,6 +18,17 @@ const VERBS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export const MAX_ACTION_LENGTH = 128;
 export const MAX_TARGET_IDS = 4;
+/** Every action the host emits fits this: a normalised route (`A-Z a-z / : -` and a space) or an explicit dotted name (`audit.export`, `integrations.github_app.setup_callback`). */
+export const AUDIT_ACTION_PATTERN = /^[A-Za-z0-9_.:/ -]+$/;
+export const AUDIT_OUTCOMES: readonly AuditOutcome[] = ["success", "denied", "failed"];
+/** What a stored event read back from the plugin must satisfy before the host relays it (an export line must never carry markup, a newline or a wild value). */
+export function auditEventWithinBounds(e: { action: unknown; outcome: unknown; status: unknown }): boolean {
+  return (
+    typeof e.action === "string" && e.action.length >= 1 && e.action.length <= MAX_ACTION_LENGTH && AUDIT_ACTION_PATTERN.test(e.action) &&
+    AUDIT_OUTCOMES.includes(e.outcome as AuditOutcome) &&
+    typeof e.status === "number" && Number.isInteger(e.status) && e.status >= 0 && e.status <= 599
+  );
+}
 
 export interface NormalisedAction {
   action: string;

@@ -9,6 +9,7 @@
 //  - the warn line names the method, the tenant and the error name, never the error message (a planted secret in a message never leaves);
 //  - the guarded object has every method of the port;
 //  - a late rejection after the budget, a missing method and a meter that throws change nothing: still the same closed answer, counted once.
+import { vi } from "vitest";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 import type { AuditAdminPort } from "@knowhow/tier1-ports";
@@ -60,9 +61,11 @@ class AuditAdminGuardLaw extends Law {
     }
     this.port = model as unknown as AuditAdminPort;
     this.guarded = guardAuditAdmin(this.port, { timeoutMs: 15, testTimeoutMs: 80, counter: { add: (v: number, a?: Record<string, string>) => { this.counts.push({ v, a }); if (this.brokenMeter) throw new Error("PLANTED-METER"); } } as never });
+    // Fake timers: the slow (35 ms) and late (120 ms) plugin answers and the guard's budgets all run on the same fake clock, advanced by the action.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const orig = console.warn;
     console.warn = (...a: unknown[]) => void this.warns.push(a);
-    this.restore.push(() => { console.warn = orig; });
+    this.restore.push(() => { console.warn = orig; vi.clearAllTimers(); vi.useRealTimers(); });
   }
   afterRun() { for (const r of this.restore.splice(0)) r(); }
 
@@ -80,7 +83,9 @@ class AuditAdminGuardLaw extends Law {
         const seenBefore = this.seen.length;
         let result: unknown;
         try {
-          result = await (this.guarded[name] as (...a: unknown[]) => Promise<unknown>)(arg, planted);
+          const pending = (this.guarded[name] as (...a: unknown[]) => Promise<unknown>)(arg, planted);
+          await vi.advanceTimersByTimeAsync(200); // past every budget and the late rejection
+          result = await pending;
         } catch (e) {
           this.violations.push(`${name}/${mode} threw ${String(e)}`);
           return;

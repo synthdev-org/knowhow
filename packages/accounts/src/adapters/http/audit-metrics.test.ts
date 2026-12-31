@@ -102,6 +102,17 @@ describe("audit host metrics", () => {
     ["putRetention", "PUT", "retention", { days: 90 }, { putRetention: async () => ({ ok: true, days: 5 }) }, "out_of_bounds"],
     ["putRetention", "PUT", "retention", { days: 90 }, { putRetention: async () => ({ ok: false, reason: "invalid" }) }, "ok"],
     ["status", "GET", "status", undefined, { status: async () => ({ ok: true, status: { backlog: -1, parkedRanges: 0 } }) }, "out_of_bounds"],
+    ["list", "GET", "events", undefined, { list: async () => ({ ok: true, events: [], nextCursor: "c" }) }, "malformed"],
+    ["list", "GET", "events?cursor=c", undefined, { list: async () => ({ ok: true, events: [stored(1)], nextCursor: "c" }) }, "malformed"],
+    ["list", "GET", "events?limit=1", undefined, { list: async () => ({ ok: true, events: [stored(1), stored(2)] }) }, "malformed"],
+    ["list", "GET", "events", undefined, { list: async () => ({ ok: true, events: [{ ...stored(1), action: "POST /x\n{\"forged\":1}" }] }) }, "out_of_bounds"],
+    ["list", "GET", "events", undefined, { list: async () => ({ ok: true, events: [{ ...stored(1), action: "A".repeat(129) }] }) }, "out_of_bounds"],
+    ["list", "GET", "events", undefined, { list: async () => ({ ok: true, events: [{ ...stored(1), action: "" }] }) }, "out_of_bounds"],
+    ["list", "GET", "events", undefined, { list: async () => ({ ok: true, events: [{ ...stored(1), outcome: "weird" }] }) }, "out_of_bounds"],
+    ["list", "GET", "events", undefined, { list: async () => ({ ok: true, events: [{ ...stored(1), status: 600 }] }) }, "out_of_bounds"],
+    ["list", "GET", "events", undefined, { list: async () => ({ ok: true, events: [{ ...stored(1), status: -1 }] }) }, "out_of_bounds"],
+    ["list", "GET", "events", undefined, { list: async () => ({ ok: true, events: [{ ...stored(1), status: 200.5 }] }) }, "out_of_bounds"],
+    ["list", "GET", "events", undefined, { list: async () => ({ ok: true, events: [{ ...stored(1), action: "audit.export" }, { ...stored(2), action: "integrations.github_app.setup_callback", status: 0 }] }) }, "ok"],
     ["status", "GET", "status", undefined, { status: async () => ({ ok: true }) }, "malformed"],
     ["status", "GET", "status", undefined, { status: async () => ({ ok: true, status: { backlog: 1, parkedRanges: 0 } }) }, "ok"],
   ];
@@ -180,6 +191,22 @@ describe("audit host metrics", () => {
       const mid = await start({ list: async () => (++n === 1 ? { ok: true, events: [stored(1)], nextCursor: "c" } : { ok: false, reason: "unavailable" }) });
       await (await mid.call("GET", "events/export.ndjson")).text();
       expect(outcomes(mid.m)).toEqual(one("failed_midstream"));
+      await close?.();
+
+      // A plugin that repeats a cursor, or sends an empty page that promises more, cannot make the export loop: first page is a 503, a later page ends the stream.
+      for (const stuck of [{ ok: true, events: [], nextCursor: "c" }, { ok: true, events: [stored(1)], nextCursor: "c" }]) {
+        const loop = await start({ list: async () => stuck });
+        const res = await loop.call("GET", "events/export.ndjson?cursor=c");
+        expect(res.status).toBe(503);
+        expect(outcomes(loop.m)).toEqual(one("failed_first_page"));
+        await close?.();
+      }
+      let k = 0;
+      const stuckMid = await start({ list: async () => (++k === 1 ? { ok: true, events: [stored(1)], nextCursor: "c" } : { ok: true, events: [stored(2)], nextCursor: "c" }) });
+      const lines = (await (await stuckMid.call("GET", "events/export.ndjson")).text()).trim().split("\n");
+      expect(JSON.parse(lines.at(-1)!)).toEqual({ error: "unavailable" });
+      expect(k).toBe(2);
+      expect(outcomes(stuckMid.m)).toEqual(one("failed_midstream"));
       await close?.();
 
       const bad = await start({ list: async () => ({ ok: false, reason: "invalid_cursor" }) });

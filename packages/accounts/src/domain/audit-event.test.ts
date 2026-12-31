@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { eventOutcome, MAX_ACTION_LENGTH, normaliseAuditAction } from "./audit-event.js";
+import { auditEventWithinBounds, eventOutcome, MAX_ACTION_LENGTH, normaliseAuditAction } from "./audit-event.js";
 
 const ID = "3f2a9c1e-8b7d-4e5f-9a10-1234567890ab";
 
@@ -67,5 +67,26 @@ describe("eventOutcome", () => {
     [503, "failed"],
   ])("%i is %s", (status, outcome) => {
     expect(eventOutcome(status)).toBe(outcome);
+  });
+});
+
+describe("auditEventWithinBounds", () => {
+  const ok = { action: "POST /api/accounts/api-keys/:id", outcome: "success", status: 204 };
+  it.each([
+    [ok, true],
+    [{ ...ok, action: "integrations.github_app.setup_callback", status: 0 }, true],
+    [{ ...ok, action: "x".repeat(MAX_ACTION_LENGTH), status: 599 }, true],
+    [{ ...ok, action: "" }, false],
+    [{ ...ok, action: "x".repeat(MAX_ACTION_LENGTH + 1) }, false],
+    [{ ...ok, action: "POST /x\n" }, false],
+    [{ ...ok, action: "<b>" }, false],
+    [{ ...ok, action: 5 }, false],
+    [{ ...ok, outcome: "ok" }, false],
+    [{ ...ok, status: 600 }, false],
+    [{ ...ok, status: -1 }, false],
+    [{ ...ok, status: 1.5 }, false],
+    [{ ...ok, status: "200" }, false],
+  ])("judges %j as %s", (e, expected) => {
+    expect(auditEventWithinBounds(e)).toBe(expected);
   });
 });

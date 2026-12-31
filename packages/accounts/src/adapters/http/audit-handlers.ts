@@ -9,6 +9,7 @@ import type { AuditAdminPort, AuditSiemTestReason, StoredAuditEvent } from "@kno
 
 import type { ResolveSession } from "../../app/resolve-session.js";
 import { defineAbilityFor } from "../../domain/authorization.js";
+import { auditEventWithinBounds } from "../../domain/audit-event.js";
 import { AUDIT_ADMIN_METHODS } from "../../app/audit-admin-guard.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
@@ -153,18 +154,22 @@ const toDto = (e: StoredAuditEvent): AuditEventDto => ({
 type ListReply = Awaited<ReturnType<AuditAdminPort["list"]>>;
 type Page = { events: AuditEventDto[]; nextCursor?: string };
 
-type PageFault = "invalid_cursor" | "plugin_unavailable" | "malformed" | "foreign_tenant";
+type PageFault = "invalid_cursor" | "plugin_unavailable" | "malformed" | "foreign_tenant" | "out_of_bounds";
 
 /** The plugin is a remote caller: a reply of the wrong shape is "unavailable", and is found out before any response byte goes out. Counts the reply once. */
-function readPage(reply: ListReply, tenantId: string, ctx: AuditRouteContext, req: IncomingMessage): Page | PageFault {
+function readPage(reply: ListReply, tenantId: string, limit: number, requestedCursor: string | undefined, ctx: AuditRouteContext, req: IncomingMessage): Page | PageFault {
   const fault = ((): Page | PageFault => {
     try {
       if (typeof reply !== "object" || reply === null) return "malformed";
       if (!reply.ok) return reply.reason === "invalid_cursor" ? "invalid_cursor" : "plugin_unavailable";
       if (!Array.isArray(reply.events)) return "malformed";
       if (reply.nextCursor !== undefined && (typeof reply.nextCursor !== "string" || reply.nextCursor === "")) return "malformed";
+      // A page longer than asked, an empty page that promises more, or a cursor that does not move would make an export loop or flood: a plugin bug.
+      if (reply.events.length > limit) return "malformed";
+      if (reply.nextCursor !== undefined && (reply.events.length === 0 || reply.nextCursor === requestedCursor)) return "malformed";
       // The tenant is the session's alone: an event of another tenant must never leave, whatever the plugin returned.
       if (reply.events.some((e) => e.tenantId !== tenantId)) return "foreign_tenant";
+      if (!reply.events.every(auditEventWithinBounds)) return "out_of_bounds";
       return { events: reply.events.map(toDto), ...(reply.nextCursor === undefined ? {} : { nextCursor: reply.nextCursor }) };
     } catch {
       return "malformed";
@@ -196,7 +201,7 @@ async function handleListEvents(req: IncomingMessage, res: ServerResponse, ctx: 
   if (auth === undefined) return;
   const q = parseQuery(req, res);
   if (q === undefined) return;
-  const result = readPage(await auth.admin.list({ tenantId: auth.session.tenantId, limit: q.limit, ...(q.cursor && { cursor: q.cursor }), ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) }), auth.session.tenantId, ctx, req);
+  const result = readPage(await auth.admin.list({ tenantId: auth.session.tenantId, limit: q.limit, ...(q.cursor && { cursor: q.cursor }), ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) }), auth.session.tenantId, q.limit, q.cursor, ctx, req);
   if (typeof result === "string") {
     if (result === "invalid_cursor") sendJson(res, 400, { error: "invalid_cursor" } satisfies ErrorResponse);
     else unavailable(res);
@@ -257,7 +262,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
   const range = { ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) };
 
   // The first page is read before any header goes out, so a store that is down is a clean 503 rather than a half-written 200.
-  const first = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, ...(q.cursor && { cursor: q.cursor }), ...range }), tenantId, ctx, req);
+  const first = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, ...(q.cursor && { cursor: q.cursor }), ...range }), tenantId, EXPORT_PAGE, q.cursor, ctx, req);
   if (typeof first === "string") {
     // A cursor the client made up is the client's mistake, not a failure of the store.
     count(first === "invalid_cursor" ? "rejected" : "failed_first_page");
@@ -292,7 +297,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
       res.end();
       return;
     }
-    const more = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, cursor: next, ...range }), tenantId, ctx, req);
+    const more = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, cursor: next, ...range }), tenantId, EXPORT_PAGE, next, ctx, req);
     if (typeof more === "string") {
       // eslint-disable-next-line no-console
       console.warn("accounts: audit export cut short", { tenantId, sent });
