@@ -309,39 +309,53 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
   emitExplicitAuditEvent(ctx.deps.capture, req, auth.session, "audit.export", 200);
   res.writeHead(200, { "content-type": "application/x-ndjson", "content-disposition": 'attachment; filename="audit-events.ndjson"', "cache-control": "no-store" });
 
-  const startedAt = ctx.deps.now();
-  let page = first;
-  for (;;) {
-    for (const event of page.events) {
-      if (!(await writeLine(res, `${JSON.stringify(event)}\n`, () => gone))) {
-        count("aborted");
+  // From here the 200 is out, so the export is counted exactly once whatever happens: an exception that escapes (a throwing write, a throwing plugin reply) is a failure midstream.
+  let counted = false;
+  const countOnce = (outcome: (typeof AUDIT_EXPORT_OUTCOMES)[number]): void => {
+    if (counted) return;
+    counted = true;
+    count(outcome);
+  };
+  try {
+    const startedAt = ctx.deps.now();
+    let page = first;
+    for (;;) {
+      for (const event of page.events) {
+        if (!(await writeLine(res, `${JSON.stringify(event)}\n`, () => gone))) {
+          countOnce("aborted");
+          return;
+        }
+        sent += 1;
+      }
+      const next = page.nextCursor;
+      if (next === undefined) break;
+      const byEvents = sent >= limits.maxEvents;
+      if (byEvents || ctx.deps.now() - startedAt >= limits.maxMs) {
+        // A client that left before the marker could be written is an abort, not a truncation it saw.
+        const marked = await writeLine(res, `${JSON.stringify({ truncated: true, nextCursor: next })}\n`, () => gone);
+        countOnce(!marked ? "aborted" : byEvents ? "truncated_events" : "truncated_time");
+        res.end();
         return;
       }
-      sent += 1;
+      const more = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, cursor: next, ...range }), tenantId, EXPORT_PAGE, next, ctx, req);
+      if (typeof more === "string") {
+        // eslint-disable-next-line no-console
+        console.warn("accounts: audit export cut short", { tenantId, sent });
+        await writeLine(res, `${JSON.stringify({ error: "unavailable" })}\n`, () => gone);
+        countOnce("failed_midstream");
+        res.end();
+        return;
+      }
+      page = more;
     }
-    const next = page.nextCursor;
-    if (next === undefined) break;
-    const byEvents = sent >= limits.maxEvents;
-    if (byEvents || ctx.deps.now() - startedAt >= limits.maxMs) {
-      // A client that left before the marker could be written is an abort, not a truncation it saw.
-      const marked = await writeLine(res, `${JSON.stringify({ truncated: true, nextCursor: next })}\n`, () => gone);
-      count(!marked ? "aborted" : byEvents ? "truncated_events" : "truncated_time");
-      res.end();
-      return;
-    }
-    const more = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, cursor: next, ...range }), tenantId, EXPORT_PAGE, next, ctx, req);
-    if (typeof more === "string") {
-      // eslint-disable-next-line no-console
-      console.warn("accounts: audit export cut short", { tenantId, sent });
-      await writeLine(res, `${JSON.stringify({ error: "unavailable" })}\n`, () => gone);
-      count("failed_midstream");
-      res.end();
-      return;
-    }
-    page = more;
+    countOnce("ok");
+    res.end();
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.warn("accounts: audit export failed after the headers", { tenantId, sent, error: error instanceof Error ? error.name : "unknown" });
+    countOnce("failed_midstream");
+    res.destroy();
   }
-  count("ok");
-  res.end();
 }
 
 // --- siem ---------------------------------------------------------------------------------------------------------

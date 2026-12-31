@@ -528,6 +528,49 @@ describe("audit routes and edge capture", () => {
       await vi.waitFor(() => expect(adds).toEqual([{ outcome: "aborted" }]));
     });
 
+    it("counts an export exactly once as failed_midstream, with the events written so far, when a write throws on page 3 after the headers", async () => {
+      const adds: Array<[string, number, Record<string, unknown> | undefined]> = [];
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, unknown>) => void adds.push([name, n, a]) }), createHistogram: (name: string) => ({ record: (n: number, a?: Record<string, unknown>) => void adds.push([name, n, a]) }) };
+      const { port } = await start({ admin: fakeAdmin({ list: pages(5) }), deps: { meter: meter as never } });
+      const { ServerResponse } = await import("node:http");
+      const realWrite = ServerResponse.prototype.write;
+      let writes = 0;
+      // Two events a page: the fifth write is the first line of page 3.
+      vi.spyOn(ServerResponse.prototype, "write").mockImplementation(function (this: InstanceType<typeof ServerResponse>, ...args: unknown[]) {
+        if (++writes === 5) throw new Error("PLANTED-WRITE");
+        return (realWrite as (...a: unknown[]) => boolean).apply(this, args);
+      } as never);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+      const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } }, (r) => void r.resume());
+      req.on("error", () => undefined);
+      req.end();
+
+      await vi.waitFor(() => expect(adds.filter(([n, v]) => n === "knowhow.accounts.audit.export" && v > 0)).toHaveLength(1));
+      const named = (name: string) => adds.filter(([n, v]) => n === name && (name.endsWith("duration") || v > 0)).map(([, v, a]) => [v, a]);
+      expect(named("knowhow.accounts.audit.export")).toEqual([[1, { outcome: "failed_midstream" }]]);
+      expect(named("knowhow.accounts.audit.export.events")).toEqual([[4, undefined]]);
+      expect(named("knowhow.accounts.audit.export.duration")).toEqual([[expect.any(Number), { outcome: "failed_midstream" }]]);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("PLANTED");
+    });
+
+    it("keeps the one outcome it already counted when ending the response throws", async () => {
+      const adds: Array<Record<string, unknown>> = [];
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push(a)) }), createHistogram: () => ({ record: () => undefined }) };
+      const { port } = await start({ admin: fakeAdmin({ list: pages(1) }), deps: { meter: meter as never } });
+      const { ServerResponse } = await import("node:http");
+      vi.spyOn(ServerResponse.prototype, "end").mockImplementation((() => { throw new Error("end"); }) as never);
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+      const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } }, (r) => void r.resume());
+      req.on("error", () => undefined);
+      req.end();
+
+      await vi.waitFor(() => expect(adds).toEqual([{ outcome: "ok" }]));
+      await new Promise((r) => setImmediate(r));
+      expect(adds).toEqual([{ outcome: "ok" }]);
+    });
+
     it.each(["same-origin", "same-site", "none"])("starts an export whose Sec-Fetch-Site is %s", async (value) => {
       const { res, text } = await exportWith({ "sec-fetch-site": value });
 
