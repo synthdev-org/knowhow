@@ -28,7 +28,7 @@ import type { AuditAdminPort, AuditEvent, StoredAuditEvent } from "@knowhow/tier
 
 import { createAccountsServer } from "../packages/accounts/src/adapters/http/accounts-http-server.ts";
 import { buildDeps } from "../packages/accounts/src/adapters/http/http-test-support.ts";
-import { AUDIT_TENANT_LIMIT, TokenBucketRateLimiter } from "../packages/accounts/src/adapters/http/rate-limiter.ts";
+import { TokenBucketRateLimiter } from "../packages/accounts/src/adapters/http/rate-limiter.ts";
 import { guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.ts";
 import { PluginAuditEmitter } from "../packages/accounts/src/app/plugin-audit-emitter.ts";
 import { ForbiddenError } from "../packages/accounts/src/domain/errors.ts";
@@ -55,8 +55,10 @@ const ADMIN_MODES = ["ok", "ok", "ok", "down", "throw", "reject", "hang", "garbl
 type AdminMode = (typeof ADMIN_MODES)[number];
 const CAP = 32;
 const BUDGET = 30;
-const TOKEN_MS = 3_600_000; // AUDIT_TENANT_LIMIT: one token per hour
-const BUCKET_MAX = 20 * TOKEN_MS;
+const TOKEN_MS = 3_600_000; // the shipped refill: one token per hour
+// A burst of 5, not the shipped 20 (audit-default-budgets.test.ts pins that), so a run of refused or unmetered calls empties the bucket.
+const BUCKET_TOKENS = 5;
+const BUCKET_MAX = BUCKET_TOKENS * TOKEN_MS;
 
 // key: [method, path template, kind]
 // kind: revoke = state-changing app route; draws = audit route that draws from the tenant bucket; read = audit read; safe = other safe route; none = no session use
@@ -223,7 +225,7 @@ class AuditHostSeamLaw extends Law {
           admin: guardAuditAdmin(this.admin(), { timeoutMs: 40, testTimeoutMs: 80 }),
         }
       : undefined;
-    const limiter = new TokenBucketRateLimiter(AUDIT_TENANT_LIMIT, () => this.clock);
+    const limiter = new TokenBucketRateLimiter({ capacity: BUCKET_TOKENS, refillPerSecond: 1 / 3600 }, () => this.clock);
     const server = createAccountsServer(
       buildDeps({
         resolveSession: resolveSession as never,
