@@ -39,7 +39,7 @@ The host hands the plugin one event after each audited request has been handled:
 | `outcome` | `success` (2xx, 3xx), `denied` (401, 403) or `failed` (anything else, including no response) |
 | `status` | The HTTP status; `0` when the client went away before any answer was sent |
 | `targetIds` | UUID path segments only, at most 4, lowercased |
-| `clientIp` | The trusted-proxy-aware client address, omitted when unknown or malformed |
+| `clientIp` | The trusted-proxy-aware client address, a trailing port is removed; omitted when unknown or not a valid IP address |
 | `detail` | Reserved for the plugin's own events; closed numeric counters only |
 
 An event never contains a request or response body, a query string, a header, a cookie, a token, a session id, an email or any free text.

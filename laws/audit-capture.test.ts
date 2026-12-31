@@ -11,9 +11,10 @@
 //  - an explicit event emits once with no target ids and suppresses the edge event for the same request;
 //  - a state-changing request whose client leaves with the actor known and no answer sent yields one event, status 0 and the route action, and a later explicit event (any of the six names)
 //    adds none; on a GET, or when the explicit event came first, the explicit event is the one;
-//  - clientIp is present only when it is a bare IP literal, and with 0 trusted hops comes from the socket, never from X-Forwarded-For;
+//  - clientIp is present only when it is a valid IP address (an `ip:port` or `[ip6]:port` entry is reduced to the address, anything else is omitted and the event is still emitted), and with 0 trusted hops comes from the socket, never from X-Forwarded-For;
 //  - a throwing emitter never reaches the caller, and a failure in one request does not affect another's event.
 import { EventEmitter } from "node:events";
+import { isIP } from "node:net";
 
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
@@ -25,13 +26,20 @@ import { eventOutcome, normaliseAuditAction } from "../packages/accounts/src/dom
 const METHODS = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"];
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 const PATHS = ["/api/accounts/api-keys/3f2a9c1e-8b7d-4e5f-9a10-1234567890ab", "/api/accounts/members/invite", "/api/accounts/x/%0d%0a/y", "/"];
-const XFF = [undefined, "203.0.113.9", "198.51.100.1, 203.0.113.9", "spoof\r\nX: y, <script>", "::1", "not an ip at all", "300.300.300.300.300.300.300.300"];
+const XFF = [undefined, "203.0.113.9", "198.51.100.1, 203.0.113.9", "spoof\r\nX: y, <script>", "::1", "not an ip at all", "300.300.300.300.300.300.300.300", "1.2.3.4:5678", "[2001:db8::7]:443", "abcd", "::::", "1.2.3.4:99999x", "fe80::1%eth0"];
 const SOCKETS = ["127.0.0.1", "10.0.0.7", "::ffff:10.0.0.8"];
+const WIRE_IP = (v: string) => /^[0-9a-fA-F:.]+$/.test(v) && isIP(v) !== 0;
 const STATUSES = [200, 201, 204, 302, 400, 401, 403, 404, 409, 429, 500, 503];
 
 const EXPLICIT_ACTIONS = ["auth.login", "auth.sso_login", "auth.logout", "audit.export", "integrations.github_app.manifest_callback", "integrations.github_app.setup_callback"] as const;
 
-const IP_LITERAL = /^[0-9a-fA-F:.]{2,45}$/;
+// The model: a valid IP is kept, `v4:port` and `[v6]:port` are reduced to the address, anything else is omitted; the event is emitted in every case.
+function modelIp(v: string): string | undefined {
+  const m = /^(?:(\d+\.\d+\.\d+\.\d+)|\[([^\]]+)\]):\d{1,5}$/.exec(v);
+  if (m?.[1] !== undefined) return isIP(m[1]) === 4 ? m[1] : undefined;
+  if (m?.[2] !== undefined) return isIP(m[2]) === 6 && WIRE_IP(m[2]) ? m[2] : undefined;
+  return WIRE_IP(v) ? v : undefined;
+}
 
 class AuditCaptureLaw extends Law {
   events: AuditEvent[] = [];
@@ -92,15 +100,15 @@ class AuditCaptureLaw extends Law {
             for (const e of added) {
               if (e.tenantId !== "tenant-z" || e.actor.userId !== "u-1" || e.actor.role !== i.role) this.violations.push(`${label}: identity ${JSON.stringify(e.actor)} ${e.tenantId}`);
               if (e.clientIp !== undefined) {
-                if (!IP_LITERAL.test(e.clientIp)) this.violations.push(`${label}: clientIp ${JSON.stringify(e.clientIp)}`);
+                if (modelIp(e.clientIp) !== e.clientIp) this.violations.push(`${label}: clientIp ${JSON.stringify(e.clientIp)}`);
                 if (i.hops === 0 && e.clientIp !== i.socket) this.violations.push(`${label}: clientIp ${e.clientIp} is not the socket address with 0 hops`);
               }
               if (i.hops === 1 && i.xff !== undefined) {
                 const entry = i.xff.split(",").pop()?.trim() ?? "";
-                const want = IP_LITERAL.test(entry) ? entry : undefined;
+                const want = modelIp(entry);
                 if (e.clientIp !== want) this.violations.push(`${label}: clientIp ${e.clientIp}, the proxy-appended entry is ${want}`);
               }
-              if (i.hops === 0 && e.clientIp === undefined && IP_LITERAL.test(i.socket)) this.violations.push(`${label}: clientIp missing`);
+              if (i.hops === 0 && e.clientIp === undefined && modelIp(i.socket) !== undefined) this.violations.push(`${label}: clientIp missing`);
               if (Number.isNaN(Date.parse(e.occurredAt)) || new Date(e.occurredAt).toISOString() !== e.occurredAt) this.violations.push(`${label}: occurredAt ${e.occurredAt}`);
               if (e.action === "auth.login" && e.targetIds.length !== 0) this.violations.push(`${label}: explicit event has targets`);
             }

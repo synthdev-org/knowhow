@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import type { AuditEvent } from "@knowhow/tier1-ports";
 
-import { emitExplicitAuditEvent, registerAuditActor, watchForAudit } from "./audit-capture.js";
+import { auditClientIp, emitExplicitAuditEvent, registerAuditActor, watchForAudit } from "./audit-capture.js";
 
 const actor = { userId: "u-1", tenantId: "t-1", role: "admin" } as const;
 
@@ -43,5 +43,41 @@ describe("watchForAudit", () => {
     res.emit("close");
     registerAuditActor(req as never, actor);
     expect(events).toHaveLength(0);
+  });
+});
+
+describe("auditClientIp", () => {
+  it.each([
+    ["1.2.3.4", "1.2.3.4"],
+    ["::1", "::1"],
+    ["2001:db8::7", "2001:db8::7"],
+    ["::ffff:10.0.0.8", "::ffff:10.0.0.8"],
+    ["1.2.3.4:5678", "1.2.3.4"],
+    ["[2001:db8::7]:443", "2001:db8::7"],
+    ["abcd", undefined],
+    ["::::", undefined],
+    ["1.2.3", undefined],
+    ["300.1.1.1", undefined],
+    ["300.1.1.1:80", undefined],
+    ["[1.2.3.4]:80", undefined],
+    ["[abcd]:80", undefined],
+    ["2001:db8::7:443", "2001:db8::7:443"],
+    ["fe80::1%eth0", undefined],
+    ["unknown", undefined],
+  ])("reduces %s to %s", (raw, want) => {
+    expect(auditClientIp(raw)).toBe(want);
+  });
+
+  it("still emits the event, without clientIp, when the proxy-appended entry is not an address", () => {
+    const events: AuditEvent[] = [];
+    const capture = { emitter: { emit: (e: AuditEvent) => void events.push(e) }, trustedProxyHops: 1, now: () => 0 };
+    for (const xff of ["abcd", "1.2.3.4:5678"]) {
+      const req = Object.assign(new EventEmitter(), { socket: { remoteAddress: "10.0.0.1" }, headers: { "x-forwarded-for": xff } });
+      const res = Object.assign(new EventEmitter(), { headersSent: true, statusCode: 200 });
+      watchForAudit(capture, req as never, res as never, "POST", "/api/accounts/members/invite");
+      registerAuditActor(req as never, actor);
+      res.emit("close");
+    }
+    expect(events.map((e) => e.clientIp)).toEqual([undefined, "1.2.3.4"]);
   });
 });

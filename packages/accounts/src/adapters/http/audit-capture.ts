@@ -4,6 +4,7 @@
 // recorded. The hook listens to `close`, not `finish`: `finish` never fires when the client goes away, yet the mutation may have run.
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isIP } from "node:net";
 
 import type { AuditEvent } from "@knowhow/tier1-ports";
 
@@ -50,12 +51,20 @@ export function registerAuditActor(req: IncomingMessage, actor: AuditActor): voi
   late(actor);
 }
 
-// Closed charset: the address can come from a header, so anything that is not an IPv4/IPv6 literal is dropped.
-const IP_LITERAL = /^[0-9a-fA-F:.]{2,45}$/;
+// The address can come from a header, so only a real IP literal is kept: `ip:port` and `[ip6]:port` are reduced to the address, anything else is dropped (the event is still emitted).
+// The charset check also keeps out IPv6 zone ids (`fe80::1%eth0`), which `net.isIP` accepts.
+const IP_CHARS = /^[0-9a-fA-F:.]{2,45}$/;
+const WITH_PORT = /^(?:(\d{1,3}(?:\.\d{1,3}){3})|\[([0-9a-fA-F:.]+)\]):\d{1,5}$/;
+
+export function auditClientIp(raw: string): string | undefined {
+  const m = WITH_PORT.exec(raw);
+  const ip = m ? (m[1] ?? m[2] ?? raw) : raw;
+  const family = IP_CHARS.test(ip) ? isIP(ip) : 0;
+  return family !== 0 && (m?.[2] === undefined || family === 6) ? ip : undefined; // brackets only wrap IPv6
+}
 
 function ipOf(capture: AuditCapture, req: IncomingMessage): string | undefined {
-  const ip = clientIpFrom(req, capture.trustedProxyHops);
-  return IP_LITERAL.test(ip) ? ip : undefined;
+  return auditClientIp(clientIpFrom(req, capture.trustedProxyHops));
 }
 
 function build(capture: AuditCapture, ip: string | undefined, actor: AuditActor, action: string, targetIds: string[], status: number): AuditEvent {
