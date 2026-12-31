@@ -9,6 +9,8 @@
 //  - the warn line names the method, the tenant and the error name, never the error message (a planted secret in a message never leaves);
 //  - the guarded object has every method of the port;
 //  - at most 4 calls of one method are unsettled at once: a method whose plugin calls hang answers every further call `unavailable` at once, uncalled, counted exactly { method, outcome: "saturated" } and warned (one line per method per minute, carrying the count of the lines held back), whatever the plugin would answer;
+//  - a call that never settles gives its slot back once the hard ceiling has passed (here 5.1 s on the fake clock; the shipped ceiling is 10 admin budgets): before it the method stays saturated, after it a new call reaches the plugin again;
+//    every such call is counted exactly once as { method, outcome: "reclaimed" } (and one rate-limited warn names it), and a call that settles first is never counted;
 //  - a late rejection after the budget, a missing method and a meter that throws change nothing: still the same closed answer, counted once.
 import { vi } from "vitest";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
@@ -18,6 +20,8 @@ import type { AuditAdminPort } from "@knowhow/tier1-ports";
 import { AUDIT_ADMIN_MAX_IN_FLIGHT, guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.ts";
 
 const CAP = AUDIT_ADMIN_MAX_IN_FLIGHT;
+// Not a multiple of the 200 ms the actions advance by, so no call ever starts exactly when a slot is reclaimed.
+const RECLAIM_MS = 5100;
 const METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
 type Name = (typeof METHODS)[number];
 type Mode = "answer" | "throw" | "reject" | "rejectTimeoutText" | "hang" | "slow" | "lateReject" | "missing";
@@ -40,13 +44,16 @@ class AuditAdminGuardLaw extends Law {
   port!: AuditAdminPort;
   guarded!: AuditAdminPort;
   restore: Array<() => void> = [];
-  held: Record<Name, number> = { list: 0, getSiem: 0, putSiem: 0, deleteSiem: 0, testSiem: 0, getRetention: 0, putRetention: 0, status: 0 };
+  // Per method, the fake-clock time at which each hung call that reached the plugin started: its slot is held until RECLAIM_MS later.
+  held: Record<Name, number[]> = { list: [], getSiem: [], putSiem: [], deleteSiem: [], testSiem: [], getRetention: [], putRetention: [], status: [] };
+  reclaimCounts: Array<{ v: number; a: Record<string, string> | undefined }> = [];
+  reclaimWarns: unknown[][] = [];
 
   override runs() { return 25; }
   override maxActions() { return 12; }
 
   given() {
-    this.mode = "answer"; this.held = { list: 0, getSiem: 0, putSiem: 0, deleteSiem: 0, testSiem: 0, getRetention: 0, putRetention: 0, status: 0 }; this.seen = []; this.counts = []; this.warns = []; this.violations = [];
+    this.mode = "answer"; this.held = { list: [], getSiem: [], putSiem: [], deleteSiem: [], testSiem: [], getRetention: [], putRetention: [], status: [] }; this.reclaimCounts = []; this.reclaimWarns = []; this.seen = []; this.counts = []; this.warns = []; this.violations = [];
     const self = this;
     const model: Record<string, unknown> = {};
     for (const name of METHODS) {
@@ -66,12 +73,12 @@ class AuditAdminGuardLaw extends Law {
       };
     }
     this.port = model as unknown as AuditAdminPort;
-    this.guarded = guardAuditAdmin(this.port, { timeoutMs: 15, testTimeoutMs: 80, counter: { add: (v: number, a?: Record<string, string>) => { this.counts.push({ v, a }); if (this.brokenMeter) throw new Error("PLANTED-METER"); } } as never });
+    this.guarded = guardAuditAdmin(this.port, { timeoutMs: 15, testTimeoutMs: 80, reclaimMs: RECLAIM_MS, counter: { add: (v: number, a?: Record<string, string>) => { (a?.outcome === "reclaimed" && v > 0 ? this.reclaimCounts : this.counts).push({ v, a }); if (this.brokenMeter) throw new Error("PLANTED-METER"); } } as never });
     // Fake timers: the slow (35 ms) and late (120 ms) plugin answers and the guard's budgets all run on the same fake clock, advanced by the action.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     this.clockMs = 0; this.satWarn = {};
     const orig = console.warn;
-    console.warn = (...a: unknown[]) => void this.warns.push(a);
+    console.warn = (...a: unknown[]) => void ((a[1] as { outcome?: string } | undefined)?.outcome === "reclaimed" ? this.reclaimWarns : this.warns).push(a);
     this.restore.push(() => { console.warn = orig; vi.clearAllTimers(); vi.useRealTimers(); });
   }
   afterRun() { for (const r of this.restore.splice(0)) r(); }
@@ -87,7 +94,9 @@ class AuditAdminGuardLaw extends Law {
     const countsBefore = this.counts.length;
     const warnsBefore = this.warns.length;
     const seenBefore = this.seen.length;
-    const saturated = this.held[name] >= CAP;
+    const start = this.clockMs;
+    // A hung call whose ceiling has passed gave its slot back.
+    const saturated = this.held[name].filter((t) => start - t < RECLAIM_MS).length >= CAP;
     let result: unknown;
     try {
       const pending = (this.guarded[name] as (...a: unknown[]) => Promise<unknown>)(arg, planted);
@@ -119,8 +128,8 @@ class AuditAdminGuardLaw extends Law {
       this.satWarn[name] = { at: this.clockMs - 200, held: 0 };
       return;
     }
-    // A hung plugin call never settles: its slot stays taken for the rest of the run.
-    if (mode === "hang") this.held[name] += 1;
+    // A hung plugin call never settles: its slot stays taken until the hard ceiling.
+    if (mode === "hang") this.held[name].push(start);
     const call = this.seen[seenBefore];
     if (mode === "missing") { if (this.seen.length !== seenBefore) this.violations.push(`${name}: a missing method was somehow called`); }
     else if (!call || call.name !== name || call.args[0] !== arg || call.args[1] !== planted || call.self !== this.port) this.violations.push(`${label}: arguments or this were altered`);
@@ -147,6 +156,14 @@ class AuditAdminGuardLaw extends Law {
         for (let i = 0; i < CAP + 1; i++) await this.doCall(name, "hang", i, brokenMeter);
         await this.doCall(name, "answer", 1, brokenMeter);
       }),
+      // The stuck plugin is given up on at the hard ceiling: just before it the method is still refused, just after it the plugin is called again.
+      action("stick and outwait the ceiling", { name: Gen.choice([...METHODS]) }, async ({ name }) => {
+        for (let i = 0; i < CAP; i++) await this.doCall(name, "hang", i, false);
+        await this.doCall(name, "answer", 1, false);
+        await vi.advanceTimersByTimeAsync(RECLAIM_MS);
+        this.clockMs += RECLAIM_MS;
+        await this.doCall(name, "answer", 2, false);
+      }),
       // A minute later the window is open again.
       action("later", {}, async () => {
         await vi.advanceTimersByTimeAsync(60_000);
@@ -157,7 +174,14 @@ class AuditAdminGuardLaw extends Law {
 
   check(c: C) {
     for (const name of METHODS) if (typeof this.guarded[name] !== "function") this.violations.push(`guard lacks ${name}`);
-    const text = JSON.stringify([this.warns, this.counts]);
+    // Every hung call whose ceiling has passed is counted reclaimed once, per method; none earlier.
+    for (const name of METHODS) {
+      const want = this.held[name].filter((t) => this.clockMs - t >= RECLAIM_MS).length;
+      const got = this.reclaimCounts.filter((r) => r.a?.method === name);
+      if (got.length !== want || got.some((r) => r.v !== 1)) this.violations.push(`${name}: ${got.length} reclaimed counts, expected ${want}`);
+    }
+    if ((this.reclaimWarns.length > 0) !== (this.reclaimCounts.length > 0) || this.reclaimWarns.length > this.reclaimCounts.length) this.violations.push("the reclaim warns do not match the reclaim counts");
+    const text = JSON.stringify([this.warns, this.counts, this.reclaimWarns, this.reclaimCounts]);
     if (text.includes("PLANTED")) this.violations.push("an error message or secret reached a log line or a metric");
     c.verify(this.violations.length === 0, this.violations.slice(0, 5).join("; "));
   }

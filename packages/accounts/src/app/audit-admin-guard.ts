@@ -12,18 +12,21 @@ export const AUDIT_TEST_BUDGET_MS = 8000;
 /**
  * At most this many calls of one port method may be running at once. A call that overran its budget still holds its slot until the plugin's own promise
  * settles, so a plugin that hangs cannot pile up abandoned calls; above the cap a call is answered `unavailable` at once and counted `saturated`.
- * Per method, so a hung `list` cannot starve `status`.
+ * Per method, so a hung `list` cannot starve `status`. A call that never settles gives its slot back after `AUDIT_ADMIN_RECLAIM_MS`.
  */
 export const AUDIT_ADMIN_MAX_IN_FLIGHT = 4;
+/** Ten admin budgets: a call still unsettled by then is given up on (its slot is reclaimed and counted `reclaimed`); the host cannot cancel it. One ceiling for every method. */
+export const AUDIT_ADMIN_RECLAIM_FACTOR = 10;
+export const AUDIT_ADMIN_RECLAIM_MS = AUDIT_ADMIN_RECLAIM_FACTOR * AUDIT_ADMIN_BUDGET_MS;
 /** The closed `outcome` set of the admin counter. */
-export const AUDIT_ADMIN_OUTCOMES = ["failed", "timeout", "saturated"] as const;
+export const AUDIT_ADMIN_OUTCOMES = ["failed", "timeout", "saturated", "reclaimed"] as const;
 
 /** Private to this file: only the guard's own timer makes one, so a plugin that rejects `Error("timeout")` is still `failed`. */
 class BudgetExceeded extends Error {}
 
 export const AUDIT_ADMIN_METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
 
-export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number; /** `method` is the closed port method name, `outcome` is failed | timeout | saturated. */ counter?: MetricCounter } = {}): AuditAdminPort {
+export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number; reclaimMs?: number; /** `method` is the closed port method name, `outcome` is failed | timeout | saturated. */ counter?: MetricCounter } = {}): AuditAdminPort {
   const guarded = {} as Record<string, unknown>;
   try {
     for (const name of AUDIT_ADMIN_METHODS) for (const outcome of AUDIT_ADMIN_OUTCOMES) options.counter?.add(0, { method: name, outcome });
@@ -32,6 +35,8 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
   }
   // A saturated method answers every call at once, so under a hung plugin it would log once per request: one line per method per window, with the count held back.
   const saturatedWarn = createWarnWindow();
+  const reclaimWarn = createWarnWindow();
+  const reclaimMs = options.reclaimMs ?? AUDIT_ADMIN_RECLAIM_MS;
   for (const name of AUDIT_ADMIN_METHODS) {
     const budget = name === "testSiem" ? (options.testTimeoutMs ?? AUDIT_TEST_BUDGET_MS) : (options.timeoutMs ?? AUDIT_ADMIN_BUDGET_MS);
     let inFlight = 0;
@@ -58,9 +63,32 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
         const method = admin[name] as (...a: unknown[]) => Promise<unknown>;
         // The slot is held until the plugin's own promise settles, not until the budget runs out.
         inFlight += 1;
+        // Per-call token: a settle after the reclaim (or a reclaim after the settle) frees nothing a second time and counts nothing.
+        let held = true;
+        const release = (): boolean => {
+          if (!held) return false;
+          held = false;
+          inFlight -= 1;
+          return true;
+        };
+        const reclaim = setTimeout(() => {
+          if (!release()) return;
+          try {
+            options.counter?.add(1, { method: name, outcome: "reclaimed" });
+          } catch {
+            // a broken meter must not change anything
+          }
+          const suppressed = reclaimWarn.admit(name);
+          // eslint-disable-next-line no-console
+          if (suppressed !== undefined) console.warn("accounts: audit admin call failed", { method: name, tenantId: tenantOf(args[0]), outcome: "reclaimed", suppressed });
+        }, reclaimMs);
+        reclaim.unref();
         const call = Promise.resolve().then(() => method.apply(admin, args));
-        const release = (): void => void (inFlight -= 1);
-        call.then(release, release);
+        const settle = (): void => {
+          clearTimeout(reclaim);
+          release();
+        };
+        call.then(settle, settle);
         return await Promise.race([call, timeout]);
       } catch (error) {
         const timedOut = error instanceof BudgetExceeded;

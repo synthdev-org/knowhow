@@ -1,7 +1,7 @@
 import type { AuditAdminPort } from "@knowhow/tier1-ports";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AUDIT_ADMIN_MAX_IN_FLIGHT, guardAuditAdmin } from "./audit-admin-guard.js";
+import { AUDIT_ADMIN_BUDGET_MS, AUDIT_ADMIN_MAX_IN_FLIGHT, AUDIT_ADMIN_RECLAIM_MS, guardAuditAdmin } from "./audit-admin-guard.js";
 import { AUDIT_WARN_WINDOW_MS } from "./warn-window.js";
 
 const UNAVAILABLE = { ok: false, reason: "unavailable" };
@@ -95,9 +95,9 @@ describe("guardAuditAdmin", () => {
     const seeded: Array<[number, unknown]> = [];
     guardAuditAdmin(port({}), { counter: { add: (n, a) => void seeded.push([n, a]) } });
 
-    expect(seeded).toHaveLength(24);
+    expect(seeded).toHaveLength(32);
     expect(seeded.every(([n]) => n === 0)).toBe(true);
-    expect(new Set(seeded.map(([, a]) => JSON.stringify(a))).size).toBe(24);
+    expect(new Set(seeded.map(([, a]) => JSON.stringify(a))).size).toBe(32);
   });
 
   describe("in-flight cap per method", () => {
@@ -119,7 +119,7 @@ describe("guardAuditAdmin", () => {
     it("logs a saturated call once per method per minute, with the count of the lines held back, and still counts every one", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
       const adds: unknown[] = [];
-      const guarded = guardAuditAdmin(port({ list: vi.fn(() => new Promise(() => undefined)), status: vi.fn(() => new Promise(() => undefined)) }), { timeoutMs: 100, counter: { add: (n, a) => void (n > 0 && adds.push(a)) } });
+      const guarded = guardAuditAdmin(port({ list: vi.fn(() => new Promise(() => undefined)), status: vi.fn(() => new Promise(() => undefined)) }), { timeoutMs: 100, reclaimMs: 10 * AUDIT_WARN_WINDOW_MS, counter: { add: (n, a) => void (n > 0 && adds.push(a)) } });
       const held = [
         ...Array.from({ length: AUDIT_ADMIN_MAX_IN_FLIGHT }, () => guarded.list({ tenantId: "t", limit: 1 })),
         ...Array.from({ length: AUDIT_ADMIN_MAX_IN_FLIGHT }, () => guarded.status("t")),
@@ -172,6 +172,89 @@ describe("guardAuditAdmin", () => {
       expect(await guarded.status("t")).toEqual({ ok: true });
       await vi.advanceTimersByTimeAsync(100);
       await Promise.all(held);
+    });
+
+    describe("hard ceiling", () => {
+      const stick = async (reclaimMs: number | undefined, adds: unknown[] = []) => {
+        const settles: Array<() => void> = [];
+        const status = vi.fn(() => new Promise<unknown>((r) => settles.push(() => r({ ok: true }))));
+        const guarded = guardAuditAdmin(port({ status }), { timeoutMs: 100, reclaimMs, counter: { add: (n, a) => void (n > 0 && adds.push(a)) } });
+        const held = Array.from({ length: AUDIT_ADMIN_MAX_IN_FLIGHT }, () => guarded.status("t"));
+        await vi.advanceTimersByTimeAsync(0);
+        return { guarded, status, settles, held };
+      };
+
+      it("is ten admin budgets", () => {
+        expect(AUDIT_ADMIN_RECLAIM_MS).toBe(10 * AUDIT_ADMIN_BUDGET_MS);
+      });
+
+      it("gives every slot back at the ceiling, not before, and counts each once", async () => {
+        const adds: unknown[] = [];
+        const { guarded, status, held } = await stick(1000, adds);
+        await vi.advanceTimersByTimeAsync(999);
+        expect(await guarded.status("t")).toEqual(UNAVAILABLE);
+        expect(status).toHaveBeenCalledTimes(AUDIT_ADMIN_MAX_IN_FLIGHT);
+
+        await vi.advanceTimersByTimeAsync(1);
+        const next = guarded.status("t");
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(status).toHaveBeenCalledTimes(AUDIT_ADMIN_MAX_IN_FLIGHT + 1);
+        expect(adds.filter((a) => (a as { outcome: string }).outcome === "reclaimed")).toEqual(Array(AUDIT_ADMIN_MAX_IN_FLIGHT).fill({ method: "status", outcome: "reclaimed" }));
+        await vi.advanceTimersByTimeAsync(100);
+        await Promise.all([...held, next]);
+      });
+
+      it("lets a late settle free nothing a second time and count nothing", async () => {
+        const adds: unknown[] = [];
+        const { guarded, status, settles, held } = await stick(1000, adds);
+        await vi.advanceTimersByTimeAsync(1000);
+        const replacements = Array.from({ length: AUDIT_ADMIN_MAX_IN_FLIGHT }, () => guarded.status("t"));
+        await vi.advanceTimersByTimeAsync(0);
+
+        for (const settle of settles.slice(0, AUDIT_ADMIN_MAX_IN_FLIGHT)) settle();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(await guarded.status("t")).toEqual(UNAVAILABLE);
+        expect(status).toHaveBeenCalledTimes(2 * AUDIT_ADMIN_MAX_IN_FLIGHT);
+        expect(adds.filter((a) => (a as { outcome: string }).outcome === "reclaimed")).toHaveLength(AUDIT_ADMIN_MAX_IN_FLIGHT);
+        await vi.advanceTimersByTimeAsync(100);
+        await Promise.all([...held, ...replacements]);
+      });
+
+      it("does not reclaim a call that settled in time", async () => {
+        const adds: unknown[] = [];
+        const guarded = guardAuditAdmin(port({ status: () => Promise.resolve({ ok: true }) }), { reclaimMs: 1000, counter: { add: (n, a) => void (n > 0 && adds.push(a)) } });
+        await guarded.status("t");
+
+        expect(vi.getTimerCount()).toBe(0);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(adds).toEqual([]);
+      });
+
+      it("logs the reclaim once per method per minute, naming the tenant but not the error", async () => {
+        const warn = vi.mocked(console.warn);
+        const { held } = await stick(1000);
+        await vi.advanceTimersByTimeAsync(1000);
+        await vi.advanceTimersByTimeAsync(100);
+        await Promise.all(held);
+
+        const lines = warn.mock.calls.map((c) => c[1] as { outcome?: string }).filter((f) => f.outcome === "reclaimed");
+        expect(lines).toEqual([{ method: "status", tenantId: "t", outcome: "reclaimed", suppressed: 0 }]);
+      });
+
+      it("survives a counter that throws", async () => {
+        const settles: Array<() => void> = [];
+        const guarded = guardAuditAdmin(port({ status: () => new Promise<unknown>((r) => settles.push(() => r({ ok: true }))) }), { timeoutMs: 100, reclaimMs: 1000, counter: { add: () => { throw new Error("meter"); } } });
+        const held = Array.from({ length: AUDIT_ADMIN_MAX_IN_FLIGHT }, () => guarded.status("t"));
+        await vi.advanceTimersByTimeAsync(1000);
+        await Promise.all(held);
+
+        const next = guarded.status("t");
+        await vi.advanceTimersByTimeAsync(0);
+        settles[AUDIT_ADMIN_MAX_IN_FLIGHT]!();
+        expect(await next).toEqual({ ok: true });
+      });
     });
 
     it("gives the slot back when the call throws or rejects, so failures never fill the cap", async () => {
