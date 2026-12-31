@@ -110,7 +110,7 @@ function buildAccountsServer(pool: Pool, loaded: LoadedSsoPlugin, hostCounters: 
   const sessionTtlMs = 3_600_000;
   const ssoAdmin = { admin: sso.admin };
   // Wired like apps/server/src/main.ts: only when the plugin has an audit facet.
-  const counter = (name: string) => ({ add: (_v: number, a?: unknown) => void hostCounters.push(JSON.stringify([name, a])) });
+  const counter = (name: string) => ({ add: (v: number, a?: unknown) => void (v > 0 && hostCounters.push(JSON.stringify([name, a]))) });
   const meter = { createCounter: counter, createHistogram: () => ({ record: () => undefined }) } as never;
   const audit = loaded.plugin?.audit
     ? { emitter: new PluginAuditEmitter({ sink: loaded.plugin.audit.sink, counter: counter("knowhow.accounts.audit.emit") }), admin: guardAuditAdmin(loaded.plugin.audit.admin) }
