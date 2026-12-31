@@ -41,6 +41,7 @@ import { hashForLog, logSafeKey } from "./rate-limit-log.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
+import type { AuditCapture } from "./audit-capture.js";
 import { clientIpFrom } from "./client-ip.js";
 import {
   acceptInvitationRequestSchema,
@@ -61,6 +62,8 @@ import { serializeSessionCookie } from "./session-cookie.js";
 /** Only the use-case ports and config fields this file's handlers touch —
  * see header comment. */
 export interface MemberHandlerDeps {
+  /** Set only when an audit plugin is installed: an invite-link join signs the new member in, so it emits `auth.login` explicitly (no session exists at the edge). */
+  auditCapture?: AuditCapture;
   acceptInvitation: Pick<AcceptInvitation, "execute">;
   requestPasswordReset: Pick<RequestPasswordReset, "execute">;
   resetPassword: Pick<ResetPassword, "execute">;

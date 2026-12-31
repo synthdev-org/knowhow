@@ -8,7 +8,7 @@
 // burst from several tenants, a burst of 40 into a hung sink, a client that goes away mid-request, a logout racing an in-flight request, a client that
 // leaves mid-export, a client that leaves during the export's session lookup, a client that leaves before the logout, login or export answer, the rate-limit clock, a real-time wait, and settling the pending sink calls.
 // Properties:
-//  - every authenticated state-changing request (and every audit.export, auth.login, auth.logout) yields exactly one event with the session's tenant and
+//  - every authenticated state-changing request (and every audit.export, auth.login (a password sign-in or an invite-link join), auth.logout) yields exactly one event with the session's tenant and
 //    actor, a closed-set action, and the status and outcome the client actually saw (0 and failed when it went away); nothing else yields one;
 //  - each emitted event is counted exactly once as sent | failed | timeout | dropped, a dropped event never reaches the plugin and no event reaches it twice;
 //  - at most 32 sink calls are ever in flight, and a burst into a hung sink delivers exactly the free slots and drops the rest;
@@ -71,6 +71,7 @@ const ROUTES = {
   revoke: ["DELETE", `${A}/api-keys/{id}`, "revoke"],
   logout: ["POST", `${A}/logout`, "logout"],
   login: ["POST", `${A}/login`, "login"],
+  join: ["POST", `${A}/join`, "login"],
   unknownPost: ["POST", `${A}/does/not/exist`, "none"],
   session: ["GET", `${A}/session`, "safe"],
   activity: ["GET", `${A}/activity`, "safe"],
@@ -94,7 +95,7 @@ const VARIANTS = ["plain", "plain", "plain", "badJson", "bigBody", "longQuery", 
 type Variant = (typeof VARIANTS)[number];
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 // Scenarios are (route, variant) pairs that make sense, so a rare variant is not diluted by routes that ignore it; admins are over-represented on the audit routes.
-const BODY_ROUTES: RouteKey[] = ["siemPut", "retPut", "login"];
+const BODY_ROUTES: RouteKey[] = ["siemPut", "retPut", "login", "join"];
 const scenarios = (routes: RouteKey[]): Array<[RouteKey, Variant]> =>
   routes.flatMap((r) => [
     [r, "plain"] as [RouteKey, Variant], [r, "plain"] as [RouteKey, Variant], [r, "longQuery"] as [RouteKey, Variant], [r, "nonAscii"] as [RouteKey, Variant], [r, "dotSegments"] as [RouteKey, Variant],
@@ -102,7 +103,7 @@ const scenarios = (routes: RouteKey[]): Array<[RouteKey, Variant]> =>
     ...(r === "siemPut" || r === "retPut" || r === "events" || r === "export" ? ([[r, "badInput"]] as Array<[RouteKey, Variant]>) : []),
   ]);
 const AUDIT_SCENARIOS = scenarios(["events", "export", "siemGet", "siemPut", "siemDel", "siemTest", "retGet", "retPut", "status", "wrongMethod", "unknownAudit"]);
-const APP_SCENARIOS = scenarios(["revoke", "logout", "login", "unknownPost", "session", "activity", "head", "options"]);
+const APP_SCENARIOS = scenarios(["revoke", "logout", "login", "join", "unknownPost", "session", "activity", "head", "options"]);
 const WHO_AUDIT: Who[] = ["a1", "a1", "a2", "a2", "a3", "m1", "m2", "bad", "none"];
 const EVENT_KEYS = new Set(["schemaVersion", "eventId", "occurredAt", "tenantId", "actor", "action", "outcome", "status", "targetIds", "clientIp", "detail"]);
 const EXPLICIT = new Set(["auth.login", "auth.sso_login", "auth.logout", "audit.export", "integrations.github_app.manifest_callback", "integrations.github_app.setup_callback"]);
@@ -263,6 +264,15 @@ class AuditHostSeamLaw extends Law {
             return { ok: true, token: self.mint(user) };
           },
         } as never,
+        inviteLink: {
+          joinViaInviteLink: {
+            execute: async ({ email, password }: { email: string; password: string }) => {
+              const user = email.split("@")[0] as User;
+              if (!(user in USERS) || password !== "pw") return { ok: false, reason: "invalid_or_expired_link", cause: "unknown" };
+              return { ok: true, token: self.mint(user), session: { userId: `id-${user}`, tenantId: USERS[user].tenantId } };
+            },
+          },
+        } as never,
         revokeAccountApiKey: {
           execute: async ({ actingRole }: { actingRole: string }) => {
             if (self.revokeGate) { self.revokeGate.entered(); await self.revokeGate.wait; }
@@ -272,7 +282,7 @@ class AuditHostSeamLaw extends Law {
         getActivity: { execute: async ({ tenantId, actingRole }: { tenantId: string; actingRole: string }) => ({ generatedAt: "2026-01-01T00:00:00.000Z", syncsInFlight: null, queries: null, indexing: null, llm: null, marker: `${tenantId}/${actingRole}` }) } as never,
         trustedProxyHops: 0,
         meter: { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.export" && n > 0 && self.exportOutcomes.push(String(a?.outcome))) }), createHistogram: (name: string) => ({ record: (_v: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.export.duration" && self.exportDurations.push(String(a?.outcome))) }) } as never,
-        rateLimiters: { authIp: open, authEmail: open, auditTenant: counting, ssoConfigTenant: open, inviteTenant: open },
+        rateLimiters: { authIp: open, authEmail: open, joinIp: open, auditTenant: counting, ssoConfigTenant: open, inviteTenant: open },
         ...(audit && { audit }),
       }),
     );
@@ -359,7 +369,8 @@ class AuditHostSeamLaw extends Law {
     if (s.routeKey === "siemPut") body = JSON.stringify({ url: "https://siem.example/in", hmacSecret: `${planted}-0123456789`, bearerToken: planted, enabled: true });
     if (s.routeKey === "retPut") body = JSON.stringify({ days: 90 });
     if (s.routeKey === "login") body = JSON.stringify({ email: `${s.who in USERS ? s.who : "a1"}@x.test`, password: s.password ?? "pw" });
-    const hasBody = s.routeKey === "siemPut" || s.routeKey === "retPut" || s.routeKey === "login";
+    if (s.routeKey === "join") body = JSON.stringify({ token: "link-token", email: `${s.who in USERS ? s.who : "m1"}@x.test`, password: s.password ?? "pw" });
+    const hasBody = s.routeKey === "siemPut" || s.routeKey === "retPut" || s.routeKey === "login" || s.routeKey === "join";
     if (s.variant === "badJson" && hasBody) body = `{"planted":"${planted}",`;
     if (s.variant === "bigBody" && hasBody) body = JSON.stringify({ planted, pad: "x".repeat(70_000) });
     if (s.variant === "badInput") {
@@ -416,6 +427,14 @@ class AuditHostSeamLaw extends Law {
       if (plain && s.password === "wrong" && status !== undefined && status !== 401) bad(`wrong password answered ${status}`);
       if (plain && s.password !== "wrong" && status !== undefined && status !== 200) bad(`login answered ${status}`);
       return status === 200 ? { tenantId: USERS[u].tenantId, userId: `id-${u}`, role: USERS[u].role, explicit: "auth.login", got, path: pathname, method } : undefined;
+    }
+    // A join signs the new member in: the handler's own auth.login (201, role member) is the one event, whoever (if anyone) holds a session.
+    if (s.routeKey === "join") {
+      const u = (s.who in USERS ? s.who : "m1") as User;
+      const plain = s.variant === "plain" || s.variant === "longQuery" || s.variant === "dotSegments" || s.variant === "badInput";
+      if (plain && s.password === "wrong" && status !== undefined && status !== 410) bad(`a refused join answered ${status}`);
+      if (plain && s.password !== "wrong" && status !== undefined && status !== 201) bad(`join answered ${status}`);
+      return status === 201 ? { tenantId: USERS[u].tenantId, userId: `id-${u}`, role: "member", explicit: "auth.login", got, path: pathname, method } : undefined;
     }
     const user = s.live ? (s.who as User) : undefined;
     if (user === undefined) {
@@ -481,7 +500,7 @@ class AuditHostSeamLaw extends Law {
       const pendingBefore = this.pendingSlots();
       const attemptsBefore = this.attempts;
       this.expectedDraw = 0;
-      const got = await this.http(this.base, built.method, built.path, who, planted, { ...(built.body !== undefined && { body: built.body }), csrf: route === "login" });
+      const got = await this.http(this.base, built.method, built.path, who, planted, { ...(built.body !== undefined && { body: built.body }), csrf: route === "login" || route === "join" });
       this.responses.push(got.body);
       if (got.failed && variant !== "bigBody") this.violations.push(`${label}: no answer`);
       const x = this.judge(s, got, built, label);

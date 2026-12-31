@@ -51,7 +51,7 @@ operator or a caller chose (a connector instance name or a note key, for example
 ### What is recorded
 
 - Every request that changes state (any method except GET, HEAD and OPTIONS) and that reached the point of session resolution: one event, including requests that were refused (`denied`) or failed, and including requests whose client disconnected before an answer (`status` 0).
-- Sign-in with a password (`auth.login`), sign-in through SSO (`auth.sso_login`), sign-out (`auth.logout`) and an export of the audit trail (`audit.export`, a GET that is recorded). Two other GETs change state and are recorded the same way: the GitHub App callbacks (`integrations.github_app.manifest_callback`, `integrations.github_app.setup_callback`), one event each with `status` 302 when GitHub's answer was accepted and 400 when it was rejected (the browser is redirected either way); a non-owner's install request and an unauthenticated call record nothing. Every other GET is never recorded. Each produces exactly one event, not two.
+- Sign-in with a password (`auth.login`), joining through an invite link (also `auth.login`, `status` 201, role `member`: the join signs the new member in), sign-in through SSO (`auth.sso_login`), sign-out (`auth.logout`) and an export of the audit trail (`audit.export`, a GET that is recorded). Two other GETs change state and are recorded the same way: the GitHub App callbacks (`integrations.github_app.manifest_callback`, `integrations.github_app.setup_callback`), one event each with `status` 302 when GitHub's answer was accepted and 400 when it was rejected (the browser is redirected either way); a non-owner's install request and an unauthenticated call record nothing. Every other GET is never recorded. Each produces exactly one event, not two.
 
 ### When the client leaves before the answer
 
@@ -64,7 +64,7 @@ A request is recorded once, whenever the client leaves. The event says what the 
 ### What is not recorded
 
 - Reads of ordinary admin data and search queries.
-- Requests with no valid session: failed sign-ins (the tenant is not known before authentication), registration, accepting an invitation, password reset.
+- Requests with no valid session: failed sign-ins and refused joins (the tenant is not known before authentication), registration, accepting an invitation, password reset. A successful invite-link join is the exception: it is recorded as `auth.login`.
 - Before and after values. An event says who did what to which object and how it ended.
 - Anything that happened before a plugin with the facet was installed. There is no backfill.
 
