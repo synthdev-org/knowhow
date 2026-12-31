@@ -1,0 +1,112 @@
+// lexlegis law (low level, time): the budgets and caps the host ships with, on a fake clock (docs/tenant-guides/audit-export.md). The other laws shrink these
+// to a few milliseconds to run fast; this one runs the REAL defaults, so a changed constant or a budget that is not applied is seen.
+//  - the emitter gives the plugin 3 s per event: an answer at 2.999 s is `sent`, one at 3.001 s (or never) is `timeout`, never both, and a late answer is not counted again;
+//  - at most 32 events are with the plugin at once, however long they hang: the 33rd and every later one is `dropped` without a sink call, even after the budgets have run out
+//    (a slot is held until the plugin call settles), and one answer frees exactly one slot;
+//  - the management port gets 5 s per call and `testSiem` 8 s: an answer at 6 s is accepted by `testSiem` and refused (503 path: `unavailable`, counted `timeout`) by every other method;
+//  - the exported constants are the numbers the guide states (15 s tick, 25 s tick timeout, 3 s, 32, 60 s, 5 s, 8 s, 5,000,000 events, 10 minutes).
+import { vi } from "vitest";
+import { action, Gen, Law, type C } from "@quodlex/lexlegis";
+import { lawTest } from "@quodlex/lexlegis/vitest";
+import type { AuditAdminPort, AuditEvent } from "@knowhow/tier1-ports";
+
+import { AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS } from "../apps/server/src/bootstrap/audit-tick.ts";
+import { AUDIT_EXPORT_MAX_EVENTS, AUDIT_EXPORT_MAX_MS } from "../packages/accounts/src/adapters/http/audit-handlers.ts";
+import { AUDIT_ADMIN_BUDGET_MS, AUDIT_TEST_BUDGET_MS, guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.ts";
+import { AUDIT_EMIT_BUDGET_MS, AUDIT_MAX_IN_FLIGHT, AUDIT_WARN_WINDOW_MS, PluginAuditEmitter } from "../packages/accounts/src/app/plugin-audit-emitter.ts";
+
+const METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
+const event = (n: number): AuditEvent => ({ schemaVersion: 1, eventId: `e-${n}`, occurredAt: "2026-01-01T00:00:00.000Z", tenantId: "t", actor: { userId: "u", role: "admin" }, action: "POST /x", outcome: "success", status: 200, targetIds: [] });
+
+class AuditDefaultBudgetsLaw extends Law {
+  violations: string[] = [];
+  given() {
+    this.violations = [];
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  }
+  afterRun() { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); }
+
+  actions() {
+    return [
+      // One event at the budget's edge.
+      action("emit at the edge", { delay: Gen.choice([0, 1, AUDIT_EMIT_BUDGET_MS - 1, AUDIT_EMIT_BUDGET_MS + 1, 2 * AUDIT_EMIT_BUDGET_MS, -1]) }, async ({ delay }) => {
+        const counts: string[] = [];
+        let calls = 0;
+        const emitter = new PluginAuditEmitter({
+          sink: { record: () => { calls++; return delay < 0 ? new Promise<never>(() => undefined) : new Promise((r) => setTimeout(() => r({ ok: true as const }), delay)); } },
+          counter: { add: (_v: number, a?: Record<string, string>) => void counts.push(String(a?.outcome)) } as never,
+        });
+        emitter.emit(event(1));
+        await vi.advanceTimersByTimeAsync(AUDIT_EMIT_BUDGET_MS - 2);
+        const early = [...counts];
+        await vi.advanceTimersByTimeAsync(3 * AUDIT_EMIT_BUDGET_MS);
+        const want = delay >= 0 && delay < AUDIT_EMIT_BUDGET_MS ? ["sent"] : ["timeout"];
+        if (calls !== 1) this.violations.push(`delay ${delay}: ${calls} sink calls`);
+        if (JSON.stringify(early) !== JSON.stringify(delay >= 0 && delay <= AUDIT_EMIT_BUDGET_MS - 2 ? ["sent"] : [])) this.violations.push(`delay ${delay}: counted ${JSON.stringify(early)} before the budget was up`);
+        if (JSON.stringify(counts) !== JSON.stringify(want)) this.violations.push(`delay ${delay}: counted ${JSON.stringify(counts)}, expected ${JSON.stringify(want)}`);
+      }),
+
+      // The cap: 32 hung events fill the slots, the rest are dropped, a slot is not freed by the budget running out, and one answer frees one slot.
+      action("fill the slots", { extra: Gen.int(1, 5), waitPastBudget: Gen.bool() }, async ({ extra, waitPastBudget }) => {
+        const counts: string[] = [];
+        const resolvers: Array<() => void> = [];
+        let calls = 0;
+        const emitter = new PluginAuditEmitter({
+          sink: { record: () => { calls++; return new Promise((r) => resolvers.push(() => r({ ok: true as const }))); } },
+          counter: { add: (_v: number, a?: Record<string, string>) => void counts.push(String(a?.outcome)) } as never,
+        });
+        for (let i = 0; i < AUDIT_MAX_IN_FLIGHT + extra; i++) emitter.emit(event(i));
+        await vi.advanceTimersByTimeAsync(1);
+        if (calls !== AUDIT_MAX_IN_FLIGHT) this.violations.push(`${calls} sink calls for ${AUDIT_MAX_IN_FLIGHT + extra} events, expected ${AUDIT_MAX_IN_FLIGHT}`);
+        if (counts.filter((c) => c === "dropped").length !== extra) this.violations.push(`${counts.filter((c) => c === "dropped").length} dropped, expected ${extra}`);
+        if (waitPastBudget) {
+          await vi.advanceTimersByTimeAsync(AUDIT_EMIT_BUDGET_MS + 1);
+          if (counts.filter((c) => c === "timeout").length !== AUDIT_MAX_IN_FLIGHT) this.violations.push(`${counts.filter((c) => c === "timeout").length} timeouts after the budget, expected ${AUDIT_MAX_IN_FLIGHT}`);
+        }
+        emitter.emit(event(900));
+        await vi.advanceTimersByTimeAsync(1);
+        if (calls !== AUDIT_MAX_IN_FLIGHT) this.violations.push("a slot was freed before the plugin call settled");
+        resolvers[0]?.();
+        await vi.advanceTimersByTimeAsync(1);
+        emitter.emit(event(901));
+        emitter.emit(event(902));
+        await vi.advanceTimersByTimeAsync(1);
+        if (calls !== AUDIT_MAX_IN_FLIGHT + 1) this.violations.push(`one answer freed ${calls - AUDIT_MAX_IN_FLIGHT} slots, expected exactly 1`);
+        for (const r of resolvers) r();
+        await vi.advanceTimersByTimeAsync(1);
+      }),
+
+      // The management port at its budgets: 5 s for every method, 8 s for testSiem.
+      action("guard at the edge", { method: Gen.choice([...METHODS]), delay: Gen.choice([1, AUDIT_ADMIN_BUDGET_MS - 1, AUDIT_ADMIN_BUDGET_MS + 1, 6000, AUDIT_TEST_BUDGET_MS - 1, AUDIT_TEST_BUDGET_MS + 1]) }, async ({ method, delay }) => {
+        const counts: Array<Record<string, string> | undefined> = [];
+        const port = Object.fromEntries(METHODS.map((m) => [m, () => new Promise((r) => setTimeout(() => r({ ok: true, from: m }), delay))])) as unknown as AuditAdminPort;
+        const guarded = guardAuditAdmin(port, { counter: { add: (_v: number, a?: Record<string, string>) => void counts.push(a) } as never });
+        let result: unknown;
+        const pending = (guarded[method] as (...a: unknown[]) => Promise<unknown>)(method === "list" ? { tenantId: "t", limit: 1 } : "t").then((r) => { result = r; });
+        const budget = method === "testSiem" ? AUDIT_TEST_BUDGET_MS : AUDIT_ADMIN_BUDGET_MS;
+        await vi.advanceTimersByTimeAsync(Math.min(delay, budget) + 1);
+        await pending;
+        const answers = delay < budget;
+        const want = answers ? { ok: true, from: method } : { ok: false, reason: "unavailable" };
+        if (JSON.stringify(result) !== JSON.stringify(want)) this.violations.push(`${method} answering after ${delay} ms: ${JSON.stringify(result)}, expected ${JSON.stringify(want)}`);
+        if (answers ? counts.length !== 0 : JSON.stringify(counts) !== JSON.stringify([{ method, outcome: "timeout" }])) this.violations.push(`${method} after ${delay} ms: counted ${JSON.stringify(counts)}`);
+        await vi.advanceTimersByTimeAsync(AUDIT_TEST_BUDGET_MS + 1);
+      }),
+
+      action("constants", {}, () => {
+        const want: Record<string, [number, number]> = {
+          "tick interval": [AUDIT_TICK_INTERVAL_MS, 15_000], "tick timeout": [AUDIT_TICK_TIMEOUT_MS, 25_000], "emit budget": [AUDIT_EMIT_BUDGET_MS, 3000], "in flight": [AUDIT_MAX_IN_FLIGHT, 32],
+          "warn window": [AUDIT_WARN_WINDOW_MS, 60_000], "admin budget": [AUDIT_ADMIN_BUDGET_MS, 5000], "test budget": [AUDIT_TEST_BUDGET_MS, 8000], "export events": [AUDIT_EXPORT_MAX_EVENTS, 5_000_000], "export time": [AUDIT_EXPORT_MAX_MS, 600_000],
+        };
+        for (const [name, [have, doc]] of Object.entries(want)) if (have !== doc) this.violations.push(`${name} is ${have}, the guide says ${doc}`);
+      }),
+    ];
+  }
+
+  check(c: C) {
+    c.verify(this.violations.length === 0, this.violations.slice(0, 5).join("; "));
+  }
+}
+
+lawTest(() => new AuditDefaultBudgetsLaw());
