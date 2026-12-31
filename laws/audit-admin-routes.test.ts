@@ -64,7 +64,9 @@ class AuditAdminRoutesLaw extends Law {
   badKind: "empty" | "stuck" | "tooMany" | "action" | "outcome" | "status" = "empty";
   replies: Array<Record<string, string> | undefined> = [];
   get mode(): Mode { return this.modeNow; }
-  set mode(m: Mode) { this.modeNow = m; this.modesSeen.add(m); }
+  // A hung plugin call is released when the mode moves on, so its slot in the guard's per-method cap is given back (the cap itself is the guard's own law).
+  private hangReleases: Array<() => void> = [];
+  set mode(m: Mode) { this.modeNow = m; this.modesSeen.add(m); if (m !== "hang") for (const r of this.hangReleases.splice(0)) r(); }
   counts: { backlog: unknown; parkedRanges: unknown } = { backlog: 0, parkedRanges: 0 };
   days: unknown = 365;
   ranges: Array<{ from?: string; to?: string }> = [];
@@ -112,7 +114,7 @@ class AuditAdminRoutesLaw extends Law {
       self.portCalls.push({ method, tenantId: self.tenantOf(first) });
       if (self.mode === "refuse") return refusal;
       if (self.mode === "throw") throw new Error("plugin exploded");
-      if (self.mode === "hang") return await new Promise<never>(() => undefined);
+      if (self.mode === "hang") return await new Promise<unknown>((r) => self.hangReleases.push(() => r(unavailable)));
       if (self.mode === "down") return unavailable;
       return ok();
     };

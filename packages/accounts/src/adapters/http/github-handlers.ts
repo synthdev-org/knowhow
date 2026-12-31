@@ -133,16 +133,19 @@ const param = (url: URL, name: string): string => {
 export async function handleGithubManifestCallback(req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext, url: URL): Promise<void> {
   const s = await session(req, res, ctx, "github-manifest-callback", () => redirect(res, LOGIN_ROUTE));
   if (!s) return;
+  // One status, one event: the event is emitted once, after the try, so nothing that throws later can add a second.
+  let status = REJECTED;
+  let location = back("error");
   try {
     const { installUrl } = await github(ctx).completeAccountGithubManifest.execute({ ...acting(s), code: param(url, "code"), state: param(url, "state") });
-    audited(ctx, req, s, "integrations.github_app.manifest_callback", 302);
-    redirect(res, installUrl);
+    status = 302;
+    location = installUrl;
   } catch (error) {
-    audited(ctx, req, s, "integrations.github_app.manifest_callback", REJECTED);
     // eslint-disable-next-line no-console
     console.warn("accounts: github manifest callback rejected", error instanceof Error ? error.name : "error");
-    redirect(res, back("error"));
   }
+  audited(ctx, req, s, "integrations.github_app.manifest_callback", status);
+  redirect(res, location);
 }
 
 export async function handleGithubSetupCallback(req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext, url: URL): Promise<void> {
@@ -153,6 +156,8 @@ export async function handleGithubSetupCallback(req: IncomingMessage, res: Serve
     redirect(res, back("requested"));
     return;
   }
+  let status = REJECTED;
+  let location = back("error");
   try {
     await github(ctx).completeAccountGithubInstall.execute({
       ...acting(s),
@@ -160,14 +165,14 @@ export async function handleGithubSetupCallback(req: IncomingMessage, res: Serve
       code: param(url, "code"),
       state: param(url, "state"),
     });
-    audited(ctx, req, s, "integrations.github_app.setup_callback", 302);
-    redirect(res, back("connected"));
+    status = 302;
+    location = back("connected");
   } catch (error) {
-    audited(ctx, req, s, "integrations.github_app.setup_callback", REJECTED);
     // eslint-disable-next-line no-console
     console.warn("accounts: github setup callback rejected", error instanceof Error ? error.name : "error");
-    redirect(res, back("error"));
   }
+  audited(ctx, req, s, "integrations.github_app.setup_callback", status);
+  redirect(res, location);
 }
 
 export async function handleDisconnectGithub(req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext, connectionId: string): Promise<void> {

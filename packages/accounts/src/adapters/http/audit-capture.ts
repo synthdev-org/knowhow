@@ -31,6 +31,8 @@ const SAFE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
 const actors = new WeakMap<IncomingMessage, AuditActor>();
 // Requests that already produced an explicit event (login, logout, export): the edge hook must not add a second one.
 const explicitlyEmitted = new WeakSet<IncomingMessage>();
+// When the request began (the edge hook's first look at it): an event says when the action was asked for, not when the handler or the client got done.
+const startedAt = new WeakMap<IncomingMessage, number>();
 
 // Never reaches the request, but is not silent either. Error name only, and no tenant to name: the event was not built.
 function swallowed(capture: AuditCapture, error: unknown): void {
@@ -75,11 +77,11 @@ function ipOf(capture: AuditCapture, req: IncomingMessage): string | undefined {
   return auditClientIp(clientIpFrom(req, capture.trustedProxyHops));
 }
 
-function build(capture: AuditCapture, ip: string | undefined, actor: AuditActor, action: string, targetIds: string[], status: number): AuditEvent {
+function build(occurredAtMs: number, ip: string | undefined, actor: AuditActor, action: string, targetIds: string[], status: number): AuditEvent {
   return {
     schemaVersion: 1,
     eventId: randomUUID(),
-    occurredAt: new Date(capture.now()).toISOString(),
+    occurredAt: new Date(occurredAtMs).toISOString(),
     tenantId: actor.tenantId,
     actor: { userId: actor.userId, role: actor.role },
     action,
@@ -95,7 +97,7 @@ export function emitExplicitAuditEvent(capture: AuditCapture | undefined, req: I
   if (capture === undefined || edgeEmitted.has(req)) return;
   try {
     explicitlyEmitted.add(req);
-    capture.emitter.emit(build(capture, ipOf(capture, req), actor, action, [], status));
+    capture.emitter.emit(build(startedAt.get(req) ?? capture.now(), ipOf(capture, req), actor, action, [], status));
   } catch (error) {
     swallowed(capture, error);
   }
@@ -103,14 +105,18 @@ export function emitExplicitAuditEvent(capture: AuditCapture | undefined, req: I
 
 /** Registers the close hook for a state-changing request. A no-op for GET, HEAD and OPTIONS, and with no capture configured. */
 export function watchForAudit(capture: AuditCapture | undefined, req: IncomingMessage, res: ServerResponse, method: string, pathname: string): void {
-  if (capture === undefined || SAFE_METHODS.has(method)) return;
+  if (capture === undefined) return;
+  // Stamped for every method: an explicit event of a GET (the export, a GitHub callback) uses it too.
+  const occurredAtMs = capture.now();
+  startedAt.set(req, occurredAtMs);
+  if (SAFE_METHODS.has(method)) return;
   // Read now: once the client has gone the socket no longer knows its address.
   const ip = ipOf(capture, req);
   const emitFor = (actor: AuditActor, status: number): void => {
     try {
       if (explicitlyEmitted.has(req)) return;
       const { action, targetIds } = normaliseAuditAction(method, pathname);
-      capture.emitter.emit(build(capture, ip, actor, action, targetIds, status));
+      capture.emitter.emit(build(occurredAtMs, ip, actor, action, targetIds, status));
     } catch (error) {
       swallowed(capture, error);
     }

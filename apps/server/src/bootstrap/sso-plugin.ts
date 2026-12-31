@@ -1,6 +1,7 @@
 // Loads the optional SSO plugin (docs/adr/0009-tier1-plugin-loading-mechanism.md). The plugin is trusted in-process code:
 // the only protection is that the operator's env var names it. No name means the no-op default and no import is attempted.
 // A named plugin that cannot load, fails the handshake or fails to initialise aborts boot.
+import { AUDIT_ADMIN_METHODS } from "@knowhow/accounts";
 import { withTimeout } from "@knowhow/timeouts";
 import { SSO_PLUGIN_API_VERSION, type SsoPlugin, type SsoPluginDeps, type SsoPluginModule } from "@knowhow/tier1-ports";
 
@@ -19,7 +20,6 @@ const LOGIN_METHODS = ["resolveLoginMethod", "completeLogin", "linkIdentity", "a
 const ADMIN_METHODS = ["configure", "update", "getConfig", "disable"];
 const DIRECTORY_METHODS = ["listUserGroups"];
 const AUDIT_SINK_METHODS = ["record"];
-const AUDIT_ADMIN_METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"];
 
 // guardSso binds every method, so a missing one would otherwise surface as an opaque TypeError after boot is under way.
 const hasMethods = (port: unknown, names: readonly string[]): boolean =>

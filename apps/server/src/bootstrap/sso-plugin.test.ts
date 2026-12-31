@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SsoPluginDeps } from "@knowhow/tier1-ports";
 
+import { AUDIT_ADMIN_METHODS } from "@knowhow/accounts";
+
 import { loadSsoPlugin } from "./sso-plugin.js";
 
 function makeDeps() {
@@ -32,6 +34,7 @@ const goodModule = (over: Record<string, unknown> = {}) => ({
 });
 const imp = (m: unknown) => async () => m;
 
+// The port's eight management methods, written out by hand: the handshake checks the list the guard wraps, so the two cannot drift.
 const AUDIT_ADMIN = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"];
 
 describe("loadSsoPlugin", () => {
@@ -135,5 +138,11 @@ describe("loadSsoPlugin", () => {
     expect(r.plugin?.directory).toBe(withDirectory.directory);
     const bare = await loadSsoPlugin({ pluginName: "@x/p" }, makeDeps().deps, imp(goodModule()));
     expect(bare.plugin?.directory).toBeUndefined();
+  });
+});
+
+describe("audit admin method list", () => {
+  it("the handshake checks exactly the methods the host guard wraps", () => {
+    expect([...AUDIT_ADMIN_METHODS]).toEqual(AUDIT_ADMIN);
   });
 });

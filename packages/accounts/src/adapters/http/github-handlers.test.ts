@@ -191,6 +191,23 @@ describe("GitHub routes — HTTP mapping", () => {
     ]);
   });
 
+  it("records exactly one event per callback even when writing the redirect throws after the use case succeeded", async () => {
+    const { ServerResponse } = await import("node:http");
+    for (const [path, action] of [["/api/accounts/github/manifest-callback?code=abc&state=xyz", "integrations.github_app.manifest_callback"], ["/api/accounts/github/setup-callback?installation_id=42&code=c&state=s", "integrations.github_app.setup_callback"]] as const) {
+      const events: Array<{ action: string; status: number }> = [];
+      const audit = { audit: { emitter: { emit: (e: { action: string; status: number }) => void events.push(e) }, admin: {} as never } };
+      const call = await start(githubDeps(), ADMIN, "knowhow_session=tok", audit);
+      const write = vi.spyOn(ServerResponse.prototype, "writeHead").mockImplementationOnce(() => { throw new Error("socket gone"); });
+
+      await call("GET", path).catch(() => undefined);
+      write.mockRestore();
+      await close?.();
+      close = undefined;
+
+      expect(events.map((e) => [e.action, e.status])).toEqual([[action, 302]]);
+    }
+  });
+
   it("a non-owner's install request is not an error and records nothing", async () => {
     const deps = githubDeps();
     const res = await (await start(deps))("GET", "/api/accounts/github/setup-callback?setup_action=request&state=S");

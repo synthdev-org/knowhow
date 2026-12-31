@@ -114,7 +114,11 @@ interface Expect { tenantId: string; userId: string; role: string; explicit?: st
 
 class AuditHostSeamLaw extends Law {
   sinkMode: SinkMode = "store";
-  adminMode: AdminMode = "ok";
+  private adminModeNow: AdminMode = "ok";
+  // A hung plugin call is released when the mode moves on, so its slot in the guard's per-method cap is given back (the cap itself is the guard's own law).
+  private hangReleases: Array<() => void> = [];
+  get adminMode(): AdminMode { return this.adminModeNow; }
+  set adminMode(m: AdminMode) { this.adminModeNow = m; if (m !== "hang") for (const r of this.hangReleases.splice(0)) r(); }
   store: Record<string, StoredAuditEvent[]> = {};
   received: Array<{ tenantId: string; events: AuditEvent[] }> = [];
   recorded: AuditEvent[] = [];
@@ -192,7 +196,7 @@ class AuditHostSeamLaw extends Law {
       if (mode === "refuses") return refusal;
       if (mode === "throw") throw new Error("PLANTED-admin-exploded");
       if (mode === "reject") return await Promise.reject(new Error("PLANTED-admin-rejected"));
-      if (mode === "hang") return await new Promise<never>(() => undefined);
+      if (mode === "hang") return await new Promise<unknown>((r) => self.hangReleases.push(() => r(unavailable)));
       if (mode === "down") return unavailable;
       if (mode === "garbled") return { ok: true };
       return ok();

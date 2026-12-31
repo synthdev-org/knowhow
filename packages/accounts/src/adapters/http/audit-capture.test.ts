@@ -108,3 +108,57 @@ describe("auditClientIp", () => {
     expect(events.map((e) => e.clientIp)).toEqual([undefined, "1.2.3.4"]);
   });
 });
+
+describe("occurredAt is the request start", () => {
+  function clocked(method: string) {
+    let t = 1_700_000_000_000;
+    const events: AuditEvent[] = [];
+    const capture = { emitter: { emit: (e: AuditEvent) => void events.push(e) }, trustedProxyHops: 0, now: () => t };
+    const req = Object.assign(new EventEmitter(), { socket: { remoteAddress: "127.0.0.1" }, headers: {} });
+    const res = Object.assign(new EventEmitter(), { headersSent: true, statusCode: 204 });
+    watchForAudit(capture, req as never, res as never, method, "/api/accounts/api-keys/3f2a9c1e-8b7d-4e5f-9a10-1234567890ab");
+    return { events, req, res, capture, advance: (ms: number) => void (t += ms) };
+  }
+  const START = new Date(1_700_000_000_000).toISOString();
+
+  it("stamps the edge event with the moment the request began, not when it closed", () => {
+    const { events, req, res, advance } = clocked("DELETE");
+    registerAuditActor(req as never, actor);
+    advance(9_000);
+
+    res.emit("close");
+
+    expect(events.map((e) => e.occurredAt)).toEqual([START]);
+  });
+
+  it("stamps the late event of a client that left before the session resolved with the request start", () => {
+    const { events, req, res, advance } = clocked("DELETE");
+    res.headersSent = false;
+    res.emit("close");
+    advance(9_000);
+
+    registerAuditActor(req as never, actor);
+
+    expect(events.map((e) => e.occurredAt)).toEqual([START]);
+  });
+
+  it("stamps an explicit event, including one of a GET, with the request start", () => {
+    for (const method of ["POST", "GET"]) {
+      const { events, req, capture, advance } = clocked(method);
+      advance(9_000);
+
+      emitExplicitAuditEvent(capture, req as never, actor, "audit.export", 200);
+
+      expect(events.map((e) => e.occurredAt)).toEqual([START]);
+    }
+  });
+
+  it("falls back to the clock for an explicit event on a request the hook never saw", () => {
+    const events: AuditEvent[] = [];
+    const req = Object.assign(new EventEmitter(), { socket: { remoteAddress: "127.0.0.1" }, headers: {} });
+
+    emitExplicitAuditEvent({ emitter: { emit: (e) => void events.push(e) }, trustedProxyHops: 0, now: () => 5_000 }, req as never, actor, "auth.login", 200);
+
+    expect(events[0]?.occurredAt).toBe(new Date(5_000).toISOString());
+  });
+});
