@@ -58,6 +58,8 @@ const ACCESS_STORE = ["store", "store", "store", "throw", "reject", "notOk", "ga
 type SinkMode = (typeof ACCESS_STORE)[number];
 const ADMIN_MODES = ["ok", "ok", "ok", "down", "throw", "reject", "hang", "garbled", "refuses", "foreignTenantEvents"] as const;
 type AdminMode = (typeof ADMIN_MODES)[number];
+// The host holds a stored event to the seam: the actor is a UUID, so each model user has a fixed one.
+const uid = (user: string): string => `00000000-0000-4000-8000-${Buffer.from(user).toString("hex").padStart(12, "0")}`;
 const CAP = 32;
 const BUDGET = 30;
 const TOKEN_MS = 3_600_000; // the shipped refill: one token per hour
@@ -269,7 +271,7 @@ class AuditHostSeamLaw extends Law {
             execute: async ({ email, password }: { email: string; password: string }) => {
               const user = email.split("@")[0] as User;
               if (!(user in USERS) || password !== "pw") return { ok: false, reason: "invalid_or_expired_link", cause: "unknown" };
-              return { ok: true, token: self.mint(user), session: { userId: `id-${user}`, tenantId: USERS[user].tenantId } };
+              return { ok: true, token: self.mint(user), session: { userId: uid(user), tenantId: USERS[user].tenantId } };
             },
           },
         } as never,
@@ -293,7 +295,7 @@ class AuditHostSeamLaw extends Law {
 
   private mint(user: User): string {
     const token = `tok-${user}-${++this.gen}`;
-    this.sessions.set(token, { userId: `id-${user}`, tenantId: USERS[user].tenantId, role: USERS[user].role, sessionId: `sess-${user}-${this.gen}` });
+    this.sessions.set(token, { userId: uid(user), tenantId: USERS[user].tenantId, role: USERS[user].role, sessionId: `sess-${user}-${this.gen}` });
     this.current[user] = token;
     return token;
   }
@@ -428,7 +430,7 @@ class AuditHostSeamLaw extends Law {
       const plain = s.variant === "plain" || s.variant === "longQuery" || s.variant === "dotSegments" || s.variant === "badInput";
       if (plain && s.password === "wrong" && status !== undefined && status !== 401) bad(`wrong password answered ${status}`);
       if (plain && s.password !== "wrong" && status !== undefined && status !== 200) bad(`login answered ${status}`);
-      return status === 200 ? { tenantId: USERS[u].tenantId, userId: `id-${u}`, role: USERS[u].role, explicit: "auth.login", got, path: pathname, method } : undefined;
+      return status === 200 ? { tenantId: USERS[u].tenantId, userId: uid(u), role: USERS[u].role, explicit: "auth.login", got, path: pathname, method } : undefined;
     }
     // A join signs the new member in: the handler's own auth.login (201, role member) is the one event, whoever (if anyone) holds a session.
     if (s.routeKey === "join") {
@@ -436,7 +438,7 @@ class AuditHostSeamLaw extends Law {
       const plain = s.variant === "plain" || s.variant === "longQuery" || s.variant === "dotSegments" || s.variant === "badInput";
       if (plain && s.password === "wrong" && status !== undefined && status !== 410) bad(`a refused join answered ${status}`);
       if (plain && s.password !== "wrong" && status !== undefined && status !== 201) bad(`join answered ${status}`);
-      return status === 201 ? { tenantId: USERS[u].tenantId, userId: `id-${u}`, role: "member", explicit: "auth.login", got, path: pathname, method } : undefined;
+      return status === 201 ? { tenantId: USERS[u].tenantId, userId: uid(u), role: "member", explicit: "auth.login", got, path: pathname, method } : undefined;
     }
     const user = s.live ? (s.who as User) : undefined;
     if (user === undefined) {
@@ -444,7 +446,7 @@ class AuditHostSeamLaw extends Law {
       return undefined;
     }
     const u = USERS[user];
-    const base: Expect = { tenantId: u.tenantId, userId: `id-${user}`, role: u.role, got, path: pathname, method };
+    const base: Expect = { tenantId: u.tenantId, userId: uid(user), role: u.role, got, path: pathname, method };
     const audit = kind === "draws" || kind === "read" || kind === "export";
     if (s.routeKey === "logout") return status === 204 ? { ...base, explicit: "auth.logout" } : (bad(`logout answered ${status}`), base);
     if (s.routeKey === "revoke") {
@@ -586,7 +588,7 @@ class AuditHostSeamLaw extends Law {
       await this.settle(before + 1);
       const added = this.recorded.slice(before);
       if (!got.failed) this.violations.push("abort: the client was not cut off");
-      if (added.length !== 1 || added[0]?.status !== 0 || added[0]?.outcome !== "failed" || added[0]?.tenantId !== USERS[who].tenantId || added[0]?.actor.userId !== `id-${who}`) this.violations.push(`abort ${who}: ${JSON.stringify(added.map((e) => [e.status, e.outcome, e.tenantId, e.actor.userId]))}`);
+      if (added.length !== 1 || added[0]?.status !== 0 || added[0]?.outcome !== "failed" || added[0]?.tenantId !== USERS[who].tenantId || added[0]?.actor.userId !== uid(who)) this.violations.push(`abort ${who}: ${JSON.stringify(added.map((e) => [e.status, e.outcome, e.tenantId, e.actor.userId]))}`);
     }).when(() => liveUsers().length > 0);
 
     // The client goes away before the session resolved, and the handler runs on: still exactly one event, status 0, with the actor of that session.
@@ -608,7 +610,7 @@ class AuditHostSeamLaw extends Law {
       await this.settle(before + 1);
       const added = this.recorded.slice(before);
       if (!got.failed) this.violations.push("disconnectBeforeSession: the client was not cut off");
-      if (added.length !== 1 || added[0]?.status !== 0 || added[0]?.outcome !== "failed" || added[0]?.tenantId !== USERS[who].tenantId || added[0]?.actor.userId !== `id-${who}`) this.violations.push(`disconnectBeforeSession ${route} ${who}: ${JSON.stringify(added.map((e) => [e.action, e.status, e.outcome, e.tenantId, e.actor.userId]))}`);
+      if (added.length !== 1 || added[0]?.status !== 0 || added[0]?.outcome !== "failed" || added[0]?.tenantId !== USERS[who].tenantId || added[0]?.actor.userId !== uid(who)) this.violations.push(`disconnectBeforeSession ${route} ${who}: ${JSON.stringify(added.map((e) => [e.action, e.status, e.outcome, e.tenantId, e.actor.userId]))}`);
       if (route === "POST") this.mint(who);
     }).when(() => liveUsers().length > 0);
 
@@ -688,7 +690,7 @@ class AuditHostSeamLaw extends Law {
       if (added.length !== wantEvents) { this.violations.push(`${label}: ${added.length} events, expected ${wantEvents} (${added.map((e) => e.action).join(",")})`); }
       else if (route === "logout" && added[0] && (added[0].action !== "POST /api/accounts/logout" || added[0].status !== 0 || added[0].outcome !== "failed")) this.violations.push(`${label}: ${JSON.stringify([added[0].action, added[0].status, added[0].outcome])}`);
       else if (route === "login" && added[0] && (added[0].action !== "auth.login" || added[0].status !== 200)) this.violations.push(`${label}: ${JSON.stringify([added[0].action, added[0].status])}`);
-      if (added[0] && (added[0].tenantId !== USERS[who].tenantId || added[0].actor.userId !== `id-${who}`)) this.violations.push(`${label}: event for ${added[0].tenantId}/${added[0].actor.userId}`);
+      if (added[0] && (added[0].tenantId !== USERS[who].tenantId || added[0].actor.userId !== uid(who))) this.violations.push(`${label}: event for ${added[0].tenantId}/${added[0].actor.userId}`);
       if (route === "export") {
         if (JSON.stringify(this.exportOutcomes.slice(outcomes)) !== '["aborted"]') this.violations.push(`${label}: export outcomes ${JSON.stringify(this.exportOutcomes.slice(outcomes))}`);
         if (this.attempts - draws !== 1) this.violations.push(`${label}: ${this.attempts - draws} bucket draws, expected 1`);
@@ -723,7 +725,7 @@ class AuditHostSeamLaw extends Law {
       const wantA = normaliseAuditAction("DELETE", `${A}/api-keys/${UUIDS[1]}`).action;
       if (out.status !== 204 || stillValid) this.violations.push(`logoutRace ${who}: logout answered ${out.status}, session still valid ${stillValid}`);
       if (JSON.stringify(actions) !== JSON.stringify([wantA, "auth.logout"].sort())) this.violations.push(`logoutRace ${who}: events ${JSON.stringify(actions)}`);
-      for (const e of added) if (e.tenantId !== USERS[who].tenantId || e.actor.userId !== `id-${who}`) this.violations.push(`logoutRace ${who}: event for ${e.tenantId}/${e.actor.userId}`);
+      for (const e of added) if (e.tenantId !== USERS[who].tenantId || e.actor.userId !== uid(who)) this.violations.push(`logoutRace ${who}: event for ${e.tenantId}/${e.actor.userId}`);
       const generic = added.find((e) => e.action === wantA);
       if (generic && generic.status !== done.status) this.violations.push(`logoutRace ${who}: in-flight request saw ${done.status}, event says ${generic.status}`);
       this.mint(who);
@@ -734,7 +736,7 @@ class AuditHostSeamLaw extends Law {
       this.adminMode = "ok";
       const t = USERS[who].tenantId;
       const list = (this.store[t] ??= []);
-      while (list.length < size) list.push({ schemaVersion: 1, eventId: `seed-${t}-${list.length}`, occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId: t, actor: { userId: "u", role: "admin" }, action: "POST /seed", outcome: "success", status: 200, targetIds: [] });
+      while (list.length < size) list.push({ schemaVersion: 1, eventId: `5eed0000-0000-4000-8000-${String(list.length).padStart(12, "0")}`, occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId: t, actor: { userId: uid("a1"), role: "admin" }, action: "POST /seed", outcome: "success", status: 200, targetIds: [] });
       const planted = `PLANTED-SECRET-${++this.n}`;
       this.planted.push(planted);
       const before = this.recorded.length;
@@ -816,7 +818,7 @@ class AuditHostSeamLaw extends Law {
       if (exported.status !== 200 || lines.length < stored.length || JSON.stringify(lines.map((l) => l.eventId)) !== JSON.stringify(storedNow.slice(0, lines.length)) || lines.some((l) => l.tenantId !== tenant)) this.violations.push(`final export ${u}: status ${exported.status}, ${lines.length} lines, ${stored.length} stored`);
       // Whatever the plugin keeps for a tenant was handed over for that tenant, under its own tenant id.
       const handed = new Set(this.received.filter((r) => r.tenantId === tenant).flatMap((r) => r.events.map((e) => e.eventId)));
-      for (const id of stored) if (!id.startsWith("seed-") && !handed.has(id)) this.violations.push(`final ${u}: ${id} is stored but was never handed over for ${tenant}`);
+      for (const id of stored) if (!id.startsWith("5eed0000-") && !handed.has(id)) this.violations.push(`final ${u}: ${id} is stored but was never handed over for ${tenant}`);
     }
     c.verify(this.violations.length === 0, this.violations.slice(0, 6).join("; "));
   }

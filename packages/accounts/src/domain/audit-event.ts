@@ -1,6 +1,8 @@
 // Pure rules for the audit events the host emits (the plugin stores them; see @knowhow/tier1-ports audit-export.ts).
 // The action is derived from the request path with a closed charset, so a hostile path can never put a newline, a quote or markup
 // into an export line, and no user-controlled text (note keys, names, tokens) ever reaches an event.
+import { isIP } from "node:net";
+
 import type { AuditOutcome } from "@knowhow/tier1-ports";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -18,16 +20,46 @@ const VERBS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export const MAX_ACTION_LENGTH = 128;
 export const MAX_TARGET_IDS = 4;
+const MAX_DETAIL_KEYS = 4;
 /** Every action the host emits fits this: a normalised route (`A-Z a-z / : -` and a space) or an explicit dotted name (`audit.export`, `integrations.github_app.setup_callback`). */
 export const AUDIT_ACTION_PATTERN = /^[A-Za-z0-9_.:/ -]+$/;
 export const AUDIT_OUTCOMES: readonly AuditOutcome[] = ["success", "denied", "failed"];
-/** What a stored event read back from the plugin must satisfy before the host relays it (an export line must never carry markup, a newline or a wild value). */
-export function auditEventWithinBounds(e: { action: unknown; outcome: unknown; status: unknown }): boolean {
-  return (
-    typeof e.action === "string" && e.action.length >= 1 && e.action.length <= MAX_ACTION_LENGTH && AUDIT_ACTION_PATTERN.test(e.action) &&
-    AUDIT_OUTCOMES.includes(e.outcome as AuditOutcome) &&
-    typeof e.status === "number" && Number.isInteger(e.status) && e.status >= 0 && e.status <= 599
-  );
+const MAX_TARGET_ID_LENGTH = 64;
+const TIMESTAMP_CHARS = /^[0-9TZ:.+-]{10,40}$/;
+const TARGET_ID_CHARS = /^[A-Za-z0-9_-]+$/;
+const DETAIL_KEY_CHARS = /^[A-Za-z0-9_.:-]+$/;
+const ACTOR_ROLES: readonly unknown[] = ["admin", "member", "system"];
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+// ISO 8601 as the seam documents it: a closed charset (nothing a line of text could break on) that also parses.
+const isTimestamp = (v: unknown): boolean => typeof v === "string" && TIMESTAMP_CHARS.test(v) && !Number.isNaN(Date.parse(v));
+
+/**
+ * What a stored event read back from the plugin must satisfy before the host relays it (an export line must never carry markup, a newline or a wild value).
+ * Mirrors `AuditEvent` in @knowhow/tier1-ports: eventId is a UUID, both timestamps ISO 8601, the actor a UUID (or `system`) with a known role, at most 4 short
+ * target ids, an optional IP literal, and `detail` at most 4 numeric counters. Beyond the seam's own words: timestamps and target ids are held to a closed charset and a length.
+ * `tenantId` is checked against the session by the caller. Never throws.
+ */
+export function auditEventWithinBounds(e: unknown): boolean {
+  if (!isRecord(e)) return false;
+  const { action, outcome, status, eventId, occurredAt, recordedAt, actor, targetIds, clientIp, detail } = e;
+  if (
+    !(typeof action === "string" && action.length >= 1 && action.length <= MAX_ACTION_LENGTH && AUDIT_ACTION_PATTERN.test(action)) ||
+    !AUDIT_OUTCOMES.includes(outcome as AuditOutcome) ||
+    !(typeof status === "number" && Number.isInteger(status) && status >= 0 && status <= 599) ||
+    !(typeof eventId === "string" && UUID.test(eventId)) ||
+    !isTimestamp(occurredAt) ||
+    !isTimestamp(recordedAt)
+  ) return false;
+  if (!isRecord(actor) || !ACTOR_ROLES.includes(actor.role) || !(typeof actor.userId === "string" && (actor.userId === "system" || UUID.test(actor.userId)))) return false;
+  if (!Array.isArray(targetIds) || targetIds.length > MAX_TARGET_IDS) return false;
+  if (!targetIds.every((t) => typeof t === "string" && t.length >= 1 && t.length <= MAX_TARGET_ID_LENGTH && TARGET_ID_CHARS.test(t))) return false;
+  if (clientIp !== undefined && !(typeof clientIp === "string" && clientIp.length <= 45 && isIP(clientIp) !== 0)) return false;
+  if (detail !== undefined) {
+    if (!isRecord(detail)) return false;
+    const entries = Object.entries(detail);
+    if (entries.length > MAX_DETAIL_KEYS || !entries.every(([k, v]) => k.length >= 1 && k.length <= 64 && DETAIL_KEY_CHARS.test(k) && typeof v === "number" && Number.isFinite(v))) return false;
+  }
+  return true;
 }
 
 export interface NormalisedAction {

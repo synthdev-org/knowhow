@@ -8,8 +8,8 @@ import { buildDeps } from "./http-test-support.js";
 
 const ADMIN = { ok: true as const, userId: "u1", tenantId: "tenant-1", role: "admin" as const, sessionId: "s1" };
 const stored = (n: number, tenantId = "tenant-1"): StoredAuditEvent => ({
-  schemaVersion: 1, eventId: `e${n}`, occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId,
-  actor: { userId: "u1", role: "admin" }, action: "POST /x", outcome: "success", status: 200, targetIds: [],
+  schemaVersion: 1, eventId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId,
+  actor: { userId: "3f2a9c1e-8b7d-4e5f-9a10-1234567890ab", role: "admin" }, action: "POST /x", outcome: "success", status: 200, targetIds: [],
 });
 const siem = { url: "https://siem.example/in", enabled: true, hasSecret: true, hasBearerToken: false, createdAt: "t", updatedAt: "t" };
 

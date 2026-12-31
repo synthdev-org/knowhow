@@ -169,7 +169,7 @@ function readPage(reply: ListReply, tenantId: string, limit: number, requestedCu
       if (reply.nextCursor !== undefined && (reply.events.length === 0 || reply.nextCursor === requestedCursor)) return "malformed";
       // The tenant is the session's alone: an event of another tenant must never leave, whatever the plugin returned.
       if (reply.events.some((e) => e.tenantId !== tenantId)) return "foreign_tenant";
-      if (!reply.events.every(auditEventWithinBounds)) return "out_of_bounds";
+      if (!reply.events.every((e) => auditEventWithinBounds(e))) return "out_of_bounds";
       return { events: reply.events.map(toDto), ...(reply.nextCursor === undefined ? {} : { nextCursor: reply.nextCursor }) };
     } catch {
       return "malformed";

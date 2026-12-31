@@ -1,7 +1,7 @@
 // lexlegis law (high level): the host's audit management routes (/api/accounts/audit/*) over a model plugin store (docs/tenant-guides/audit-export.md).
 // The REAL accounts HTTP server runs on a loopback socket with the REAL guardAuditAdmin (40 ms budget) around a model AuditAdminPort that keeps events per
 // tenant, with cursor paging, and may be down, throwing, hanging, or failing after its first page. Sessions: admin and member of tenant A, admin of tenant B, a bad token, none.
-// The model events are hostile (newline, U+2028, quotes in text fields) and carry an extra field no DTO may carry.
+// The model events carry an extra field no DTO may carry; an event with any field outside the seam's bounds (hostile text in an id, a timestamp, the actor, an IP or a detail value) is a clean 503.
 // Properties:
 //  - the tenant the plugin sees is always the session's tenant, never a `tenantId` in the query, a header or a body;
 //  - a member (403) and an unauthenticated caller (401) reach the plugin with nothing, and a refused member does not draw from the admin's rate bucket;
@@ -54,7 +54,10 @@ const AUDIT_ROUTES: Array<[string, string, string]> = [
 ];
 const DRAWS = new Set(["export", "siemPut", "siemDel", "siemTest", "retPut"]);
 const SIEM_KEYS = ["createdAt", "enabled", "hasBearerToken", "hasSecret", "updatedAt", "url"];
-// The hostile text sits in actor.userId: the action, outcome and status of an event are held to bounds by the host (a hostile action is a `badPage`).
+// Every field of a stored event is held to the seam's bounds by the host, so hostile text can only arrive in a field that violates them: each is a `badPage` kind and never reaches a response.
+const BAD_KINDS = ["empty", "stuck", "tooMany", "action", "outcome", "status", "eventId", "occurredAt", "recordedAt", "actorId", "actorRole", "targets", "ip", "detail"] as const;
+type BadKind = (typeof BAD_KINDS)[number];
+const UUID_OF = (tenant: string, i: number) => `0000000${tenant === "tenant-a" ? "a" : "b"}-0000-4000-8000-${String(i).padStart(12, "0")}`;
 const HOSTILE = ["POST /x\ny", "a\u2028b\u2029c", 'q"uote', "back\\slash", "</script>", "caf\u00e9 \u202e"];
 
 class AuditAdminRoutesLaw extends Law {
@@ -63,7 +66,7 @@ class AuditAdminRoutesLaw extends Law {
   closers: Array<() => Promise<void>> = [];
   private modeNow: Mode = "ok";
   modesSeen = new Set<Mode>();
-  badKind: "empty" | "stuck" | "tooMany" | "action" | "outcome" | "status" = "empty";
+  badKind: BadKind = "empty";
   replies: Array<Record<string, string> | undefined> = [];
   get mode(): Mode { return this.modeNow; }
   // A hung plugin call is released when the mode moves on, so its slot in the guard's per-method cap is given back (the cap itself is the guard's own law).
@@ -92,8 +95,8 @@ class AuditAdminRoutesLaw extends Law {
 
   private events(tenant: string, count: number): StoredAuditEvent[] {
     return Array.from({ length: count }, (_, i) => ({
-      schemaVersion: 1 as const, eventId: `${tenant}-${i}`, occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId: tenant,
-      actor: { userId: HOSTILE[i % HOSTILE.length] ?? "u", role: "admin" as const }, action: "POST /api/accounts/x", outcome: "success" as const, status: 200, targetIds: [],
+      schemaVersion: 1 as const, eventId: UUID_OF(tenant, i), occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId: tenant,
+      actor: { userId: i % 3 === 0 ? "system" : UUID_OF("tenant-b", 0), role: i % 3 === 0 ? ("system" as const) : ("admin" as const) }, action: "POST /api/accounts/x", outcome: "success" as const, status: 200, targetIds: [],
       leak: "PLANTED-EXTRA-FIELD",
     })) as StoredAuditEvent[];
   }
@@ -139,6 +142,14 @@ class AuditAdminRoutesLaw extends Law {
               case "action": return { ok: true, events: [{ ...one[0]!, action: "POST /x\n{\"forged\":true}" }] };
               case "outcome": return { ok: true, events: [{ ...one[0]!, outcome: "maybe" }] };
               case "status": return { ok: true, events: [{ ...one[0]!, status: 1000 }] };
+              case "eventId": return { ok: true, events: [{ ...one[0]!, eventId: 'forged"\n' }] };
+              case "occurredAt": return { ok: true, events: [{ ...one[0]!, occurredAt: "forged\u2028<b>" }] };
+              case "recordedAt": return { ok: true, events: [{ ...one[0]!, recordedAt: "2026-13-45T99:99:99Z" }] };
+              case "actorId": return { ok: true, events: [{ ...one[0]!, actor: { userId: "forged\nuser", role: "admin" } }] };
+              case "actorRole": return { ok: true, events: [{ ...one[0]!, actor: { userId: "system", role: "forged" } }] };
+              case "targets": return { ok: true, events: [{ ...one[0]!, targetIds: Array.from({ length: 5 }, () => UUID_OF("tenant-a", 1)) }] };
+              case "ip": return { ok: true, events: [{ ...one[0]!, clientIp: "forged.example" }] };
+              case "detail": return { ok: true, events: [{ ...one[0]!, detail: { k: "forged" } }] };
             }
           }
           let from = 0;
@@ -377,7 +388,7 @@ class AuditAdminRoutesLaw extends Law {
 
     // A page that overruns the limit, loops on a cursor, is empty with a cursor, or carries an out-of-bounds action, outcome or status: a clean 503, nothing of it relayed;
     // a stuck cursor after a good first page ends the export with an error line instead, and no event of the bad page is written.
-    const badPage = action("badPage", { who: Gen.choice(["adminA", "adminB"] as Who[]), kind: Gen.choice(["empty", "stuck", "tooMany", "action", "outcome", "status"] as const), route: Gen.choice(["/events", "/events?limit=1", "/events?cursor=c1", "/events/export.ndjson"]) }, async ({ who, kind, route }) => {
+    const badPage = action("badPage", { who: Gen.choice(["adminA", "adminB"] as Who[]), kind: Gen.choice([...BAD_KINDS]), route: Gen.choice(["/events", "/events?limit=1", "/events?cursor=c1", "/events/export.ndjson"]) }, async ({ who, kind, route }) => {
       this.badKind = kind;
       this.mode = "badPage";
       const before = this.emitted.length;
@@ -567,10 +578,10 @@ class AuditAdminRoutesLaw extends Law {
     // The client leaves in the middle of an export: one audit.export, no crash, the next request is answered.
     const leave = action("leave", { who: Gen.choice(["adminA", "adminB"] as const) }, async ({ who }) => {
       this.mode = "ok";
-      // Several MB of events, more than the socket buffers hold, so the server is waiting for the client to drain when the client goes.
+      // Several MB of events (a stored event is held to small bounds, so it takes many), more than the socket buffers hold, so the server is waiting for the client to drain when the client goes.
       const tenant = this.tenantFor(who)!;
       const kept = this.store[tenant];
-      this.store[tenant] = this.events(tenant, 1500).map((e) => ({ ...e, actor: { userId: "x".repeat(4000), role: "admin" as const } }));
+      this.store[tenant] = this.events(tenant, 20_000);
       const emitted = this.emitted.length;
       await new Promise<void>((resolve) => {
         const req = httpRequest(`${this.base}${P}/events/export.ndjson`, { method: "GET", agent: false, headers: { cookie: `knowhow_session=${SESSIONS[who].token}`, connection: "close" } }, (res) => {

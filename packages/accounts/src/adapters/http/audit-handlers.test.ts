@@ -12,9 +12,10 @@ const ADMIN = { ok: true as const, userId: "u1", tenantId: "tenant-1", role: "ad
 const MEMBER = { ...ADMIN, userId: "u2", role: "member" as const };
 const ID = "3f2a9c1e-8b7d-4e5f-9a10-1234567890ab";
 
+const eid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const stored = (n: number): StoredAuditEvent => ({
-  schemaVersion: 1, eventId: `e${n}`, occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId: "tenant-1",
-  actor: { userId: "u1", role: "admin" }, action: "POST /x", outcome: "success", status: 200, targetIds: [],
+  schemaVersion: 1, eventId: eid(n), occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId: "tenant-1",
+  actor: { userId: ID, role: "admin" }, action: "POST /x", outcome: "success", status: 200, targetIds: [],
 });
 
 // Deterministic waits (rule 6): yield to the event loop a bounded number of times instead of sleeping for a fixed time.
@@ -346,6 +347,35 @@ describe("audit routes and edge capture", () => {
       expect(await (await call("GET", "/api/accounts/audit/status")).json()).toEqual({ backlog: 0, parkedRanges: 2 });
     });
 
+    it.each([
+      ["a eventId that is not a UUID", { eventId: "e1" }],
+      ["a timestamp that does not parse", { occurredAt: "9999-99-99T00:00:00Z" }],
+      ["a recordedAt with a newline", { recordedAt: "2026-01-01T00:00:00Z\n" }],
+      ["an actor that is not a UUID", { actor: { userId: "u1", role: "admin" } }],
+      ["an unknown actor role", { actor: { userId: ID, role: "root" } }],
+      ["five target ids", { targetIds: [ID, ID, ID, ID, ID] }],
+      ["a clientIp that is not an IP", { clientIp: "<script>" }],
+      ["a text detail value", { detail: { a: "x" } }],
+    ])("answers %s on the page route and the export as 503 audit_unavailable, relaying nothing", async (_name, bad) => {
+      const list = vi.fn(async () => ({ ok: true, events: [{ ...stored(1), ...bad }] }));
+      const { call, events } = await start({ admin: fakeAdmin({ list }) });
+
+      for (const path of ["/api/accounts/audit/events", "/api/accounts/audit/events/export.ndjson"]) {
+        const res = await call("GET", path);
+        expect([res.status, await res.text()]).toEqual([503, '{"error":"audit_unavailable"}']);
+      }
+      expect(events).toEqual([]);
+    });
+
+    it("relays an event with every optional field in bounds", async () => {
+      const full = { ...stored(1), clientIp: "203.0.113.9", targetIds: [ID], detail: { a: 1 }, actor: { userId: "system", role: "system" as const } };
+      const { call } = await start({ admin: fakeAdmin({ list: vi.fn(async () => ({ ok: true, events: [full] })) }) });
+
+      const body = (await (await call("GET", "/api/accounts/audit/events")).json()) as { events: unknown[] };
+
+      expect(body.events).toEqual([expect.objectContaining({ clientIp: "203.0.113.9", detail: { a: 1 }, actor: { userId: "system", role: "system" } })]);
+    });
+
     it("ends the export with an error line when a later page is garbled", async () => {
       let n = 0;
       const list = vi.fn(async () => (++n === 1 ? { ok: true, events: [stored(1)], nextCursor: "1" } : { ok: true, events: [{ eventId: "bad" }] }));
@@ -378,7 +408,7 @@ describe("audit routes and edge capture", () => {
       expect(res.headers.get("content-type")).toBe("application/x-ndjson");
       expect(res.headers.get("content-disposition")).toContain("attachment");
       expect(res.headers.get("cache-control")).toBe("no-store");
-      expect(lines.map((l) => (JSON.parse(l) as { eventId: string }).eventId)).toEqual(["e1", "e2", "e3", "e4", "e5", "e6"]);
+      expect(lines.map((l) => (JSON.parse(l) as { eventId: string }).eventId)).toEqual([1, 2, 3, 4, 5, 6].map(eid));
       expect(events.map((e) => e.action)).toEqual(["audit.export"]);
       expect(events[0]).toMatchObject({ outcome: "success", status: 200, tenantId: "tenant-1", actor: { userId: "u1", role: "admin" } });
     });
