@@ -21,6 +21,7 @@ import { normalizeDefaultScopes } from "@knowhow/identity/default-scopes";
 import { MIN_SIGNING_SECRET_LENGTH } from "@knowhow/connectors-webhook";
 import { MIN_API_TOKEN_LENGTH } from "@knowhow/wiki";
 
+import { ISO_UTC } from "../../domain/audit-event.js";
 import { GROUPS_CLAIM_PATTERN } from "../../domain/groups-claim.js";
 import { MAX_CONTAINER_KEY_LENGTH } from "../../domain/indexing-policy-limits.js";
 
@@ -1459,7 +1460,6 @@ export type AddGroupMemberRequest = z.infer<typeof addGroupMemberRequestSchema>;
 export const AUDIT_EVENTS_DEFAULT_LIMIT = 200;
 export const AUDIT_EVENTS_MAX_LIMIT = 1000;
 
-const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 // The date part must survive a round trip: `Date.parse` rolls 2026-02-30 over to March 2 and reads 24:00:00 as the next day.
 // The plugin gets the canonical `toISOString()` form (always three fraction digits), so a plugin that compares text orders `...00Z` and `...00.500Z` correctly.
 const isoUtc = z

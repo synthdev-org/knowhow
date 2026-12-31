@@ -25,18 +25,26 @@ const MAX_DETAIL_KEYS = 4;
 export const AUDIT_ACTION_PATTERN = /^[A-Za-z0-9_.:/ -]+$/;
 export const AUDIT_OUTCOMES: readonly AuditOutcome[] = ["success", "denied", "failed"];
 const MAX_TARGET_ID_LENGTH = 64;
-const TIMESTAMP_CHARS = /^[0-9TZ:.+-]{10,40}$/;
+/** ISO 8601 UTC with a `Z`: `YYYY-MM-DDTHH:MM:SS` and up to three fraction digits (what `Date.toISOString()` writes). */
+export const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const TARGET_ID_CHARS = /^[A-Za-z0-9_-]+$/;
 const DETAIL_KEY_CHARS = /^[A-Za-z0-9_.:-]+$/;
 const ACTOR_ROLES: readonly unknown[] = ["admin", "member", "system"];
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-// ISO 8601 as the seam documents it: a closed charset (nothing a line of text could break on) that also parses.
-const isTimestamp = (v: unknown): boolean => typeof v === "string" && TIMESTAMP_CHARS.test(v) && !Number.isNaN(Date.parse(v));
+/**
+ * A full ISO 8601 UTC instant that parses and whose date part survives a round trip (`Date.parse` rolls 2026-02-30 over to March 2).
+ * The closed shape keeps anything a line of text could break on out; a date-only string or an offset form is refused.
+ */
+export function isIsoUtcTimestamp(v: unknown): v is string {
+  if (typeof v !== "string" || !ISO_UTC.test(v)) return false;
+  const t = Date.parse(v);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v.slice(0, 10);
+}
 
 /**
  * What a stored event read back from the plugin must satisfy before the host relays it (an export line must never carry markup, a newline or a wild value).
- * Mirrors `AuditEvent` in @knowhow/tier1-ports: eventId is a UUID, both timestamps ISO 8601, the actor a UUID (or `system`) with a known role, at most 4 short
- * target ids, an optional IP literal, and `detail` at most 4 numeric counters. Beyond the seam's own words: timestamps and target ids are held to a closed charset and a length.
+ * Mirrors `AuditEvent` in @knowhow/tier1-ports: eventId is a UUID, both timestamps full ISO 8601 UTC (`2026-01-01T00:00:00.000Z`; a date alone is refused), the actor a UUID (or `system`) with a known role, at most 4 short
+ * target ids, an optional IP literal, and `detail` at most 4 numeric counters. Beyond the seam's own words: target ids are held to a closed charset and a length.
  * `tenantId` is checked against the session by the caller. Never throws.
  */
 export function auditEventWithinBounds(e: unknown): boolean {
@@ -47,8 +55,8 @@ export function auditEventWithinBounds(e: unknown): boolean {
     !AUDIT_OUTCOMES.includes(outcome as AuditOutcome) ||
     !(typeof status === "number" && Number.isInteger(status) && status >= 0 && status <= 599) ||
     !(typeof eventId === "string" && UUID.test(eventId)) ||
-    !isTimestamp(occurredAt) ||
-    !isTimestamp(recordedAt)
+    !isIsoUtcTimestamp(occurredAt) ||
+    !isIsoUtcTimestamp(recordedAt)
   ) return false;
   if (!isRecord(actor) || !ACTOR_ROLES.includes(actor.role) || !(typeof actor.userId === "string" && (actor.userId === "system" || UUID.test(actor.userId)))) return false;
   if (!Array.isArray(targetIds) || targetIds.length > MAX_TARGET_IDS) return false;
