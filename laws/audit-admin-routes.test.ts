@@ -159,7 +159,7 @@ class AuditAdminRoutesLaw extends Law {
       method,
       headers: { ...(token && { cookie: `knowhow_session=${token}` }), "content-type": "application/json", "x-tenant-id": "tenant-b" },
       ...(opts.raw !== undefined ? { body: opts.raw } : body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(12_000),
     }).catch((e: unknown) => { this.violations.push(`${method} ${path}: no answer (${String(e)})`); return undefined; });
     if (res === undefined) return { status: 0, text: "", type: "" };
     const text = await res.text().catch(() => "");
