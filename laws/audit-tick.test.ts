@@ -1,0 +1,150 @@
+// lexlegis law (high level, time): the host's periodic call into the audit plugin (docs/tenant-guides/audit-export.md: "about every 15 seconds,
+// never overlapping, with a 25 second timeout; the plugin owns no timers").
+// The REAL startAuditTick runs on a fake clock. The plugin's tick answers at once, after a delay, throws synchronously, rejects, or never settles; the mode is
+// chosen by an action and read when the tick starts. Other actions move the clock (also to a hair before and after each boundary), stop the scheduler, and
+// start a second scheduler with no audit facet.
+// Properties:
+//  - a tick starts at every 15 s boundary after start where the previous call has settled or timed out, and never at any other time;
+//  - a tick never starts while the previous call is still inside its 25 s window (settled calls and timed-out calls free the slot; a call that outlives its
+//    timeout is abandoned and may be overlapped by the next one: that is the decided behaviour, pinned by the unit test, and is reported as a doc/behaviour gap);
+//  - each started call is counted exactly once, as ok, failed or timeout, at the moment it settles or its 25 s are up, whichever is first, and a late settle is not counted again;
+//  - the plugin is called with no arguments;
+//  - after stop no new call starts, the timers of the scheduler are gone, and stop twice is harmless;
+//  - with no audit facet nothing is scheduled at all and stopping it is harmless;
+//  - a planted error message never reaches the log (error name only), and nothing thrown by the plugin escapes.
+import { vi } from "vitest";
+import { action, Gen, Law, type C } from "@quodlex/lexlegis";
+import { lawTest } from "@quodlex/lexlegis/vitest";
+
+import { AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, startAuditTick } from "../apps/server/src/bootstrap/audit-tick.ts";
+
+type Mode = "ok" | "rejectLate" | "throwSync" | "rejectNow";
+const MODES: Mode[] = ["ok", "ok", "rejectLate", "throwSync", "rejectNow"];
+// Never a multiple of 15 s (except 0) and never exactly the 25 s timeout, so no settle ever ties with a boundary or the timeout.
+const DURATIONS = [0, 1, 14_999, 24_999, 25_001, 40_001, Infinity];
+const ADVANCES = [1, 999, 5000, 14_999, 15_000, 15_001, 24_999, 25_001, 40_000, 60_000];
+
+interface Call { start: number; settleAt: number; outcome: "ok" | "failed" }
+
+class AuditTickLaw extends Law {
+  mode: Mode = "ok";
+  duration = 0;
+  now = 0;
+  stopped: number | undefined;
+  stop: (() => void) | undefined;
+  calls: Call[] = [];
+  nextBoundary = AUDIT_TICK_INTERVAL_MS;
+  slotFreeAt = -Infinity;
+  actualCalls: Array<{ at: number; args: number }> = [];
+  counted: string[] = [];
+  logged: unknown[][] = [];
+  violations: string[] = [];
+  restore: Array<() => void> = [];
+
+  override runs() { return 80; }
+  override maxActions() { return 14; }
+
+  given() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    this.mode = "ok"; this.duration = 0; this.now = Date.now(); this.stopped = undefined; this.calls = []; this.actualCalls = []; this.counted = [];
+    this.logged = []; this.violations = [];
+    this.nextBoundary = this.now + AUDIT_TICK_INTERVAL_MS;
+    this.slotFreeAt = -Infinity;
+    const orig = console.error;
+    console.error = (...a: unknown[]) => void this.logged.push(a);
+    this.restore.push(() => { console.error = orig; });
+    const meter = { createCounter: () => ({ add: (_v: number, a?: Record<string, string>) => void this.counted.push(String(a?.outcome)) }) };
+    const self = this;
+    // A plain function, so a call with arguments is visible.
+    const tick = function (this: unknown, ...args: unknown[]): Promise<void> {
+      const mode = self.mode;
+      const d = self.duration;
+      self.actualCalls.push({ at: Date.now(), args: args.length });
+      const done = () => undefined;
+      if (mode === "throwSync") { done(); throw new Error("PLANTED-SYNC"); }
+      if (mode === "rejectNow") { done(); return Promise.reject(new Error("PLANTED-REJECT")); }
+      if (d === Infinity) return new Promise<void>(() => undefined);
+      if (d === 0) { done(); return mode === "rejectLate" ? Promise.reject(new Error("PLANTED-LATE")) : Promise.resolve(); }
+      return new Promise<void>((resolve, reject) => setTimeout(() => { done(); if (mode === "rejectLate") reject(new Error("PLANTED-LATE")); else resolve(); }, d));
+    };
+    this.stop = startAuditTick(tick as never, meter as never);
+  }
+  afterRun() {
+    this.stop?.();
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    for (const r of this.restore.splice(0)) r();
+  }
+
+  /** Runs the model forward to `target`: starts the calls the real scheduler must start. */
+  private model(target: number) {
+    while (this.nextBoundary <= target) {
+      const b = this.nextBoundary;
+      this.nextBoundary += AUDIT_TICK_INTERVAL_MS;
+      if (this.stopped !== undefined && b > this.stopped) continue;
+      if (b < this.slotFreeAt) continue;
+      const settleAt = this.mode === "throwSync" || this.mode === "rejectNow" ? b : b + this.duration;
+      this.calls.push({ start: b, settleAt, outcome: this.mode === "ok" ? "ok" : "failed" });
+      this.slotFreeAt = Math.min(settleAt, b + AUDIT_TICK_TIMEOUT_MS);
+    }
+    this.now = target;
+  }
+
+  private expectedCounts(at: number): string[] {
+    const out: string[] = [];
+    for (const c of this.calls) {
+      const timeoutAt = c.start + AUDIT_TICK_TIMEOUT_MS;
+      if (c.settleAt <= at && c.settleAt < timeoutAt) out.push(c.outcome);
+      else if (timeoutAt <= at) out.push("timeout");
+    }
+    return out.sort();
+  }
+
+  actions() {
+    // Two names for the same move, so the clock moves in about half of the actions.
+    const advance = action("advance", { ms: Gen.choice(ADVANCES) }, async ({ ms }) => this.moveClock(ms));
+    const advanceAgain = action("advance again", { ms: Gen.choice(ADVANCES) }, async ({ ms }) => this.moveClock(ms));
+    const plugin = action("plugin", { mode: Gen.choice(MODES), duration: Gen.choice(DURATIONS) }, ({ mode, duration }) => { this.mode = mode; this.duration = duration; });
+    const stop = action("stop", {}, () => {
+      if (this.stopped === undefined) this.stopped = this.now;
+      this.stop?.();
+      this.stop?.();
+    });
+    // A scheduler with no audit facet creates no timer and its stop is harmless.
+    const absent = action("absent", {}, () => {
+      const timers = vi.getTimerCount();
+      const stopAbsent = startAuditTick(undefined, { createCounter: () => { throw new Error("no counter without a facet"); } } as never);
+      if (vi.getTimerCount() !== timers) this.violations.push("a scheduler with no facet created a timer");
+      stopAbsent();
+      stopAbsent();
+    });
+    return [advance, advanceAgain, plugin, stop, absent];
+  }
+
+  private async moveClock(ms: number) {
+    this.model(this.now + ms);
+    await vi.advanceTimersByTimeAsync(ms);
+    this.compare(`after advancing ${ms} ms to ${this.now}`);
+  }
+
+  private compare(label: string) {
+    const want = this.expectedCounts(this.now);
+    const have = [...this.counted].sort();
+    if (JSON.stringify(want) !== JSON.stringify(have)) this.violations.push(`${label}: counted ${JSON.stringify(have)}, model says ${JSON.stringify(want)}`);
+    if (this.actualCalls.length !== this.calls.length) this.violations.push(`${label}: ${this.actualCalls.length} plugin calls, model says ${this.calls.length}`);
+    else this.actualCalls.forEach((c, i) => { if (c.at !== this.calls[i]!.start) this.violations.push(`${label}: call ${i} started at ${c.at}, model says ${this.calls[i]!.start}`); });
+  }
+
+  check(c: C) {
+    for (const call of this.actualCalls) if (call.args !== 0) this.violations.push(`the plugin was called with ${call.args} argument(s)`);
+    for (const o of this.counted) if (!["ok", "failed", "timeout"].includes(o)) this.violations.push(`outcome ${o}`);
+    const text = JSON.stringify(this.logged);
+    if (text.includes("PLANTED")) this.violations.push("an error message reached the log");
+    for (const line of this.logged) if (line[0] !== "audit: tick failed") this.violations.push(`unexpected log line ${String(line[0])}`);
+    const failures = this.counted.filter((o) => o !== "ok").length;
+    if (this.logged.length !== failures) this.violations.push(`${this.logged.length} log lines for ${failures} failed or timed-out ticks`);
+    c.verify(this.violations.length === 0, this.violations.slice(0, 5).join("; "));
+  }
+}
+
+lawTest(() => new AuditTickLaw());
