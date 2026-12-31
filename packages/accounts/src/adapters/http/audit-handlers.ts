@@ -256,7 +256,10 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
     return;
   }
   const q = parseQuery(req, res, true);
-  if (q === undefined) return;
+  if (q === undefined) {
+    count("rejected");
+    return;
+  }
   // Gone during the session lookup: no token is drawn and the plugin is not called.
   if (gone) {
     count("aborted");
@@ -301,8 +304,9 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
     if (next === undefined) break;
     const byEvents = sent >= limits.maxEvents;
     if (byEvents || ctx.deps.now() - startedAt >= limits.maxMs) {
-      await writeLine(res, `${JSON.stringify({ truncated: true, nextCursor: next })}\n`, () => gone);
-      count(byEvents ? "truncated_events" : "truncated_time");
+      // A client that left before the marker could be written is an abort, not a truncation it saw.
+      const marked = await writeLine(res, `${JSON.stringify({ truncated: true, nextCursor: next })}\n`, () => gone);
+      count(!marked ? "aborted" : byEvents ? "truncated_events" : "truncated_time");
       res.end();
       return;
     }
@@ -472,7 +476,7 @@ const ROUTES: ReadonlyMap<string, { handler: Handler; method: AuditMethod }> = n
 export async function routeAuditRoutes(req: IncomingMessage, res: ServerResponse, url: URL, method: string, ctx: AuditRouteContext): Promise<boolean> {
   if (!url.pathname.startsWith(PREFIX)) return false;
   if (ctx.deps.admin === undefined) {
-    // Before authentication, like a missing route: with no plugin there is nothing to protect and nothing to learn.
+    // Before authentication, like a missing route: with no plugin there is nothing to protect. (With a plugin an unknown path answers `not_found` and a known one 401, so this does tell an anonymous caller that no audit plugin is installed.)
     sendJson(res, 404, { error: "audit_unavailable" } satisfies ErrorResponse);
     return true;
   }

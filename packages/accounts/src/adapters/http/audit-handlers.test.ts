@@ -435,6 +435,39 @@ describe("audit routes and edge capture", () => {
       expect(events).toEqual([]);
     });
 
+    it.each(["?from=yesterday", "?to=2026-02-30T00:00:00Z", "?cursor="])("counts rejected, draws no token and calls no plugin for the malformed query %s", async (query) => {
+      const { res, adds, tryConsume, list } = await exportWith({}, `/api/accounts/audit/events/export.ndjson${query}`);
+      await flush();
+
+      expect(res.status).toBe(400);
+      expect(adds).toEqual([{ outcome: "rejected" }]);
+      expect(tryConsume).not.toHaveBeenCalled();
+      expect(list).not.toHaveBeenCalled();
+    });
+
+    it("counts aborted, not truncated, when the client leaves before the truncation line is written", async () => {
+      const adds: Array<Record<string, unknown>> = [];
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push(a)) }), createHistogram: () => ({ record: () => undefined }) };
+      const { port } = await start({ admin: fakeAdmin({ list: pages(5) }), exportLimits: { maxEvents: 2, maxMs: 60_000 }, deps: { meter: meter as never } });
+      const { ServerResponse } = await import("node:http");
+      const realWrite = ServerResponse.prototype.write;
+      // The marker is the write that backs up; the socket then closes, as when a client leaves under backpressure.
+      vi.spyOn(ServerResponse.prototype, "write").mockImplementation(function (this: InstanceType<typeof ServerResponse>, ...args: unknown[]) {
+        const done = (realWrite as (...a: unknown[]) => boolean).apply(this, args);
+        if (String(args[0]).includes('"truncated"')) {
+          setImmediate(() => this.destroy());
+          return false;
+        }
+        return done;
+      } as never);
+
+      const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } }, (r) => void r.resume());
+      req.on("error", () => undefined);
+      req.end();
+
+      await vi.waitFor(() => expect(adds).toEqual([{ outcome: "aborted" }]));
+    });
+
     it.each(["same-origin", "same-site", "none"])("starts an export whose Sec-Fetch-Site is %s", async (value) => {
       const { res, text } = await exportWith({ "sec-fetch-site": value });
 

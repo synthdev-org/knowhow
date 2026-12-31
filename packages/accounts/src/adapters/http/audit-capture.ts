@@ -106,6 +106,15 @@ export function emitExplicitAuditEvent(capture: AuditCapture | undefined, req: I
 /** Registers the close hook for a state-changing request. A no-op for GET, HEAD and OPTIONS, and with no capture configured. */
 export function watchForAudit(capture: AuditCapture | undefined, req: IncomingMessage, res: ServerResponse, method: string, pathname: string): void {
   if (capture === undefined) return;
+  // Called first in the request dispatcher: nothing the capture reads (the clock, the socket address) may fail the request.
+  try {
+    watch(capture, req, res, method, pathname);
+  } catch (error) {
+    swallowed(capture, error);
+  }
+}
+
+function watch(capture: AuditCapture, req: IncomingMessage, res: ServerResponse, method: string, pathname: string): void {
   // Stamped for every method: an explicit event of a GET (the export, a GitHub callback) uses it too.
   const occurredAtMs = capture.now();
   startedAt.set(req, occurredAtMs);

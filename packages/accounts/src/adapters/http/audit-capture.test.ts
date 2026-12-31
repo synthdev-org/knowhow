@@ -65,6 +65,19 @@ describe("capture_failed", () => {
     warn.mockRestore();
   });
 
+  it("counts, and does not throw, when the clock fails inside the request-edge hook", () => {
+    const adds: Array<[number, unknown]> = [];
+    const capture = { emitter: { emit: () => undefined }, trustedProxyHops: 0, now: () => { throw new Error("CLOCK"); }, counter: { add: (n: number, a?: Record<string, string>) => void adds.push([n, a]) } };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const req = Object.assign(new EventEmitter(), { socket: {}, headers: {} });
+
+    expect(() => watchForAudit(capture, req as never, new EventEmitter() as never, "POST", "/api/accounts/logout")).not.toThrow();
+
+    expect(adds).toEqual([[1, { outcome: "capture_failed" }]]);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("CLOCK");
+    warn.mockRestore();
+  });
+
   it("still swallows the error when the meter itself throws", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const capture = throwing({ add: () => { throw new Error("meter"); } });
