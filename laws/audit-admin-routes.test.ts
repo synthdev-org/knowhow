@@ -12,7 +12,15 @@
 //  - paging through `events` with any limit visits every event of the tenant exactly once;
 //  - invalid input (limit out of range, malformed dates, empty cursor, from after to, strict-body extras, non-https url, short secret, bad retention days) is a 400 and the plugin is not called;
 //  - an exhausted tenant bucket is a 429 with no plugin call and does not affect the other tenant;
-//  - an HMAC secret or bearer token sent to the plugin never appears in any response or in any emitted audit event.
+//  - an HMAC secret or bearer token sent to the plugin never appears in any response or in any emitted audit event;
+//  - every route answers a member 403 and nobody 401 without reaching the plugin, answers an admin with the documented body (only the DTO fields), and passes
+//    each refusal of the plugin through as its documented status (invalid cursor, invalid input 400, no SIEM config 404, a failed probe a 200 with its reason);
+//  - a body that is not JSON, not an object, empty or over 64 KiB is a 400 or 413 with no plugin call (the bucket is drawn first, so these cost a token);
+//  - with no plugin installed every path under /api/accounts/audit/ answers 404 audit_unavailable before any authentication, for every caller and method, and
+//    records and calls nothing; with a plugin, an unknown path, a wrong method or a path just outside the prefix is the ordinary 404 not_found;
+//  - an export stops at the configured event or time cap with a `truncated` line carrying the resume cursor, after a whole page, and never earlier;
+//  - an export the client leaves still records exactly one audit.export and leaves the server answering.
+import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
@@ -30,14 +38,23 @@ const SESSIONS = {
 } as const;
 type Who = keyof typeof SESSIONS | "bad" | "none";
 const WHO: Who[] = ["adminA", "memberA", "adminB", "bad", "none"];
-type Mode = "ok" | "down" | "throw" | "hang" | "midFail";
+type Mode = "ok" | "down" | "throw" | "hang" | "midFail" | "refuse";
 const MODES: Mode[] = ["ok", "ok", "down", "throw", "hang", "midFail"];
-const P = "/api/accounts/audit";
+const A = "/api/accounts";
+const P = `${A}/audit`;
+// [method, path under /api/accounts/audit, name]
+const AUDIT_ROUTES: Array<[string, string, string]> = [
+  ["GET", "/events", "events"], ["GET", "/events/export.ndjson", "export"], ["GET", "/siem", "siemGet"], ["PUT", "/siem", "siemPut"], ["DELETE", "/siem", "siemDel"],
+  ["POST", "/siem/test", "siemTest"], ["GET", "/retention", "retGet"], ["PUT", "/retention", "retPut"], ["GET", "/status", "status"],
+];
+const DRAWS = new Set(["export", "siemPut", "siemDel", "siemTest", "retPut"]);
+const SIEM_KEYS = ["createdAt", "enabled", "hasBearerToken", "hasSecret", "updatedAt", "url"];
 const HOSTILE = ["POST /x\ny", "a\u2028b\u2029c", 'q"uote', "back\\slash", "</script>", "caf\u00e9 \u202e"];
 
 class AuditAdminRoutesLaw extends Law {
   base = "";
   close: (() => Promise<void>) | undefined;
+  closers: Array<() => Promise<void>> = [];
   mode: Mode = "ok";
   store: Record<string, StoredAuditEvent[]> = {};
   portCalls: Array<{ method: string; tenantId: string }> = [];
@@ -49,9 +66,13 @@ class AuditAdminRoutesLaw extends Law {
   violations: string[] = [];
   n = 0;
   restore: Array<() => void> = [];
+  bareBase = "";
+  limits = { maxEvents: 5_000_000, maxMs: 600_000 };
+  clock = 0;
+  tickMs = 0;
 
-  override runs() { return 12; }
-  override maxActions() { return 8; }
+  override runs() { return 30; }
+  override maxActions() { return 12; }
 
   private events(tenant: string, count: number): StoredAuditEvent[] {
     return Array.from({ length: count }, (_, i) => ({
@@ -66,6 +87,7 @@ class AuditAdminRoutesLaw extends Law {
   async given() {
     this.mode = "ok"; this.store = { "tenant-a": this.events("tenant-a", 2100), "tenant-b": this.events("tenant-b", 1001) }; this.portCalls = []; this.emitted = []; this.limiterKeys = []; this.blocked = new Set();
     this.responses = []; this.planted = []; this.violations = []; this.n = 0;
+    this.limits = { maxEvents: 5_000_000, maxMs: 600_000 }; this.clock = 1_700_000_000_000; this.tickMs = 0; this.closers = [];
     for (const k of ["warn", "error", "info"] as const) {
       const orig = console[k];
       console[k] = () => undefined;
@@ -73,8 +95,9 @@ class AuditAdminRoutesLaw extends Law {
     }
     const self = this;
     const unavailable = { ok: false, reason: "unavailable" };
-    const gate = async (method: string, first: unknown, ok: () => unknown) => {
+    const gate = async (method: string, first: unknown, ok: () => unknown, refusal: unknown = unavailable) => {
       self.portCalls.push({ method, tenantId: self.tenantOf(first) });
+      if (self.mode === "refuse") return refusal;
       if (self.mode === "throw") throw new Error("plugin exploded");
       if (self.mode === "hang") return await new Promise<never>(() => undefined);
       if (self.mode === "down") return unavailable;
@@ -93,13 +116,13 @@ class AuditAdminRoutesLaw extends Law {
           }
           const events = all.slice(from, from + input.limit);
           return { ok: true, events, ...(from + input.limit < all.length ? { nextCursor: `c${from + input.limit}` } : {}) };
-        }),
+        }, { ok: false, reason: "invalid_cursor" }),
       getSiem: (t: string) => gate("getSiem", t, () => ({ ok: true, config: siem("https://siem.example/in") })),
-      putSiem: (i: { tenantId: string; url: string }) => gate("putSiem", i, () => ({ ok: true, config: siem(i.url) })),
-      deleteSiem: (t: string) => gate("deleteSiem", t, () => ({ ok: true })),
-      testSiem: (t: string) => gate("testSiem", t, () => ({ ok: true, status: 204 })),
+      putSiem: (i: { tenantId: string; url: string }) => gate("putSiem", i, () => ({ ok: true, config: siem(i.url) }), { ok: false, reason: "invalid" }),
+      deleteSiem: (t: string) => gate("deleteSiem", t, () => ({ ok: true }), { ok: false, reason: "not_found" }),
+      testSiem: (t: string) => gate("testSiem", t, () => ({ ok: true, status: 204 }), { ok: false, reason: "ssrf_blocked", status: 0 }),
       getRetention: (t: string) => gate("getRetention", t, () => ({ ok: true, days: 365, isDefault: true })),
-      putRetention: (i: { tenantId: string; days: number | null }) => gate("putRetention", i, () => ({ ok: true, days: i.days })),
+      putRetention: (i: { tenantId: string; days: number | null }) => gate("putRetention", i, () => ({ ok: true, days: i.days }), { ok: false, reason: "invalid" }),
       status: (t: string) => gate("status", t, () => ({ ok: true, status: { backlog: 0, parkedRanges: 0 } })),
     } as unknown as AuditAdminPort;
     const resolveSession = { execute: async ({ token }: { token: string }) => Object.values(SESSIONS).find((x) => x.token === token)?.s ?? { ok: false } };
@@ -111,24 +134,31 @@ class AuditAdminRoutesLaw extends Law {
         logout: { execute: async () => undefined } as never,
         trustedProxyHops: 0,
         rateLimiters: { authIp: open, authEmail: open, auditTenant: limiter, ssoConfigTenant: open, inviteTenant: open },
-        audit: { emitter: { emit: (e: AuditEvent) => void this.emitted.push(e) }, admin: guardAuditAdmin(port, { timeoutMs: 40 }) },
+        now: () => (this.clock += this.tickMs),
+        audit: { emitter: { emit: (e: AuditEvent) => void this.emitted.push(e) }, admin: guardAuditAdmin(port, { timeoutMs: 40 }), exportLimits: this.limits },
       }),
     );
     await new Promise<void>((r) => server.server.listen(0, "127.0.0.1", r));
     this.close = async () => { server.server.closeAllConnections(); await server.close(); };
     this.base = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`;
+    // The same host with no audit facet installed.
+    const bare = createAccountsServer(buildDeps({ resolveSession: resolveSession as never, logout: { execute: async () => undefined } as never, trustedProxyHops: 0, rateLimiters: { authIp: open, authEmail: open, auditTenant: limiter, ssoConfigTenant: open, inviteTenant: open } }));
+    await new Promise<void>((r) => bare.server.listen(0, "127.0.0.1", r));
+    this.closers.push(async () => { bare.server.closeAllConnections(); await bare.close(); });
+    this.bareBase = `http://127.0.0.1:${(bare.server.address() as AddressInfo).port}`;
   }
   async afterRun() {
+    for (const c of this.closers) await c();
     await this.close?.();
     for (const r of this.restore.splice(0)) r();
   }
 
-  private async call(who: Who, method: string, path: string, body?: unknown) {
+  private async call(who: Who, method: string, path: string, body?: unknown, opts: { raw?: string; base?: string; absolute?: boolean } = {}) {
     const token = who === "none" ? undefined : who === "bad" ? "tok-bad" : SESSIONS[who].token;
-    const res = await fetch(`${this.base}${P}${path}`, {
+    const res = await fetch(`${opts.base ?? this.base}${opts.absolute ? "" : P}${path}`, {
       method,
       headers: { ...(token && { cookie: `knowhow_session=${token}` }), "content-type": "application/json", "x-tenant-id": "tenant-b" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(opts.raw !== undefined ? { body: opts.raw } : body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(5000),
     }).catch((e: unknown) => { this.violations.push(`${method} ${path}: no answer (${String(e)})`); return undefined; });
     if (res === undefined) return { status: 0, text: "", type: "" };
@@ -279,7 +309,147 @@ class AuditAdminRoutesLaw extends Law {
       }
       this.blocked.clear();
     });
-    return [seed, exportAll, walk, badQuery, putSiem, retention, exhaust];
+
+    // Every route, every caller, plugin up: refusal by role, the documented body, the one port call for the session's tenant, a draw from the bucket only where documented.
+    const matrix = action("matrix", { who: Gen.choice(WHO), route: Gen.choice(AUDIT_ROUTES) }, async ({ who, route }) => {
+      this.mode = "ok";
+      const [method, path, name] = route;
+      const label = `matrix ${who} ${method} ${path}`;
+      const calls = this.portCalls.length; const keys = this.limiterKeys.length;
+      const body = name === "siemPut" ? { url: "https://siem.example/in", hmacSecret: "s".repeat(20), enabled: true } : name === "retPut" ? { days: 90 } : undefined;
+      const got = await this.call(who, method, path, body);
+      if (this.refusal(label, who, got.status, calls)) {
+        if (this.limiterKeys.length !== keys) this.violations.push(`${label}: a refused caller drew from the rate bucket`);
+        return;
+      }
+      this.checkTenants(label, calls, this.tenantFor(who)!);
+      const pages = name === "export" ? Math.max(1, Math.ceil((this.store[this.tenantFor(who)!]?.length ?? 0) / 1000)) : 1;
+      if (this.portCalls.length !== calls + pages) this.violations.push(`${label}: ${this.portCalls.length - calls} plugin calls, expected ${pages}`);
+      if (this.limiterKeys.length !== keys + (DRAWS.has(name) ? 1 : 0)) this.violations.push(`${label}: ${this.limiterKeys.length - keys} bucket draws`);
+      const want = name === "siemDel" ? 204 : 200;
+      if (got.status !== want) { this.violations.push(`${label}: status ${got.status}, expected ${want}`); return; }
+      if (name === "siemDel") { if (got.text !== "") this.violations.push(`${label}: a 204 with a body`); return; }
+      if (name === "export") return;
+      const j = JSON.parse(got.text) as Record<string, any>;
+      const keysOf = (o: object) => Object.keys(o).sort().join(",");
+      if (name === "siemGet" || name === "siemPut") { if (keysOf(j) !== "config" || keysOf(j.config) !== SIEM_KEYS.join(",")) this.violations.push(`${label}: body ${got.text.slice(0, 100)}`); }
+      else if (name === "retGet") { if (keysOf(j) !== "days,isDefault" || j.days !== 365 || j.isDefault !== true) this.violations.push(`${label}: body ${got.text}`); }
+      else if (name === "retPut") { if (keysOf(j) !== "days" || j.days !== 90) this.violations.push(`${label}: body ${got.text}`); }
+      else if (name === "status") { if (keysOf(j) !== "backlog,parkedRanges") this.violations.push(`${label}: body ${got.text}`); }
+      else if (name === "siemTest") { if (keysOf(j) !== "ok,status" || j.ok !== true || j.status !== 204) this.violations.push(`${label}: body ${got.text}`); }
+      else if (name === "events") { if (keysOf(j) !== "events,nextCursor" || j.events.length !== 200 || j.events.some((e: Record<string, unknown>) => "leak" in e)) this.violations.push(`${label}: body shape ${keysOf(j)}`); }
+      if (!got.type.includes("json")) this.violations.push(`${label}: content-type ${got.type}`);
+    });
+
+    // The plugin refuses in its own words: each refusal is the documented status, never a 200 and never a 500.
+    const refusals = action("refusals", { route: Gen.choice(AUDIT_ROUTES) }, async ({ route }) => {
+      this.mode = "refuse";
+      const [method, path, name] = route;
+      const label = `refusal ${method} ${path}`;
+      const body = name === "siemPut" ? { url: "https://siem.example/in", hmacSecret: "s".repeat(20), enabled: true } : name === "retPut" ? { days: 90 } : undefined;
+      const emitted = this.emitted.length;
+      const got = await this.call("adminA", method, name === "events" || name === "export" ? `${path}?cursor=zz` : path, body);
+      const want = name === "events" || name === "export" ? [400, "invalid_cursor"] : name === "siemPut" || name === "retPut" ? [400, "invalid_argument"] : name === "siemDel" ? [404, "not_found"] : name === "siemTest" ? [200, "ssrf_blocked"] : [503, "audit_unavailable"];
+      if (got.status !== want[0] || !got.text.includes(String(want[1]))) this.violations.push(`${label}: ${got.status} ${got.text.slice(0, 80)}, expected ${want.join(" ")}`);
+      if (name === "export" && this.emitted.length !== emitted) this.violations.push(`${label}: a refused export was recorded`);
+      this.mode = "ok";
+    });
+
+    // A body that cannot be used never reaches the plugin; the answer is 400 (not JSON, not an object, empty) or 413 (over 64 KiB). The bucket is drawn before the body is read.
+    const bodies = action("bodies", { route: Gen.choice(["siemPut", "retPut"]), raw: Gen.choice(["{", "", "null", "[]", '"text"', "123", '{"days":', "{}", `{"pad":"${"x".repeat(70_000)}"}`, "x".repeat(70_000)]) }, async ({ route, raw }) => {
+      this.mode = "ok";
+      const path = route === "siemPut" ? "/siem" : "/retention";
+      const calls = this.portCalls.length; const keys = this.limiterKeys.length;
+      const got = await this.call("adminA", "PUT", path, undefined, { raw });
+      const want = raw.length > 65_536 ? 413 : 400;
+      if (got.status !== want) this.violations.push(`body ${JSON.stringify(raw.slice(0, 20))}(${raw.length}) to ${path}: status ${got.status}, expected ${want}`);
+      if (this.portCalls.length !== calls) this.violations.push(`body ${JSON.stringify(raw.slice(0, 20))} to ${path}: the plugin was called`);
+      if (this.limiterKeys.length !== keys + 1) this.violations.push(`body ${JSON.stringify(raw.slice(0, 20))} to ${path}: ${this.limiterKeys.length - keys} bucket draws, the documented order is one`);
+    });
+
+    // No plugin installed: 404 audit_unavailable for everyone, before authentication; nothing is called or recorded. Just outside the prefix it is the ordinary 404.
+    const noPlugin = action("noPlugin", { who: Gen.choice(WHO), route: Gen.choice(AUDIT_ROUTES), deeper: Gen.choice(["", "/x", "/events/../siem"]) }, async ({ who, route, deeper }) => {
+      const [method, path] = route;
+      const calls = this.portCalls.length; const emitted = this.emitted.length;
+      const got = await this.call(who, method, `${P}${path}${deeper}`, method === "PUT" ? {} : undefined, { base: this.bareBase, absolute: true });
+      if (got.status !== 404 || !got.text.includes("audit_unavailable") || !got.type.includes("json")) this.violations.push(`no plugin: ${who} ${method} ${path}${deeper} answered ${got.status} ${got.text.slice(0, 60)}`);
+      for (const outside of [P, `${A}/auditx/events`, `${A}/audi`]) {
+        const o = await this.call(who, "GET", outside, undefined, { base: this.bareBase, absolute: true });
+        if (o.status !== 404 || !o.text.includes("not_found")) this.violations.push(`no plugin: ${outside} answered ${o.status} ${o.text.slice(0, 60)}`);
+      }
+      if (this.portCalls.length !== calls || this.emitted.length !== emitted) this.violations.push("no plugin: the plugin was called or an event recorded");
+    });
+
+    // Odd paths against the live routes: the server routes on the normalised pathname exactly as the table says, everything else is the ordinary 404, a huge request line is refused, and the server stays up.
+    const probe = action("probe", { path: Gen.choice(["/events/", "//events", "/events/../siem", "/events/%2e%2e/retention", "/events%2Fexport.ndjson", "/EVENTS", "/events/\u00e9\u20ac", "/siem/test/", "/nothing", "/", "/events?" + "a=b&".repeat(2500), "/siem/./test"]), method: Gen.choice(["GET", "POST", "DELETE", "PUT", "HEAD", "OPTIONS", "PATCH"]) }, async ({ path, method }) => {
+      this.mode = "ok";
+      const calls = this.portCalls.length;
+      const raw = `${P}${encodeURI(path)}`;
+      const got = await new Promise<{ status: number; text: string }>((resolve) => {
+        const req = httpRequest(`${this.base}${raw}`, { method, agent: false, headers: { cookie: `knowhow_session=${SESSIONS.adminA.token}`, "content-length": method === "PUT" || method === "POST" || method === "PATCH" ? "2" : "0", connection: "close", "content-type": "application/json" } }, (res) => {
+          const chunks: Buffer[] = []; res.on("data", (c: Buffer) => chunks.push(c)); res.on("end", () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") }));
+        });
+        req.on("error", () => resolve({ status: 0, text: "" }));
+        req.end(method === "PUT" || method === "POST" || method === "PATCH" ? "{}" : undefined);
+      });
+      const pathname = new URL(raw, "https://internal").pathname;
+      const rel = pathname.startsWith(`${P}/`) ? pathname.slice(P.length) : undefined;
+      const routed = rel !== undefined && AUDIT_ROUTES.some(([m, p]) => m === method && p === rel);
+      if (routed) {
+        if (got.status === 0 || got.status >= 500 || got.status === 404) this.violations.push(`probe ${method} ${raw.slice(0, 70)}: routed to ${rel} but answered ${got.status}`);
+      } else if (got.status !== 404 || (method !== "HEAD" && !got.text.includes("not_found"))) this.violations.push(`probe ${method} ${raw.slice(0, 70)}: not a route (${pathname.slice(0, 50)}) but answered ${got.status} ${got.text.slice(0, 50)}`);
+      if (!routed && this.portCalls.length !== calls) this.violations.push(`probe ${method} ${raw.slice(0, 70)}: the plugin was called for a path that is not a route`);
+      const alive = await this.call("adminA", "GET", "/status");
+      if (alive.status !== 200) this.violations.push(`probe ${method} ${raw.slice(0, 70)}: the server did not answer afterwards (${alive.status})`);
+    });
+
+    // The export stops at the event or time cap after a whole page, with a resume cursor; a resumed export carries on exactly where it stopped.
+    const caps = action("caps", { who: Gen.choice(["adminA", "adminB"] as const), maxEvents: Gen.choice([1, 999, 1000, 1001, 2000, 5_000_000]), tick: Gen.choice([0, 0, 250_000, 400_000, 700_000]) }, async ({ who, maxEvents, tick }) => {
+      this.mode = "ok";
+      this.limits.maxEvents = maxEvents; this.tickMs = tick;
+      const tenant = this.tenantFor(who)!;
+      const all = this.store[tenant] ?? [];
+      const label = `caps ${who} maxEvents=${maxEvents} tick=${tick} (${all.length} events)`;
+      const emitted = this.emitted.length;
+      const got = await this.call(who, "GET", "/events/export.ndjson");
+      this.limits.maxEvents = 5_000_000; this.tickMs = 0;
+      if (got.status !== 200) { this.violations.push(`${label}: status ${got.status}`); return; }
+      let page = 1;
+      while (page * 1000 < all.length && !(page * 1000 >= maxEvents || page * tick >= this.limits.maxMs)) page++;
+      const cut = page * 1000 < all.length;
+      const lines = got.text.split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>);
+      const ids = lines.filter((l) => "eventId" in l).map((l) => String(l.eventId));
+      const wantIds = all.slice(0, cut ? page * 1000 : all.length).map((e) => e.eventId);
+      if (JSON.stringify(ids) !== JSON.stringify(wantIds)) this.violations.push(`${label}: ${ids.length} events exported, expected ${wantIds.length}`);
+      const last = lines[lines.length - 1];
+      if (cut) {
+        if (last?.truncated !== true || last.nextCursor !== `c${page * 1000}` || lines.length !== wantIds.length + 1) this.violations.push(`${label}: no truncation line with cursor c${page * 1000}: ${JSON.stringify(last)}`);
+        const rest = await this.call(who, "GET", `/events/export.ndjson?cursor=c${page * 1000}`);
+        const restIds = rest.text.split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => "eventId" in l).map((l) => String(l.eventId));
+        if (JSON.stringify(restIds) !== JSON.stringify(all.slice(page * 1000).map((e) => e.eventId))) this.violations.push(`${label}: the resumed export did not carry on from the cursor`);
+      } else if (lines.some((l) => "truncated" in l)) this.violations.push(`${label}: truncated although the whole store fit`);
+      if (this.emitted.slice(emitted).filter((e) => e.action === "audit.export").length !== (cut ? 2 : 1)) this.violations.push(`${label}: wrong number of audit.export events`);
+    });
+
+    // The client leaves in the middle of an export: one audit.export, no crash, the next request is answered.
+    const leave = action("leave", { who: Gen.choice(["adminA", "adminB"] as const) }, async ({ who }) => {
+      this.mode = "ok";
+      const emitted = this.emitted.length;
+      await new Promise<void>((resolve) => {
+        const req = httpRequest(`${this.base}${P}/events/export.ndjson`, { method: "GET", agent: false, headers: { cookie: `knowhow_session=${SESSIONS[who].token}`, connection: "close" } }, (res) => {
+          res.once("data", () => res.destroy());
+          res.on("error", () => resolve()); res.on("close", () => resolve());
+        });
+        req.on("error", () => resolve());
+        req.end();
+      });
+      for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+      const n = this.emitted.slice(emitted).filter((e) => e.action === "audit.export").length;
+      if (n !== 1) this.violations.push(`leave ${who}: ${n} audit.export events`);
+      const alive = await this.call(who, "GET", "/status");
+      if (alive.status !== 200) this.violations.push(`leave ${who}: the server did not answer afterwards (${alive.status})`);
+    });
+    return [seed, exportAll, walk, badQuery, putSiem, retention, exhaust, matrix, refusals, bodies, noPlugin, probe, caps, leave];
   }
 
   check(c: C) {
