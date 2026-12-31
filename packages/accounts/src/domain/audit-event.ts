@@ -4,7 +4,16 @@
 import type { AuditOutcome } from "@knowhow/tier1-ports";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const WORD = /^[a-z][a-z-]{0,31}$/;
+// The static words of the accounts route table. A segment outside it is caller-controlled (a connector, a note key, a group name) and must not reach an event.
+// audit-event-vocabulary.test.ts checks this list against the route table in adapters/http, so a new route word cannot be forgotten and a removed one cannot linger.
+export const AUDIT_ROUTE_WORDS: ReadonlySet<string> = new Set([
+  "accept", "accounts", "activity", "agent-keys", "agent-notes", "api", "api-keys", "audit", "bulk-approve", "callback", "clear-quarantine", "confirm", "conflicts",
+  "confluence-export-config", "confluence-pages", "connections", "connectors", "convention-rules", "csrf", "decision", "dismiss", "disable", "enrichment-config", "entries",
+  "events", "failing-documents", "github", "groups", "health", "indexing-default", "indexing-policies", "install", "invitations", "invite", "invite-link", "join",
+  "llm-usage", "login", "login-method", "logout", "manifest-callback", "members", "memory-costing", "mine", "oauth-clients", "password-reset", "policy", "preview",
+  "project-repo-candidates", "projects", "purge", "redeliver", "register", "repositories", "request", "retention", "retry", "revert", "role", "session", "setup-callback", "siem",
+  "sources", "spend", "sso", "sso-config", "start", "status", "summary", "test", "total-cost", "webhook-containers", "webhook-health", "webhook-tokens", "wiki",
+]);
 const VERBS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export const MAX_ACTION_LENGTH = 128;
@@ -17,8 +26,8 @@ export interface NormalisedAction {
 
 /**
  * `POST /api/accounts/api-keys/3f2a...` becomes `{ action: "POST /api/accounts/api-keys/:id", targetIds: ["3f2a..."] }`.
- * A segment survives only if it is a short lowercase word; every other segment (uuid, number, hex, anything caller-controlled,
- * a percent-escape) becomes `:id`, and uuid-shaped ones are lifted into `targetIds` (lowercased, at most 4).
+ * A segment survives only if it is a word of the accounts route table (`AUDIT_ROUTE_WORDS`); every other segment (uuid, number, hex, a slug the
+ * caller chose, a percent-escape) becomes `:id`, and uuid-shaped ones are lifted into `targetIds` (lowercased, at most 4).
  * Never throws; the output charset is `A-Z a-z / : -` plus a space and is at most 128 chars.
  */
 export function normaliseAuditAction(method: string, pathname: string): NormalisedAction {
@@ -28,7 +37,7 @@ export function normaliseAuditAction(method: string, pathname: string): Normalis
     .split("/")
     .filter((s) => s !== "")
     .map((s) => {
-      if (WORD.test(s)) return s;
+      if (AUDIT_ROUTE_WORDS.has(s)) return s;
       if (UUID.test(s) && targetIds.length < MAX_TARGET_IDS) targetIds.push(s.toLowerCase());
       return ":id";
     });

@@ -13,8 +13,9 @@ describe("normaliseAuditAction", () => {
     ["PUT", "/api/accounts/audit/siem/", "PUT /api/accounts/audit/siem", []],
     ["POST", "/", "POST /", []],
     ["POST", "", "POST /", []],
-    ["delete", "/a//b", "DELETE /a/b", []],
-    ["PROPFIND", "/x", "OTHER /x", []],
+    ["delete", "/api//members", "DELETE /api/members", []],
+    ["PROPFIND", "/session", "OTHER /session", []],
+    ["PROPFIND", "/x", "OTHER /:id", []],
   ])("%s %s", (method, path, action, targetIds) => {
     expect(normaliseAuditAction(method, path)).toEqual({ action, targetIds });
   });
@@ -26,13 +27,10 @@ describe("normaliseAuditAction", () => {
     }
   });
 
-  it("keeps a segment of lowercase letters and hyphens as a route word (so operator-chosen names of that shape appear as written)", () => {
-    expect(normaliseAuditAction("POST", "/api/accounts/connectors/main-confluence/wiki/retry").action).toBe("POST /api/accounts/connectors/main-confluence/wiki/retry");
-  });
-
-  it("keeps a short lowercase word but not one over 32 chars", () => {
-    expect(normaliseAuditAction("POST", `/${"a".repeat(32)}`).action).toBe(`POST /${"a".repeat(32)}`);
-    expect(normaliseAuditAction("POST", `/${"a".repeat(33)}`).action).toBe("POST /:id");
+  it("keeps a route word but turns a lowercase slug the caller chose (a connector or a note name) into :id", () => {
+    expect(normaliseAuditAction("POST", "/api/accounts/connectors/main-confluence/engineering/retry").action).toBe("POST /api/accounts/connectors/:id/:id/retry");
+    expect(normaliseAuditAction("POST", "/api/accounts/connectors/health/retry").action).toBe("POST /api/accounts/connectors/health/retry");
+    expect(normaliseAuditAction("POST", `/${"a".repeat(32)}`).action).toBe("POST /:id");
   });
 
   it("cuts an over-long action at a segment boundary, so it stays a fixed point and never ends in a partial token", () => {

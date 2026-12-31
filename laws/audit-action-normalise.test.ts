@@ -3,19 +3,20 @@
 //  - it never throws and always answers `<VERB> /...` from a CLOSED charset (A-Z a-z / : - and one space), at most 128 chars, so a hostile path
 //    can never put a newline, quote, markup or non-ASCII text into an export or SIEM line;
 //  - applying it to its own path part again changes nothing (idempotent);
-//  - an id-shaped or caller-controlled segment never survives: a segment is kept only if it is a lowercase word, and every uuid is lifted
+//  - an id-shaped or caller-controlled segment never survives: a segment is kept only if it is a word of the accounts route vocabulary (so a lowercase
+//    slug the caller chose, such as a connector or note name, becomes `:id` like any other), every vocabulary word is kept, and every uuid is lifted
 //    into targetIds (lowercased, at most 4) while the action carries `:id` instead;
 //  - the query string and fragment are not part of a pathname and so cannot reach the action (a `?` or `#` inside a segment becomes `:id`);
 //  - eventOutcome is total and splits the status line exactly as documented.
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 
-import { eventOutcome, normaliseAuditAction } from "../packages/accounts/src/domain/audit-event.ts";
+import { AUDIT_ROUTE_WORDS, eventOutcome, normaliseAuditAction } from "../packages/accounts/src/domain/audit-event.ts";
 
 const UUID_A = "3f2a9c1e-8b7d-4e5f-9a10-1234567890ab";
 const UUID_B = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE";
 const SEGMENTS = [
-  "api", "accounts", "api-keys", "revoke", "members", UUID_A, UUID_B, "42", "deadbeef", "0123456789abcdef0123456789abcdef", "a".repeat(32), "a".repeat(33), "x".repeat(300),
+  "api", "accounts", "api-keys", "revoke", "my-connector", "secret-note", "members", UUID_A, UUID_B, "42", "deadbeef", "0123456789abcdef0123456789abcdef", "a".repeat(32), "a".repeat(33), "x".repeat(300),
   "note\nkey", "q\"uote", "<script>alert(1)</script>", "caf\u00e9", "\u202e", "a%2Fb", "%0d%0a", "a?b=c", "a#frag", "ab_cd", "UPPER", ":id", "..", ".", " ", "", "\u0000", "a b", "'; DROP TABLE x;--",
 ];
 // Enough uuid-shaped segments in one path to pass the cap of four lifted ids.
@@ -50,7 +51,7 @@ class AuditActionNormaliseLaw extends Law {
         if (verb !== "OTHER" && again.action !== out.action) this.violations.push(`${label} is not idempotent: ${out.action} -> ${again.action}`);
         // Ids never survive: no kept segment is a uuid, a number, hex with a digit, or longer than 32 chars.
         for (const seg of rest.join(" ").split("/").filter((s) => s !== "" && s !== ":id")) {
-          if (!/^[a-z][a-z-]{0,31}$/.test(seg)) this.violations.push(`${label} kept segment ${JSON.stringify(seg)}`);
+          if (!AUDIT_ROUTE_WORDS.has(seg)) this.violations.push(`${label} kept segment ${JSON.stringify(seg)}`);
         }
         if (out.targetIds.length > 4) this.violations.push(`${label} lifted ${out.targetIds.length} ids`);
         for (const id of out.targetIds) {
@@ -61,6 +62,12 @@ class AuditActionNormaliseLaw extends Law {
         const segs = path.split("/").filter((s) => s !== "");
         const uuids = segs.filter((s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s));
         if (out.targetIds.length !== Math.min(4, uuids.length)) this.violations.push(`${label} lifted ${out.targetIds.length} of ${uuids.length} uuids`);
+      }),
+      action("vocabulary", { a: Gen.choice([...AUDIT_ROUTE_WORDS]), b: Gen.choice([...AUDIT_ROUTE_WORDS]), slug: Gen.choice(["my-connector", "secret-note", "zzz", "revoke", "tenant-acme"]) }, ({ a, b, slug }) => {
+        const known = normaliseAuditAction("POST", `/${a}/${b}`).action;
+        if (known !== `POST /${a}/${b}`) this.violations.push(`vocabulary words were not kept: ${known}`);
+        const unknown = normaliseAuditAction("POST", `/${a}/${slug}`).action;
+        if (unknown !== `POST /${a}/:id`) this.violations.push(`unknown word ${slug} survived: ${unknown}`);
       }),
       action("outcome", { status: Gen.int(-5, 700) }, ({ status }) => {
         const o = eventOutcome(status);

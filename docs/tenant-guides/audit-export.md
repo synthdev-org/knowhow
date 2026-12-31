@@ -43,10 +43,10 @@ The host hands the plugin one event after each audited request has been handled:
 | `detail` | Reserved for the plugin's own events; closed numeric counters only |
 
 An event never contains a request or response body, a query string, a header, a cookie, a token, a session id, an email or any free text.
-The action is built from the path with a closed rule: a path segment is kept only if it is a lowercase word of letters and hyphens (at most
-32 characters); every other segment becomes `:id`, and UUID-shaped ones are lifted into `targetIds`. The result is at most 128
+The action is built from the path with a closed rule: a path segment is kept only if it is one of the fixed words of the accounts routes (`api-keys`,
+`members`, `siem`, and so on); every other segment becomes `:id`, and UUID-shaped ones are lifted into `targetIds`. The result is at most 128
 characters of `A-Z a-z / : -` and a space, so it is safe to put on one line of a log or an export. Note the consequence: a name an
-operator chose that is a short lowercase word (a connector instance name, for example) appears as written.
+operator or a caller chose (a connector instance name or a note key, for example) never appears in an event, whatever it looks like.
 
 ### What is recorded
 
