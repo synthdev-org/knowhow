@@ -9,6 +9,8 @@
 //  - a state-changing request whose client leaves (close, nothing sent) before the actor is known still yields exactly one event, status 0, once the actor registers, even when
 //    an explicit event follows; one answered before the actor registered yields none;
 //  - an explicit event emits once with no target ids and suppresses the edge event for the same request;
+//  - a state-changing request whose client leaves with the actor known and no answer sent yields one event, status 0 and the route action, and a later explicit event (any of the six names)
+//    adds none; on a GET, or when the explicit event came first, the explicit event is the one;
 //  - clientIp is present only when it is a bare IP literal, and with 0 trusted hops comes from the socket, never from X-Forwarded-For;
 //  - a throwing emitter never reaches the caller, and a failure in one request does not affect another's event.
 import { EventEmitter } from "node:events";
@@ -26,6 +28,8 @@ const PATHS = ["/api/accounts/api-keys/3f2a9c1e-8b7d-4e5f-9a10-1234567890ab", "/
 const XFF = [undefined, "203.0.113.9", "198.51.100.1, 203.0.113.9", "spoof\r\nX: y, <script>", "::1", "not an ip at all", "300.300.300.300.300.300.300.300"];
 const SOCKETS = ["127.0.0.1", "10.0.0.7", "::ffff:10.0.0.8"];
 const STATUSES = [200, 201, 204, 302, 400, 401, 403, 404, 409, 429, 500, 503];
+
+const EXPLICIT_ACTIONS = ["auth.login", "auth.sso_login", "auth.logout", "audit.export", "integrations.github_app.manifest_callback", "integrations.github_app.setup_callback"] as const;
 
 const IP_LITERAL = /^[0-9a-fA-F:.]{2,45}$/;
 
@@ -128,6 +132,36 @@ class AuditCaptureLaw extends Law {
             if (added.length !== expected) this.violations.push(`${label}: ${added.length} events, expected ${expected}`);
             const e = added[0];
             if (!SAFE.has(i.method) && !i.headersSent && e && (e.status !== 0 || e.outcome !== "failed" || e.tenantId !== "tenant-z" || e.actor.userId !== "u-1")) this.violations.push(`${label}: ${JSON.stringify([e.status, e.outcome, e.tenantId])}`);
+          } catch (err) {
+            this.violations.push(`${label}: threw ${String(err)}`);
+          }
+        },
+      ),
+      // The actor is known, the client leaves before any answer, and the handler still reaches an explicit emit: one event for the request, in either order.
+      action(
+        "disconnectBeforeAnswer",
+        { method: Gen.choice(METHODS), explicitAction: Gen.choice([...EXPLICIT_ACTIONS]), closeFirst: Gen.bool(), role: Gen.choice(["admin", "member"] as const) },
+        (i) => {
+          this.throwing = false;
+          const req = Object.assign(new EventEmitter(), { socket: { remoteAddress: "127.0.0.1" }, headers: {} });
+          const res = Object.assign(new EventEmitter(), { headersSent: false, statusCode: 200 });
+          const actor = { userId: "u-1", tenantId: "tenant-z", role: i.role };
+          const capture = this.capture(0);
+          const before = this.events.length;
+          const label = `disconnectBeforeAnswer ${JSON.stringify(i)}`;
+          try {
+            watchForAudit(capture as never, req as never, res as never, i.method, PATHS[1] ?? "/");
+            registerAuditActor(req as never, actor);
+            if (i.closeFirst) res.emit("close");
+            emitExplicitAuditEvent(capture as never, req as never, actor, i.explicitAction, 200);
+            if (!i.closeFirst) res.emit("close");
+            const added = this.events.slice(before);
+            if (added.length !== 1) { this.violations.push(`${label}: ${added.length} events, expected 1`); return; }
+            const e = added[0];
+            // Closed first on a state-changing route: the edge event says what the client saw (nothing). Otherwise the handler's own explicit event stands.
+            const edge = i.closeFirst && !SAFE.has(i.method);
+            const wantAction = edge ? normaliseAuditAction(i.method, PATHS[1] ?? "/").action : i.explicitAction;
+            if (e?.action !== wantAction || e.status !== (edge ? 0 : 200)) this.violations.push(`${label}: ${JSON.stringify([e?.action, e?.status])}`);
           } catch (err) {
             this.violations.push(`${label}: threw ${String(err)}`);
           }

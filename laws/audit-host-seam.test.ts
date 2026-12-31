@@ -6,7 +6,7 @@
 // answers ok:false, answers garbage, or stays pending until an action settles it; the management port answers, is down, throws, rejects, hangs, or garbles.
 // Actions: ordinary calls over every audited route class (with bad JSON, oversized bodies, huge query strings, non-ASCII and dot-segment paths), a concurrent
 // burst from several tenants, a burst of 40 into a hung sink, a client that goes away mid-request, a logout racing an in-flight request, a client that
-// leaves mid-export, the rate-limit clock, a real-time wait, and settling the pending sink calls.
+// leaves mid-export, a client that leaves during the export's session lookup, a client that leaves before the logout, login or export answer, the rate-limit clock, a real-time wait, and settling the pending sink calls.
 // Properties:
 //  - every authenticated state-changing request (and every audit.export, auth.login, auth.logout) yields exactly one event with the session's tenant and
 //    actor, a closed-set action, and the status and outcome the client actually saw (0 and failed when it went away); nothing else yields one;
@@ -20,6 +20,8 @@
 //  - the rate-limit bucket grants exactly what the integer model grants, whatever the clock does, and a request refused for its input (bad JSON, too big, invalid) draws nothing;
 //  - a garbled reply from the management port is a clean 503 `audit_unavailable` before any export header, never a 500 or a half-written 200;
 //  - a state-changing request whose client leaves before the session resolves still yields exactly one event (status 0, failed) for that session once it does;
+//  - a client that leaves while the export's session is looked up ends the handler as aborted, draws no token and calls no plugin; one that leaves before the answer yields exactly one event
+//    for the request: logout is the route's own action with status 0 (the explicit auth.logout it still reaches is dropped), login is its own auth.login, an export not yet started none;
 //  - a plugin that lists an event of another tenant is a 503 on the list and the export, and none of it reaches a response;
 //  - after everything settles, what each tenant lists is exactly what the plugin was handed for that tenant.
 import { request, type IncomingMessage } from "node:http";
@@ -105,6 +107,7 @@ const WHO_AUDIT: Who[] = ["a1", "a1", "a2", "a2", "a3", "m1", "m2", "bad", "none
 const EVENT_KEYS = new Set(["schemaVersion", "eventId", "occurredAt", "tenantId", "actor", "action", "outcome", "status", "targetIds", "clientIp", "detail"]);
 const EXPLICIT = new Set(["auth.login", "auth.sso_login", "auth.logout", "audit.export", "integrations.github_app.manifest_callback", "integrations.github_app.setup_callback"]);
 
+interface Hold { entered: () => void; wait: Promise<void> }
 interface Sent { who: Who; routeKey: RouteKey; variant: Variant; uuid: string; password?: string; /** Whether the caller's session was live when the request was sent. */ live: boolean }
 interface Got { status: number; body: string; type: string | undefined; cookie: string; failed: boolean }
 interface Expect { tenantId: string; userId: string; role: string; explicit?: string; got: Got; path: string; method: string }
@@ -126,6 +129,11 @@ class AuditHostSeamLaw extends Law {
   gen = 0;
   sessionGate: { entered: () => void; wait: Promise<void> } | undefined;
   revokeGate: { entered: () => void; wait: Promise<void>; release: () => void } | undefined;
+  // Hold the logout use case, the login use case or the first page the plugin lists, so a client can leave while the handler waits on it.
+  holds: { logout?: Hold; login?: Hold; list?: Hold } = {};
+  /** Plugin list calls and outcomes the export handler counted. */
+  listCalls = 0;
+  exportOutcomes: string[] = [];
   clock = 0;
   bucket: Record<string, number> = {};
   planted: string[] = [];
@@ -190,7 +198,10 @@ class AuditHostSeamLaw extends Law {
     };
     const siem = (s: string) => ({ url: s, enabled: true, hasSecret: true, hasBearerToken: true, createdAt: "t", updatedAt: "t" });
     return {
-      list: (i: { tenantId: string; cursor?: string; limit: number }) => gate(i, () => {
+      list: (i: { tenantId: string; cursor?: string; limit: number }) => gate(i, async () => {
+        self.listCalls++;
+        const hold = self.holds.list;
+        if (hold) { hold.entered(); await hold.wait; }
         // A plugin that hands over an event of another tenant: the host must answer 503 and let none of it out.
         if (self.adminMode === "foreignTenantEvents") return { ok: true, events: [{ schemaVersion: 1, eventId: "PLANTED-late-foreign-event", occurredAt: "2026-01-01T00:00:00.000Z", recordedAt: "2026-01-01T00:00:01.000Z", tenantId: "tenant-foreign", actor: { userId: "u", role: "admin" }, action: "x", outcome: "success", status: 200, targetIds: [] }] };
         const all = self.store[i.tenantId] ?? [];
@@ -237,9 +248,11 @@ class AuditHostSeamLaw extends Law {
     const server = createAccountsServer(
       buildDeps({
         resolveSession: resolveSession as never,
-        logout: { execute: async ({ sessionId }: { sessionId: string }) => { for (const [t, s] of self.sessions) if (s.sessionId === sessionId) self.sessions.delete(t); } } as never,
+        logout: { execute: async ({ sessionId }: { sessionId: string }) => { const hold = self.holds.logout; if (hold) { hold.entered(); await hold.wait; } for (const [t, s] of self.sessions) if (s.sessionId === sessionId) self.sessions.delete(t); } } as never,
         login: {
           execute: async ({ email, password }: { email: string; password: string }) => {
+            const hold = self.holds.login;
+            if (hold) { hold.entered(); await hold.wait; }
             const user = email.split("@")[0] as User;
             if (!(user in USERS) || password !== "pw") return { ok: false, reason: "unauthenticated" };
             return { ok: true, token: self.mint(user) };
@@ -253,6 +266,7 @@ class AuditHostSeamLaw extends Law {
         } as never,
         getActivity: { execute: async ({ tenantId, actingRole }: { tenantId: string; actingRole: string }) => ({ generatedAt: "2026-01-01T00:00:00.000Z", syncsInFlight: null, queries: null, indexing: null, llm: null, marker: `${tenantId}/${actingRole}` }) } as never,
         trustedProxyHops: 0,
+        meter: { createCounter: (name: string) => ({ add: (_n: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.export" && self.exportOutcomes.push(String(a?.outcome))) }) } as never,
         rateLimiters: { authIp: open, authEmail: open, auditTenant: counting, ssoConfigTenant: open, inviteTenant: open },
         ...(audit && { audit }),
       }),
@@ -271,7 +285,7 @@ class AuditHostSeamLaw extends Law {
 
   async given() {
     this.sinkMode = "store"; this.adminMode = "ok"; this.store = {}; this.received = []; this.recorded = []; this.counted = []; this.warns = 0;
-    this.gates = []; this.gateOpen = 0; this.inFlight = 0; this.maxInFlight = 0; this.sessions = new Map(); this.current = {}; this.gen = 0; this.revokeGate = undefined; this.sessionGate = undefined;
+    this.gates = []; this.gateOpen = 0; this.inFlight = 0; this.maxInFlight = 0; this.sessions = new Map(); this.current = {}; this.gen = 0; this.revokeGate = undefined; this.sessionGate = undefined; this.holds = {}; this.listCalls = 0; this.exportOutcomes = [];
     this.clock = 1_700_000_000_000; this.bucket = {}; this.touched = {}; this.planted = []; this.responses = []; this.violations = []; this.n = 0; this.closers = [];
     for (const u of USER_IDS) this.mint(u);
     for (const k of ["warn", "error", "info"] as const) {
@@ -566,6 +580,92 @@ class AuditHostSeamLaw extends Law {
       if (route === "POST") this.mint(who);
     }).when(() => liveUsers().length > 0);
 
+    const liveAdmins = () => (["a1", "a2", "a3"] as User[]).filter((u) => this.live(u));
+
+    // A hold on one handler step: the client leaves while the handler waits there, then the handler is let go.
+    const holdAndLeave = async (slot: "logout" | "login" | "list", send: (abortWhen: () => Promise<void>) => Promise<Got>) => {
+      let entered!: () => void;
+      let release!: () => void;
+      const wait = new Promise<void>((r) => { release = r; });
+      const enteredP = new Promise<void>((r) => { entered = r; });
+      this.holds[slot] = { entered, wait };
+      const got = await send(() => enteredP);
+      // Let the server notice the departure before the handler is allowed on.
+      for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+      delete this.holds[slot];
+      release();
+      return got;
+    };
+    const until = async (done: () => boolean) => {
+      const deadline = Date.now() + 1500;
+      while (!done() && Date.now() < deadline) await new Promise((r) => setImmediate(r));
+      for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
+    };
+
+    // The client leaves while the export's session is being looked up: the handler must finish (counted aborted), draw no token and call no plugin.
+    const disconnectDuringSessionLookup = action("disconnectDuringSessionLookup", { who: Gen.choice(liveAdmins) }, async ({ who }) => {
+      let entered!: () => void;
+      let release!: () => void;
+      const wait = new Promise<void>((r) => { release = r; });
+      const enteredP = new Promise<void>((r) => { entered = r; });
+      this.sessionGate = { entered, wait };
+      const planted = `PLANTED-SECRET-${++this.n}`;
+      this.planted.push(planted);
+      const before = this.recorded.length;
+      const [draws, lists, outcomes] = [this.attempts, this.listCalls, this.exportOutcomes.length];
+      const got = await this.http(this.base, "GET", `${P}/events/export.ndjson`, who, planted, { abortWhen: () => enteredP });
+      for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+      this.sessionGate = undefined;
+      release();
+      await until(() => this.exportOutcomes.length > outcomes);
+      if (!got.failed) this.violations.push("disconnectDuringSessionLookup: the client was not cut off");
+      if (JSON.stringify(this.exportOutcomes.slice(outcomes)) !== '["aborted"]') this.violations.push(`disconnectDuringSessionLookup ${who}: export outcomes ${JSON.stringify(this.exportOutcomes.slice(outcomes))}, the handler did not finish as aborted`);
+      if (this.attempts !== draws) this.violations.push(`disconnectDuringSessionLookup ${who}: ${this.attempts - draws} bucket draws, expected none`);
+      if (this.listCalls !== lists) this.violations.push(`disconnectDuringSessionLookup ${who}: the plugin was called ${this.listCalls - lists} times, expected none`);
+      if (this.recorded.length !== before) this.violations.push(`disconnectDuringSessionLookup ${who}: ${this.recorded.length - before} events, expected none`);
+    }).when(() => liveAdmins().length > 0);
+
+    // The client leaves after the session resolved and before the handler answered: exactly one event for the request, whichever route and whatever it still does.
+    //  - logout: the edge event (status 0, the route's own action); the explicit auth.logout the handler reaches afterwards is dropped;
+    //  - login: no session exists at the edge, so the handler's own auth.login (status 200, what it did) is the one;
+    //  - export: nothing was handed over before the client left, so no event at all (the first byte is what makes it an export).
+    const disconnectBeforeAnswer = action("disconnectBeforeAnswer", { who: Gen.choice(liveAdmins), route: Gen.choice(["logout", "login", "export"] as const) }, async ({ who, route }) => {
+      this.adminMode = "ok";
+      const planted = `PLANTED-SECRET-${++this.n}`;
+      this.planted.push(planted);
+      const before = this.recorded.length;
+      const [draws, outcomes] = [this.attempts, this.exportOutcomes.length];
+      const token = this.tokenOf(who);
+      const wantEvents = route === "export" ? 0 : 1;
+      // The export draws its token as the limiter does; with the bucket empty the handler answers 429 at once and never waits on the plugin.
+      if (route === "export" && !this.drawFor(USERS[who].tenantId)) {
+        const refused = await this.http(this.base, "GET", `${P}/events/export.ndjson`, who, planted);
+        if (refused.status !== 429 || this.recorded.length !== before) this.violations.push(`disconnectBeforeAnswer export ${who}: bucket empty but status ${refused.status}, ${this.recorded.length - before} events`);
+        return;
+      }
+      const got = route === "login"
+        ? await holdAndLeave("login", (abortWhen) => this.http(this.base, "POST", `${A}/login`, "none", planted, { abortWhen, csrf: true, body: JSON.stringify({ email: `${who}@x.test`, password: "pw" }) }))
+        : route === "logout"
+          ? await holdAndLeave("logout", (abortWhen) => this.http(this.base, "POST", `${A}/logout`, who, planted, { abortWhen, body: "{}" }))
+          : await holdAndLeave("list", (abortWhen) => this.http(this.base, "GET", `${P}/events/export.ndjson`, who, planted, { abortWhen }));
+      if (route === "export") await until(() => this.exportOutcomes.length > outcomes);
+      else await this.settle(before + wantEvents);
+      const added = this.recorded.slice(before);
+      const label = `disconnectBeforeAnswer ${route} ${who}`;
+      if (!got.failed) this.violations.push(`${label}: the client was not cut off ${got.status} ${got.body.slice(0, 80)}`);
+      if (added.length !== wantEvents) { this.violations.push(`${label}: ${added.length} events, expected ${wantEvents} (${added.map((e) => e.action).join(",")})`); }
+      else if (route === "logout" && added[0] && (added[0].action !== "POST /api/accounts/logout" || added[0].status !== 0 || added[0].outcome !== "failed")) this.violations.push(`${label}: ${JSON.stringify([added[0].action, added[0].status, added[0].outcome])}`);
+      else if (route === "login" && added[0] && (added[0].action !== "auth.login" || added[0].status !== 200)) this.violations.push(`${label}: ${JSON.stringify([added[0].action, added[0].status])}`);
+      if (added[0] && (added[0].tenantId !== USERS[who].tenantId || added[0].actor.userId !== `id-${who}`)) this.violations.push(`${label}: event for ${added[0].tenantId}/${added[0].actor.userId}`);
+      if (route === "export") {
+        if (JSON.stringify(this.exportOutcomes.slice(outcomes)) !== '["aborted"]') this.violations.push(`${label}: export outcomes ${JSON.stringify(this.exportOutcomes.slice(outcomes))}`);
+        if (this.attempts - draws !== 1) this.violations.push(`${label}: ${this.attempts - draws} bucket draws, expected 1`);
+      }
+      // The logout ran on in the handler: the session is gone. The next use of this user needs a fresh one.
+      if (route === "logout" && token !== undefined && this.sessions.has(token)) this.violations.push(`${label}: the session survived the logout`);
+      if (route === "logout") this.mint(who);
+    }).when(() => liveAdmins().length > 0);
+
     // A logout while another request of the same session is in flight: both are recorded, each once, with the actor of that session.
     const logoutRace = action("logoutRace", { who: Gen.choice(liveUsers) }, async ({ who }) => {
       let entered!: () => void;
@@ -598,7 +698,6 @@ class AuditHostSeamLaw extends Law {
     }).when(() => liveUsers().length > 0);
 
     // An admin starts an export and leaves after the first chunk: still exactly one audit.export.
-    const liveAdmins = () => (["a1", "a2", "a3"] as User[]).filter((u) => this.live(u));
     const leaveExport = action("leaveExport", { who: Gen.choice(liveAdmins), size: Gen.choice([1, 1500, 3000]) }, async ({ who, size }) => {
       this.adminMode = "ok";
       const t = USERS[who].tenantId;
@@ -630,7 +729,7 @@ class AuditHostSeamLaw extends Law {
       for (const release of this.gates.splice(0, count)) release(how);
       for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
     });
-    return [setup, mkCall("audit call", WHO_AUDIT, AUDIT_SCENARIOS), mkCall("audit call again", WHO_AUDIT, AUDIT_SCENARIOS), mkCall("audit call once more", WHO_AUDIT, AUDIT_SCENARIOS), mkCall("app call", WHO, APP_SCENARIOS), mkCall("app call again", WHO, APP_SCENARIOS), pin, concurrent, burst, abort, disconnectBeforeSession, logoutRace, leaveExport, advance, wait, settleSome];
+    return [setup, mkCall("audit call", WHO_AUDIT, AUDIT_SCENARIOS), mkCall("audit call again", WHO_AUDIT, AUDIT_SCENARIOS), mkCall("audit call once more", WHO_AUDIT, AUDIT_SCENARIOS), mkCall("app call", WHO, APP_SCENARIOS), mkCall("app call again", WHO, APP_SCENARIOS), pin, concurrent, burst, abort, disconnectBeforeSession, disconnectDuringSessionLookup, disconnectBeforeAnswer, logoutRace, leaveExport, advance, wait, settleSome];
   }
 
   async check(c: C) {
