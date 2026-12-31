@@ -167,6 +167,12 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
   const range = { ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) };
   const count = (outcome: string): void => ctx.metrics.auditExport?.add(1, { outcome });
 
+  // Registered before the first await: a client that leaves while the first page is read would otherwise never be noticed, and
+  // `writeLine` would wait for a `drain` or `close` that has already happened.
+  let gone = false;
+  res.on("close", () => {
+    gone = true;
+  });
   // The first page is read before any header goes out, so a store that is down is a clean 503 rather than a half-written 200.
   const first = await auth.admin.list({ tenantId, limit: EXPORT_PAGE, ...(q.cursor && { cursor: q.cursor }), ...range });
   if (!first.ok) {
@@ -175,14 +181,14 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
     else unavailable(res);
     return;
   }
+  if (gone) {
+    count("aborted");
+    return;
+  }
   // The export is the one GET that reads sensitive data, so it is the one GET that is recorded.
   emitExplicitAuditEvent(ctx.deps.capture, req, auth.session, "audit.export", 200);
   res.writeHead(200, { "content-type": "application/x-ndjson", "content-disposition": 'attachment; filename="audit-events.ndjson"', "cache-control": "no-store" });
 
-  let gone = false;
-  res.on("close", () => {
-    gone = true;
-  });
   const startedAt = ctx.deps.now();
   let sent = 0;
   let page = first;

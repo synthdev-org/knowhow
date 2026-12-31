@@ -255,6 +255,39 @@ describe("audit routes and edge capture", () => {
       expect(vi.mocked(admin.list).mock.calls.length).toBe(settled);
       expect(settled).toBeLessThan(500);
     });
+
+    it("counts aborted and records no audit.export when the client leaves during the first page read", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let entered!: () => void;
+      const reading = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const list = vi.fn(async () => {
+        entered();
+        await gate;
+        return { ok: true, events: [stored(1)], nextCursor: "1" };
+      });
+      const adds: Array<[number, Record<string, unknown>]> = [];
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && adds.push([n, a])) }) };
+      const { port, events } = await start({ admin: fakeAdmin({ list }), deps: { meter: meter as never } });
+
+      const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } });
+      req.on("error", () => undefined);
+      req.end();
+      await reading;
+      req.destroy();
+      await vi.waitFor(() => expect(req.destroyed).toBe(true));
+      // The server notices the close asynchronously; let it, then let the store answer.
+      await new Promise((r) => setTimeout(r, 50));
+      release();
+      await vi.waitFor(() => expect(adds).toEqual([[1, { outcome: "aborted" }]]));
+
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(events).toHaveLength(0);
+    });
   });
 
   describe("edge capture", () => {
