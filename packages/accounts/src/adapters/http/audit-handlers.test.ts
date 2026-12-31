@@ -186,6 +186,108 @@ describe("audit routes and edge capture", () => {
     });
   });
 
+  describe("rate-limit tokens and the plugin's replies", () => {
+    it("draws no token for a request refused as invalid, too large or from a member, and one for the call that reaches the plugin", async () => {
+      let drawn = 0;
+      const auditTenant = { tryConsume: () => (drawn++, true) };
+      const { call, admin } = await start({ deps: { rateLimiters: { auditTenant } } });
+
+      expect((await call("PUT", "/api/accounts/audit/retention", { days: 5 })).status).toBe(400);
+      expect((await call("PUT", "/api/accounts/audit/siem", { url: "http://insecure" })).status).toBe(400);
+      expect((await call("PUT", "/api/accounts/audit/siem", { pad: "x".repeat(70_000) })).status).toBe(413);
+      expect((await call("GET", "/api/accounts/audit/events/export.ndjson?from=nope")).status).toBe(400);
+      expect(drawn).toBe(0);
+      expect((await call("PUT", "/api/accounts/audit/retention", { days: 90 })).status).toBe(200);
+      expect(drawn).toBe(1);
+      expect(admin.putRetention).toHaveBeenCalledTimes(1);
+    });
+
+    it("a refused request keeps the token for the next valid one", async () => {
+      const auditTenant = { tryConsume: vi.fn(() => true) };
+      const { call } = await start({ deps: { rateLimiters: { auditTenant } } });
+
+      await call("PUT", "/api/accounts/audit/retention", { days: 5 });
+      await call("PUT", "/api/accounts/audit/retention", { days: 5 });
+
+      expect(auditTenant.tryConsume).not.toHaveBeenCalled();
+    });
+
+    it("answers a testSiem reason outside the closed set, or one with free text, as 503 and never relays it", async () => {
+      for (const reply of [{ ok: false, reason: "<script>alert(1)</script>" }, { ok: false, reason: undefined }, null, { ok: "yes" }]) {
+        await close?.();
+        close = undefined;
+        const { call } = await start({ admin: fakeAdmin({ testSiem: vi.fn(async () => reply) }) });
+
+        const res = await call("POST", "/api/accounts/audit/siem/test");
+
+        expect(res.status).toBe(503);
+        expect(await res.text()).not.toContain("script");
+      }
+    });
+
+    it("drops a testSiem status that is not an HTTP status", async () => {
+      for (const status of [0, 99, 600, 200.5, "200", Number.NaN]) {
+        await close?.();
+        close = undefined;
+        const { call } = await start({ admin: fakeAdmin({ testSiem: vi.fn(async () => ({ ok: false, reason: "rejected", status })) }) });
+
+        expect(await (await call("POST", "/api/accounts/audit/siem/test")).json()).toEqual({ ok: false, reason: "rejected" });
+      }
+    });
+
+    it("bounds status.lastError to 64 code characters and omits one that is not a string", async () => {
+      const long = `${"a".repeat(100)}`;
+      const cases: Array<[unknown, unknown]> = [[long, "a".repeat(64)], ["bad <b>html</b>\nline", "bad__b_html__b__line"], [42, undefined], ["", undefined]];
+      for (const [lastError, want] of cases) {
+        await close?.();
+        close = undefined;
+        const { call } = await start({ admin: fakeAdmin({ status: vi.fn(async () => ({ ok: true, status: { backlog: 1, parkedRanges: 0, lastError } })) }) });
+
+        const body = (await (await call("GET", "/api/accounts/audit/status")).json()) as { lastError?: string };
+
+        expect(body.lastError).toBe(want);
+      }
+    });
+
+    it("answers a garbled list reply as 503 audit_unavailable, on the page route and before any export header", async () => {
+      const garbled: unknown[] = [undefined, null, "oops", { ok: true }, { ok: true, events: "x" }, { ok: true, events: [null] }, { ok: true, events: [{ eventId: "e1" }] }, { ok: true, events: [], nextCursor: 5 }];
+      for (const reply of garbled) {
+        await close?.();
+        close = undefined;
+        const { call, events } = await start({ admin: fakeAdmin({ list: vi.fn(async () => reply) }) });
+
+        for (const path of ["/api/accounts/audit/events", "/api/accounts/audit/events/export.ndjson"]) {
+          const res = await call("GET", path);
+          expect(res.status).toBe(503);
+          expect(await res.json()).toEqual({ error: "audit_unavailable" });
+        }
+        expect(events).toHaveLength(0);
+      }
+    });
+
+    it("answers a garbled reply from any other port method as 503, not 500", async () => {
+      const { call } = await start({
+        admin: fakeAdmin({ getSiem: vi.fn(async () => ({ ok: true })), getRetention: vi.fn(async () => undefined), putRetention: vi.fn(async () => ({ ok: true, days: "soon" })), status: vi.fn(async () => ({ ok: true, status: { backlog: "many" } })) }),
+      });
+
+      expect((await call("GET", "/api/accounts/audit/siem")).status).toBe(503);
+      expect((await call("GET", "/api/accounts/audit/retention")).status).toBe(503);
+      expect((await call("PUT", "/api/accounts/audit/retention", { days: 90 })).status).toBe(503);
+      expect((await call("GET", "/api/accounts/audit/status")).status).toBe(503);
+      expect(vi.mocked(console.warn).mock.calls.filter((c) => c[0] === "accounts: audit route failed").length).toBeGreaterThan(0);
+    });
+
+    it("ends the export with an error line when a later page is garbled", async () => {
+      let n = 0;
+      const list = vi.fn(async () => (++n === 1 ? { ok: true, events: [stored(1)], nextCursor: "1" } : { ok: true, events: [{ eventId: "bad" }] }));
+      const { call } = await start({ admin: fakeAdmin({ list }) });
+
+      const lines = (await (await call("GET", "/api/accounts/audit/events/export.ndjson")).text()).trim().split("\n");
+
+      expect(JSON.parse(lines.at(-1)!)).toEqual({ error: "unavailable" });
+    });
+  });
+
   describe("NDJSON export", () => {
     const pages = (n: number) => {
       let served = 0;

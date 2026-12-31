@@ -73,7 +73,10 @@ Auditing never blocks or slows the audited request: the event is handed over aft
 | The process stops with an event in flight | The event is lost |
 | A management route and the plugin is down | 503 `audit_unavailable` |
 | Export and the plugin fails after streaming began | The stream ends with the line `{"error":"unavailable"}` |
-| Export and the client disconnects | The host stops reading pages |
+| Export and the client disconnects | The host stops reading pages. A client that leaves while the first page is still being read gets no export event and is counted `aborted` |
+| A management reply of the wrong shape (a missing field, a wrong type, an event that cannot be read) | Treated as down: 503 `audit_unavailable`, before any export header is sent; after streaming began, the stream ends with the error line |
+| `siem/test` returns a reason outside the closed set, or a status that is not an HTTP status (100 to 599) | A reason outside the set is 503; a bad status is left out of the answer. The plugin's text never reaches the browser |
+| `status.lastError` is longer than 64 characters or holds characters other than letters, digits and `_ . : -` | It is cut to 64 characters and the other characters become `_`. A value that is not a string is left out |
 
 The host keeps no outbox, so a crash or a sustained plugin outage loses events. This is a deliberate limit of the open seam; the counters
 below make it visible.
@@ -82,7 +85,7 @@ below make it visible.
 
 All routes are under `/api/accounts/audit/`, need a session, and are admin only (`manage AuditExport`; a member gets 403). The tenant is
 always the session's. Invalid input is a 400 before the plugin is called. Writes, `siem/test` and the export share one rate-limit bucket per
-tenant (20 requests, one more per hour); plain reads do not draw from it.
+tenant (20 requests, one more per hour); plain reads do not draw from it. The token is drawn after the role check and after the input has been validated, just before the plugin is called, so a request refused as invalid (400), too large (413) or from a member costs nothing; a request that reaches the plugin costs one even if the plugin then fails.
 
 | Route | Purpose |
 |---|---|

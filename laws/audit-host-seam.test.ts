@@ -17,7 +17,8 @@
 //  - no body, query string, header, cookie, session token or plugin secret reaches an event;
 //  - a member is refused (403) and the nobody is refused (401) on every audit route, the tenant the plugin sees is the session's, a refused caller draws
 //    nothing from the rate bucket and an admin of another tenant never sees these events, through the list or the export;
-//  - the rate-limit bucket grants exactly what the integer model grants, whatever the clock does;
+//  - the rate-limit bucket grants exactly what the integer model grants, whatever the clock does, and a request refused for its input (bad JSON, too big, invalid) draws nothing;
+//  - a garbled reply from the management port is a clean 503 `audit_unavailable` before any export header, never a 500 or a half-written 200;
 //  - after everything settles, what each tenant lists is exactly what the plugin was handed for that tenant.
 import { request, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -226,6 +227,8 @@ class AuditHostSeamLaw extends Law {
         }
       : undefined;
     const limiter = new TokenBucketRateLimiter({ capacity: BUCKET_TOKENS, refillPerSecond: 1 / 3600 }, () => this.clock);
+    // Counts every draw the handlers make, so a request can be held to the one draw (or none) the model says it costs.
+    const counting = { tryConsume: (key: string) => { self.attempts++; return limiter.tryConsume(key); } };
     const server = createAccountsServer(
       buildDeps({
         resolveSession: resolveSession as never,
@@ -245,7 +248,7 @@ class AuditHostSeamLaw extends Law {
         } as never,
         getActivity: { execute: async ({ tenantId, actingRole }: { tenantId: string; actingRole: string }) => ({ generatedAt: "2026-01-01T00:00:00.000Z", syncsInFlight: null, queries: null, indexing: null, llm: null, marker: `${tenantId}/${actingRole}` }) } as never,
         trustedProxyHops: 0,
-        rateLimiters: { authIp: open, authEmail: open, auditTenant: limiter, ssoConfigTenant: open, inviteTenant: open },
+        rateLimiters: { authIp: open, authEmail: open, auditTenant: counting, ssoConfigTenant: open, inviteTenant: open },
         ...(audit && { audit }),
       }),
     );
@@ -357,7 +360,8 @@ class AuditHostSeamLaw extends Law {
     if ((route === "events" || route === "export") && variant === "badInput") return [400];
     const mode = this.adminMode;
     if (mode === "down" || mode === "throw" || mode === "reject" || mode === "hang") return [503];
-    if (mode === "garbled") return route === "export" ? [200, 500, 503] : route === "siemDel" || route === "siemTest" ? [204, 200, 500, 503] : [500, 503];
+    // A garbled reply is `{ ok: true }` with nothing in it: only the two routes whose reply carries nothing are well formed, every other is a clean 503 (never a 500, never an export 200).
+    if (mode === "garbled") return route === "siemDel" ? [204] : route === "siemTest" ? [200] : [503];
     if (mode === "refuses") return route === "events" || route === "export" || route === "siemPut" || route === "retPut" ? [400] : route === "siemDel" ? [404] : route === "siemTest" ? [200] : [503];
     if (route === "siemDel") return [204];
     return [200];
@@ -399,7 +403,10 @@ class AuditHostSeamLaw extends Law {
       if (status !== undefined && status !== 403) bad(`a member got ${status} from an audit route`);
       return kind === "draws" ? base : undefined;
     }
-    const draws = kind === "draws" || (kind === "export" && s.variant !== "badInput");
+    // The token is drawn after validation, just before the port call: a body that is not JSON, too big or invalid, and an export with a bad query, draw nothing.
+    const refusedInput = (s.routeKey === "siemPut" || s.routeKey === "retPut" || kind === "export") && (s.variant === "badJson" || s.variant === "bigBody" || s.variant === "badInput");
+    const draws = (kind === "draws" || kind === "export") && !refusedInput;
+    this.expectedDraw = draws ? 1 : 0;
     const granted = draws ? this.drawFor(u.tenantId) : true;
     if (status !== undefined) {
       if (!granted) { if (status !== 429) bad(`bucket model has no token but status ${status}`); }
@@ -425,6 +432,8 @@ class AuditHostSeamLaw extends Law {
   private live(who: Who) { return who in USERS && this.sessions.has(this.tokenOf(who) ?? ""); }
   private pendingSlots() { return this.gateOpen; }
   touched: Record<string, number> = {};
+  attempts = 0;
+  expectedDraw = 0;
 
   actions() {
     const setup = action("plugin", { sink: Gen.choice([...ACCESS_STORE]), admin: Gen.choice([...ADMIN_MODES]) }, ({ sink, admin }) => { this.sinkMode = sink; this.adminMode = admin; });
@@ -438,10 +447,13 @@ class AuditHostSeamLaw extends Law {
       const label = `${who} ${built.method} ${built.path.slice(0, 80)} [${variant}] sink=${this.sinkMode} admin=${this.adminMode}`;
       const before = this.recorded.length;
       const pendingBefore = this.pendingSlots();
+      const attemptsBefore = this.attempts;
+      this.expectedDraw = 0;
       const got = await this.http(this.base, built.method, built.path, who, planted, { ...(built.body !== undefined && { body: built.body }), csrf: route === "login" });
       this.responses.push(got.body);
       if (got.failed && variant !== "bigBody") this.violations.push(`${label}: no answer`);
       const x = this.judge(s, got, built, label);
+      if (this.attempts - attemptsBefore !== this.expectedDraw) this.violations.push(`${label}: ${this.attempts - attemptsBefore} bucket draws, the model says ${this.expectedDraw}`);
       const expected = x === undefined ? 0 : 1;
       await this.settle(before + expected);
       const added = this.recorded.slice(before);

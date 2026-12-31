@@ -15,7 +15,7 @@
 //  - an HMAC secret or bearer token sent to the plugin never appears in any response or in any emitted audit event;
 //  - every route answers a member 403 and nobody 401 without reaching the plugin, answers an admin with the documented body (only the DTO fields), and passes
 //    each refusal of the plugin through as its documented status (invalid cursor, invalid input 400, no SIEM config 404, a failed probe a 200 with its reason);
-//  - a body that is not JSON, not an object, empty or over 64 KiB is a 400 or 413 with no plugin call (the bucket is drawn first, so these cost a token);
+//  - a body that is not JSON, not an object, empty or over 64 KiB is a 400 or 413 with no plugin call (the bucket is drawn after validation, so these cost nothing);
 //  - with no plugin installed every path under /api/accounts/audit/ answers 404 audit_unavailable before any authentication, for every caller and method, and
 //    records and calls nothing; with a plugin, an unknown path, a wrong method or a path just outside the prefix is the ordinary 404 not_found;
 //  - an export stops at the configured event or time cap with a `truncated` line carrying the resume cursor, after a whole page, and never earlier;
@@ -363,7 +363,7 @@ class AuditAdminRoutesLaw extends Law {
       this.mode = "ok";
     });
 
-    // A body that cannot be used never reaches the plugin; the answer is 400 (not JSON, not an object, empty) or 413 (over 64 KiB). The bucket is drawn before the body is read.
+    // A body that cannot be used never reaches the plugin; the answer is 400 (not JSON, not an object, empty) or 413 (over 64 KiB). The bucket is drawn only after the body has been validated, so none of these draws a token.
     const bodies = action("bodies", { route: Gen.choice(["siemPut", "retPut"]), raw: Gen.choice(["{", "", "null", "[]", '"text"', "123", '{"days":', "{}", `{"pad":"${"x".repeat(70_000)}"}`, "x".repeat(70_000)]) }, async ({ route, raw }) => {
       this.mode = "ok";
       const path = route === "siemPut" ? "/siem" : "/retention";
@@ -372,7 +372,7 @@ class AuditAdminRoutesLaw extends Law {
       const want = raw.length > 65_536 ? 413 : 400;
       if (got.status !== want) this.violations.push(`body ${JSON.stringify(raw.slice(0, 20))}(${raw.length}) to ${path}: status ${got.status}, expected ${want}`);
       if (this.portCalls.length !== calls) this.violations.push(`body ${JSON.stringify(raw.slice(0, 20))} to ${path}: the plugin was called`);
-      if (this.limiterKeys.length !== keys + 1) this.violations.push(`body ${JSON.stringify(raw.slice(0, 20))} to ${path}: ${this.limiterKeys.length - keys} bucket draws, the documented order is one`);
+      if (this.limiterKeys.length !== keys) this.violations.push(`body ${JSON.stringify(raw.slice(0, 20))} to ${path}: ${this.limiterKeys.length - keys} bucket draws, a refused body costs none`);
     });
 
     // No plugin installed: 404 audit_unavailable for everyone, before authentication; nothing is called or recorded. Just outside the prefix it is the ordinary 404.

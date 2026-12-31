@@ -5,7 +5,7 @@ import { once } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Counter } from "@opentelemetry/api";
 
-import type { AuditAdminPort, StoredAuditEvent } from "@knowhow/tier1-ports";
+import type { AuditAdminPort, AuditSiemTestReason, StoredAuditEvent } from "@knowhow/tier1-ports";
 
 import type { ResolveSession } from "../../app/resolve-session.js";
 import { defineAbilityFor } from "../../domain/authorization.js";
@@ -28,6 +28,9 @@ import {
 import { logSafeKey } from "./rate-limit-log.js";
 
 const PREFIX = "/api/accounts/audit/";
+const TEST_REASONS: ReadonlySet<string> = new Set(["not_configured", "ssrf_blocked", "timeout", "rejected", "unreachable", "unavailable"] satisfies AuditSiemTestReason[]);
+const LAST_ERROR_MAX = 64;
+const validDays = (days: unknown): days is number | null => days === null || Number.isInteger(days);
 const EXPORT_PAGE = 1000;
 export const AUDIT_EXPORT_MAX_EVENTS = 5_000_000;
 export const AUDIT_EXPORT_MAX_MS = 10 * 60 * 1000;
@@ -73,7 +76,7 @@ async function requireAdmin(req: IncomingMessage, res: ServerResponse, ctx: Audi
   return { session, admin: ctx.deps.admin };
 }
 
-/** Draws from the per-tenant bucket (after the role check, so refused members cannot drain an admin's tokens). */
+/** Draws from the per-tenant bucket: after the role check and after the input is validated, just before the port call, so refused or malformed requests cannot drain an admin's tokens. */
 function admit(res: ServerResponse, ctx: AuditRouteContext, session: AuthenticatedSession): boolean {
   const key = `tenant:${session.tenantId}`;
   if (ctx.rateLimiters.auditTenant.tryConsume(key)) return true;
@@ -109,6 +112,22 @@ const toDto = (e: StoredAuditEvent): AuditEventDto => ({
   ...(e.detail === undefined ? {} : { detail: { ...e.detail } }),
 });
 
+type ListReply = Awaited<ReturnType<AuditAdminPort["list"]>>;
+type Page = { events: AuditEventDto[]; nextCursor?: string };
+
+/** The plugin is a remote caller: a reply of the wrong shape is "unavailable", and is found out before any response byte goes out. */
+function readPage(reply: ListReply): Page | "invalid_cursor" | "unavailable" {
+  try {
+    if (typeof reply !== "object" || reply === null) return "unavailable";
+    if (!reply.ok) return reply.reason === "invalid_cursor" ? "invalid_cursor" : "unavailable";
+    if (!Array.isArray(reply.events)) return "unavailable";
+    if (reply.nextCursor !== undefined && (typeof reply.nextCursor !== "string" || reply.nextCursor === "")) return "unavailable";
+    return { events: reply.events.map(toDto), ...(reply.nextCursor === undefined ? {} : { nextCursor: reply.nextCursor }) };
+  } catch {
+    return "unavailable";
+  }
+}
+
 function parseQuery(req: IncomingMessage, res: ServerResponse) {
   const params = new URL(req.url ?? "/", "https://internal").searchParams;
   const parsed = auditEventsQuerySchema.safeParse({
@@ -131,13 +150,13 @@ async function handleListEvents(req: IncomingMessage, res: ServerResponse, ctx: 
   if (auth === undefined) return;
   const q = parseQuery(req, res);
   if (q === undefined) return;
-  const result = await auth.admin.list({ tenantId: auth.session.tenantId, limit: q.limit, ...(q.cursor && { cursor: q.cursor }), ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) });
-  if (!result.ok) {
-    if (result.reason === "invalid_cursor") sendJson(res, 400, { error: "invalid_cursor" } satisfies ErrorResponse);
+  const result = readPage(await auth.admin.list({ tenantId: auth.session.tenantId, limit: q.limit, ...(q.cursor && { cursor: q.cursor }), ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) }));
+  if (typeof result === "string") {
+    if (result === "invalid_cursor") sendJson(res, 400, { error: "invalid_cursor" } satisfies ErrorResponse);
     else unavailable(res);
     return;
   }
-  sendJson(res, 200, { events: result.events.map(toDto), ...(result.nextCursor === undefined ? {} : { nextCursor: result.nextCursor }) } satisfies ListAuditEventsResponse, { "cache-control": "no-store" });
+  sendJson(res, 200, result satisfies ListAuditEventsResponse, { "cache-control": "no-store" });
 }
 
 // --- GET events/export.ndjson -------------------------------------------------------------------------------------
@@ -174,10 +193,10 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
     gone = true;
   });
   // The first page is read before any header goes out, so a store that is down is a clean 503 rather than a half-written 200.
-  const first = await auth.admin.list({ tenantId, limit: EXPORT_PAGE, ...(q.cursor && { cursor: q.cursor }), ...range });
-  if (!first.ok) {
+  const first = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, ...(q.cursor && { cursor: q.cursor }), ...range }));
+  if (typeof first === "string") {
     count("failed");
-    if (first.reason === "invalid_cursor") sendJson(res, 400, { error: "invalid_cursor" } satisfies ErrorResponse);
+    if (first === "invalid_cursor") sendJson(res, 400, { error: "invalid_cursor" } satisfies ErrorResponse);
     else unavailable(res);
     return;
   }
@@ -194,7 +213,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
   let page = first;
   for (;;) {
     for (const event of page.events) {
-      if (!(await writeLine(res, `${JSON.stringify(toDto(event))}\n`, () => gone))) {
+      if (!(await writeLine(res, `${JSON.stringify(event)}\n`, () => gone))) {
         count("aborted");
         return;
       }
@@ -208,8 +227,8 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
       res.end();
       return;
     }
-    const more = await auth.admin.list({ tenantId, limit: EXPORT_PAGE, cursor: next, ...range });
-    if (!more.ok) {
+    const more = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, cursor: next, ...range }));
+    if (typeof more === "string") {
       // eslint-disable-next-line no-console
       console.warn("accounts: audit export cut short", { tenantId, sent });
       await writeLine(res, `${JSON.stringify({ error: "unavailable" })}\n`, () => gone);
@@ -237,11 +256,13 @@ async function handleGetSiem(req: IncomingMessage, res: ServerResponse, ctx: Aud
 
 async function handlePutSiem(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
   const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined || !admit(res, ctx, auth.session)) return;
+  if (auth === undefined) return;
   const raw = await readJson(req, res);
   if (raw === undefined) return;
   const parsed = auditSiemRequestSchema.safeParse(raw);
   if (!parsed.success) return invalid(res);
+  // The token is drawn once the request is known to be well formed, so a 400 or 413 costs nothing.
+  if (!admit(res, ctx, auth.session)) return;
   const result = await auth.admin.putSiem({ tenantId: auth.session.tenantId, ...parsed.data });
   if (!result.ok) {
     if (result.reason === "invalid") invalid(res);
@@ -269,13 +290,15 @@ async function handleTestSiem(req: IncomingMessage, res: ServerResponse, ctx: Au
   const auth = await requireAdmin(req, res, ctx);
   if (auth === undefined || !admit(res, ctx, auth.session)) return;
   const result = await auth.admin.testSiem(auth.session.tenantId);
-  if (result.ok) {
-    sendJson(res, 200, { ok: true, ...(result.status === undefined ? {} : { status: result.status }) } satisfies TestAuditSiemResponse);
-  } else if (result.reason === "unavailable") {
-    unavailable(res);
-  } else {
+  // The plugin's reply is untrusted text on its way to a browser: the reason must be one of the closed codes and the status an HTTP status.
+  const status = typeof result?.status === "number" && Number.isInteger(result.status) && result.status >= 100 && result.status <= 599 ? { status: result.status } : {};
+  if (result?.ok === true) {
+    sendJson(res, 200, { ok: true, ...status } satisfies TestAuditSiemResponse);
+  } else if (result?.ok === false && TEST_REASONS.has(result.reason) && result.reason !== "unavailable") {
     // A failed probe is an answer, not a server fault: the closed reason tells the admin why.
-    sendJson(res, 200, { ok: false, reason: result.reason, ...(result.status === undefined ? {} : { status: result.status }) } satisfies TestAuditSiemResponse);
+    sendJson(res, 200, { ok: false, reason: result.reason, ...status } satisfies TestAuditSiemResponse);
+  } else {
+    unavailable(res);
   }
 }
 
@@ -285,23 +308,25 @@ async function handleGetRetention(req: IncomingMessage, res: ServerResponse, ctx
   const auth = await requireAdmin(req, res, ctx);
   if (auth === undefined) return;
   const result = await auth.admin.getRetention(auth.session.tenantId);
-  if (!result.ok) return unavailable(res);
+  if (!result.ok || !validDays(result.days) || typeof result.isDefault !== "boolean") return unavailable(res);
   sendJson(res, 200, { days: result.days, isDefault: result.isDefault } satisfies AuditRetentionResponse, { "cache-control": "no-store" });
 }
 
 async function handlePutRetention(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
   const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined || !admit(res, ctx, auth.session)) return;
+  if (auth === undefined) return;
   const raw = await readJson(req, res);
   if (raw === undefined) return;
   const parsed = auditRetentionRequestSchema.safeParse(raw);
   if (!parsed.success) return invalid(res);
+  if (!admit(res, ctx, auth.session)) return;
   const result = await auth.admin.putRetention({ tenantId: auth.session.tenantId, days: parsed.data.days });
   if (!result.ok) {
     if (result.reason === "invalid") invalid(res);
     else unavailable(res);
     return;
   }
+  if (!validDays(result.days)) return unavailable(res);
   sendJson(res, 200, { days: result.days } satisfies AuditRetentionResponse);
 }
 
@@ -311,7 +336,10 @@ async function handleStatus(req: IncomingMessage, res: ServerResponse, ctx: Audi
   const result = await auth.admin.status(auth.session.tenantId);
   if (!result.ok) return unavailable(res);
   const s = result.status;
-  sendJson(res, 200, { backlog: s.backlog, parkedRanges: s.parkedRanges, ...(s.lastDeliveredAt === undefined ? {} : { lastDeliveredAt: s.lastDeliveredAt }), ...(s.lastError === undefined ? {} : { lastError: s.lastError }) } satisfies AuditStatusResponse, { "cache-control": "no-store" });
+  if (typeof s.backlog !== "number" || typeof s.parkedRanges !== "number") return unavailable(res);
+  // The port says a closed code; the host holds the plugin to it: short and made of code characters only.
+  const lastError = typeof s.lastError === "string" ? s.lastError.slice(0, LAST_ERROR_MAX).replace(/[^A-Za-z0-9_.:-]/g, "_") : undefined;
+  sendJson(res, 200, { backlog: s.backlog, parkedRanges: s.parkedRanges, ...(s.lastDeliveredAt === undefined ? {} : { lastDeliveredAt: s.lastDeliveredAt }), ...(lastError === undefined || lastError === "" ? {} : { lastError }) } satisfies AuditStatusResponse, { "cache-control": "no-store" });
 }
 
 // --- dispatch -----------------------------------------------------------------------------------------------------
@@ -341,6 +369,14 @@ export async function routeAuditRoutes(req: IncomingMessage, res: ServerResponse
   }
   const handler = ROUTES.get(`${method} ${url.pathname.slice(PREFIX.length)}`);
   if (handler === undefined) return false;
-  await handler(req, res, ctx);
+  try {
+    await handler(req, res, ctx);
+  } catch (error) {
+    // A reply of the wrong shape from the plugin must not become a 500, or (after export headers) a response that never ends.
+    // eslint-disable-next-line no-console
+    console.warn("accounts: audit route failed", { error: error instanceof Error ? error.name : "unknown" });
+    if (!res.headersSent) unavailable(res);
+    else res.destroy();
+  }
   return true;
 }
