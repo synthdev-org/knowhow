@@ -1,7 +1,7 @@
 import type { Meter } from "@opentelemetry/api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, startAuditTick } from "./audit-tick.js";
+import { AUDIT_TICK_HARD_CEILING_MS, AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, startAuditTick } from "./audit-tick.js";
 
 function fakeMeter() {
   const runs: Array<Record<string, string> | undefined> = [];
@@ -37,7 +37,7 @@ describe("startAuditTick", () => {
 
     startAuditTick(async () => undefined, m.meter)();
 
-    expect(m.seeded).toEqual([{ outcome: "ok" }, { outcome: "failed" }, { outcome: "timeout" }, { outcome: "skipped" }]);
+    expect(m.seeded).toEqual([{ outcome: "ok" }, { outcome: "failed" }, { outcome: "timeout" }, { outcome: "skipped" }, { outcome: "reclaimed" }]);
     expect(m.runs).toEqual([]);
   });
 
@@ -51,6 +51,15 @@ describe("startAuditTick", () => {
     expect(tick.mock.calls).toEqual([[], []]);
     expect(m.runs).toEqual([{ outcome: "ok" }, { outcome: "ok" }]);
     expect(m.names).toEqual(["knowhow.accounts.audit.tick"]);
+    stop();
+  });
+
+  it("leaves no timer of a settled call behind but the interval", async () => {
+    const stop = startAuditTick(async () => undefined, fakeMeter().meter);
+
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS);
+
+    expect(vi.getTimerCount()).toBe(1);
     stop();
   });
 
@@ -94,6 +103,7 @@ describe("startAuditTick", () => {
     expect(started).toBe(2);
     expect(m.runs.filter((r) => r?.outcome === "ok")).toHaveLength(0);
     expect(m.runs.filter((r) => r?.outcome === "timeout")).toHaveLength(1);
+    expect(m.runs.filter((r) => r?.outcome === "reclaimed")).toHaveLength(0);
     stop();
   });
 
@@ -102,9 +112,74 @@ describe("startAuditTick", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const stop = startAuditTick(() => new Promise<void>(() => undefined), m.meter);
 
-    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 21); // 315 s: skipped from 30 s on
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 16); // 240 s: skipped from 30 s on, before the ceiling
 
-    expect(warn.mock.calls.map((c) => c[1])).toEqual([{ outstandingSeconds: 15 }, { outstandingSeconds: 75 }, { outstandingSeconds: 135 }, { outstandingSeconds: 195 }, { outstandingSeconds: 255 }]);
+    expect(warn.mock.calls.map((c) => c[1])).toEqual([{ outstandingSeconds: 15 }, { outstandingSeconds: 75 }, { outstandingSeconds: 135 }, { outstandingSeconds: 195 }]);
+    stop();
+  });
+
+  it("fixes the hard ceiling at ten times the timeout", () => {
+    expect(AUDIT_TICK_HARD_CEILING_MS).toBe(10 * AUDIT_TICK_TIMEOUT_MS);
+  });
+
+  it("gives up on a call that never settles after the hard ceiling: counts reclaimed once, warns once and starts the next call", async () => {
+    const m = fakeMeter();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let started = 0;
+    const stop = startAuditTick(() => { started += 1; return new Promise<void>(() => undefined); }, m.meter);
+
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS + AUDIT_TICK_HARD_CEILING_MS - 1);
+    expect(started).toBe(1);
+    expect(m.runs.filter((r) => r?.outcome === "reclaimed")).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(m.runs.filter((r) => r?.outcome === "reclaimed")).toHaveLength(1);
+    expect(m.runs.filter((r) => r?.outcome === "timeout")).toHaveLength(1);
+    expect(warn.mock.calls.filter((c) => c[0] === "audit: plugin tick abandoned after the hard ceiling")).toEqual([["audit: plugin tick abandoned after the hard ceiling", { ceilingSeconds: 250 }]]);
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS);
+    expect(started).toBe(2);
+    stop();
+  });
+
+  it("does not let the abandoned call's late settle free, or be counted against, the run that replaced it", async () => {
+    const m = fakeMeter();
+    const settle: Array<() => void> = [];
+    let started = 0;
+    const stop = startAuditTick(() => { started += 1; return new Promise<void>((r) => settle.push(r)); }, m.meter);
+
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS + AUDIT_TICK_HARD_CEILING_MS + AUDIT_TICK_INTERVAL_MS); // run 1 reclaimed, run 2 started
+    expect(started).toBe(2);
+    const counted = m.runs.length;
+    settle[0]!();
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 2);
+
+    expect(started).toBe(2); // run 2 still holds the slot
+    expect(m.runs.slice(counted).map((r) => r?.outcome)).toEqual(["skipped", "timeout", "skipped"]); // run 2's own timeout; the late settle of run 1 adds nothing
+    settle[1]!();
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS);
+    expect(started).toBe(3);
+    stop();
+  });
+
+  it("does not count reclaimed for a call that settles between the timeout and the ceiling", async () => {
+    const m = fakeMeter();
+    const settle: Array<() => void> = [];
+    const stop = startAuditTick(() => new Promise<void>((r) => settle.push(r)), m.meter);
+
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS + AUDIT_TICK_HARD_CEILING_MS - 1_000);
+    settle[0]!();
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_HARD_CEILING_MS);
+
+    expect(m.runs.filter((r) => r?.outcome === "reclaimed")).toHaveLength(0);
+    stop();
+  });
+
+  it("survives a meter that throws when reclaimed is counted from the timer callback", async () => {
+    const meter = { createCounter: () => ({ add: (v: number, a?: { outcome: string }) => { if (v > 0 && a?.outcome === "reclaimed") throw new Error("meter down"); } }) } as unknown as Meter;
+    const stop = startAuditTick(() => new Promise<void>(() => undefined), meter);
+
+    await expect(vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS + AUDIT_TICK_HARD_CEILING_MS + AUDIT_TICK_INTERVAL_MS)).resolves.not.toThrow();
+
     stop();
   });
 

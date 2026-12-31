@@ -6,13 +6,13 @@
 //  - a call that never settles keeps its slot for 30 s (10 budgets) and then gives it back: every such call is counted once on the separate `reclaimed` counter (it already has its one `timeout` outcome), the slots take the next
 //    32 events, and the hung calls settling afterwards free nothing a second time (the 33rd event is still dropped);
 //  - the management port gets 5 s per call and `testSiem` 8 s: an answer at 6 s is accepted by `testSiem` and refused (503 path: `unavailable`, counted `timeout`) by every other method;
-//  - the exported constants are the numbers the guide states (audit bucket 20 tokens refilling one an hour, 15 s tick, 25 s tick timeout, 60 s tick warn window, 3 s, 32, 30 s reclaim ceiling, 60 s, 5 s, 8 s, 5,000,000 events, 10 minutes).
+//  - the exported constants are the numbers the guide states (audit bucket 20 tokens refilling one an hour, 15 s tick, 25 s tick timeout, 250 s tick hard ceiling, 60 s tick warn window, 3 s, 32, 30 s reclaim ceiling, 60 s, 5 s, 8 s, 5,000,000 events, 10 minutes).
 import { vi } from "vitest";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 import type { AuditAdminPort, AuditEvent } from "@knowhow/tier1-ports";
 
-import { AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, AUDIT_TICK_WARN_WINDOW_MS } from "../apps/server/src/bootstrap/audit-tick.ts";
+import { AUDIT_TICK_HARD_CEILING_MS, AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, AUDIT_TICK_WARN_WINDOW_MS } from "../apps/server/src/bootstrap/audit-tick.ts";
 import { AUDIT_TENANT_LIMIT } from "../packages/accounts/src/adapters/http/rate-limiter.ts";
 import { AUDIT_EXPORT_MAX_EVENTS, AUDIT_EXPORT_MAX_MS } from "../packages/accounts/src/adapters/http/audit-handlers.ts";
 import { AUDIT_ADMIN_BUDGET_MS, AUDIT_TEST_BUDGET_MS, guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.ts";
@@ -137,7 +137,7 @@ class AuditDefaultBudgetsLaw extends Law {
 
       action("constants", {}, () => {
         const want: Record<string, [number, number]> = {
-          "tick interval": [AUDIT_TICK_INTERVAL_MS, 15_000], "tick timeout": [AUDIT_TICK_TIMEOUT_MS, 25_000], "tick warn window": [AUDIT_TICK_WARN_WINDOW_MS, 60_000], "emit budget": [AUDIT_EMIT_BUDGET_MS, 3000], "in flight": [AUDIT_MAX_IN_FLIGHT, 32], "reclaim ceiling": [AUDIT_EMIT_RECLAIM_MS, 30_000], "reclaim factor": [AUDIT_EMIT_RECLAIM_FACTOR, 10],
+          "tick interval": [AUDIT_TICK_INTERVAL_MS, 15_000], "tick timeout": [AUDIT_TICK_TIMEOUT_MS, 25_000], "tick warn window": [AUDIT_TICK_WARN_WINDOW_MS, 60_000], "tick hard ceiling": [AUDIT_TICK_HARD_CEILING_MS, 250_000], "emit budget": [AUDIT_EMIT_BUDGET_MS, 3000], "in flight": [AUDIT_MAX_IN_FLIGHT, 32], "reclaim ceiling": [AUDIT_EMIT_RECLAIM_MS, 30_000], "reclaim factor": [AUDIT_EMIT_RECLAIM_FACTOR, 10],
           "warn window": [AUDIT_WARN_WINDOW_MS, 60_000], "admin budget": [AUDIT_ADMIN_BUDGET_MS, 5000], "test budget": [AUDIT_TEST_BUDGET_MS, 8000], "export events": [AUDIT_EXPORT_MAX_EVENTS, 5_000_000], "export time": [AUDIT_EXPORT_MAX_MS, 600_000], "audit bucket capacity": [AUDIT_TENANT_LIMIT.capacity, 20], "audit bucket seconds per token": [Math.round(1 / AUDIT_TENANT_LIMIT.refillPerSecond), 3600],
         };
         for (const [name, [have, doc]] of Object.entries(want)) if (have !== doc) this.violations.push(`${name} is ${have}, the guide says ${doc}`);

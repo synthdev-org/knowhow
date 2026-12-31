@@ -1,5 +1,6 @@
 // lexlegis law (high level, time): the host's periodic call into the audit plugin (docs/tenant-guides/audit-export.md: "about every 15 seconds,
-// never overlapping, with a 25 second timeout; the plugin owns no timers": a call that outlives the timeout is counted `timeout` but keeps the slot until it settles).
+// never overlapping, with a 25 second timeout; the plugin owns no timers": a call that outlives the timeout is counted `timeout` but keeps the slot until it settles,
+// or until the 250 second hard ceiling, when the host stops waiting for it: counted `reclaimed`, one warn line, the slot freed for the next boundary).
 // The REAL startAuditTick runs on a fake clock. The plugin's tick answers at once, after a delay, throws synchronously, rejects, or never settles; the mode is
 // chosen by an action and read when the tick starts. Other actions move the clock (also to a hair before and after each boundary), stop the scheduler, and
 // start a second scheduler with no audit facet.
@@ -7,6 +8,8 @@
 //  - a tick starts at every 15 s boundary after start where the previous call has SETTLED, and never at any other time: never two calls at once, however long one hangs;
 //  - every boundary that finds a call outstanding is counted `skipped` (no log line), and one warn line is written per 60 s of that, naming the seconds outstanding;
 //  - each started call is counted exactly once, as ok, failed or timeout, at the moment it settles or its 25 s are up, whichever is first, and a late settle is not counted again;
+//  - a call still unsettled 250 s after it started is counted `reclaimed` once (on top of its `timeout`) with one warn line, and the next boundary starts a new call; a call that settles
+//    before the 250 s is never reclaimed, and the late settle of a reclaimed call neither frees the slot of the call that replaced it nor is counted;
 //  - the plugin is called with no arguments;
 //  - after stop no new call starts, the timers of the scheduler are gone, and stop twice is harmless;
 //  - with no audit facet nothing is scheduled at all and stopping it is harmless;
@@ -15,13 +18,15 @@ import { vi } from "vitest";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 
-import { AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, AUDIT_TICK_WARN_WINDOW_MS, startAuditTick } from "../apps/server/src/bootstrap/audit-tick.ts";
+import { AUDIT_TICK_HARD_CEILING_MS, AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, AUDIT_TICK_WARN_WINDOW_MS, startAuditTick } from "../apps/server/src/bootstrap/audit-tick.ts";
 
+const RECLAIM_WARN = "audit: plugin tick abandoned after the hard ceiling";
 type Mode = "ok" | "rejectLate" | "throwSync" | "rejectNow";
 const MODES: Mode[] = ["ok", "ok", "rejectLate", "throwSync", "rejectNow"];
 // Never a multiple of 15 s (except 0) and never exactly the 25 s timeout, so no settle ever ties with a boundary or the timeout.
-const DURATIONS = [0, 1, 14_999, 24_999, 25_001, 40_001, Infinity];
-const ADVANCES = [1, 999, 5000, 14_999, 15_000, 15_001, 24_999, 25_001, 40_000, 60_000];
+// 260_001 settles after the 250 s ceiling: the late settle of an abandoned call.
+const DURATIONS = [0, 1, 14_999, 24_999, 25_001, 40_001, 260_001, Infinity];
+const ADVANCES = [1, 999, 5000, 14_999, 15_000, 15_001, 24_999, 25_001, 40_000, 60_000, 249_999, 250_001];
 
 interface Call { start: number; settleAt: number; outcome: "ok" | "failed" }
 
@@ -98,7 +103,8 @@ class AuditTickLaw extends Law {
       }
       const settleAt = this.mode === "throwSync" || this.mode === "rejectNow" ? b : b + this.duration;
       this.calls.push({ start: b, settleAt, outcome: this.mode === "ok" ? "ok" : "failed" });
-      this.slotFreeAt = settleAt;
+      // The host stops waiting after the hard ceiling: a call that has not settled by then gives the slot up.
+      this.slotFreeAt = Math.min(settleAt, b + AUDIT_TICK_HARD_CEILING_MS);
     }
     this.now = target;
   }
@@ -109,6 +115,7 @@ class AuditTickLaw extends Law {
       const timeoutAt = c.start + AUDIT_TICK_TIMEOUT_MS;
       if (c.settleAt <= at && c.settleAt < timeoutAt) out.push(c.outcome);
       else if (timeoutAt <= at) out.push("timeout");
+      if (c.settleAt > c.start + AUDIT_TICK_HARD_CEILING_MS && c.start + AUDIT_TICK_HARD_CEILING_MS <= at) out.push("reclaimed");
     }
     for (let i = 0; i < this.skipped; i++) out.push("skipped");
     return out.sort();
@@ -119,6 +126,14 @@ class AuditTickLaw extends Law {
     const advance = action("advance", { ms: Gen.choice(ADVANCES) }, async ({ ms }) => this.moveClock(ms));
     const advanceAgain = action("advance again", { ms: Gen.choice(ADVANCES) }, async ({ ms }) => this.moveClock(ms));
     const plugin = action("plugin", { mode: Gen.choice(MODES), duration: Gen.choice(DURATIONS) }, ({ mode, duration }) => { this.mode = mode; this.duration = duration; });
+    // A plugin that wedges (never settles, or settles after the ceiling), then the clock runs through the 250 s ceiling and the boundary after it.
+    const wedge = action("wedge", { duration: Gen.choice([Infinity, 260_001]) }, async ({ duration }) => {
+      this.mode = "ok";
+      this.duration = duration;
+      await this.moveClock(AUDIT_TICK_INTERVAL_MS);
+      await this.moveClock(AUDIT_TICK_HARD_CEILING_MS + 1);
+      await this.moveClock(AUDIT_TICK_INTERVAL_MS);
+    });
     const stop = action("stop", {}, () => {
       if (this.stopped === undefined) this.stopped = this.now;
       this.stop?.();
@@ -132,7 +147,7 @@ class AuditTickLaw extends Law {
       stopAbsent();
       stopAbsent();
     });
-    return [advance, advanceAgain, plugin, stop, absent];
+    return [advance, advanceAgain, plugin, wedge, stop, absent];
   }
 
   private async moveClock(ms: number) {
@@ -145,20 +160,23 @@ class AuditTickLaw extends Law {
     const want = this.expectedCounts(this.now);
     const have = [...this.counted].sort();
     if (JSON.stringify(want) !== JSON.stringify(have)) this.violations.push(`${label}: counted ${JSON.stringify(have)}, model says ${JSON.stringify(want)}`);
-    const warns = this.warned.map((w) => (w[1] as { outstandingSeconds: number }).outstandingSeconds);
+    const warns = this.warned.filter((w) => w[0] === "audit: plugin tick still outstanding").map((w) => (w[1] as { outstandingSeconds: number }).outstandingSeconds);
+    const reclaimWarns = this.warned.filter((w) => w[0] === RECLAIM_WARN).length;
+    const reclaimed = this.counted.filter((o) => o === "reclaimed").length;
+    if (reclaimWarns !== reclaimed) this.violations.push(`${label}: ${reclaimWarns} reclaim warn lines for ${reclaimed} reclaimed calls`);
     if (JSON.stringify(warns) !== JSON.stringify(this.expectedWarns)) this.violations.push(`${label}: warned ${JSON.stringify(warns)}, model says ${JSON.stringify(this.expectedWarns)}`);
     if (this.actualCalls.length !== this.calls.length) this.violations.push(`${label}: ${this.actualCalls.length} plugin calls, model says ${this.calls.length}`);
     else this.actualCalls.forEach((c, i) => { if (c.at !== this.calls[i]!.start) this.violations.push(`${label}: call ${i} started at ${c.at}, model says ${this.calls[i]!.start}`); });
   }
 
   check(c: C) {
-    if (this.seeded.length > 0 && JSON.stringify(this.seeded) !== JSON.stringify(["ok", "failed", "timeout", "skipped"])) this.violations.push(`counter seeded as ${JSON.stringify(this.seeded)}`);
+    if (this.seeded.length > 0 && JSON.stringify(this.seeded) !== JSON.stringify(["ok", "failed", "timeout", "skipped", "reclaimed"])) this.violations.push(`counter seeded as ${JSON.stringify(this.seeded)}`);
     for (const call of this.actualCalls) if (call.args !== 0) this.violations.push(`the plugin was called with ${call.args} argument(s)`);
-    for (const o of this.counted) if (!["ok", "failed", "timeout", "skipped"].includes(o)) this.violations.push(`outcome ${o}`);
+    for (const o of this.counted) if (!["ok", "failed", "timeout", "skipped", "reclaimed"].includes(o)) this.violations.push(`outcome ${o}`);
     const text = JSON.stringify(this.logged);
     if (text.includes("PLANTED")) this.violations.push("an error message reached the log");
     for (const line of this.logged) if (line[0] !== "audit: tick failed") this.violations.push(`unexpected log line ${String(line[0])}`);
-    for (const line of this.warned) if (line[0] !== "audit: plugin tick still outstanding" || JSON.stringify(line).includes("PLANTED")) this.violations.push(`unexpected warn line ${String(line[0])}`);
+    for (const line of this.warned) if ((line[0] !== "audit: plugin tick still outstanding" && line[0] !== RECLAIM_WARN) || JSON.stringify(line).includes("PLANTED")) this.violations.push(`unexpected warn line ${String(line[0])}`);
     const failures = this.counted.filter((o) => o === "failed" || o === "timeout").length;
     if (this.logged.length !== failures) this.violations.push(`${this.logged.length} log lines for ${failures} failed or timed-out ticks`);
     c.verify(this.violations.length === 0, this.violations.slice(0, 5).join("; "));
