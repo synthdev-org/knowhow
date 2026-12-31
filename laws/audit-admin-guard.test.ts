@@ -8,7 +8,7 @@
 //  - a failure is counted once with exactly { method, outcome } where method is the closed method name and outcome is failed | timeout (`timeout` only when the host's own budget ran out: a plugin that rejects Error("timeout") is `failed`); an answer is not counted;
 //  - the warn line names the method, the tenant and the error name, never the error message (a planted secret in a message never leaves);
 //  - the guarded object has every method of the port;
-//  - at most 4 calls of one method are unsettled at once: a method whose plugin calls hang answers every further call `unavailable` at once, uncalled, counted exactly { method, outcome: "saturated" } and warned, whatever the plugin would answer;
+//  - at most 4 calls of one method are unsettled at once: a method whose plugin calls hang answers every further call `unavailable` at once, uncalled, counted exactly { method, outcome: "saturated" } and warned (one line per method per minute, carrying the count of the lines held back), whatever the plugin would answer;
 //  - a late rejection after the budget, a missing method and a meter that throws change nothing: still the same closed answer, counted once.
 import { vi } from "vitest";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
@@ -33,6 +33,9 @@ class AuditAdminGuardLaw extends Law {
   seen: Array<{ name: string; args: unknown[]; self: unknown }> = [];
   counts: Array<{ v: number; a: Record<string, string> | undefined }> = [];
   warns: unknown[][] = [];
+  // The model of the saturated-warn window: fake milliseconds elapsed, and per method when it last warned and how many lines it has held back since.
+  clockMs = 0;
+  satWarn: Partial<Record<Name, { at: number; held: number }>> = {};
   violations: string[] = [];
   port!: AuditAdminPort;
   guarded!: AuditAdminPort;
@@ -65,7 +68,8 @@ class AuditAdminGuardLaw extends Law {
     this.port = model as unknown as AuditAdminPort;
     this.guarded = guardAuditAdmin(this.port, { timeoutMs: 15, testTimeoutMs: 80, counter: { add: (v: number, a?: Record<string, string>) => { this.counts.push({ v, a }); if (this.brokenMeter) throw new Error("PLANTED-METER"); } } as never });
     // Fake timers: the slow (35 ms) and late (120 ms) plugin answers and the guard's budgets all run on the same fake clock, advanced by the action.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    this.clockMs = 0; this.satWarn = {};
     const orig = console.warn;
     console.warn = (...a: unknown[]) => void this.warns.push(a);
     this.restore.push(() => { console.warn = orig; vi.clearAllTimers(); vi.useRealTimers(); });
@@ -88,6 +92,7 @@ class AuditAdminGuardLaw extends Law {
     try {
       const pending = (this.guarded[name] as (...a: unknown[]) => Promise<unknown>)(arg, planted);
       await vi.advanceTimersByTimeAsync(200); // past every budget and the late rejection
+      this.clockMs += 200;
       result = await pending;
     } catch (e) {
       this.violations.push(`${name}/${mode} threw ${String(e)}`);
@@ -101,8 +106,17 @@ class AuditAdminGuardLaw extends Law {
       if (this.seen.length !== seenBefore) this.violations.push(`${label}: the plugin was called while ${CAP} calls were unsettled`);
       const added = this.counts.slice(countsBefore);
       if (added.length !== 1 || added[0]?.v !== 1 || JSON.stringify(added[0]?.a) !== JSON.stringify({ method: name, outcome: "saturated" })) this.violations.push(`${label}: saturated counter ${JSON.stringify(added)}`);
+      // One line per method per minute: the first, then the first after the window, carrying the count of the lines held back.
+      const last = this.satWarn[name];
+      const logs = last === undefined || this.clockMs - 200 - last.at >= 60_000;
       const fields = this.warns[this.warns.length - 1]?.[1] as Record<string, unknown> | undefined;
-      if (this.warns.length !== warnsBefore + 1 || fields?.method !== name || fields?.outcome !== "saturated" || fields?.tenantId !== "tenant-a") this.violations.push(`${label}: saturated warn ${JSON.stringify(fields)}`);
+      if (!logs) {
+        last.held += 1;
+        if (this.warns.length !== warnsBefore) this.violations.push(`${label}: a saturated warn inside the window`);
+        return;
+      }
+      if (this.warns.length !== warnsBefore + 1 || fields?.method !== name || fields?.outcome !== "saturated" || fields?.tenantId !== "tenant-a" || fields?.suppressed !== (last?.held ?? 0)) this.violations.push(`${label}: saturated warn ${JSON.stringify(fields)}, expected suppressed ${last?.held ?? 0}`);
+      this.satWarn[name] = { at: this.clockMs - 200, held: 0 };
       return;
     }
     // A hung plugin call never settles: its slot stays taken for the rest of the run.
@@ -132,6 +146,11 @@ class AuditAdminGuardLaw extends Law {
       action("stick", { name: Gen.choice([...METHODS]), brokenMeter: Gen.bool() }, async ({ name, brokenMeter }) => {
         for (let i = 0; i < CAP + 1; i++) await this.doCall(name, "hang", i, brokenMeter);
         await this.doCall(name, "answer", 1, brokenMeter);
+      }),
+      // A minute later the window is open again.
+      action("later", {}, async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+        this.clockMs += 60_000;
       }),
     ];
   }

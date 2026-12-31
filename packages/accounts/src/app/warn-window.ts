@@ -6,7 +6,7 @@ export interface WarnWindow {
   admit(key: string): number | undefined;
 }
 
-export function createWarnWindow(windowMs: number = AUDIT_WARN_WINDOW_MS, now: () => number = Date.now): WarnWindow {
+export function createWarnWindow(windowMs: number = AUDIT_WARN_WINDOW_MS, now: () => number = () => Date.now()): WarnWindow {
   const last = new Map<string, { at: number; held: number }>();
   return {
     admit(key) {
