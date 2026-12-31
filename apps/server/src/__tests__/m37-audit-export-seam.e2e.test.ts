@@ -81,9 +81,11 @@ describe("M37 audit seam with a fixture facet", () => {
     const before = audit.events.length;
     await api("GET", "/api/accounts/sso-config");
     await api("GET", "/api/accounts/session");
-    await new Promise((r) => setTimeout(r, 150));
+    // Sentinel: events land in order, so once the member's refused write is recorded any event the reads would have caused is already there.
+    await api("PUT", "/api/accounts/sso-config", SSO_BODY, memberCookie);
+    await eventually(() => audit.events.length, (n) => n > before);
 
-    expect(audit.events).toHaveLength(before);
+    expect(audit.events.slice(before).map((e) => e.action)).toEqual(["PUT /api/accounts/sso-config"]);
   });
 
   it("shows an admin PUT in GET events, newest data included, scoped to the session's tenant", async () => {
@@ -147,9 +149,9 @@ describe("M37 audit seam with a fixture facet", () => {
     const before = audit.events.length;
     const session = `knowhow_session=${cookiePairs(callback).knowhow_session}`;
     expect((await api("POST", "/api/accounts/logout", undefined, session)).status).toBe(204);
-    await eventually(() => audit.events.length, (n) => n > before);
-    await new Promise((r) => setTimeout(r, 100));
-    expect(audit.events.slice(before).map((e) => e.action)).toEqual(["auth.logout"]);
+    await api("PUT", "/api/accounts/sso-config", SSO_BODY, memberCookie); // sentinel, as above
+    await eventually(() => audit.events.length, (n) => n >= before + 2);
+    expect(audit.events.slice(before).map((e) => e.action)).toEqual(["auth.logout", "PUT /api/accounts/sso-config"]);
   });
 
   it("scrapes host counters: sent events counted, none dropped", async () => {
@@ -203,7 +205,8 @@ describe("M37 a plugin without an audit facet", () => {
   });
 
   it("emits and counts nothing", async () => {
-    await new Promise((r) => setTimeout(r, 150));
+    // No sentinel exists without a plugin: yield a bounded number of loop turns, then assert the absence.
+    for (let i = 0; i < 100; i++) await new Promise((r) => setImmediate(r));
 
     expect(boot.hostCounters.filter((c) => c.includes("audit"))).toEqual([]);
   });
