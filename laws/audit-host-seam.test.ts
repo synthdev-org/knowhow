@@ -502,7 +502,8 @@ class AuditHostSeamLaw extends Law {
     });
 
     // The client goes away after the session resolved and before any answer: one event, status 0.
-    const abort = action("abort", { who: Gen.choice(USER_IDS) }, async ({ who }) => {
+    const liveUsers = () => USER_IDS.filter((u) => this.live(u));
+    const abort = action("abort", { who: Gen.choice(liveUsers) }, async ({ who }) => {
       let entered!: () => void;
       let release!: () => void;
       const wait = new Promise<void>((r) => { release = r; });
@@ -519,10 +520,10 @@ class AuditHostSeamLaw extends Law {
       const added = this.recorded.slice(before);
       if (!got.failed) this.violations.push("abort: the client was not cut off");
       if (added.length !== 1 || added[0]?.status !== 0 || added[0]?.outcome !== "failed" || added[0]?.tenantId !== USERS[who].tenantId || added[0]?.actor.userId !== `id-${who}`) this.violations.push(`abort ${who}: ${JSON.stringify(added.map((e) => [e.status, e.outcome, e.tenantId, e.actor.userId]))}`);
-    });
+    }).when(() => liveUsers().length > 0);
 
     // A logout while another request of the same session is in flight: both are recorded, each once, with the actor of that session.
-    const logoutRace = action("logoutRace", { who: Gen.choice(USER_IDS) }, async ({ who }) => {
+    const logoutRace = action("logoutRace", { who: Gen.choice(liveUsers) }, async ({ who }) => {
       let entered!: () => void;
       let release!: () => void;
       const wait = new Promise<void>((r) => { release = r; });
@@ -550,10 +551,11 @@ class AuditHostSeamLaw extends Law {
       const generic = added.find((e) => e.action === wantA);
       if (generic && generic.status !== done.status) this.violations.push(`logoutRace ${who}: in-flight request saw ${done.status}, event says ${generic.status}`);
       this.mint(who);
-    });
+    }).when(() => liveUsers().length > 0);
 
     // An admin starts an export and leaves after the first chunk: still exactly one audit.export.
-    const leaveExport = action("leaveExport", { who: Gen.choice(["a1", "a2", "a3"] as User[]), size: Gen.choice([1, 1500, 3000]) }, async ({ who, size }) => {
+    const liveAdmins = () => (["a1", "a2", "a3"] as User[]).filter((u) => this.live(u));
+    const leaveExport = action("leaveExport", { who: Gen.choice(liveAdmins), size: Gen.choice([1, 1500, 3000]) }, async ({ who, size }) => {
       this.adminMode = "ok";
       const t = USERS[who].tenantId;
       const list = (this.store[t] ??= []);
@@ -576,7 +578,7 @@ class AuditHostSeamLaw extends Law {
       const exports = this.recorded.slice(before).filter((e) => e.action === "audit.export");
       if (granted && (got !== 200 || exports.length !== 1)) this.violations.push(`leaveExport ${who}: status ${got}, ${exports.length} audit.export events`);
       if (!granted && (got !== 429 || exports.length !== 0)) this.violations.push(`leaveExport ${who}: bucket empty but status ${got} and ${exports.length} events`);
-    });
+  }).when(() => liveAdmins().length > 0);
 
     const advance = action("advance", { ms: Gen.choice([0, 1, 999, 60_000, TOKEN_MS - 1, TOKEN_MS, TOKEN_MS + 1, 10 * TOKEN_MS, 25 * TOKEN_MS]) }, ({ ms }) => { this.clock += ms; });
     const wait = action("wait", {}, async () => { await new Promise((r) => setTimeout(r, BUDGET + 25)); });

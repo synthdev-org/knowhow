@@ -434,6 +434,10 @@ class AuditAdminRoutesLaw extends Law {
     // The client leaves in the middle of an export: one audit.export, no crash, the next request is answered.
     const leave = action("leave", { who: Gen.choice(["adminA", "adminB"] as const) }, async ({ who }) => {
       this.mode = "ok";
+      // Several MB of events, more than the socket buffers hold, so the server is waiting for the client to drain when the client goes.
+      const tenant = this.tenantFor(who)!;
+      const kept = this.store[tenant];
+      this.store[tenant] = this.events(tenant, 1500).map((e) => ({ ...e, action: "x".repeat(4000) }));
       const emitted = this.emitted.length;
       await new Promise<void>((resolve) => {
         const req = httpRequest(`${this.base}${P}/events/export.ndjson`, { method: "GET", agent: false, headers: { cookie: `knowhow_session=${SESSIONS[who].token}`, connection: "close" } }, (res) => {
@@ -444,6 +448,7 @@ class AuditAdminRoutesLaw extends Law {
         req.end();
       });
       for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+      if (kept) this.store[tenant] = kept;
       const n = this.emitted.slice(emitted).filter((e) => e.action === "audit.export").length;
       if (n !== 1) this.violations.push(`leave ${who}: ${n} audit.export events`);
       const alive = await this.call(who, "GET", "/status");

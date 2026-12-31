@@ -163,7 +163,7 @@ class AuditEmitterBoundsLaw extends Law {
         p.settle(how);
         if (how !== "ok") this.attempt("failed");
         await this.flush();
-      }),
+      }).when(() => this.pending.length > 0),
       action("clock", { by: Gen.choice([0, 30_000, 58_000, 62_000, 125_000]) }, ({ by }) => { this.offset += by; }),
       action("wait", {}, async () => { await new Promise((r) => setTimeout(r, BUDGET + 12)); }),
     ];
