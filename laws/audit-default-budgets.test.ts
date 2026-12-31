@@ -4,13 +4,14 @@
 //  - at most 32 events are with the plugin at once, however long they hang: the 33rd and every later one is `dropped` without a sink call, even after the budgets have run out
 //    (a slot is held until the plugin call settles), and one answer frees exactly one slot;
 //  - the management port gets 5 s per call and `testSiem` 8 s: an answer at 6 s is accepted by `testSiem` and refused (503 path: `unavailable`, counted `timeout`) by every other method;
-//  - the exported constants are the numbers the guide states (15 s tick, 25 s tick timeout, 3 s, 32, 60 s, 5 s, 8 s, 5,000,000 events, 10 minutes).
+//  - the exported constants are the numbers the guide states (audit bucket 20 tokens refilling one an hour, 15 s tick, 25 s tick timeout, 3 s, 32, 60 s, 5 s, 8 s, 5,000,000 events, 10 minutes).
 import { vi } from "vitest";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 import type { AuditAdminPort, AuditEvent } from "@knowhow/tier1-ports";
 
 import { AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS } from "../apps/server/src/bootstrap/audit-tick.ts";
+import { AUDIT_TENANT_LIMIT } from "../packages/accounts/src/adapters/http/rate-limiter.ts";
 import { AUDIT_EXPORT_MAX_EVENTS, AUDIT_EXPORT_MAX_MS } from "../packages/accounts/src/adapters/http/audit-handlers.ts";
 import { AUDIT_ADMIN_BUDGET_MS, AUDIT_TEST_BUDGET_MS, guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.ts";
 import { AUDIT_EMIT_BUDGET_MS, AUDIT_MAX_IN_FLIGHT, AUDIT_WARN_WINDOW_MS, PluginAuditEmitter } from "../packages/accounts/src/app/plugin-audit-emitter.ts";
@@ -97,7 +98,7 @@ class AuditDefaultBudgetsLaw extends Law {
       action("constants", {}, () => {
         const want: Record<string, [number, number]> = {
           "tick interval": [AUDIT_TICK_INTERVAL_MS, 15_000], "tick timeout": [AUDIT_TICK_TIMEOUT_MS, 25_000], "emit budget": [AUDIT_EMIT_BUDGET_MS, 3000], "in flight": [AUDIT_MAX_IN_FLIGHT, 32],
-          "warn window": [AUDIT_WARN_WINDOW_MS, 60_000], "admin budget": [AUDIT_ADMIN_BUDGET_MS, 5000], "test budget": [AUDIT_TEST_BUDGET_MS, 8000], "export events": [AUDIT_EXPORT_MAX_EVENTS, 5_000_000], "export time": [AUDIT_EXPORT_MAX_MS, 600_000],
+          "warn window": [AUDIT_WARN_WINDOW_MS, 60_000], "admin budget": [AUDIT_ADMIN_BUDGET_MS, 5000], "test budget": [AUDIT_TEST_BUDGET_MS, 8000], "export events": [AUDIT_EXPORT_MAX_EVENTS, 5_000_000], "export time": [AUDIT_EXPORT_MAX_MS, 600_000], "audit bucket capacity": [AUDIT_TENANT_LIMIT.capacity, 20], "audit bucket seconds per token": [Math.round(1 / AUDIT_TENANT_LIMIT.refillPerSecond), 3600],
         };
         for (const [name, [have, doc]] of Object.entries(want)) if (have !== doc) this.violations.push(`${name} is ${have}, the guide says ${doc}`);
       }),
