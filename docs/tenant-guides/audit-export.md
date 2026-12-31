@@ -53,6 +53,14 @@ operator or a caller chose (a connector instance name or a note key, for example
 - Every request that changes state (any method except GET, HEAD and OPTIONS) and that reached the point of session resolution: one event, including requests that were refused (`denied`) or failed, and including requests whose client disconnected before an answer (`status` 0).
 - Sign-in with a password (`auth.login`), sign-in through SSO (`auth.sso_login`), sign-out (`auth.logout`) and an export of the audit trail (`audit.export`, a GET that is recorded). Two other GETs change state and are recorded the same way: the GitHub App callbacks (`integrations.github_app.manifest_callback`, `integrations.github_app.setup_callback`), one event each with `status` 302 when GitHub's answer was accepted and 400 when it was rejected (the browser is redirected either way); a non-owner's install request and an unauthenticated call record nothing. Every other GET is never recorded. Each produces exactly one event, not two.
 
+### When the client leaves before the answer
+
+A request is recorded once, whenever the client leaves. The event says what the client saw, or what the handler did when nothing was seen:
+
+- A state-changing request whose session is known when the client leaves, or becomes known afterwards, is recorded at once with `status` 0 and the normalised route as its `action` (for a logout, `POST /api/accounts/logout`), even if the handler goes on and finishes. The explicit name (`auth.logout`) is not added a second time. The route form is kept on purpose: the event must not wait for a handler that may never return, and `status` 0 already tells the reader no answer was sent. To find every sign-out, match both `auth.logout` and `POST /api/accounts/logout`.
+- Sign-in has no session at the edge, so the handler's own `auth.login` or `auth.sso_login` is the one event, with the status the handler produced (the account did sign in, whether or not the browser received the cookie).
+- An export is recorded when its first byte is committed. A client that leaves before that (during the session lookup or the first page) records nothing: no data was handed over, and no rate-limit token is drawn if the client left during the session lookup.
+
 ### What is not recorded
 
 - Reads of ordinary admin data and search queries.

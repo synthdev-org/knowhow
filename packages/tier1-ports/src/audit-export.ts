@@ -15,7 +15,10 @@ export interface AuditEvent {
   tenantId: string;
   /** `system` is for events the plugin writes itself; the host only emits `admin` and `member`. */
   actor: { userId: string; role: "admin" | "member" | "system" };
-  /** A normalised route (`POST /api/accounts/api-keys/:id`) or one of `auth.login`, `auth.sso_login`, `auth.logout`, `audit.export`. */
+  /**
+   * A normalised route (`POST /api/accounts/api-keys/:id`) or one of the explicit names the host emits: `auth.login`, `auth.sso_login`, `auth.logout`,
+   * `audit.export`, `integrations.github_app.manifest_callback`, `integrations.github_app.setup_callback`.
+   */
   action: string;
   outcome: AuditOutcome;
   /** HTTP status, 0 when no response was sent (the client went away first). */
