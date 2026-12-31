@@ -191,7 +191,7 @@ describe("GitHub routes — HTTP mapping", () => {
     ]);
   });
 
-  it("records exactly one event per callback even when writing the redirect throws after the use case succeeded", async () => {
+  it("falls back to the error redirect and records that one event as the 400 it became when writing the success redirect throws", async () => {
     const { ServerResponse } = await import("node:http");
     for (const [path, action] of [["/api/accounts/github/manifest-callback?code=abc&state=xyz", "integrations.github_app.manifest_callback"], ["/api/accounts/github/setup-callback?installation_id=42&code=c&state=s", "integrations.github_app.setup_callback"]] as const) {
       const events: Array<{ action: string; status: number }> = [];
@@ -199,13 +199,27 @@ describe("GitHub routes — HTTP mapping", () => {
       const call = await start(githubDeps(), ADMIN, "knowhow_session=tok", audit);
       const write = vi.spyOn(ServerResponse.prototype, "writeHead").mockImplementationOnce(() => { throw new Error("socket gone"); });
 
-      await call("GET", path).catch(() => undefined);
+      const res = await call("GET", path);
       write.mockRestore();
       await close?.();
       close = undefined;
 
-      expect(events.map((e) => [e.action, e.status])).toEqual([[action, 302]]);
+      expect(res.headers.get("location")).toBe("/admin/projects?github=error");
+      expect(events.map((e) => [e.action, e.status])).toEqual([[action, 400]]);
     }
+  });
+
+  it("records one event, as a rejection, and does not throw when even the error redirect cannot be written", async () => {
+    const { ServerResponse } = await import("node:http");
+    const events: Array<{ action: string; status: number }> = [];
+    const audit = { audit: { emitter: { emit: (e: { action: string; status: number }) => void events.push(e) }, admin: {} as never } };
+    const call = await start(githubDeps(), ADMIN, "knowhow_session=tok", audit);
+    const write = vi.spyOn(ServerResponse.prototype, "writeHead").mockImplementationOnce(() => { throw new Error("a"); }).mockImplementationOnce(() => { throw new Error("b"); });
+
+    await call("GET", "/api/accounts/github/setup-callback?installation_id=42&code=c&state=s").catch(() => undefined);
+    write.mockRestore();
+
+    expect(events.map((e) => e.status)).toEqual([400]);
   });
 
   it("a non-owner's install request is not an error and records nothing", async () => {

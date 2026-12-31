@@ -59,6 +59,26 @@ function redirect(res: ServerResponse, location: string): void {
   res.writeHead(302, { location, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
 }
 
+/**
+ * Sends the callback's redirect, then records the one event. A redirect that cannot be written (a socket that died, a throwing `writeHead`)
+ * falls back to the error redirect and is recorded as the rejection it amounts to: the status is what was actually sent, never the success that was not.
+ */
+function finishCallback(ctx: ProjectRouteContext, req: IncomingMessage, res: ServerResponse, s: AuthenticatedSession, action: string, outcome: { status: number; location: string }): void {
+  let { status } = outcome;
+  try {
+    redirect(res, outcome.location);
+  } catch {
+    status = REJECTED;
+    try {
+      redirect(res, back("error"));
+    } catch {
+      // Nothing can be written: close the connection so the browser is not left waiting. The event below still says nothing succeeded.
+      res.destroy();
+    }
+  }
+  audited(ctx, req, s, action, status);
+}
+
 function respondForError(res: ServerResponse, route: string, error: unknown): void {
   if (error instanceof ProjectsValidationError || error instanceof ValidationError) {
     sendJson(res, 400, { error: "validation_failed", field: error.field } satisfies ErrorResponse);
@@ -133,7 +153,7 @@ const param = (url: URL, name: string): string => {
 export async function handleGithubManifestCallback(req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext, url: URL): Promise<void> {
   const s = await session(req, res, ctx, "github-manifest-callback", () => redirect(res, LOGIN_ROUTE));
   if (!s) return;
-  // One status, one event: the event is emitted once, after the try, so nothing that throws later can add a second.
+  // One status, one event: `finishCallback` emits it once, after the redirect, so nothing that throws later can add a second.
   let status = REJECTED;
   let location = back("error");
   try {
@@ -144,8 +164,7 @@ export async function handleGithubManifestCallback(req: IncomingMessage, res: Se
     // eslint-disable-next-line no-console
     console.warn("accounts: github manifest callback rejected", error instanceof Error ? error.name : "error");
   }
-  audited(ctx, req, s, "integrations.github_app.manifest_callback", status);
-  redirect(res, location);
+  finishCallback(ctx, req, res, s, "integrations.github_app.manifest_callback", { status, location });
 }
 
 export async function handleGithubSetupCallback(req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext, url: URL): Promise<void> {
@@ -171,8 +190,7 @@ export async function handleGithubSetupCallback(req: IncomingMessage, res: Serve
     // eslint-disable-next-line no-console
     console.warn("accounts: github setup callback rejected", error instanceof Error ? error.name : "error");
   }
-  audited(ctx, req, s, "integrations.github_app.setup_callback", status);
-  redirect(res, location);
+  finishCallback(ctx, req, res, s, "integrations.github_app.setup_callback", { status, location });
 }
 
 export async function handleDisconnectGithub(req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext, connectionId: string): Promise<void> {
