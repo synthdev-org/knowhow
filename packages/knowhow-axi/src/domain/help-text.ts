@@ -99,7 +99,7 @@ export const SOURCES_HELP =
   "Usage:\n" +
   "  knowhow-axi sources [flags]\n\n" +
   "Each source shows documents (how many you can read), last_indexed_at, last_sync_at, sync_state\n" +
-  "(ok, failing, quarantined, never_synced, or push for sources that receive content), enabled, llm_enrichment\n" +
+  "(ok, failing, quarantined, never_synced, unknown, undeclared, or push for sources that receive content), enabled, llm_enrichment\n" +
   "and policy_tier. A source that has never synced is listed with 0 documents. Only sources you may read are\n" +
   "listed, and counts cover only documents you can read. truncated: true means the list was cut at the server cap.\n\n" +
   "Examples:\n" +

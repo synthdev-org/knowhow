@@ -61,9 +61,44 @@ describe("createSourceCatalog", () => {
     expect(JSON.stringify(out)).not.toContain("hunter2");
   });
 
-  it("marks content with no configured container (webhook, notes, generated profiles) as push", async () => {
-    const { catalog } = make({ rows: [cov("webhook", "zap", 4)] });
-    expect((await catalog.list(caller())).sources[0]).toMatchObject({ source: "webhook", syncState: "push", enabled: true, policyTier: "tenant_default" });
+  it("marks content with no configured container from a push-style source (webhook, notes, beliefs, profiles) as push", async () => {
+    const { catalog } = make({ rows: [cov("webhook", "zap", 4), cov("agent-notes", null, 1), cov("agent-beliefs", null, 1), cov("conventions", "r", 1)] });
+    const out = (await catalog.list(caller())).sources;
+    expect(out).toHaveLength(4);
+    for (const s of out) expect(s).toMatchObject({ syncState: "push", enabled: true });
+    expect(out.find((s) => s.source === "webhook")).toMatchObject({ policyTier: "tenant_default" });
+  });
+
+  it("marks documents of a pull-type source that nothing declares (left behind after a delete) as undeclared, not push", async () => {
+    const { catalog } = make({ rows: [cov("confluence", "GONE", 3)] });
+    expect((await catalog.list(caller())).sources[0]).toMatchObject({ source: "confluence", syncState: "undeclared", documents: 3 });
+  });
+
+  it("reports unknown, not never_synced, for a declared container with documents but no sync record", async () => {
+    const { catalog } = make({ instances: [inst("c", "code", ["a", "b"])], rows: [cov("code", "a", 5), cov("code", "b", 2)], health: [health("c", "b", "never_synced")] });
+    const by = Object.fromEntries((await catalog.list(caller())).sources.map((s) => [s.label, s.syncState]));
+    expect(by).toEqual({ a: "unknown", b: "unknown" });
+  });
+
+  it("keeps never_synced for a declared container with a never_synced record and no documents", async () => {
+    const { catalog } = make({ instances: [inst("c", "code", ["a"])], health: [health("c", "a", "never_synced")] });
+    expect((await catalog.list(caller())).sources[0]).toMatchObject({ syncState: "never_synced", documents: 0 });
+  });
+
+  it("picks the same health row whatever the list order: the latest sync wins, then the smaller instance name", async () => {
+    const newer = health("b", "x", "quarantined", { lastIncrementalAt: "2026-12-09T00:00:00.000Z", lastSweepAt: null, errorClass: "auth" });
+    const older = health("a", "x", "healthy", { lastIncrementalAt: "2026-12-01T00:00:00.000Z", lastSweepAt: null });
+    const instances = [inst("a", "code", ["x"]), inst("b", "code", ["x"])];
+    for (const h of [[newer, older], [older, newer]]) {
+      const { catalog } = make({ instances, rows: [cov("code", "x", 1)], health: h });
+      expect((await catalog.list(caller())).sources[0]).toMatchObject({ syncState: "quarantined", errorClass: "auth" });
+    }
+    const t1 = health("b", "x", "quarantined", { errorClass: "auth" });
+    const t2 = health("a", "x", "healthy");
+    for (const h of [[t1, t2], [t2, t1]]) {
+      const { catalog } = make({ instances, rows: [cov("code", "x", 1)], health: h });
+      expect((await catalog.list(caller())).sources[0]).toMatchObject({ syncState: "ok" });
+    }
   });
 
   it("does not attach another instance's sync row to a container with the same key", async () => {

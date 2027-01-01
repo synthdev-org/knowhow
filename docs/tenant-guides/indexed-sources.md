@@ -20,10 +20,10 @@ is every source while projects are switched off (`projects_enabled: false`). For
 | `source` | The kind of source, for example `code`, `confluence`, `slack`, `github`, `webhook`, `agent-notes`. |
 | `label` | The repository, space, channel or feed name. |
 | `enabled` | `false` when an administrator switched the project or source off. |
-| `documents` | How many documents you can read in this source. |
+| `documents` | How many documents in this source pass your access filters. This can be higher than what a default search returns, because search also skips expired and superseded facts. |
 | `last_indexed_at` | When the newest of those documents was indexed. |
 | `last_sync_at` | When the connector last finished a sync. |
-| `sync_state` | `ok`, `failing`, `quarantined`, `never_synced`, or `push` (the source receives content instead of pulling it, like a webhook feed or agent notes). |
+| `sync_state` | `ok`, `failing`, `quarantined`, `never_synced`, `unknown`, `undeclared`, or `push` (the source receives content instead of pulling it, like a webhook feed or agent notes). |
 | `error_class` | A short class such as `transient` or `auth` when `sync_state` is `failing` or `quarantined`. It never contains the error text. |
 | `llm_enrichment` | `on`, `off` or `mixed`: whether a language model enriched these documents. |
 | `policy_tier` | Which indexing-policy level applies: `project`, `container` or `tenant_default`. |
@@ -32,6 +32,11 @@ is every source while projects are switched off (`projects_enabled: false`). For
 
 - A source with `sync_state: "never_synced"` and `documents: 0` is connected but has not indexed
   anything yet. Searching it finds nothing. Ask an administrator to check the connector.
+- `unknown` means the source has documents but the connector has no sync record, so its health cannot
+  be stated. Ask an administrator to check the connector.
+- `undeclared` means documents exist but no connector or project declares them any more, for example
+  after a project or source was deleted (deleting keeps the data). Ask an administrator to add the
+  source again, or to purge the documents.
 - `failing` means the last sync failed and will be retried. `quarantined` means the connector
   stopped retrying until an administrator clears it (see the connectors screen in the admin app).
   Documents already indexed stay searchable but may be out of date; compare `last_sync_at` with today.

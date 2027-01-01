@@ -623,7 +623,7 @@ export const SOURCES_TOOL_DESCRIPTION =
   "List what is indexed for you, grouped by project: which sources (code repositories, Confluence spaces, Slack channels, GitHub, webhook feeds, agent notes, conventions profiles) are connected, " +
   "and how complete and fresh each is. Use it to tell a retrieval miss from a coverage gap before concluding something is not documented. " +
   "Each source has source (type), label (container, repository, space or channel), documents (how many you can read), last_indexed_at, last_sync_at, " +
-  "sync_state (ok, failing, quarantined, never_synced, or push for sources that receive content instead of pulling it), error_class (when failing), enabled, " +
+  "sync_state (ok, failing, quarantined, never_synced, unknown when documents exist but no sync record does, undeclared when documents exist but no connector declares them, or push for sources that receive content instead of pulling it), error_class (when failing), enabled, " +
   "llm_enrichment (on, off, mixed) and policy_tier (project, container or tenant_default). A source that has never synced is listed with 0 documents and never_synced, not omitted. " +
   "Only sources you are allowed to read are listed and every count covers only documents you can read; project is null for sources no project owns (all of them when projects are off). " +
   "Returns projects_enabled, projects, totals and truncated (true when the readable list was cut at the server's cap); there is no pagination. " +

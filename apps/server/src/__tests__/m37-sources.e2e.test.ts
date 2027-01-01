@@ -186,7 +186,7 @@ describe("M37 knowhow_sources over real MCP", () => {
     const billing = out.projects.find((g) => g.project === "billing")!;
     expect(billing.sources).toEqual([expect.objectContaining({ source: "code", label: "billing-repo", documents: 0, sync_state: "never_synced", last_indexed_at: null })]);
     const unassigned = out.projects.find((g) => g.project === null)!;
-    expect(unassigned.sources).toEqual([expect.objectContaining({ source: "confluence", label: "ENG", documents: 2, sync_state: "push" })]);
+    expect(unassigned.sources).toEqual([expect.objectContaining({ source: "confluence", label: "ENG", documents: 2, sync_state: "undeclared" })]);
     expect(out.totals).toEqual({ sources: 2, documents: 2 });
     expect(out.truncated).toBe(false);
     // nothing of the restricted space or the other tenant, in any field or count

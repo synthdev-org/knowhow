@@ -134,7 +134,7 @@ export interface SourceCatalogEntry {
   lastIndexedAt: string | null;
   lastSyncAt: string | null;
   /** `push`: fed by push or generated content, so there is no pull sync to report. */
-  syncState: "ok" | "failing" | "quarantined" | "never_synced" | "push";
+  syncState: "ok" | "failing" | "quarantined" | "never_synced" | "unknown" | "push" | "undeclared";
   errorClass: string | null;
   llmEnrichment: "on" | "off" | "mixed" | null;
   policyTier: "project" | "container" | "tenant_default" | null;

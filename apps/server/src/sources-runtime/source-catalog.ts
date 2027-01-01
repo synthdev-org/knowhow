@@ -25,6 +25,9 @@ export const SOURCE_CATALOG_TIMEOUT_MS = 15_000;
 const RANK: Record<SourceCatalogCaller["accessLevel"], number> = { public: 0, internal: 1, restricted: 2, confidential: 3 };
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const keyOf = (source: string, containerKey: string | null): string => `${source}\0${containerKey ?? ""}`;
+// Sources whose content is pushed or generated, so they legitimately have no pull container: webhook feeds, agent notes
+// and beliefs, generated conventions profiles. Any other source with documents but no declaring container is `undeclared`.
+const PUSH_SOURCES: ReadonlySet<string> = new Set(["webhook", "agent-notes", "agent-beliefs", "conventions"]);
 const latest = (...times: (string | null)[]): string | null => times.reduce<string | null>((a, t) => (t !== null && (a === null || new Date(t) > new Date(a)) ? t : a), null);
 
 export interface SourceCatalogDeps {
@@ -95,7 +98,16 @@ async function build(deps: SourceCatalogDeps, caller: SourceCatalogCaller, max: 
 
   // instance -> source, so a sync row can be attached to its (source, container) entry
   const instanceSource = new Map(instances.filter((i) => i.tenantId === caller.tenantId).map((i) => [i.connectorInstance, i.source]));
-  const healthFor = (source: string, containerKey: string) => health.find((h) => h.containerKey === containerKey && instanceSource.get(h.connectorInstance) === source);
+  // Several health rows can match one (source, container) pair (two instances of a source declaring the same key): the
+  // most recent last sync wins, ties broken by the smaller instance name, so the answer never depends on list order.
+  const syncTime = (h: { lastIncrementalAt: string | null; lastSweepAt: string | null }): number => {
+    const t = latest(h.lastIncrementalAt, h.lastSweepAt);
+    return t === null ? -Infinity : new Date(t).getTime();
+  };
+  const healthFor = (source: string, containerKey: string) =>
+    health
+      .filter((h) => h.containerKey === containerKey && instanceSource.get(h.connectorInstance) === source)
+      .sort((a, b) => syncTime(b) - syncTime(a) || cmp(a.connectorInstance, b.connectorInstance))[0];
   const policyKeys = new Set(policies.map((p) => keyOf(p.source, p.containerKey)));
   const covered = new Map<string, SourceCoverageRow>(coverage.rows.map((r) => [keyOf(r.source, r.containerKey), r]));
 
@@ -108,13 +120,18 @@ async function build(deps: SourceCatalogDeps, caller: SourceCatalogCaller, max: 
     const source = (row?.source ?? decl?.source) as string;
     const containerKey = row ? row.containerKey : (decl?.containerKey ?? null);
     const h = decl && containerKey !== null ? healthFor(source, containerKey) : undefined;
-    const syncState: SourceCatalogEntry["syncState"] = h ? (h.status === "healthy" ? "ok" : h.status === "recent_error" ? "failing" : h.status === "quarantined" ? "quarantined" : "never_synced") : decl ? "never_synced" : "push";
+    const documents = row?.documentCount ?? 0;
+    // A declared container with documents but no sync record is `unknown`, never `never_synced` with documents.
+    const unsynced: SourceCatalogEntry["syncState"] = documents > 0 ? "unknown" : "never_synced";
+    const syncState: SourceCatalogEntry["syncState"] = h
+      ? h.status === "healthy" ? "ok" : h.status === "recent_error" ? "failing" : h.status === "quarantined" ? "quarantined" : unsynced
+      : decl ? unsynced : PUSH_SOURCES.has(source) ? "push" : "undeclared";
     entries.push({
       source,
       label: containerKey ?? source,
       project: decl?.project ?? null,
       enabled: decl?.enabled ?? true,
-      documents: row?.documentCount ?? 0,
+      documents,
       lastIndexedAt: row?.lastIndexedAt ?? null,
       lastSyncAt: h ? latest(h.lastIncrementalAt, h.lastSweepAt) : null,
       syncState,
