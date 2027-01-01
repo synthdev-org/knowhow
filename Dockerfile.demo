@@ -11,7 +11,7 @@ FROM ${SERVER_IMAGE} AS server
 FROM ${NODE_IMAGE} AS node
 FROM caddy:2-alpine AS caddy
 
-FROM pgvector/pgvector:0.8.6-pg16
+FROM pgvector/pgvector:0.8.7-pg16
 ARG AGE_TAG=PG16/v1.6.0-rc0
 RUN apt-get update -qq \
     && apt-get install -y --no-install-recommends postgresql-server-dev-16 build-essential bison flex \
