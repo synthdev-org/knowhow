@@ -265,7 +265,7 @@ import { PgConflictAdmin, PgReconciliationSource } from "@knowhow/indexing";
 // PgConflictAdmin/PgReconciliationSource just above — constructed on the SAME
 // (pools, tenantResolver) pair every other indexing/ Postgres adapter in this
 // file already uses.
-import { GetIndexingActivity, PgContainerIndexingPolicyStore, PgContainerProfileLookup, PgEnrichmentLayerConfigStore, PgHitSourceLookup, PgIndexingActivityReader, ProjectAwarePolicyResolver } from "@knowhow/indexing";
+import { GetIndexingActivity, PgContainerIndexingPolicyStore, PgContainerProfileLookup, PgEnrichmentLayerConfigStore, PgHitSourceLookup, PgIndexingActivityReader, PgSourceCoverageReader, ProjectAwarePolicyResolver } from "@knowhow/indexing";
 import { PROFILE_SOURCE, type ConventionRuleAdmin } from "@knowhow/conventions";
 import { ReconciliationScheduler, ReconciliationSweep } from "@knowhow/reconciliation";
 
@@ -288,6 +288,7 @@ import { CodeDocumentPurger } from "./projects-runtime/code-document-purger.js";
 import { PROJECT_CAPABLE_SOURCES, toProjectPolicyLookup } from "./projects-runtime/project-policy-wiring.js";
 import { realpath } from "node:fs/promises";
 import { createProjectCatalog } from "./projects-runtime/project-catalog.js";
+import { createSourceCatalog } from "./sources-runtime/source-catalog.js";
 import { composeProjectsRuntime } from "./projects-runtime/compose-projects-runtime.js";
 import { createGithubMetrics, createProjectPolicyLookupFailureRecorder, createProjectsMetrics, createProjectsRuntimeMetrics } from "./projects-runtime/projects-runtime-metrics.js";
 import { composeProjectsManagement } from "./projects-runtime/compose-projects-management.js";
@@ -3401,6 +3402,14 @@ async function main(): Promise<void> {
       warn: (event, fields) => console.warn(event, fields),
     }),
     projectsResourceMinAccessLevel: mcpServerConfig.projectsResourceMinAccessLevel,
+    // spec-mcp-server.md "knowhow_sources": every visibility decision is inside this adapter and the coverage reader.
+    sourceCatalog: createSourceCatalog({
+      coverage: new PgSourceCoverageReader(pools, tenantResolver),
+      health: (tenantId) => new ListConnectorHealth({ syncStateStore }).execute(tenantId),
+      instances: () => projectsRuntime.instanceSource.list(),
+      projects: { enabled: projectsConfig.enabled, list: (tenantId) => projectsRuntime.store.listProjects(tenantId) },
+      containerPolicies: { list: (tenantId) => containerIndexingPolicyStore.list(tenantId) },
+    }),
     onProjectsResourceRead,
     onStrictScopeRejected: () => searchAnnotationHooks.onStrictScope("rejected_invalid"),
     onVisibilityRead: onMemoryVisibilityRead,
