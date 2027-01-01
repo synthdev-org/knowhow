@@ -6,17 +6,18 @@
 //  - a call that never settles keeps its slot for 30 s (10 budgets) and then gives it back: every such call is counted once on the separate `reclaimed` counter (it already has its one `timeout` outcome), the slots take the next
 //    32 events, and the hung calls settling afterwards free nothing a second time (the 33rd event is still dropped);
 //  - the management port gets 5 s per call and `testSiem` 8 s: an answer at 6 s is accepted by `testSiem` and refused (503 path: `unavailable`, counted `timeout`) by every other method;
+//  - 2 management calls of one method hang for one tenant: a third from that tenant is refused until the 50 s ceiling while another tenant is served;
 //  - a management call that never settles keeps its slot for 50 s (10 admin budgets) and then gives it back, counted once as `reclaimed`: a call at 49.999 s is still refused without reaching the plugin, one at 50 s reaches it;
-//  - the exported constants are the numbers the guide states (audit bucket 20 tokens refilling one an hour, 15 s tick, 25 s tick timeout, 250 s tick hard ceiling, 60 s tick warn window, 3 s, 32, 30 s reclaim ceiling, 60 s, 5 s, 8 s, 50 s admin reclaim ceiling, 5,000,000 events, 10 minutes).
+//  - the exported constants are the numbers the guide states (audit write bucket 20 tokens refilling one an hour, export bucket 20 refilling one per 3 minutes, read bucket 60 refilling one a second, 2 management calls in flight per method per tenant, 15 s tick, 25 s tick timeout, 250 s tick hard ceiling, 60 s tick warn window, 3 s, 32, 30 s reclaim ceiling, 60 s, 5 s, 8 s, 50 s admin reclaim ceiling, 5,000,000 events, 10 minutes).
 import { vi } from "vitest";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 import type { AuditAdminPort, AuditEvent } from "@knowhow/tier1-ports";
 
 import { AUDIT_TICK_HARD_CEILING_MS, AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, AUDIT_TICK_WARN_WINDOW_MS } from "../apps/server/src/bootstrap/audit-tick.ts";
-import { AUDIT_TENANT_LIMIT } from "../packages/accounts/src/adapters/http/rate-limiter.ts";
+import { AUDIT_EXPORT_TENANT_LIMIT, AUDIT_READ_TENANT_LIMIT, AUDIT_TENANT_LIMIT } from "../packages/accounts/src/adapters/http/rate-limiter.ts";
 import { AUDIT_EXPORT_MAX_EVENTS, AUDIT_EXPORT_MAX_MS } from "../packages/accounts/src/adapters/http/audit-handlers.ts";
-import { AUDIT_ADMIN_BUDGET_MS, AUDIT_ADMIN_MAX_IN_FLIGHT, AUDIT_ADMIN_RECLAIM_MS, AUDIT_TEST_BUDGET_MS, guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.ts";
+import { AUDIT_ADMIN_BUDGET_MS, AUDIT_ADMIN_MAX_IN_FLIGHT, AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, AUDIT_ADMIN_RECLAIM_MS, AUDIT_TEST_BUDGET_MS, guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.ts";
 import { AUDIT_EMIT_BUDGET_MS, AUDIT_EMIT_RECLAIM_FACTOR, AUDIT_EMIT_RECLAIM_MS, AUDIT_MAX_IN_FLIGHT, AUDIT_WARN_WINDOW_MS, PluginAuditEmitter } from "../packages/accounts/src/app/plugin-audit-emitter.ts";
 
 const METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
@@ -142,8 +143,9 @@ class AuditDefaultBudgetsLaw extends Law {
         let calls = 0;
         const port = Object.fromEntries(METHODS.map((m) => [m, () => { if (m === method) calls++; return new Promise(() => undefined); }])) as unknown as AuditAdminPort;
         const guarded = guardAuditAdmin(port, { counter: { add: (v: number, a?: Record<string, string>) => void (v > 0 && a?.method === method && outcomes.push(String(a.outcome))) } as never });
-        const call = (): Promise<unknown> => (guarded[method] as (...a: unknown[]) => Promise<unknown>)(method === "list" ? { tenantId: "t", limit: 1 } : "t");
-        for (let i = 0; i < AUDIT_ADMIN_MAX_IN_FLIGHT; i++) void call();
+        const call = (tenant = "t"): Promise<unknown> => (guarded[method] as (...a: unknown[]) => Promise<unknown>)(method === "list" ? { tenantId: tenant, limit: 1 } : tenant);
+        // Spread over tenants so the per-tenant sub-cap is not what refuses them.
+        for (let i = 0; i < AUDIT_ADMIN_MAX_IN_FLIGHT; i++) void call(`t${Math.floor(i / AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT)}`);
         await vi.advanceTimersByTimeAsync(AUDIT_ADMIN_RECLAIM_MS - 1);
         const before = calls;
         const refused = call();
@@ -160,10 +162,34 @@ class AuditDefaultBudgetsLaw extends Law {
         if (outcomes.filter((o) => o === "reclaimed").length !== AUDIT_ADMIN_MAX_IN_FLIGHT + 1) this.violations.push(`${method}: the call at the ceiling was not reclaimed once in its turn`);
       }),
 
+      // The per-tenant sub-cap: 2 hung calls of a method hold one tenant's share for 50 s, then it is served again; another tenant is served throughout.
+      action("guard tenant sub-cap", { method: Gen.choice([...METHODS]) }, async ({ method }) => {
+        let calls = 0;
+        const port = Object.fromEntries(METHODS.map((m) => [m, () => { if (m === method) calls++; return new Promise(() => undefined); }])) as unknown as AuditAdminPort;
+        const guarded = guardAuditAdmin(port);
+        const call = (tenant: string): Promise<unknown> => (guarded[method] as (...a: unknown[]) => Promise<unknown>)(method === "list" ? { tenantId: tenant, limit: 1 } : tenant);
+        for (let i = 0; i < AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT; i++) void call("a");
+        await vi.advanceTimersByTimeAsync(AUDIT_ADMIN_RECLAIM_MS - 1);
+        const refused = call("a");
+        await vi.advanceTimersByTimeAsync(0);
+        if (calls !== AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT || (await refused as { ok: boolean }).ok !== false) this.violations.push(`${method}: a tenant's call above its sub-cap reached the plugin`);
+        void call("b");
+        await vi.advanceTimersByTimeAsync(0);
+        if (calls !== AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT + 1) this.violations.push(`${method}: another tenant was refused while the first held its sub-cap`);
+        await vi.advanceTimersByTimeAsync(1);
+        void call("a");
+        await vi.advanceTimersByTimeAsync(0);
+        if (calls !== AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT + 2) this.violations.push(`${method}: the tenant's sub-cap was not given back at the reclaim ceiling`);
+        await vi.advanceTimersByTimeAsync(AUDIT_ADMIN_RECLAIM_MS * 2);
+      }),
+
       action("constants", {}, () => {
         const want: Record<string, [number, number]> = {
           "tick interval": [AUDIT_TICK_INTERVAL_MS, 15_000], "tick timeout": [AUDIT_TICK_TIMEOUT_MS, 25_000], "tick warn window": [AUDIT_TICK_WARN_WINDOW_MS, 60_000], "tick hard ceiling": [AUDIT_TICK_HARD_CEILING_MS, 250_000], "emit budget": [AUDIT_EMIT_BUDGET_MS, 3000], "in flight": [AUDIT_MAX_IN_FLIGHT, 32], "reclaim ceiling": [AUDIT_EMIT_RECLAIM_MS, 30_000], "reclaim factor": [AUDIT_EMIT_RECLAIM_FACTOR, 10],
           "warn window": [AUDIT_WARN_WINDOW_MS, 60_000], "admin budget": [AUDIT_ADMIN_BUDGET_MS, 5000], "test budget": [AUDIT_TEST_BUDGET_MS, 8000], "admin reclaim ceiling": [AUDIT_ADMIN_RECLAIM_MS, 50_000], "export events": [AUDIT_EXPORT_MAX_EVENTS, 5_000_000], "export time": [AUDIT_EXPORT_MAX_MS, 600_000], "audit bucket capacity": [AUDIT_TENANT_LIMIT.capacity, 20], "audit bucket seconds per token": [Math.round(1 / AUDIT_TENANT_LIMIT.refillPerSecond), 3600],
+          "per-tenant in flight": [AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, 2], "admin in flight": [AUDIT_ADMIN_MAX_IN_FLIGHT, 4],
+          "export bucket capacity": [AUDIT_EXPORT_TENANT_LIMIT.capacity, 20], "export bucket seconds per token": [Math.round(1 / AUDIT_EXPORT_TENANT_LIMIT.refillPerSecond), 180],
+          "read bucket capacity": [AUDIT_READ_TENANT_LIMIT.capacity, 60], "read bucket seconds per token": [Math.round(1 / AUDIT_READ_TENANT_LIMIT.refillPerSecond), 1],
         };
         for (const [name, [have, doc]] of Object.entries(want)) if (have !== doc) this.violations.push(`${name} is ${have}, the guide says ${doc}`);
       }),

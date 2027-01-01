@@ -499,4 +499,4 @@ export type { GroupHandlerDeps, GroupHttpMetrics, GroupOutcome, GroupRoute } fro
 export type { AuditEmitter } from "./domain/audit-emitter.js";
 export { eventOutcome, normaliseAuditAction } from "./domain/audit-event.js";
 export { AUDIT_EMIT_BUDGET_MS, AUDIT_MAX_IN_FLIGHT, PluginAuditEmitter, type PluginAuditEmitterDeps } from "./app/plugin-audit-emitter.js";
-export { AUDIT_ADMIN_MAX_IN_FLIGHT, AUDIT_ADMIN_METHODS, guardAuditAdmin } from "./app/audit-admin-guard.js";
+export { AUDIT_ADMIN_MAX_IN_FLIGHT, AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, AUDIT_ADMIN_METHODS, guardAuditAdmin } from "./app/audit-admin-guard.js";

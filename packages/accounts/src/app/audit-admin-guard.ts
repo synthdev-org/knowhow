@@ -15,6 +15,12 @@ export const AUDIT_TEST_BUDGET_MS = 8000;
  * Per method, so a hung `list` cannot starve `status`. A call that never settles gives its slot back after `AUDIT_ADMIN_RECLAIM_MS`.
  */
 export const AUDIT_ADMIN_MAX_IN_FLIGHT = 4;
+/**
+ * Within that cap, at most this many calls of one method may be running for one tenant, so one tenant's slow reads cannot fill the method for every other tenant.
+ * Above it the call is answered `unavailable` and counted `saturated` at once, without calling the plugin and without taking a shared slot. Must stay below `AUDIT_ADMIN_MAX_IN_FLIGHT`.
+ * A call with no resolvable tenant id counts against the shared key `unknown`.
+ */
+export const AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT = 2;
 /** Ten admin budgets: a call still unsettled by then is given up on (its slot is reclaimed and counted `reclaimed`); the host cannot cancel it. One ceiling for every method. */
 export const AUDIT_ADMIN_RECLAIM_FACTOR = 10;
 export const AUDIT_ADMIN_RECLAIM_MS = AUDIT_ADMIN_RECLAIM_FACTOR * AUDIT_ADMIN_BUDGET_MS;
@@ -40,8 +46,10 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
   for (const name of AUDIT_ADMIN_METHODS) {
     const budget = name === "testSiem" ? (options.testTimeoutMs ?? AUDIT_TEST_BUDGET_MS) : (options.timeoutMs ?? AUDIT_ADMIN_BUDGET_MS);
     let inFlight = 0;
+    const byTenant = new Map<string, number>();
     guarded[name] = async (...args: unknown[]): Promise<unknown> => {
-      if (inFlight >= AUDIT_ADMIN_MAX_IN_FLIGHT) {
+      const tenant = tenantOf(args[0]);
+      if (inFlight >= AUDIT_ADMIN_MAX_IN_FLIGHT || (byTenant.get(tenant) ?? 0) >= AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT) {
         try {
           options.counter?.add(1, { method: name, outcome: "saturated" });
         } catch {
@@ -49,7 +57,7 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
         }
         const suppressed = saturatedWarn.admit(name);
         // eslint-disable-next-line no-console
-        if (suppressed !== undefined) console.warn("accounts: audit admin call failed", { method: name, tenantId: tenantOf(args[0]), outcome: "saturated", suppressed });
+        if (suppressed !== undefined) console.warn("accounts: audit admin call failed", { method: name, tenantId: tenant, outcome: "saturated", suppressed });
         return { ok: false, reason: "unavailable" };
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -63,12 +71,16 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
         const method = admin[name] as (...a: unknown[]) => Promise<unknown>;
         // The slot is held until the plugin's own promise settles, not until the budget runs out.
         inFlight += 1;
+        byTenant.set(tenant, (byTenant.get(tenant) ?? 0) + 1);
         // Per-call token: a settle after the reclaim (or a reclaim after the settle) frees nothing a second time and counts nothing.
         let held = true;
         const release = (): boolean => {
           if (!held) return false;
           held = false;
           inFlight -= 1;
+          const left = (byTenant.get(tenant) ?? 1) - 1;
+          if (left > 0) byTenant.set(tenant, left);
+          else byTenant.delete(tenant);
           return true;
         };
         const reclaim = setTimeout(() => {
@@ -80,7 +92,7 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
           }
           const suppressed = reclaimWarn.admit(name);
           // eslint-disable-next-line no-console
-          if (suppressed !== undefined) console.warn("accounts: audit admin call failed", { method: name, tenantId: tenantOf(args[0]), outcome: "reclaimed", suppressed });
+          if (suppressed !== undefined) console.warn("accounts: audit admin call failed", { method: name, tenantId: tenant, outcome: "reclaimed", suppressed });
         }, reclaimMs);
         reclaim.unref();
         const call = Promise.resolve().then(() => method.apply(admin, args));
@@ -99,7 +111,7 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
         }
         // The tenant is named here because a metric label cannot carry it. Name only: a message could carry event content.
         // eslint-disable-next-line no-console
-        console.warn("accounts: audit admin call failed", { method: name, tenantId: tenantOf(args[0]), outcome: timedOut ? "timeout" : "failed", error: error instanceof Error ? error.name : "unknown" });
+        console.warn("accounts: audit admin call failed", { method: name, tenantId: tenant, outcome: timedOut ? "timeout" : "failed", error: error instanceof Error ? error.name : "unknown" });
         return { ok: false, reason: "unavailable" };
       } finally {
         clearTimeout(timer);
