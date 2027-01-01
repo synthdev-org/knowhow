@@ -122,7 +122,7 @@ function policyTier(containerKey: string | null, decl: Declared | undefined, inP
 }
 
 /** A source with nothing the caller can read is shown only when its declared level is within the caller's. */
-export function visible(row: SourceCoverageRow | undefined, decl: Declared | undefined, level: SourceCatalogCaller["accessLevel"]): boolean {
+export function visible(level: SourceCatalogCaller["accessLevel"], row?: SourceCoverageRow, decl?: Declared): boolean {
   if (row !== undefined || decl === undefined) return true;
   const needed = RANK.get(decl.sensitivity);
   const held = RANK.get(level);
@@ -130,7 +130,7 @@ export function visible(row: SourceCoverageRow | undefined, decl: Declared | und
   return needed !== undefined && held !== undefined && needed <= held;
 }
 
-const coverageFields = (row: SourceCoverageRow | undefined) => ({
+const coverageFields = (row?: SourceCoverageRow) => ({
   documents: row?.documentCount ?? 0,
   lastIndexedAt: row?.lastIndexedAt ?? null,
   llmEnrichment: row?.llmEnrichment ?? null,
@@ -143,7 +143,15 @@ export function syncFields(h: HealthRow | undefined, syncState: SyncState): Pick
   return { lastSyncAt: h ? latest(h.lastIncrementalAt, h.lastSweepAt) : null, syncState, errorClass: failed ? (h?.errorClass ?? null) : null };
 }
 
-function toEntry(a: { row: SourceCoverageRow | undefined; decl: Declared | undefined; health: readonly HealthRow[]; instanceSource: ReadonlyMap<string, string>; inPolicies: boolean }): SourceCatalogEntry {
+interface EntryInput {
+  row?: SourceCoverageRow;
+  decl?: Declared;
+  health: readonly HealthRow[];
+  instanceSource: ReadonlyMap<string, string>;
+  inPolicies: boolean;
+}
+
+function toEntry(a: EntryInput): SourceCatalogEntry {
   const { row, decl } = a;
   const source = (row?.source ?? decl?.source) as string;
   const containerKey = row ? row.containerKey : (decl?.containerKey ?? null);
@@ -178,7 +186,7 @@ async function build(deps: SourceCatalogDeps, caller: SourceCatalogCaller, max: 
   for (const k of new Set([...covered.keys(), ...declared.keys()])) {
     const row = covered.get(k);
     const decl = declared.get(k);
-    if (!visible(row, decl, caller.accessLevel)) continue;
+    if (!visible(caller.accessLevel, row, decl)) continue;
     entries.push(toEntry({ row, decl, health, instanceSource, inPolicies: policyKeys.has(k) }));
   }
   entries.sort((a, b) => cmp(a.source, b.source) || cmp(a.label, b.label));

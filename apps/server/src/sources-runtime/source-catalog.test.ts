@@ -226,11 +226,11 @@ describe("source-catalog helpers", () => {
 
   it("visible hides only an unreadable declared container above the caller's level", () => {
     const decl = (sensitivity: Level) => ({ sensitivity }) as Declared;
-    expect([visible(undefined, decl("restricted"), "internal"), visible(undefined, decl("internal"), "internal"), visible(cov("s", "k", 1), decl("restricted"), "internal"), visible(cov("s", "k", 1), undefined, "public")]).toEqual([false, true, true, true]);
+    expect([visible("internal", undefined, decl("restricted")), visible("internal", undefined, decl("internal")), visible("internal", cov("s", "k", 1), decl("restricted")), visible("public", cov("s", "k", 1), undefined)]).toEqual([false, true, true, true]);
   });
 
   it("visible hides an undeclared-row container when either level is unrecognised", () => {
-    expect([visible(undefined, { sensitivity: "secret" } as never, "internal"), visible(undefined, { sensitivity: "public" } as never, "bogus" as never)]).toEqual([false, false]);
+    expect([visible("internal", undefined, { sensitivity: "secret" } as never), visible("bogus" as never, undefined, { sensitivity: "public" } as never)]).toEqual([false, false]);
   });
 
   it("syncFields reports the error class only for failing or quarantined", () => {
