@@ -263,3 +263,21 @@ export function buildQueryContext(identity: ResolvedIdentityForQuery, wire: Wire
     ...wireFields(wire),
   };
 }
+
+/**
+ * What `knowhow_sources` hands its port: the resolved principal's tenant, access level and viewer/group set, built from the SAME
+ * `buildQueryContext` the search tools use, so the group set has exactly one origin (laws/viewer-groups-param-scan). Defined here,
+ * not in app/ports.ts, because that law allows `viewerGroups:` only in this file.
+ */
+export interface SourceCatalogCaller {
+  tenantId: string;
+  accessLevel: AccessLevel;
+  /** `user:<memberId>`, or null (org-visible documents only). */
+  viewer: string | null;
+  viewerGroups: string[];
+}
+
+export function sourceCatalogCaller(identity: ResolvedIdentityForQuery): SourceCatalogCaller {
+  const ctx = buildQueryContext(identity, undefined, false);
+  return { tenantId: ctx.tenantId, accessLevel: ctx.accessLevel, viewer: ctx.viewer ?? null, viewerGroups: [...(ctx.viewerGroups ?? [])] };
+}

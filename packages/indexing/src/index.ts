@@ -112,6 +112,9 @@ export type {
   ContainerProfileLookup,
   ConflictAdmin,
   DocumentCatalog,
+  SourceCoverageReader,
+  SourceCoverageRequest,
+  SourceCoverageRow,
   HitSourceLookup,
   NoteCorpusReader,
   NoteCorpusEntry,
@@ -470,6 +473,7 @@ export { GetIndexingActivity, type GetIndexingActivityDeps } from "./app/get-ind
 export { MalformedDocumentCatalogCursorError, PgDocumentCatalog } from "./adapters/postgres/pg-document-catalog.js";
 // PgHitSourceLookup (docs/plans/plan-agent-notes.md Phase 4) - search/'s unverified-source marking read.
 export { MAX_HIT_SOURCE_LOOKUP_REFS, PgHitSourceLookup } from "./adapters/postgres/pg-hit-source-lookup.js";
+export { MAX_SOURCE_COVERAGE_ROWS, PgSourceCoverageReader } from "./adapters/postgres/pg-source-coverage-reader.js";
 export { PgNoteCorpusReader } from "./adapters/postgres/pg-note-corpus-reader.js";
 export { PgIndexingActivityReader } from "./adapters/postgres/pg-indexing-activity-reader.js";
 export { ListDocumentRefs, type ListDocumentRefsDeps } from "./app/list-document-refs.js";

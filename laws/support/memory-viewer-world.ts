@@ -17,6 +17,7 @@ import {
   PgDocumentStore,
   PgHitSourceLookup,
   PgIndexQuery,
+  PgSourceCoverageReader,
   type TenantPoolMap,
 } from "@knowhow/indexing";
 import {
@@ -40,6 +41,8 @@ import { DeleteDocument } from "../../packages/indexing/src/app/delete-document.
 import { ExpireStaleNotes } from "../../packages/agent-notes/src/app/expire-stale-notes.ts";
 import { ForgetAllNotes } from "../../packages/agent-notes/src/app/forget-all-notes.ts";
 import { handleMyMemoriesTool } from "../../packages/mcp-server/src/app/memory-tools.ts";
+import { handleSourcesTool } from "../../packages/mcp-server/src/app/sources-tool.ts";
+import { createSourceCatalog } from "../../apps/server/src/sources-runtime/source-catalog.ts";
 import { PgNoteCorpusReader } from "../../packages/indexing/src/adapters/postgres/pg-note-corpus-reader.ts";
 import type { GroupMembership } from "../../packages/agent-notes/src/domain/ports.ts";
 import { ReconcileGroupNotes } from "../../packages/agent-notes/src/app/reconcile-group-notes.ts";
@@ -65,7 +68,7 @@ export const PROBES = {
   indexQuery: ["searchCandidates", "getDetail", "getAggregateDetail", "resolveEntity", "neighbors", "relatedEntitiesFor", "listDocuments", "listEntities", "listSummaries", "listCommunities", "listLinks"],
   catalog: ["count", "exists", "find", "findContent", "list", "listExpired"],
   hitSource: ["lookup"],
-  mcpTools: ["knowhow_search", "knowhow_fetch", "knowhow_related", "knowhow_my_memories", "knowhow_reflect"],
+  mcpTools: ["knowhow_search", "knowhow_fetch", "knowhow_related", "knowhow_my_memories", "knowhow_reflect", "knowhow_sources"],
   notesRoutes: ["list", "note"],
   wikiLists: ["listDocuments", "listEntities", "listSummaries", "listCommunities", "listLinks"],
 } as const;
@@ -147,6 +150,7 @@ export class MemoryViewerWorld {
   private corpus!: PgNoteCorpusReader;
   private notes!: IndexingNoteCatalog;
   private hits!: PgHitSourceLookup;
+  private coverage!: PgSourceCoverageReader;
 
   constructor(private readonly opts: WorldOptions = {}) {}
 
@@ -161,6 +165,7 @@ export class MemoryViewerWorld {
     const tenantResolver = { resolve: async () => ({ ok: true as const, dbTarget: null }) } as any;
     const graph = { upsertEntities: async () => { throw new Error("never reached by reads"); }, detectCommunities: async () => { throw new Error("never reached by reads"); }, traverse: async () => { throw new Error("AGE is outside this law"); } } as any;
     this.docStore = new PgDocumentStore(pools, tenantResolver);
+    this.coverage = new PgSourceCoverageReader(pools, tenantResolver);
     this.indexQuery = new PgIndexQuery(pools, tenantResolver, graph);
     const hybrid = new PgIndexQuery(pools, tenantResolver, graph, true, { hybridRetrieval: true });
     const searchOf = (indexQuery: PgIndexQuery, hybridRetrieval: boolean) =>
@@ -542,6 +547,7 @@ export class MemoryViewerWorld {
     await this.probeCatalog(who);
     await this.probeHitSource(who);
     await this.probeReflect(who);
+    await this.probeSources(who);
     await this.probeBeliefs(who);
     if (this.opts.unfilteredProbe) {
       const { rows } = await this.pool.query("SELECT id FROM chunks WHERE tenant_id = $1", [this.tenant]);
@@ -819,6 +825,29 @@ export class MemoryViewerWorld {
     this.hit("knowhow_reflect");
     this.noLeak("reflect prompt corpus", who, seenByModel);
     if (out && out.status === "answered") this.noLeak("reflect citations", who, out.citations.map((c) => c.ref.id));
+  }
+
+  /** knowhow_sources: the real handler over the real coverage reader and catalog. The per-source document count `who` is shown must equal the notes
+   * (and beliefs) `who` can read, and a source with none readable must be absent, so neither the list nor a count reveals a note. */
+  private async probeSources(who: Who) {
+    const member = who === "none" || who === "unresolvable" ? undefined : this.member[who];
+    const sourceCatalog = createSourceCatalog({
+      coverage: this.coverage,
+      health: async () => [],
+      instances: async () => [],
+      projects: { enabled: false, list: async () => [] },
+      containerPolicies: { list: async () => [] },
+    });
+    const out = await this.safely("knowhow_sources", () =>
+      handleSourcesTool({ tenantId: this.tenant, accessLevel: "confidential", ...(member !== undefined && { memberId: member, groupIds: this.groupsFor(who) }) }, { sourceCatalog }),
+    );
+    this.hit("knowhow_sources");
+    if (!out) return;
+    const shown = new Map(out.projects.flatMap((g) => g.sources).map((s) => [s.source, s.documents]));
+    for (const [source, want] of [[SOURCE, this.readableNotes(who)], [BELIEF, this.readableBeliefs(who)]] as const) {
+      if ((shown.get(source) ?? 0) !== want) this.problems.push(`knowhow_sources as ${who} shows ${shown.get(source) ?? "no entry"} for ${source}, expected ${want} readable`);
+      if (want === 0 && shown.has(source)) this.problems.push(`knowhow_sources as ${who} lists ${source} although nothing in it is readable`);
+    }
   }
 
   private async probeHitSource(who: Who) {
