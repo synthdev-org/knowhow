@@ -59,7 +59,7 @@ describe("audit routes and edge capture", () => {
     vi.restoreAllMocks();
   });
 
-  async function start(opts: { audit?: boolean; admin?: AuditAdminPort; session?: unknown; deps?: Partial<AccountsServerDeps>; exportLimits?: { maxEvents: number; maxMs: number }; emit?: (e: AuditEvent) => void } = {}) {
+  async function start(opts: { audit?: boolean; admin?: AuditAdminPort; session?: unknown; deps?: Partial<AccountsServerDeps>; exportLimits?: { maxEvents: number; maxMs: number; stallMs?: number }; emit?: (e: AuditEvent) => void } = {}) {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(console, "info").mockImplementation(() => undefined);
@@ -571,6 +571,31 @@ describe("audit routes and edge capture", () => {
       req.end();
 
       await vi.waitFor(() => expect(adds).toEqual([{ outcome: "aborted" }]));
+    });
+
+    it("cuts off a connected client that never drains a full socket, counting aborted instead of holding the export open", async () => {
+      const adds: Array<Record<string, unknown>> = [];
+      const inFlight: number[] = [];
+      const durations: Array<Record<string, unknown> | undefined> = [];
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push(a)) }), createUpDownCounter: () => ({ add: (n: number) => void inFlight.push(n) }), createHistogram: () => ({ record: (_n: number, a?: Record<string, unknown>) => void durations.push(a) }) };
+      const { port } = await start({ admin: fakeAdmin({ list: pages(5) }), exportLimits: { maxEvents: 1000, maxMs: 60_000, stallMs: 50 }, deps: { meter: meter as never } });
+      const { ServerResponse } = await import("node:http");
+      const realWrite = ServerResponse.prototype.write;
+      let writes = 0;
+      // The third line backs up and the client stays connected without draining: no `drain`, no `close`.
+      vi.spyOn(ServerResponse.prototype, "write").mockImplementation(function (this: InstanceType<typeof ServerResponse>, ...args: unknown[]) {
+        const done = (realWrite as (...a: unknown[]) => boolean).apply(this, args);
+        return ++writes === 3 ? false : done;
+      } as never);
+
+      const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } }, (r) => void r.resume());
+      req.on("error", () => undefined);
+      req.end();
+
+      await vi.waitFor(() => expect(adds).toEqual([{ outcome: "aborted" }]));
+      // The in-flight count is released and the duration is recorded, because the headers had gone out.
+      await vi.waitFor(() => expect(inFlight).toEqual([1, -1]));
+      expect(durations).toEqual([{ outcome: "aborted" }]);
     });
 
     it("counts an export exactly once as failed_midstream, with the events written so far, when a write throws on page 3 after the headers", async () => {

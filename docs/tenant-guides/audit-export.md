@@ -82,6 +82,7 @@ Auditing never blocks or slows the audited request: the event is handed over aft
 | The process stops with an event in flight | The event is lost |
 | A management route and the plugin is down | 503 `audit_unavailable` |
 | Export and the plugin fails after streaming began | The stream ends with the line `{"error":"unavailable"}` |
+| Export and the client stays connected but stops reading (a full socket that does not drain for 60 seconds) | The connection is closed and the export is counted `aborted`, so a stalled client cannot hold the export past its 10 minute limit |
 | Export and the client disconnects | The host stops reading pages. A client that leaves while the first page is still being read gets no export event and is counted `aborted` |
 | A management reply of the wrong shape (a missing field, a wrong type, an event that cannot be read) | Treated as down: 503 `audit_unavailable`, before any export header is sent; after streaming began, the stream ends with the error line |
 | `siem/test` returns a reason outside the closed set, or a status that is not an HTTP status (100 to 599) | A reason outside the set is 503; a bad status is left out of the answer. The plugin's text never reaches the browser |

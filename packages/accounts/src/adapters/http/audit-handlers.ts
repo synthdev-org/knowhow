@@ -58,6 +58,8 @@ const validDays = (days: unknown): days is number | null => days === null || (Nu
 const EXPORT_PAGE = 1000;
 export const AUDIT_EXPORT_MAX_EVENTS = 5_000_000;
 export const AUDIT_EXPORT_MAX_MS = 10 * 60 * 1000;
+/** How long a connected client may leave a full socket undrained before the export is cut off. */
+export const AUDIT_EXPORT_STALL_MS = 60_000;
 
 export interface AuditRouteContext {
   deps: {
@@ -68,7 +70,7 @@ export interface AuditRouteContext {
     capture: AuditCapture | undefined;
     now: () => number;
     /** Overrides for tests. */
-    exportLimits?: { maxEvents: number; maxMs: number };
+    exportLimits?: { maxEvents: number; maxMs: number; stallMs?: number };
   };
   rateLimiters: { auditTenant: RateLimiter; auditExportTenant: RateLimiter; auditReadTenant: RateLimiter };
   metrics: { rateLimitRejections?: Counter; auditExportInFlight?: UpDownCounter; auditExport?: Counter; auditExportDuration?: Histogram; auditExportEvents?: Counter; auditReply?: Counter };
@@ -242,16 +244,31 @@ async function handleListEvents(req: IncomingMessage, res: ServerResponse, ctx: 
 
 // --- GET events/export.ndjson -------------------------------------------------------------------------------------
 
-/** Writes one line, waiting for `drain` when the socket is full; false when the client has gone. */
-async function writeLine(res: ServerResponse, line: string, closed: () => boolean): Promise<boolean> {
+/**
+ * Writes one line, waiting for `drain` when the socket is full; false when the client has gone. A client that stays connected but stops reading is given
+ * `stallMs` to drain, then cut off (and counted `aborted`), so it cannot hold the handler, its buffer and its in-flight count past the 10 minute export limit.
+ */
+async function writeLine(res: ServerResponse, line: string, closed: () => boolean, stallMs: number): Promise<boolean> {
   if (closed()) return false;
   if (res.write(line)) return true;
   // The abort removes whichever listener lost the race, so a long export under backpressure does not pile them up.
   const stop = new AbortController();
+  let stalled = false;
+  const timer = setTimeout(() => {
+    stalled = true;
+    stop.abort();
+  }, stallMs);
   try {
     await Promise.race([once(res, "drain", { signal: stop.signal }), once(res, "close", { signal: stop.signal })]);
+  } catch (error) {
+    if (!stalled) throw error;
   } finally {
+    clearTimeout(timer);
     stop.abort();
+  }
+  if (stalled) {
+    res.destroy();
+    return false;
   }
   return !closed();
 }
@@ -321,6 +338,7 @@ async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRo
   }
   const { tenantId } = auth.session;
   const limits = ctx.deps.exportLimits ?? { maxEvents: AUDIT_EXPORT_MAX_EVENTS, maxMs: AUDIT_EXPORT_MAX_MS };
+  const stallMs = limits.stallMs ?? AUDIT_EXPORT_STALL_MS;
   const range = { ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) };
 
   // The first page is read before any header goes out, so a store that is down is a clean 503 rather than a half-written 200.
@@ -353,7 +371,7 @@ async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRo
     let page = first;
     for (;;) {
       for (const event of page.events) {
-        if (!(await writeLine(res, `${JSON.stringify(event)}\n`, isGone))) {
+        if (!(await writeLine(res, `${JSON.stringify(event)}\n`, isGone, stallMs))) {
           countOnce("aborted");
           return;
         }
@@ -364,7 +382,7 @@ async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRo
       const byEvents = sent >= limits.maxEvents;
       if (byEvents || ctx.deps.now() - startedAt >= limits.maxMs) {
         // A client that left before the marker could be written is an abort, not a truncation it saw.
-        const marked = await writeLine(res, `${JSON.stringify({ truncated: true, nextCursor: next })}\n`, isGone);
+        const marked = await writeLine(res, `${JSON.stringify({ truncated: true, nextCursor: next })}\n`, isGone, stallMs);
         countOnce(!marked ? "aborted" : byEvents ? "truncated_events" : "truncated_time");
         res.end();
         return;
@@ -373,7 +391,7 @@ async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRo
       if (typeof more === "string") {
         // eslint-disable-next-line no-console
         console.warn("accounts: audit export cut short", { tenantId, sent });
-        await writeLine(res, `${JSON.stringify({ error: "unavailable" })}\n`, isGone);
+        await writeLine(res, `${JSON.stringify({ error: "unavailable" })}\n`, isGone, stallMs);
         countOnce("failed_midstream");
         res.end();
         return;
