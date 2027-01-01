@@ -186,7 +186,7 @@ export interface SourceEntry {
   last_indexed_at: string | null;
   last_sync_at: string | null;
   /** `push`: the source receives content instead of pulling it. */
-  sync_state: "ok" | "failing" | "quarantined" | "never_synced" | "push";
+  sync_state: "ok" | "failing" | "quarantined" | "never_synced" | "unknown" | "push" | "undeclared";
   error_class: string | null;
   llm_enrichment: "on" | "off" | "mixed" | null;
   policy_tier: "project" | "container" | "tenant_default" | null;

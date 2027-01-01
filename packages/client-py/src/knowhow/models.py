@@ -152,9 +152,13 @@ class SourcesResponse:
     def from_wire(cls, w: Any) -> SourcesResponse:
         d = _obj(w, "sources response")
         totals = d.get("totals")
-        if not isinstance(totals, dict) or not isinstance(d.get("truncated"), bool):
-            raise KnowhowResponseShapeError("sources response: missing totals/truncated")
-        return cls(bool(d.get("projects_enabled", False)), _list(d.get("projects"), "projects"), totals, d["truncated"])
+        enabled = d.get("projects_enabled")
+        if not isinstance(totals, dict) or not isinstance(d.get("truncated"), bool) or not isinstance(enabled, bool):
+            raise KnowhowResponseShapeError("sources response: missing projects_enabled/totals/truncated")
+        projects = _list(d.get("projects"), "projects")
+        for p in projects:
+            _obj(p, "sources response project")
+        return cls(enabled, projects, totals, d["truncated"])
 
 
 @dataclass(frozen=True)

@@ -145,8 +145,8 @@ export function createClient(options: ClientOptions): KnowhowClient {
     async sources(opts) {
       return expect<SourcesResponse>(
         await mcp.callTool("knowhow_sources", {}, opts),
-        (r) => Array.isArray(r.projects) && isRecord(r.totals) && typeof r.truncated === "boolean",
-        "sources response lacks projects/totals/truncated",
+        (r) => typeof r.projects_enabled === "boolean" && Array.isArray(r.projects) && r.projects.every(isRecord) && isRecord(r.totals) && typeof r.truncated === "boolean",
+        "sources response lacks projects_enabled/projects/totals/truncated",
       );
     },
     ...notesApi(needNotes),

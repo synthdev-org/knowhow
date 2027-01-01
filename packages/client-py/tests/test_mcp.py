@@ -91,6 +91,25 @@ def test_sources_bad_shape() -> None:
         client(Mcp(lambda b, i: tool_result({"projects": []}, i))).sources()
 
 
+_GOOD_SOURCES = {"projects_enabled": False, "projects": [], "totals": {"sources": 0, "documents": 0}, "truncated": False}
+
+
+@pytest.mark.parametrize("patch", [
+    {"projects_enabled": None}, {"projects_enabled": "yes"}, {"projects_enabled": 1},
+    {"projects": "x"}, {"projects": [1]}, {"projects": [None]}, {"totals": []}, {"truncated": "no"},
+])
+def test_sources_rejects_malformed_fields(patch: dict) -> None:  # type: ignore[type-arg]
+    wire = {**_GOOD_SOURCES, **patch}
+    with pytest.raises(KnowhowResponseShapeError):
+        client(Mcp(lambda b, i: tool_result(wire, i))).sources()
+
+
+def test_sources_rejects_missing_projects_enabled() -> None:
+    wire = {k: v for k, v in _GOOD_SOURCES.items() if k != "projects_enabled"}
+    with pytest.raises(KnowhowResponseShapeError):
+        client(Mcp(lambda b, i: tool_result(wire, i))).sources()
+
+
 def test_tool_errors() -> None:
     with pytest.raises(KnowhowToolError) as e:
         client(Mcp(lambda b, i: tool_error("AMBIGUOUS_REFERENCE", "many", i, candidates=[{"ref": "entity:1"}]))).related("x")
