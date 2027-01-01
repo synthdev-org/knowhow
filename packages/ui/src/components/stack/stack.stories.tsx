@@ -83,6 +83,7 @@ export const EndAligned: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const stackEl = canvas.getByText("First line").parentElement!;
-    await expect(getComputedStyle(stackEl).alignItems).toBe("flex-end");
+    // Chromium (Playwright >= 1.66) serializes the `flex-end` keyword as its alias `flow-end`.
+    await expect(["flex-end", "flow-end"]).toContain(getComputedStyle(stackEl).alignItems);
   },
 };

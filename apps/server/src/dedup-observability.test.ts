@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { realpathSync } from "node:fs";
-import { metrics as sdk } from "@opentelemetry/sdk-node";
+import * as sdk from "@opentelemetry/sdk-metrics";
 import { describe, expect, it } from "vitest";
 
 import { buildDedupDeps, createDedupOutcomeRecorder, DEDUP_LOOKUP_BUCKETS, dedupSaltId } from "./dedup-observability.js";
