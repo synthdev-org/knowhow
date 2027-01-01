@@ -229,6 +229,10 @@ describe("source-catalog helpers", () => {
     expect([visible(undefined, decl("restricted"), "internal"), visible(undefined, decl("internal"), "internal"), visible(cov("s", "k", 1), decl("restricted"), "internal"), visible(cov("s", "k", 1), undefined, "public")]).toEqual([false, true, true, true]);
   });
 
+  it("visible hides an undeclared-row container when either level is unrecognised", () => {
+    expect([visible(undefined, { sensitivity: "secret" } as never, "internal"), visible(undefined, { sensitivity: "public" } as never, "bogus" as never)]).toEqual([false, false]);
+  });
+
   it("syncFields reports the error class only for failing or quarantined", () => {
     const row = h("a", { errorClass: "Boom" });
     expect(syncFields(row, "failing").errorClass).toBe("Boom");

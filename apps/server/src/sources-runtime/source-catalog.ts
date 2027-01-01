@@ -22,7 +22,7 @@ import { withTimeout } from "@knowhow/timeouts";
 export const MAX_CATALOG_SOURCES = 500;
 export const SOURCE_CATALOG_TIMEOUT_MS = 15_000;
 
-const RANK: Record<SourceCatalogCaller["accessLevel"], number> = { public: 0, internal: 1, restricted: 2, confidential: 3 };
+const RANK: ReadonlyMap<string, number> = new Map([["public", 0], ["internal", 1], ["restricted", 2], ["confidential", 3]]);
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const keyOf = (source: string, containerKey: string | null): string => `${source}\0${containerKey ?? ""}`;
 // Sources whose content is pushed or generated, so they legitimately have no pull container: webhook feeds, agent notes
@@ -123,7 +123,11 @@ function policyTier(containerKey: string | null, decl: Declared | undefined, inP
 
 /** A source with nothing the caller can read is shown only when its declared level is within the caller's. */
 export function visible(row: SourceCoverageRow | undefined, decl: Declared | undefined, level: SourceCatalogCaller["accessLevel"]): boolean {
-  return row !== undefined || decl === undefined || RANK[decl.sensitivity] <= RANK[level];
+  if (row !== undefined || decl === undefined) return true;
+  const needed = RANK.get(decl.sensitivity);
+  const held = RANK.get(level);
+  // An unrecognised level on either side hides the source.
+  return needed !== undefined && held !== undefined && needed <= held;
 }
 
 const coverageFields = (row: SourceCoverageRow | undefined) => ({
