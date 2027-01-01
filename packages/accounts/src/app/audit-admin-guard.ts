@@ -41,107 +41,133 @@ export const AUDIT_ADMIN_KEYS = [...AUDIT_ADMIN_METHODS, "exportList"] as const;
 export const AUDIT_EXPORT_LIST_MAX_IN_FLIGHT = 4;
 export const AUDIT_EXPORT_LIST_MAX_IN_FLIGHT_PER_TENANT = 1;
 /** What `guardAuditAdmin` returns: the port, plus the export's own page fetch. */
-export type GuardedAuditAdmin = AuditAdminPort & { exportList: AuditAdminPort["list"] };
+export interface GuardedAuditAdmin extends AuditAdminPort {
+  exportList: AuditAdminPort["list"];
+}
 
-export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number; reclaimMs?: number; /** `method` is the closed port method name, `outcome` is failed | timeout | saturated | reclaimed. */ counter?: MetricCounter; /** Seconds each call really took, by `method`, recorded when the plugin's own promise settles (a call that overran its budget is recorded at its late settle; one that never settles is not recorded). */ durationHistogram?: MetricHistogram } = {}): GuardedAuditAdmin {
-  const guarded = {} as Record<string, unknown>;
+export interface AuditAdminGuardOptions {
+  timeoutMs?: number;
+  testTimeoutMs?: number;
+  reclaimMs?: number;
+  /** `method` is the closed port method name, `outcome` is failed | timeout | saturated | reclaimed. */
+  counter?: MetricCounter;
+  /** Seconds each call really took, by `method`, recorded when the plugin's own promise settles (a call that overran its budget is recorded at its late settle; one that never settles is not recorded). */
+  durationHistogram?: MetricHistogram;
+}
+
+type AuditAdminKey = (typeof AUDIT_ADMIN_KEYS)[number];
+type Guarded = (...args: unknown[]) => Promise<unknown>;
+const unavailable = (): { ok: false; reason: "unavailable" } => ({ ok: false, reason: "unavailable" });
+
+// A broken meter or a throwing log sink must not change an answer.
+function quietly(fn: () => void): void {
   try {
-    for (const name of AUDIT_ADMIN_KEYS) for (const outcome of AUDIT_ADMIN_OUTCOMES) options.counter?.add(0, { method: name, outcome });
+    fn();
   } catch {
-    // A broken meter must not stop the host starting.
+    // swallowed on purpose
   }
-  // A saturated method answers every call at once, so under a hung plugin it would log once per request: one line per method per window, with the count held back.
-  const saturatedWarn = createWarnWindow();
-  const reclaimWarn = createWarnWindow();
-  const failWarn = createWarnWindow();
+}
+
+/** The in-flight accounting of one method: a shared cap and a per-tenant cap. */
+function createSlots(maxInFlight: number, maxPerTenant: number): { full: (tenant: string) => boolean; take: (tenant: string) => () => boolean } {
+  let inFlight = 0;
+  const byTenant = new Map<string, number>();
+  return {
+    full: (tenant) => inFlight >= maxInFlight || (byTenant.get(tenant) ?? 0) >= maxPerTenant,
+    take: (tenant) => {
+      inFlight += 1;
+      byTenant.set(tenant, (byTenant.get(tenant) ?? 0) + 1);
+      // Per-call token: a settle after the reclaim (or a reclaim after the settle) frees nothing a second time and counts nothing.
+      let held = true;
+      return () => {
+        if (!held) return false;
+        held = false;
+        inFlight -= 1;
+        const left = (byTenant.get(tenant) ?? 1) - 1;
+        if (left > 0) byTenant.set(tenant, left);
+        else byTenant.delete(tenant);
+        return true;
+      };
+    },
+  };
+}
+
+interface Warns {
+  saturated: ReturnType<typeof createWarnWindow>;
+  reclaim: ReturnType<typeof createWarnWindow>;
+  fail: ReturnType<typeof createWarnWindow>;
+}
+
+function guardMethod(name: AuditAdminKey, admin: AuditAdminPort, options: AuditAdminGuardOptions, warns: Warns): Guarded {
   const reclaimMs = options.reclaimMs ?? AUDIT_ADMIN_RECLAIM_MS;
-  for (const name of AUDIT_ADMIN_KEYS) {
-    const maxInFlight = name === "exportList" ? AUDIT_EXPORT_LIST_MAX_IN_FLIGHT : AUDIT_ADMIN_MAX_IN_FLIGHT;
-    const maxPerTenant = name === "exportList" ? AUDIT_EXPORT_LIST_MAX_IN_FLIGHT_PER_TENANT : AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT;
-    const portMethod = name === "exportList" ? "list" : name;
-    const budget = name === "testSiem" ? (options.testTimeoutMs ?? AUDIT_TEST_BUDGET_MS) : (options.timeoutMs ?? AUDIT_ADMIN_BUDGET_MS);
-    let inFlight = 0;
-    const byTenant = new Map<string, number>();
-    guarded[name] = async (...args: unknown[]): Promise<unknown> => {
-      const tenant = tenantOf(args[0]);
-      if (inFlight >= maxInFlight || (byTenant.get(tenant) ?? 0) >= maxPerTenant) {
-        try {
-          options.counter?.add(1, { method: name, outcome: "saturated" });
-        } catch {
-          // a broken meter must not change the answer
-        }
-        const suppressed = saturatedWarn.admit(name);
-        // eslint-disable-next-line no-console
-        if (suppressed !== undefined) console.warn("accounts: audit admin call failed", { method: name, tenantId: tenant, outcome: "saturated", suppressed });
-        return { ok: false, reason: "unavailable" };
-      }
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        const timeout = new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(() => {
-            reject(new BudgetExceeded());
-          }, budget);
-          timer.unref();
-        });
-        const method = admin[portMethod] as (...a: unknown[]) => Promise<unknown>;
-        // The slot is held until the plugin's own promise settles, not until the budget runs out.
-        inFlight += 1;
-        byTenant.set(tenant, (byTenant.get(tenant) ?? 0) + 1);
-        // Per-call token: a settle after the reclaim (or a reclaim after the settle) frees nothing a second time and counts nothing.
-        let held = true;
-        const release = (): boolean => {
-          if (!held) return false;
-          held = false;
-          inFlight -= 1;
-          const left = (byTenant.get(tenant) ?? 1) - 1;
-          if (left > 0) byTenant.set(tenant, left);
-          else byTenant.delete(tenant);
-          return true;
-        };
-        const reclaim = setTimeout(() => {
-          if (!release()) return;
-          try {
-            options.counter?.add(1, { method: name, outcome: "reclaimed" });
-          } catch {
-            // a broken meter must not change anything
-          }
-          const suppressed = reclaimWarn.admit(name);
-          // eslint-disable-next-line no-console
-          if (suppressed !== undefined) console.warn("accounts: audit admin call failed", { method: name, tenantId: tenant, outcome: "reclaimed", suppressed });
-        }, reclaimMs);
-        reclaim.unref();
-        const call = Promise.resolve().then(() => method.apply(admin, args));
-        const startedAt = Date.now();
-        const settle = (): void => {
-          try {
-            options.durationHistogram?.record(Math.max(0, Date.now() - startedAt) / 1000, { method: name });
-          } catch {
-            // a broken meter must not change anything
-          }
-          clearTimeout(reclaim);
-          release();
-        };
-        call.then(settle, settle);
-        return await Promise.race([call, timeout]);
-      } catch (error) {
-        const timedOut = error instanceof BudgetExceeded;
-        try {
-          options.counter?.add(1, { method: name, outcome: timedOut ? "timeout" : "failed" });
-        } catch {
-          // a broken meter must not change the answer
-        }
-        // The tenant is named here because a metric label cannot carry it. Name only: a message could carry event content. One line per method and outcome per window, like the other outcomes.
-        const outcome = timedOut ? "timeout" : "failed";
-        const suppressed = failWarn.admit(`${name}:${outcome}`);
-        // eslint-disable-next-line no-console
-        if (suppressed !== undefined) console.warn("accounts: audit admin call failed", { method: name, tenantId: tenant, outcome, error: error instanceof Error ? error.name : "unknown", suppressed });
-        return { ok: false, reason: "unavailable" };
-      } finally {
-        clearTimeout(timer);
-      }
-    };
-  }
-  return guarded as unknown as GuardedAuditAdmin;
+  const exportList = name === "exportList";
+  const slots = createSlots(exportList ? AUDIT_EXPORT_LIST_MAX_IN_FLIGHT : AUDIT_ADMIN_MAX_IN_FLIGHT, exportList ? AUDIT_EXPORT_LIST_MAX_IN_FLIGHT_PER_TENANT : AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT);
+  const portMethod = exportList ? "list" : name;
+  const budget = name === "testSiem" ? (options.testTimeoutMs ?? AUDIT_TEST_BUDGET_MS) : (options.timeoutMs ?? AUDIT_ADMIN_BUDGET_MS);
+  const count = (outcome: string): void => quietly(() => options.counter?.add(1, { method: name, outcome }));
+  // The tenant is named in the line because a metric label cannot carry it. Name only: a message could carry event content.
+  const note = (window: ReturnType<typeof createWarnWindow>, key: string, tenantId: string, outcome: string, extra: Record<string, unknown> = {}): void => {
+    const suppressed = window.admit(key);
+    // eslint-disable-next-line no-console
+    if (suppressed !== undefined) console.warn("accounts: audit admin call failed", { method: name, tenantId, outcome, ...extra, suppressed });
+  };
+  const refuse = (tenant: string): ReturnType<typeof unavailable> => {
+    count("saturated");
+    note(warns.saturated, name, tenant, "saturated");
+    return unavailable();
+  };
+  const fail = (tenant: string, error: unknown): ReturnType<typeof unavailable> => {
+    const outcome = error instanceof BudgetExceeded ? "timeout" : "failed";
+    count(outcome);
+    // One line per method and outcome per window, like the other outcomes.
+    note(warns.fail, `${name}:${outcome}`, tenant, outcome, { error: error instanceof Error ? error.name : "unknown" });
+    return unavailable();
+  };
+  return async (...args) => {
+    const tenant = tenantOf(args[0]);
+    if (slots.full(tenant)) return refuse(tenant);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeout = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new BudgetExceeded());
+        }, budget);
+        timer.unref();
+      });
+      // Read by name off the port: the method name is one of the closed `AUDIT_ADMIN_METHODS`.
+      const method = Reflect.get(admin, portMethod) as Guarded;
+      // The slot is held until the plugin's own promise settles, not until the budget runs out.
+      const release = slots.take(tenant);
+      const reclaim = setTimeout(() => {
+        if (!release()) return;
+        count("reclaimed");
+        note(warns.reclaim, name, tenant, "reclaimed");
+      }, reclaimMs);
+      reclaim.unref();
+      const call = Promise.resolve().then(() => method.apply(admin, args));
+      const startedAt = Date.now();
+      const settle = (): void => {
+        quietly(() => options.durationHistogram?.record(Math.max(0, Date.now() - startedAt) / 1000, { method: name }));
+        clearTimeout(reclaim);
+        release();
+      };
+      call.then(settle, settle);
+      return await Promise.race([call, timeout]);
+    } catch (error) {
+      return fail(tenant, error);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
+export function guardAuditAdmin(admin: AuditAdminPort, options: AuditAdminGuardOptions = {}): GuardedAuditAdmin {
+  quietly(() => {
+    for (const name of AUDIT_ADMIN_KEYS) for (const outcome of AUDIT_ADMIN_OUTCOMES) options.counter?.add(0, { method: name, outcome });
+  });
+  // A saturated method answers every call at once, so under a hung plugin it would log once per request: one line per method per window, with the count held back.
+  const warns: Warns = { saturated: createWarnWindow(), reclaim: createWarnWindow(), fail: createWarnWindow() };
+  return Object.fromEntries(AUDIT_ADMIN_KEYS.map((name) => [name, guardMethod(name, admin, options, warns)])) as unknown as GuardedAuditAdmin;
 }
 
 // Every port method takes the tenant id itself or an object carrying it.

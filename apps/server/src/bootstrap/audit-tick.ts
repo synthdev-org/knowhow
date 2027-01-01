@@ -89,7 +89,9 @@ export function startAuditTick(tick: (() => Promise<void>) | undefined, meter: M
       // eslint-disable-next-line no-console
       console.error("audit: tick failed", { outcome, elapsedMs: now - startedAt, suppressed, error: outcome === "timeout" ? "TimeoutError" : error instanceof Error ? error.name : "unknown" });
     };
-    const timeout = setTimeout(() => finish("timeout"), AUDIT_TICK_TIMEOUT_MS);
+    const timeout = setTimeout(() => {
+      finish("timeout");
+    }, AUDIT_TICK_TIMEOUT_MS);
     timeout.unref();
     const ceiling = setTimeout(() => {
       if (holder !== run) return;

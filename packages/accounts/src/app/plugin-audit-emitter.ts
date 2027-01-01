@@ -154,7 +154,9 @@ export class PluginAuditEmitter implements AuditEmitter {
     try {
       const suppressed = this.warnWindow.admit(outcome);
       if (suppressed === undefined) return;
-      (this.deps.warn ?? ((m, f) => console.warn(m, f)))("accounts: audit emit failed", {
+      (this.deps.warn ?? ((m, f) => {
+        console.warn(m, f);
+      }))("accounts: audit emit failed", {
         outcome,
         tenantId,
         suppressed,

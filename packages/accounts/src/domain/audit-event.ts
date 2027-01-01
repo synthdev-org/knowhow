@@ -26,7 +26,7 @@ export const AUDIT_ACTION_PATTERN = /^[A-Za-z0-9_.:/ -]+$/;
 export const AUDIT_OUTCOMES: readonly AuditOutcome[] = ["success", "denied", "failed"];
 const MAX_TARGET_ID_LENGTH = 64;
 /** ISO 8601 UTC with a `Z`: `YYYY-MM-DDTHH:MM:SS` and up to three fraction digits (what `Date.toISOString()` writes). */
-export const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+export const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d|\.\d\d|\.\d\d\d)?Z$/;
 const TARGET_ID_CHARS = /^[A-Za-z0-9_-]+$/;
 const DETAIL_KEY_CHARS = /^[A-Za-z0-9_.:-]+$/;
 const ACTOR_ROLES: readonly unknown[] = ["admin", "member", "system"];
@@ -50,24 +50,35 @@ export function isIsoUtcTimestamp(v: unknown): v is string {
 export function auditEventWithinBounds(e: unknown): boolean {
   if (!isRecord(e)) return false;
   const { action, outcome, status, eventId, occurredAt, recordedAt, actor, targetIds, clientIp, detail } = e;
-  if (
-    !(typeof action === "string" && action.length >= 1 && action.length <= MAX_ACTION_LENGTH && AUDIT_ACTION_PATTERN.test(action)) ||
-    !AUDIT_OUTCOMES.includes(outcome as AuditOutcome) ||
-    !(typeof status === "number" && Number.isInteger(status) && status >= 0 && status <= 599) ||
-    !(typeof eventId === "string" && UUID.test(eventId)) ||
-    !isIsoUtcTimestamp(occurredAt) ||
-    !isIsoUtcTimestamp(recordedAt)
-  ) return false;
-  if (!isRecord(actor) || !ACTOR_ROLES.includes(actor.role) || !(typeof actor.userId === "string" && (actor.userId === "system" || UUID.test(actor.userId)))) return false;
-  if (!Array.isArray(targetIds) || targetIds.length > MAX_TARGET_IDS) return false;
-  if (!targetIds.every((t) => typeof t === "string" && t.length >= 1 && t.length <= MAX_TARGET_ID_LENGTH && TARGET_ID_CHARS.test(t))) return false;
-  if (clientIp !== undefined && !(typeof clientIp === "string" && isIpAddress(clientIp))) return false;
-  if (detail !== undefined) {
-    if (!isRecord(detail)) return false;
-    const entries = Object.entries(detail);
-    if (entries.length > MAX_DETAIL_KEYS || !entries.every(([k, v]) => k.length >= 1 && k.length <= 64 && DETAIL_KEY_CHARS.test(k) && typeof v === "number" && Number.isFinite(v))) return false;
-  }
-  return true;
+  // Every check is a pure boolean over one field, so all run and none can throw.
+  return [
+    typeof action === "string" && action.length >= 1 && action.length <= MAX_ACTION_LENGTH && AUDIT_ACTION_PATTERN.test(action),
+    AUDIT_OUTCOMES.includes(outcome as AuditOutcome),
+    typeof status === "number" && Number.isInteger(status) && status >= 0 && status <= 599,
+    isUuid(eventId),
+    isIsoUtcTimestamp(occurredAt),
+    isIsoUtcTimestamp(recordedAt),
+    actorWithinBounds(actor),
+    targetIdsWithinBounds(targetIds),
+    clientIp === undefined || (typeof clientIp === "string" && isIpAddress(clientIp)),
+    detail === undefined || detailWithinBounds(detail),
+  ].every(Boolean);
+}
+
+const isUuid = (v: unknown): boolean => typeof v === "string" && UUID.test(v);
+
+function actorWithinBounds(actor: unknown): boolean {
+  return isRecord(actor) && ACTOR_ROLES.includes(actor.role) && (actor.userId === "system" || isUuid(actor.userId));
+}
+
+function targetIdsWithinBounds(ids: unknown): boolean {
+  return Array.isArray(ids) && ids.length <= MAX_TARGET_IDS && ids.every((t) => typeof t === "string" && t.length >= 1 && t.length <= MAX_TARGET_ID_LENGTH && TARGET_ID_CHARS.test(t));
+}
+
+function detailWithinBounds(detail: unknown): boolean {
+  if (!isRecord(detail)) return false;
+  const entries = Object.entries(detail);
+  return entries.length <= MAX_DETAIL_KEYS && entries.every(([k, v]) => k.length >= 1 && k.length <= 64 && DETAIL_KEY_CHARS.test(k) && typeof v === "number" && Number.isFinite(v));
 }
 
 export interface NormalisedAction {

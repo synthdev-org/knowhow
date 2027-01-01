@@ -104,8 +104,19 @@ describe("auditClientIp", () => {
     ["2001:db8::7:443", "2001:db8::7:443"],
     ["fe80::1%eth0", undefined],
     ["unknown", undefined],
+    ["1.2.3.4:999999", undefined],
+    ["1.2.3.4:", undefined],
+    ["1.2.3.4:80a", undefined],
+    ["[::1]", undefined],
+    ["[]:80", undefined],
+    ["[::1]:", undefined],
+    ["[::1]:80", "::1"],
   ])("reduces %s to %s", (raw, want) => {
     expect(auditClientIp(raw)).toBe(want);
+  });
+
+  it("answers a 2 KB hostile header without an address (a linear scan, no regex backtracking)", () => {
+    for (const raw of [`1${".1".repeat(1000)}:`, `[${":".repeat(2000)}`, `${"1.".repeat(1000)}x:80`, `[${"a:".repeat(1000)}]:`, ":".repeat(2000)]) expect(auditClientIp(raw)).toBeUndefined();
   });
 
   it("still emits the event, without clientIp, when the proxy-appended entry is not an address", () => {

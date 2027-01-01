@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { auditEventWithinBounds, eventOutcome, MAX_ACTION_LENGTH, normaliseAuditAction } from "./audit-event.js";
+import { auditEventWithinBounds, eventOutcome, isIsoUtcTimestamp, MAX_ACTION_LENGTH, normaliseAuditAction } from "./audit-event.js";
 
 const ID = "3f2a9c1e-8b7d-4e5f-9a10-1234567890ab";
 
@@ -131,5 +131,27 @@ describe("auditEventWithinBounds", () => {
     ["a detail that is a list", { ...ok, detail: [1] }, false],
   ])("judges %s", (_name, e, expected) => {
     expect(auditEventWithinBounds(e)).toBe(expected);
+  });
+});
+
+describe("isIsoUtcTimestamp", () => {
+  it.each([
+    ["2026-01-01T00:00:00Z", true],
+    ["2026-01-01T00:00:00.1Z", true],
+    ["2026-01-01T00:00:00.12Z", true],
+    ["2026-01-01T00:00:00.123Z", true],
+    ["2026-01-01T00:00:00.Z", false],
+    ["2026-01-01T00:00:00.1234Z", false],
+    ["2026-01-01T00:00:00.1.2Z", false],
+    ["2026-01-01T00:00:00+00:00", false],
+    ["2026-02-30T00:00:00Z", false],
+    ["2026-01-01", false],
+  ])("judges %s", (v, expected) => {
+    expect(isIsoUtcTimestamp(v)).toBe(expected);
+  });
+
+  it("refuses a 2 KB hostile string by shape alone (the pattern has one optional group and no nested quantifier)", () => {
+    expect(isIsoUtcTimestamp(`2026-01-01T00:00:00${".1".repeat(1000)}Z`)).toBe(false);
+    expect(isIsoUtcTimestamp(`2026-01-01T00:00:00.${"1".repeat(2000)}`)).toBe(false);
   });
 });

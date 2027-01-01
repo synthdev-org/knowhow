@@ -35,7 +35,10 @@ export interface StoredAuditEvent extends AuditEvent {
   recordedAt: string;
 }
 
-export type AuditUnavailable = { ok: false; reason: "unavailable" };
+export interface AuditUnavailable {
+  ok: false;
+  reason: "unavailable";
+}
 
 /** The write side: the host calls it after the audited action completed. At most 100 events per call. */
 export interface AuditSinkPort {

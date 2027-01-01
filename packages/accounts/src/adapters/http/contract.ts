@@ -1483,10 +1483,19 @@ export const auditEventsQuerySchema = z
   })
   .refine((q) => q.from === undefined || q.to === undefined || Date.parse(q.from) <= Date.parse(q.to));
 
+/** True when `v` holds a space, a C0 control character (U+0000 to U+0020) or DEL (U+007F). A char-code scan, so no control character sits in a regex literal. */
+export function hasSpaceOrControl(v: string): boolean {
+  for (let i = 0; i < v.length; i++) {
+    const c = v.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7f) return true;
+  }
+  return false;
+}
+
 /** Full replace. The plugin applies the stricter rules (secret length in bytes, host checks). */
 export const auditSiemRequestSchema = z.strictObject({
   // No whitespace or control character: `new URL` strips tabs and newlines and trims the ends, so the plugin would otherwise be handed (and may log) text the parser quietly changed.
-  url: z.string().max(2048).refine((v) => !/[\u0000-\u0020\u007f]/.test(v)).refine((v) => {
+  url: z.string().max(2048).refine((v) => !hasSpaceOrControl(v)).refine((v) => {
     try {
       return new URL(v).protocol === "https:";
     } catch {

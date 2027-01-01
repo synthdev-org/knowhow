@@ -5,7 +5,7 @@ import { once } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Counter, Histogram, UpDownCounter } from "@opentelemetry/api";
 
-import type { AuditAdminPort, AuditSiemTestReason, StoredAuditEvent } from "@knowhow/tier1-ports";
+import type { AuditAdminPort, AuditSiemTestReason, AuditStatus, StoredAuditEvent } from "@knowhow/tier1-ports";
 
 import type { ResolveSession } from "../../app/resolve-session.js";
 import { defineAbilityFor } from "../../domain/authorization.js";
@@ -22,6 +22,7 @@ import {
   auditEventsQuerySchema,
   auditRetentionRequestSchema,
   auditSiemRequestSchema,
+  hasSpaceOrControl,
   type AuditEventDto,
   type AuditRetentionResponse,
   type AuditStatusResponse,
@@ -50,9 +51,10 @@ const isHttpsUrl = (v: string): boolean => {
 function siemFault(c: unknown): "malformed" | "out_of_bounds" | undefined {
   if (typeof c !== "object" || c === null || Array.isArray(c)) return "malformed";
   const { url, enabled, hasSecret, hasBearerToken, createdAt, updatedAt } = c as Record<string, unknown>;
-  const ok = typeof url === "string" && url.length <= SIEM_URL_MAX && !/[\u0000-\u0020\u007f]/.test(url) && isHttpsUrl(url) && [enabled, hasSecret, hasBearerToken].every((f) => typeof f === "boolean") && isIsoUtcTimestamp(createdAt) && isIsoUtcTimestamp(updatedAt);
+  const ok = siemUrlOk(url) && [enabled, hasSecret, hasBearerToken].every((f) => typeof f === "boolean") && isIsoUtcTimestamp(createdAt) && isIsoUtcTimestamp(updatedAt);
   return ok ? undefined : "out_of_bounds";
 }
+const siemUrlOk = (url: unknown): boolean => typeof url === "string" && url.length <= SIEM_URL_MAX && !hasSpaceOrControl(url) && isHttpsUrl(url);
 // The plugin's answer is held to the bounds the host accepts on PUT: null, or a whole number of days from 30 to 3650.
 const validDays = (days: unknown): days is number | null => days === null || (Number.isInteger(days) && (days as number) >= AUDIT_RETENTION_MIN_DAYS && (days as number) <= AUDIT_RETENTION_MAX_DAYS);
 const EXPORT_PAGE = 1000;
@@ -61,11 +63,16 @@ export const AUDIT_EXPORT_MAX_MS = 10 * 60 * 1000;
 /** How long a connected client may leave a full socket undrained before the export is cut off. */
 export const AUDIT_EXPORT_STALL_MS = 60_000;
 
+/** The plugin port, plus the guard's separate allowance for the export's page fetches. */
+interface AuditAdminWithExport extends AuditAdminPort {
+  exportList?: AuditAdminPort["list"];
+}
+
 export interface AuditRouteContext {
   deps: {
     resolveSession: Pick<ResolveSession, "execute">;
     /** Already wrapped fail-closed; undefined when no plugin has an audit facet. `exportList` is the guard's separate allowance for the export's page fetches (absent on an unguarded test port: `list` is used). */
-    admin: (AuditAdminPort & { exportList?: AuditAdminPort["list"] }) | undefined;
+    admin: AuditAdminWithExport | undefined;
     /** For the `audit.export` event. */
     capture: AuditCapture | undefined;
     now: () => number;
@@ -100,8 +107,12 @@ function noteReply(ctx: AuditRouteContext, req: IncomingMessage, method: AuditMe
   }
 }
 
-const unavailable = (res: ServerResponse): void => sendJson(res, 503, { error: "audit_unavailable" } satisfies ErrorResponse);
-const invalid = (res: ServerResponse): void => sendJson(res, 400, { error: "invalid_argument" } satisfies ErrorResponse);
+const unavailable = (res: ServerResponse): void => {
+  sendJson(res, 503, { error: "audit_unavailable" } satisfies ErrorResponse);
+};
+const invalid = (res: ServerResponse): void => {
+  sendJson(res, 400, { error: "invalid_argument" } satisfies ErrorResponse);
+};
 
 /** A refused audit request is worth a line (a probe, or an admin whose role changed), but no metric: the tenant and user would be labels. Route class, method and role only. */
 function denied(req: IncomingMessage, status: number, role?: string): void {
@@ -140,17 +151,20 @@ async function requireAdmin(req: IncomingMessage, res: ServerResponse, ctx: Audi
  * Draws from one of the per-tenant buckets: `write` (config writes, SIEM test), `export`, `read` and `siem_delete` are separate, so neither a run of exports nor 20 other writes can lock an admin out of disabling a SIEM target
  * and reads cannot spend the write or export tokens. After the role check and after the input is validated, just before the port call, so refused or malformed requests cannot drain an admin's tokens.
  */
-type Bucket = "write" | "export" | "read" | "siem_delete";
-const BUCKET: Record<Bucket, { limiter: "auditTenant" | "auditExportTenant" | "auditReadTenant" | "auditSiemDeleteTenant"; route: string }> = {
-  write: { limiter: "auditTenant", route: "audit" },
-  export: { limiter: "auditExportTenant", route: "audit_export" },
-  read: { limiter: "auditReadTenant", route: "audit_read" },
-  siem_delete: { limiter: "auditSiemDeleteTenant", route: "audit_siem_delete" },
-};
-function admit(res: ServerResponse, ctx: AuditRouteContext, session: AuthenticatedSession, bucket: Bucket = "write"): boolean {
+interface BucketSpec {
+  limiter: (ctx: AuditRouteContext) => RateLimiter;
+  route: string;
+}
+const BUCKETS = {
+  write: { limiter: (c) => c.rateLimiters.auditTenant, route: "audit" },
+  export: { limiter: (c) => c.rateLimiters.auditExportTenant, route: "audit_export" },
+  read: { limiter: (c) => c.rateLimiters.auditReadTenant, route: "audit_read" },
+  siem_delete: { limiter: (c) => c.rateLimiters.auditSiemDeleteTenant, route: "audit_siem_delete" },
+} satisfies Record<string, BucketSpec>;
+function admit(res: ServerResponse, ctx: AuditRouteContext, session: AuthenticatedSession, bucket: BucketSpec = BUCKETS.write): boolean {
   const key = `tenant:${session.tenantId}`;
-  const { limiter, route } = BUCKET[bucket];
-  if (ctx.rateLimiters[limiter].tryConsume(key)) return true;
+  const { limiter, route } = bucket;
+  if (limiter(ctx).tryConsume(key)) return true;
   ctx.metrics.rateLimitRejections?.add(1, { route });
   // eslint-disable-next-line no-console
   console.warn("accounts: rate limited", { route, key: logSafeKey(key) });
@@ -184,30 +198,40 @@ const toDto = (e: StoredAuditEvent): AuditEventDto => ({
 });
 
 type ListReply = Awaited<ReturnType<AuditAdminPort["list"]>>;
-type Page = { events: AuditEventDto[]; nextCursor?: string };
+interface Page {
+  events: AuditEventDto[];
+  nextCursor?: string;
+}
 
 type PageFault = "invalid_cursor" | "plugin_unavailable" | "malformed" | "foreign_tenant" | "out_of_bounds";
 
+/** True when a page of events breaks the list contract: a page longer than asked, an empty page that promises more, or a cursor that does not move would make an export loop or flood (a plugin bug). */
+function malformedPage(reply: { events: unknown; nextCursor?: unknown }, limit: number, requestedCursor: string | undefined): boolean {
+  const { events, nextCursor } = reply;
+  if (!Array.isArray(events) || events.length > limit) return true;
+  if (nextCursor === undefined) return false;
+  if (typeof nextCursor !== "string" || nextCursor === "" || nextCursor.length > AUDIT_CURSOR_MAX_LENGTH) return true;
+  return events.length === 0 || nextCursor === requestedCursor;
+}
+
+function pageFault(reply: ListReply, tenantId: string, limit: number, requestedCursor: string | undefined): Page | PageFault {
+  try {
+    if (typeof reply !== "object" || reply === null) return "malformed";
+    if (!reply.ok) return reply.reason === "invalid_cursor" ? "invalid_cursor" : "plugin_unavailable";
+    if (malformedPage(reply, limit, requestedCursor)) return "malformed";
+    // The tenant is the session's alone: an event of another tenant must never leave, whatever the plugin returned.
+    if (reply.events.some((e) => e.tenantId !== tenantId)) return "foreign_tenant";
+    if (!reply.events.every((e) => auditEventWithinBounds(e))) return "out_of_bounds";
+    return { events: reply.events.map(toDto), ...(reply.nextCursor === undefined ? {} : { nextCursor: reply.nextCursor }) };
+  } catch {
+    return "malformed";
+  }
+}
+
 /** The plugin is a remote caller: a reply of the wrong shape is "unavailable", and is found out before any response byte goes out. Counts the reply once. */
 function readPage(method: AuditMethod, reply: ListReply, tenantId: string, limit: number, requestedCursor: string | undefined, ctx: AuditRouteContext, req: IncomingMessage): Page | PageFault {
-  const fault = ((): Page | PageFault => {
-    try {
-      if (typeof reply !== "object" || reply === null) return "malformed";
-      if (!reply.ok) return reply.reason === "invalid_cursor" ? "invalid_cursor" : "plugin_unavailable";
-      if (!Array.isArray(reply.events)) return "malformed";
-      if (reply.nextCursor !== undefined && (typeof reply.nextCursor !== "string" || reply.nextCursor === "" || reply.nextCursor.length > AUDIT_CURSOR_MAX_LENGTH)) return "malformed";
-      // A page longer than asked, an empty page that promises more, or a cursor that does not move would make an export loop or flood: a plugin bug.
-      if (reply.events.length > limit) return "malformed";
-      if (reply.nextCursor !== undefined && (reply.events.length === 0 || reply.nextCursor === requestedCursor)) return "malformed";
-      // The tenant is the session's alone: an event of another tenant must never leave, whatever the plugin returned.
-      if (reply.events.some((e) => e.tenantId !== tenantId)) return "foreign_tenant";
-      if (!reply.events.every((e) => auditEventWithinBounds(e))) return "out_of_bounds";
-      return { events: reply.events.map(toDto), ...(reply.nextCursor === undefined ? {} : { nextCursor: reply.nextCursor }) };
-    } catch {
-      return "malformed";
-    }
-  })();
-  noteReply(ctx, req, method, typeof fault === "string" ? (fault === "invalid_cursor" ? "ok" : fault) : "ok");
+  const fault = pageFault(reply, tenantId, limit, requestedCursor);
+  noteReply(ctx, req, method, typeof fault === "string" && fault !== "invalid_cursor" ? fault : "ok");
   return fault;
 }
 
@@ -230,11 +254,11 @@ function parseQuery(req: IncomingMessage, res: ServerResponse, ignoreLimit = fal
 // --- GET events ---------------------------------------------------------------------------------------------------
 
 async function handleListEvents(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
-  const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined) return;
+  const granted = await requireAdmin(req, res, ctx);
+  if (granted === undefined) return;
   const q = parseQuery(req, res);
-  if (q === undefined || !admit(res, ctx, auth.session, "read")) return;
-  const result = readPage("list", await auth.admin.list({ tenantId: auth.session.tenantId, limit: q.limit, ...(q.cursor && { cursor: q.cursor }), ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) }), auth.session.tenantId, q.limit, q.cursor, ctx, req);
+  if (q === undefined || !admit(res, ctx, granted.session, BUCKETS.read)) return;
+  const result = readPage("list", await granted.admin.list({ tenantId: granted.session.tenantId, limit: q.limit, ...(q.cursor && { cursor: q.cursor }), ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) }), granted.session.tenantId, q.limit, q.cursor, ctx, req);
   if (typeof result === "string") {
     if (result === "invalid_cursor") sendJson(res, 400, { error: "invalid_cursor" } satisfies ErrorResponse);
     else unavailable(res);
@@ -254,20 +278,20 @@ async function writeLine(res: ServerResponse, line: string, closed: () => boolea
   if (res.write(line)) return true;
   // The abort removes whichever listener lost the race, so a long export under backpressure does not pile them up.
   const stop = new AbortController();
-  let stalled = false;
+  const stall = { hit: false };
   const timer = setTimeout(() => {
-    stalled = true;
+    stall.hit = true;
     stop.abort();
   }, stallMs);
   try {
     await Promise.race([once(res, "drain", { signal: stop.signal }), once(res, "close", { signal: stop.signal })]);
   } catch (error) {
-    if (!stalled) throw error;
+    if (!stall.hit) throw error;
   } finally {
     clearTimeout(timer);
     stop.abort();
   }
-  if (stalled) {
+  if (stall.hit) {
     res.destroy();
     return false;
   }
@@ -281,8 +305,8 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
   res.on("close", () => {
     gone = true;
   });
-  const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined) return;
+  const granted = await requireAdmin(req, res, ctx);
+  if (granted === undefined) return;
   // Exports past the admin check that have not finished: an export streams for up to 10 minutes, so a stuck or piled-up export shows here.
   const inFlight = ctx.metrics.auditExportInFlight;
   try {
@@ -291,7 +315,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
     // A broken meter must not change the answer.
   }
   try {
-    await runExport(req, res, ctx, auth, () => gone);
+    await runExport(req, res, ctx, granted, () => gone);
   } finally {
     try {
       inFlight?.add(-1);
@@ -301,66 +325,108 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
   }
 }
 
-async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext, auth: { session: AuthenticatedSession; admin: NonNullable<AuditRouteContext["deps"]["admin"]> }, isGone: () => boolean): Promise<void> {
-  const startedMs = ctx.deps.now();
-  let sent = 0;
-  // The duration histogram measures streams only: a request refused before the 200 went out (rejected, rate_limited, failed_first_page, aborted before the headers) would drown the p95 in near-zero samples.
-  let streamStarted = false;
-  const count = (outcome: (typeof AUDIT_EXPORT_OUTCOMES)[number]): void => {
+interface ExportRun {
+  sent: number;
+  /** The duration histogram measures streams only: a request refused before the 200 went out (rejected, rate_limited, failed_first_page, aborted before the headers) would drown the p95 in near-zero samples. */
+  streamStarted: boolean;
+}
+type ExportOutcome = (typeof AUDIT_EXPORT_OUTCOMES)[number];
+type ExportCount = (outcome: ExportOutcome) => void;
+interface AdminGrant {
+  session: AuthenticatedSession;
+  admin: NonNullable<AuditRouteContext["deps"]["admin"]>;
+}
+interface ExportPlan {
+  tenantId: string;
+  limits: { maxEvents: number; maxMs: number; stallMs?: number };
+  /** One page fetch (the guard's own `exportList` allowance when there is one); no cursor is the first page. */
+  list: (cursor?: string) => Promise<ListReply>;
+}
+
+function exportCounter(ctx: AuditRouteContext, startedMs: number, run: ExportRun): ExportCount {
+  return (outcome) => {
     try {
       ctx.metrics.auditExport?.add(1, { outcome });
-      if (streamStarted) ctx.metrics.auditExportDuration?.record(Math.max(0, ctx.deps.now() - startedMs) / 1000, { outcome });
-      if (sent > 0) ctx.metrics.auditExportEvents?.add(sent);
+      if (run.streamStarted) ctx.metrics.auditExportDuration?.record(Math.max(0, ctx.deps.now() - startedMs) / 1000, { outcome });
+      if (run.sent > 0) ctx.metrics.auditExportEvents?.add(run.sent);
     } catch {
       // A broken meter must not change the answer.
     }
   };
+}
+
+/** Everything that can refuse the export before the plugin is called. Undefined when the request was answered (or dropped) here. */
+function exportQuery(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext, granted: AdminGrant, isGone: () => boolean, count: ExportCount): ReturnType<typeof parseQuery> {
   // A SameSite=Lax session cookie rides along on a cross-site top-level GET, so another site could start (and spend a rate-limit token on) an export for a signed-in admin.
   // Browsers say where the request came from; `same-origin`, `same-site`, `none` (typed address, bookmark) and an absent header (non-browser clients) are allowed. The other audit GETs draw only from the separate read bucket and their answer is unreadable cross-site.
   if (req.headers["sec-fetch-site"] === "cross-site") {
-    denied(req, 403, auth.session.role);
+    denied(req, 403, granted.session.role);
     count("rejected");
     sendJson(res, 403, { error: "forbidden" } satisfies ErrorResponse);
-    return;
+    return undefined;
   }
   const q = parseQuery(req, res, true);
   if (q === undefined) {
     count("rejected");
-    return;
+    return undefined;
   }
   // Gone during the session lookup: no token is drawn and the plugin is not called.
   if (isGone()) {
     count("aborted");
-    return;
+    return undefined;
   }
-  if (!admit(res, ctx, auth.session, "export")) {
+  if (!admit(res, ctx, granted.session, BUCKETS.export)) {
     count("rate_limited");
-    return;
+    return undefined;
   }
-  const { tenantId } = auth.session;
-  const limits = ctx.deps.exportLimits ?? { maxEvents: AUDIT_EXPORT_MAX_EVENTS, maxMs: AUDIT_EXPORT_MAX_MS };
-  const stallMs = limits.stallMs ?? AUDIT_EXPORT_STALL_MS;
-  const range = { ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) };
+  return q;
+}
 
-  // The first page is read before any header goes out, so a store that is down is a clean 503 rather than a half-written 200.
-  const exportList = (args: Parameters<AuditAdminPort["list"]>[0]): ReturnType<AuditAdminPort["list"]> => (auth.admin.exportList ?? auth.admin.list).call(auth.admin, args);
-  const first = readPage("exportList", await exportList({ tenantId, limit: EXPORT_PAGE, ...(q.cursor && { cursor: q.cursor }), ...range }), tenantId, EXPORT_PAGE, q.cursor, ctx, req);
+function exportPlan(ctx: AuditRouteContext, granted: AdminGrant, q: NonNullable<ReturnType<typeof parseQuery>>): ExportPlan {
+  const { tenantId } = granted.session;
+  const range = { ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) };
+  const port = granted.admin.exportList ?? granted.admin.list;
+  return {
+    tenantId,
+    limits: ctx.deps.exportLimits ?? { maxEvents: AUDIT_EXPORT_MAX_EVENTS, maxMs: AUDIT_EXPORT_MAX_MS },
+    list: (cursor) => port.call(granted.admin, { tenantId, limit: EXPORT_PAGE, ...(cursor && { cursor }), ...range }),
+  };
+}
+
+/** The first page is read before any header goes out, so a store that is down is a clean 503 rather than a half-written 200. Undefined when the request was answered (or dropped) here. */
+async function openExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext, plan: ExportPlan, requestedCursor: string | undefined, isGone: () => boolean, count: ExportCount): Promise<Page | undefined> {
+  const first = readPage("exportList", await plan.list(requestedCursor), plan.tenantId, EXPORT_PAGE, requestedCursor, ctx, req);
   if (typeof first === "string") {
     // A cursor the client made up is the client's mistake, not a failure of the store.
     count(first === "invalid_cursor" ? "rejected" : "failed_first_page");
     if (first === "invalid_cursor") sendJson(res, 400, { error: "invalid_cursor" } satisfies ErrorResponse);
     else unavailable(res);
-    return;
+    return undefined;
   }
   if (isGone()) {
     count("aborted");
-    return;
+    return undefined;
   }
-  streamStarted = true;
+  return first;
+}
 
-  // From here the export is counted exactly once whatever happens: an exception that escapes (a throwing writeHead or write, a throwing plugin reply) is a failure midstream.
+async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext, granted: AdminGrant, isGone: () => boolean): Promise<void> {
+  const startedMs = ctx.deps.now();
+  const run: ExportRun = { sent: 0, streamStarted: false };
+  const count = exportCounter(ctx, startedMs, run);
+  const q = exportQuery(req, res, ctx, granted, isGone, count);
+  if (q === undefined) return;
+  const plan = exportPlan(ctx, granted, q);
+  const first = await openExport(req, res, ctx, plan, q.cursor, isGone, count);
+  if (first === undefined) return;
+  run.streamStarted = true;
+  await streamExport(req, res, ctx, granted, plan, first, isGone, run, count);
+}
+
+/** From the 200 on, the export is counted exactly once whatever happens: an exception that escapes (a throwing writeHead or write, a throwing plugin reply) is a failure midstream. */
+async function streamExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext, granted: AdminGrant, plan: ExportPlan, first: Page, isGone: () => boolean, run: ExportRun, count: ExportCount): Promise<void> {
   let counted = false;
-  const countOnce = (outcome: (typeof AUDIT_EXPORT_OUTCOMES)[number]): void => {
+  const countOnce: ExportCount = (outcome) => {
     if (counted) return;
     counted = true;
     count(outcome);
@@ -368,68 +434,78 @@ async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRo
   try {
     res.writeHead(200, { "content-type": "application/x-ndjson", "content-disposition": 'attachment; filename="audit-events.ndjson"', "cache-control": "no-store" });
     // The export is the one GET that reads sensitive data, so it is the one GET that is recorded: after the headers are committed, so a failed writeHead records no export that never left.
-    emitExplicitAuditEvent(ctx.deps.capture, req, auth.session, "audit.export", 200);
-    const startedAt = ctx.deps.now();
-    let page = first;
-    for (;;) {
-      for (const event of page.events) {
-        if (!(await writeLine(res, `${JSON.stringify(event)}\n`, isGone, stallMs))) {
-          countOnce("aborted");
-          return;
-        }
-        sent += 1;
-      }
-      const next = page.nextCursor;
-      if (next === undefined) break;
-      const byEvents = sent >= limits.maxEvents;
-      if (byEvents || ctx.deps.now() - startedAt >= limits.maxMs) {
-        // A client that left before the marker could be written is an abort, not a truncation it saw.
-        const marked = await writeLine(res, `${JSON.stringify({ truncated: true, nextCursor: next })}\n`, isGone, stallMs);
-        countOnce(!marked ? "aborted" : byEvents ? "truncated_events" : "truncated_time");
-        res.end();
-        return;
-      }
-      const more = readPage("exportList", await exportList({ tenantId, limit: EXPORT_PAGE, cursor: next, ...range }), tenantId, EXPORT_PAGE, next, ctx, req);
-      if (typeof more === "string") {
-        // eslint-disable-next-line no-console
-        console.warn("accounts: audit export cut short", { tenantId, sent });
-        await writeLine(res, `${JSON.stringify({ error: "unavailable" })}\n`, isGone, stallMs);
-        countOnce("failed_midstream");
-        res.end();
-        return;
-      }
-      page = more;
-    }
-    // A client that left during the last list call (an empty final page writes nothing, so no write noticed) did not receive the whole export.
-    if (isGone()) {
-      countOnce("aborted");
-      return;
-    }
-    countOnce("ok");
-    res.end();
+    emitExplicitAuditEvent(ctx.deps.capture, req, granted.session, "audit.export", 200);
+    const outcome = await writePages(req, res, ctx, plan, first, isGone, run);
+    countOnce(outcome);
+    // An aborted export has no client left to end the response for.
+    if (outcome !== "aborted") res.end();
   } catch (error) {
     // eslint-disable-next-line no-console
-    console.warn("accounts: audit export failed after the headers", { tenantId, sent, error: error instanceof Error ? error.name : "unknown" });
+    console.warn("accounts: audit export failed after the headers", { tenantId: plan.tenantId, sent: run.sent, error: error instanceof Error ? error.name : "unknown" });
     countOnce("failed_midstream");
     res.destroy();
   }
 }
 
+/** Writes every event of a page; false when the client has gone (or stalled). */
+async function writeEvents(res: ServerResponse, events: readonly AuditEventDto[], isGone: () => boolean, stallMs: number, run: ExportRun): Promise<boolean> {
+  for (const event of events) {
+    if (!(await writeLine(res, `${JSON.stringify(event)}\n`, isGone, stallMs))) return false;
+    run.sent += 1;
+  }
+  return true;
+}
+
+/** Streams the pages and answers how the export ended (the caller counts it and ends the response). */
+async function writePages(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext, plan: ExportPlan, first: Page, isGone: () => boolean, run: ExportRun): Promise<ExportOutcome> {
+  const stallMs = plan.limits.stallMs ?? AUDIT_EXPORT_STALL_MS;
+  const startedAt = ctx.deps.now();
+  let page = first;
+  for (;;) {
+    if (!(await writeEvents(res, page.events, isGone, stallMs, run))) return "aborted";
+    const next = page.nextCursor;
+    if (next === undefined) break;
+    const byEvents = run.sent >= plan.limits.maxEvents;
+    if (byEvents || ctx.deps.now() - startedAt >= plan.limits.maxMs) {
+      // A client that left before the marker could be written is an abort, not a truncation it saw.
+      const marked = await writeLine(res, `${JSON.stringify({ truncated: true, nextCursor: next })}\n`, isGone, stallMs);
+      return truncationOutcome(marked, byEvents);
+    }
+    const more = readPage("exportList", await plan.list(next), plan.tenantId, EXPORT_PAGE, next, ctx, req);
+    if (typeof more === "string") {
+      // eslint-disable-next-line no-console
+      console.warn("accounts: audit export cut short", { tenantId: plan.tenantId, sent: run.sent });
+      await writeLine(res, `${JSON.stringify({ error: "unavailable" })}\n`, isGone, stallMs);
+      return "failed_midstream";
+    }
+    page = more;
+  }
+  // A client that left during the last list call (an empty final page writes nothing, so no write noticed) did not receive the whole export.
+  return isGone() ? "aborted" : "ok";
+}
+
+function truncationOutcome(marked: boolean, byEvents: boolean): ExportOutcome {
+  if (!marked) return "aborted";
+  return byEvents ? "truncated_events" : "truncated_time";
+}
+
 // --- siem ---------------------------------------------------------------------------------------------------------
 
 async function handleGetSiem(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
-  const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined || !admit(res, ctx, auth.session, "read")) return;
-  const result = await auth.admin.getSiem(auth.session.tenantId);
+  const granted = await requireAdmin(req, res, ctx);
+  if (granted === undefined || !admit(res, ctx, granted.session, BUCKETS.read)) return;
+  const result = await granted.admin.getSiem(granted.session.tenantId);
   if (!result.ok) {
     noteReply(ctx, req, "getSiem", "plugin_unavailable");
-    return unavailable(res);
+    unavailable(res);
+    return;
   }
   const c = result.config;
   const fault = c === null ? undefined : siemFault(c);
   if (fault !== undefined) {
     noteReply(ctx, req, "getSiem", fault);
-    return unavailable(res);
+    unavailable(res);
+    return;
   }
   const body: GetAuditSiemResponse = { config: c === null ? null : { url: c.url, enabled: c.enabled, hasSecret: c.hasSecret, hasBearerToken: c.hasBearerToken, createdAt: c.createdAt, updatedAt: c.updatedAt } };
   noteReply(ctx, req, "getSiem", "ok");
@@ -437,15 +513,18 @@ async function handleGetSiem(req: IncomingMessage, res: ServerResponse, ctx: Aud
 }
 
 async function handlePutSiem(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
-  const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined) return;
+  const granted = await requireAdmin(req, res, ctx);
+  if (granted === undefined) return;
   const raw = await readJson(req, res);
   if (raw === undefined) return;
   const parsed = auditSiemRequestSchema.safeParse(raw);
-  if (!parsed.success) return invalid(res);
+  if (!parsed.success) {
+    invalid(res);
+    return;
+  }
   // The token is drawn once the request is known to be well formed, so a 400 or 413 costs nothing.
-  if (!admit(res, ctx, auth.session)) return;
-  const result = await auth.admin.putSiem({ tenantId: auth.session.tenantId, ...parsed.data });
+  if (!admit(res, ctx, granted.session)) return;
+  const result = await granted.admin.putSiem({ tenantId: granted.session.tenantId, ...parsed.data });
   if (!result.ok) {
     noteReply(ctx, req, "putSiem", result.reason === "invalid" ? "ok" : "plugin_unavailable");
     if (result.reason === "invalid") invalid(res);
@@ -456,7 +535,8 @@ async function handlePutSiem(req: IncomingMessage, res: ServerResponse, ctx: Aud
   const fault = siemFault(c);
   if (fault !== undefined) {
     noteReply(ctx, req, "putSiem", fault);
-    return unavailable(res);
+    unavailable(res);
+    return;
   }
   const dto: GetAuditSiemResponse = { config: { url: c.url, enabled: c.enabled, hasSecret: c.hasSecret, hasBearerToken: c.hasBearerToken, createdAt: c.createdAt, updatedAt: c.updatedAt } };
   noteReply(ctx, req, "putSiem", "ok");
@@ -464,9 +544,9 @@ async function handlePutSiem(req: IncomingMessage, res: ServerResponse, ctx: Aud
 }
 
 async function handleDeleteSiem(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
-  const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined || !admit(res, ctx, auth.session, "siem_delete")) return;
-  const result = await auth.admin.deleteSiem(auth.session.tenantId);
+  const granted = await requireAdmin(req, res, ctx);
+  if (granted === undefined || !admit(res, ctx, granted.session, BUCKETS.siem_delete)) return;
+  const result = await granted.admin.deleteSiem(granted.session.tenantId);
   noteReply(ctx, req, "deleteSiem", !result.ok && result.reason !== "not_found" ? "plugin_unavailable" : "ok");
   if (!result.ok) {
     if (result.reason === "not_found") sendJson(res, 404, { error: "not_found" } satisfies ErrorResponse);
@@ -477,49 +557,61 @@ async function handleDeleteSiem(req: IncomingMessage, res: ServerResponse, ctx: 
   res.end();
 }
 
+const httpStatusOf = (v: unknown): { status?: number } => (typeof v === "number" && Number.isInteger(v) && v >= 100 && v <= 599 ? { status: v } : {});
+const closedReason = (r: unknown): string | undefined => (typeof r === "string" && r !== "unavailable" && TEST_REASONS.has(r) ? r : undefined);
+
+/** The plugin's reply is untrusted text on its way to a browser: the reason must be one of the closed codes and the status an HTTP status. */
+function testReplyOf(result: unknown): { reply: TestAuditSiemResponse } | { fault: "plugin_unavailable" | "malformed" } {
+  const r = (typeof result === "object" && result !== null ? result : {}) as { ok?: unknown; reason?: unknown; status?: unknown };
+  const status = httpStatusOf(r.status);
+  if (r.ok === true) return { reply: { ok: true, ...status } };
+  const reason = closedReason(r.reason);
+  // A failed probe is an answer, not a server fault: the closed reason tells the admin why.
+  if (r.ok === false && reason !== undefined) return { reply: { ok: false, reason, ...status } };
+  // `unavailable` is what the guard answers for a throw or timeout; anything else outside the closed set is the plugin's own bad shape.
+  return { fault: r.ok === false && r.reason === "unavailable" ? "plugin_unavailable" : "malformed" };
+}
+
 async function handleTestSiem(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
-  const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined || !admit(res, ctx, auth.session)) return;
-  const result = await auth.admin.testSiem(auth.session.tenantId);
-  // The plugin's reply is untrusted text on its way to a browser: the reason must be one of the closed codes and the status an HTTP status.
-  const status = typeof result?.status === "number" && Number.isInteger(result.status) && result.status >= 100 && result.status <= 599 ? { status: result.status } : {};
-  if (result?.ok === true) {
+  const granted = await requireAdmin(req, res, ctx);
+  if (granted === undefined || !admit(res, ctx, granted.session)) return;
+  const outcome = testReplyOf(await granted.admin.testSiem(granted.session.tenantId));
+  if ("reply" in outcome) {
     noteReply(ctx, req, "testSiem", "ok");
-    sendJson(res, 200, { ok: true, ...status } satisfies TestAuditSiemResponse);
-  } else if (result?.ok === false && TEST_REASONS.has(result.reason) && result.reason !== "unavailable") {
-    // A failed probe is an answer, not a server fault: the closed reason tells the admin why.
-    noteReply(ctx, req, "testSiem", "ok");
-    sendJson(res, 200, { ok: false, reason: result.reason, ...status } satisfies TestAuditSiemResponse);
-  } else {
-    // `unavailable` is what the guard answers for a throw or timeout; anything else outside the closed set is the plugin's own bad shape.
-    noteReply(ctx, req, "testSiem", result?.ok === false && result.reason === "unavailable" ? "plugin_unavailable" : "malformed");
-    unavailable(res);
+    sendJson(res, 200, outcome.reply);
+    return;
   }
+  noteReply(ctx, req, "testSiem", outcome.fault);
+  unavailable(res);
 }
 
 // --- retention, status --------------------------------------------------------------------------------------------
 
 async function handleGetRetention(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
-  const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined || !admit(res, ctx, auth.session, "read")) return;
-  const result = await auth.admin.getRetention(auth.session.tenantId);
+  const granted = await requireAdmin(req, res, ctx);
+  if (granted === undefined || !admit(res, ctx, granted.session, BUCKETS.read)) return;
+  const result = await granted.admin.getRetention(granted.session.tenantId);
   if (!result.ok || !validDays(result.days) || typeof result.isDefault !== "boolean") {
     noteReply(ctx, req, "getRetention", result.ok ? "out_of_bounds" : "plugin_unavailable");
-    return unavailable(res);
+    unavailable(res);
+    return;
   }
   noteReply(ctx, req, "getRetention", "ok");
   sendJson(res, 200, { days: result.days, isDefault: result.isDefault } satisfies AuditRetentionResponse, { "cache-control": "no-store" });
 }
 
 async function handlePutRetention(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
-  const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined) return;
+  const granted = await requireAdmin(req, res, ctx);
+  if (granted === undefined) return;
   const raw = await readJson(req, res);
   if (raw === undefined) return;
   const parsed = auditRetentionRequestSchema.safeParse(raw);
-  if (!parsed.success) return invalid(res);
-  if (!admit(res, ctx, auth.session)) return;
-  const result = await auth.admin.putRetention({ tenantId: auth.session.tenantId, days: parsed.data.days });
+  if (!parsed.success) {
+    invalid(res);
+    return;
+  }
+  if (!admit(res, ctx, granted.session)) return;
+  const result = await granted.admin.putRetention({ tenantId: granted.session.tenantId, days: parsed.data.days });
   if (!result.ok) {
     noteReply(ctx, req, "putRetention", result.reason === "invalid" ? "ok" : "plugin_unavailable");
     if (result.reason === "invalid") invalid(res);
@@ -528,35 +620,41 @@ async function handlePutRetention(req: IncomingMessage, res: ServerResponse, ctx
   }
   if (!validDays(result.days)) {
     noteReply(ctx, req, "putRetention", "out_of_bounds");
-    return unavailable(res);
+    unavailable(res);
+    return;
   }
   noteReply(ctx, req, "putRetention", "ok");
   sendJson(res, 200, { days: result.days } satisfies AuditRetentionResponse);
 }
 
-async function handleStatus(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
-  const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined || !admit(res, ctx, auth.session, "read")) return;
-  const result = await auth.admin.status(auth.session.tenantId);
-  if (!result.ok) {
-    noteReply(ctx, req, "status", "plugin_unavailable");
-    return unavailable(res);
-  }
-  const s = result.status;
-  // A count is a whole number of at least 0: a negative, fractional, NaN or infinite one is a plugin bug, not something to relay.
-  if (!Number.isInteger(s.backlog) || s.backlog < 0 || !Number.isInteger(s.parkedRanges) || s.parkedRanges < 0) {
-    noteReply(ctx, req, "status", "out_of_bounds");
-    return unavailable(res);
-  }
-  // `lastDeliveredAt` is relayed to a browser: absent, or a full ISO 8601 UTC instant.
-  if (s.lastDeliveredAt !== undefined && !isIsoUtcTimestamp(s.lastDeliveredAt)) {
-    noteReply(ctx, req, "status", "out_of_bounds");
-    return unavailable(res);
-  }
-  noteReply(ctx, req, "status", "ok");
+// A count is a whole number of at least 0: a negative, fractional, NaN or infinite one is a plugin bug, not something to relay.
+const isCount = (n: unknown): boolean => Number.isInteger(n) && (n as number) >= 0;
+
+/** `lastDeliveredAt` is relayed to a browser: absent, or a full ISO 8601 UTC instant. */
+const statusOutOfBounds = (s: AuditStatus): boolean => !isCount(s.backlog) || !isCount(s.parkedRanges) || (s.lastDeliveredAt !== undefined && !isIsoUtcTimestamp(s.lastDeliveredAt));
+
+function statusBody(s: AuditStatus): AuditStatusResponse {
   // The port says a closed code; the host holds the plugin to it: short and made of code characters only.
   const lastError = typeof s.lastError === "string" ? s.lastError.slice(0, LAST_ERROR_MAX).replace(/[^A-Za-z0-9_.:-]/g, "_") : undefined;
-  sendJson(res, 200, { backlog: s.backlog, parkedRanges: s.parkedRanges, ...(s.lastDeliveredAt === undefined ? {} : { lastDeliveredAt: s.lastDeliveredAt }), ...(lastError === undefined || lastError === "" ? {} : { lastError }) } satisfies AuditStatusResponse, { "cache-control": "no-store" });
+  return { backlog: s.backlog, parkedRanges: s.parkedRanges, ...(s.lastDeliveredAt === undefined ? {} : { lastDeliveredAt: s.lastDeliveredAt }), ...(lastError === undefined || lastError === "" ? {} : { lastError }) };
+}
+
+async function handleStatus(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
+  const granted = await requireAdmin(req, res, ctx);
+  if (granted === undefined || !admit(res, ctx, granted.session, BUCKETS.read)) return;
+  const result = await granted.admin.status(granted.session.tenantId);
+  if (!result.ok) {
+    noteReply(ctx, req, "status", "plugin_unavailable");
+    unavailable(res);
+    return;
+  }
+  if (statusOutOfBounds(result.status)) {
+    noteReply(ctx, req, "status", "out_of_bounds");
+    unavailable(res);
+    return;
+  }
+  noteReply(ctx, req, "status", "ok");
+  sendJson(res, 200, statusBody(result.status) satisfies AuditStatusResponse, { "cache-control": "no-store" });
 }
 
 // --- dispatch -----------------------------------------------------------------------------------------------------

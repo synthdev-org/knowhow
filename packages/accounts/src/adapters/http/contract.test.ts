@@ -16,6 +16,7 @@ import {
   addProjectSourceRequestSchema,
   changeRoleRequestSchema,
   createWebhookContainerRequestSchema,
+  hasSpaceOrControl,
   inviteMemberRequestSchema,
   issueAgentKeyRequestSchema,
   issueApiKeyRequestSchema,
@@ -579,5 +580,20 @@ describe("audit request schemas", () => {
 
   it("accepts a plain https SIEM url", () => {
     expect(auditSiemRequestSchema.safeParse({ url: "https://siem.example/in", hmacSecret: "s".repeat(16), enabled: true }).success).toBe(true);
+  });
+});
+
+describe("hasSpaceOrControl", () => {
+  it.each(Array.from({ length: 0x21 }, (_, c) => c))("rejects code point %i (C0 control or space)", (c) => {
+    expect(hasSpaceOrControl(`a${String.fromCharCode(c)}b`)).toBe(true);
+  });
+  it("rejects DEL", () => {
+    expect(hasSpaceOrControl("a\x7fb")).toBe(true);
+  });
+  it.each([0x21, 0x7e, 0x80, 0x85, 0x9f, 0xa0, 0x100])("accepts code point %i", (c) => {
+    expect(hasSpaceOrControl(`a${String.fromCharCode(c)}b`)).toBe(false);
+  });
+  it("accepts the empty string", () => {
+    expect(hasSpaceOrControl("")).toBe(false);
   });
 });

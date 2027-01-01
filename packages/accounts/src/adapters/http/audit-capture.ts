@@ -64,13 +64,24 @@ export function registerAuditActor(req: IncomingMessage, actor: AuditActor): voi
 // The address can come from a header, so only a real IP literal is kept: `ip:port` and `[ip6]:port` are reduced to the address, anything else is dropped (the event is still emitted).
 // The charset check also keeps out IPv6 zone ids (`fe80::1%eth0`), which `net.isIP` accepts.
 const IP_CHARS = /^[0-9a-fA-F:.]{2,45}$/;
-const WITH_PORT = /^(?:(\d{1,3}(?:\.\d{1,3}){3})|\[([0-9a-fA-F:.]+)\]):\d{1,5}$/;
+
+const isPort = (s: string): boolean => s.length >= 1 && s.length <= 5 && [...s].every((c) => c >= "0" && c <= "9");
+
+// Splits `[v6]:port` and `v4:port` by scanning (no regex, so no backtracking on a hostile header). Anything else comes back whole.
+// A bare `host:port` needs an all-digit tail, so an IPv6 literal (more colons in the tail) is never cut.
+function splitPort(raw: string): { host: string; bracketed: boolean } {
+  if (raw.startsWith("[")) {
+    const end = raw.indexOf("]:");
+    return end > 1 && isPort(raw.slice(end + 2)) ? { host: raw.slice(1, end), bracketed: true } : { host: raw, bracketed: false };
+  }
+  const colon = raw.indexOf(":");
+  return colon > 0 && isPort(raw.slice(colon + 1)) ? { host: raw.slice(0, colon), bracketed: false } : { host: raw, bracketed: false };
+}
 
 export function auditClientIp(raw: string): string | undefined {
-  const m = WITH_PORT.exec(raw);
-  const ip = m ? (m[1] ?? m[2] ?? raw) : raw;
-  const family = IP_CHARS.test(ip) ? isIP(ip) : 0;
-  return family !== 0 && (m?.[2] === undefined || family === 6) ? ip : undefined; // brackets only wrap IPv6
+  const { host, bracketed } = splitPort(raw);
+  const family = IP_CHARS.test(host) ? isIP(host) : 0;
+  return family !== 0 && (!bracketed || family === 6) ? host : undefined; // brackets only wrap IPv6
 }
 
 function ipOf(capture: AuditCapture, req: IncomingMessage): string | undefined {
@@ -139,6 +150,8 @@ function watch(capture: AuditCapture, req: IncomingMessage, res: ServerResponse,
       emitFor(actor, res.headersSent ? res.statusCode : 0);
     }
     // No actor and no answer yet: the session may still be resolving, and the handler goes on after a disconnect. Emit when it does.
-    else if (!res.headersSent) lateEmitters.set(req, (late) => emitFor(late, 0));
+    else if (!res.headersSent) lateEmitters.set(req, (late) => {
+      emitFor(late, 0);
+    });
   });
 }
