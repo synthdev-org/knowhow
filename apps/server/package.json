@@ -63,6 +63,7 @@
     "@knowhow/wiki": "workspace:*"
   },
   "devDependencies": {
+    "@opentelemetry/sdk-metrics": "^3.2.0",
     "@types/pg": "^8.23.1",
     "jose": "^6.3.1",
     "@knowhow/oidc-test-fixtures": "workspace:*"
