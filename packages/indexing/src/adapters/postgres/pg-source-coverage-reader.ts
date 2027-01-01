@@ -1,7 +1,7 @@
 // Postgres `SourceCoverageReader` (spec-mcp-server.md "knowhow_sources"): one grouped read over `documents`.
 // Visibility is the search predicate, not a copy of it: `viewerFilterSql` (the one viewer predicate) and
 // `SENSITIVITY_FILTER_SQL` (the one fact-sensitivity predicate, $2 = the caller's rank) are imported, so a change to
-// either reaches this read. A document counts only if it has a chunk whose fact_context search could return.
+// either reaches this read. A document counts only if it passes the viewer filter and has a chunk within the caller's sensitivity level. Search also drops expired and superseded facts, which this read does not, so a count can exceed what a default search returns.
 import type { TenantResolver } from "@knowhow/tenancy";
 
 import { sensitivityRank } from "../../domain/index-query-filters.js";

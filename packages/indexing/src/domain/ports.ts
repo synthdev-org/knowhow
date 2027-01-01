@@ -1193,7 +1193,7 @@ export interface SourceCoverageRow {
   readonly source: string;
   /** `null`: documents indexed before container stamping existed. */
   readonly containerKey: string | null;
-  /** Documents the caller can read (at least one chunk within their access level, passing the viewer filter). */
+  /** Documents passing the viewer and sensitivity filters (at least one chunk within their access level). Search also drops expired and superseded facts; this count does not, so it can exceed what a default search returns. */
   readonly documentCount: number;
   /** ISO-8601; newest `updated_at` among the counted documents. */
   readonly lastIndexedAt: string;
