@@ -164,6 +164,8 @@ return the same shape, so the caller-visible tool never differs by depth.
 
 ## Tools
 
+*(2027-01-01: a fourth read tool, `knowhow_sources`, lists what is indexed; see "Amendment 2027-01-01: `knowhow_sources`" at the end of this file.)*
+
 **Description-text requirement (added 2026-08-17, Requirement 6, `spec-axi.md` R6.1–R6.2).** Each
 tool's JSON-schema `description` field — the text an MCP client surfaces verbatim to the calling
 agent, with no separate help call — carries at least 2 concrete example invocations and the
@@ -807,3 +809,44 @@ The tool description states that it spends tokens, may be refused (reflect_disab
 ## Amendment 2026-12-29: memory groups, write surface (plan-memory-groups.md G3; built; always on since 2026-12-29, no flag)
 
 `knowhow_remember` and `knowhow_share` take `visibility: "private" | "org" | "group"` and `group` (1-200 chars: an id or an exact, case-insensitive name, resolved server-side against the CALLER'S OWN groups only; a group the caller is not in, an unknown one and a deleted one answer the same `NOT_FOUND`). `group` with any other visibility, or `visibility: "group"` without `group`, is `INVALID_ARGUMENT` before the port is called. Acks add `group_id`. `knowhow_my_memories` items add `group: {id, name?}` (the name only while the caller is in that group). With the flag off the schemas, descriptions and wire are byte-identical to before (`group` is an unknown argument). The tool descriptions state that a group memory is readable by every CURRENT member of the group and by its author, through the notes API and `knowhow-axi notes`; that `knowhow_search`, `knowhow_fetch` and `knowhow_related` on a personal agent key do not return memories; that a credential with no member never sees one; and that a deleted group's memories revert to private, never to org. Pinned by `memory-tool-registrations.test.ts`, `laws/memory-tool-schemas.test.ts`, `laws/memory-flags-off.test.ts`. The read tools build `viewerGroups` only in `domain/query-context.ts`, from `principal.groupIds` and only with a member id (`group-propagation.test.ts`, `laws/viewer-groups-param-scan.test.ts`).
+
+## Amendment 2027-01-01: `knowhow_sources`, what is indexed (built)
+
+**Problem.** A developer cannot tell whether their repositories, documents and chats are indexed at all, or how fresh they are, so an empty search result cannot be told from a coverage gap. `knowhow://projects` lists project names and scope tags only; it says nothing about sources, counts or freshness.
+
+**Tool.** `knowhow_sources` is a read-only tool (`readOnlyHint`, `openWorldHint: false`). Its input is a strict object `{response_format?}`; a tenant, viewer, scope, filter or limit argument fails the schema (`laws/mcp-tool-allowlist.test.ts`). It is registered only when the composition root passes a `SourceCatalogPort` (always, in `apps/server`). Output (snake_case, JSON or TOON, parity tested):
+
+```json
+{
+  "projects_enabled": true,
+  "projects": [
+    { "project": "billing", "enabled": true, "sources": [
+      { "source": "code", "label": "billing-repo", "enabled": true, "documents": 412,
+        "last_indexed_at": "2026-12-31T09:14:02.118Z", "last_sync_at": "2026-12-31T09:15:00.000Z",
+        "sync_state": "ok", "error_class": null, "llm_enrichment": "off", "policy_tier": "project" },
+      { "source": "code", "label": "billing-docs", "enabled": true, "documents": 0,
+        "last_indexed_at": null, "last_sync_at": null, "sync_state": "never_synced",
+        "error_class": null, "llm_enrichment": null, "policy_tier": "project" } ] },
+    { "project": null, "enabled": true, "sources": [
+      { "source": "confluence", "label": "ENG", "enabled": true, "documents": 1290,
+        "last_indexed_at": "2026-12-30T22:01:45.900Z", "last_sync_at": "2026-12-31T08:00:00.000Z",
+        "sync_state": "failing", "error_class": "transient", "llm_enrichment": "on", "policy_tier": "tenant_default" } ] } ],
+  "totals": { "sources": 3, "documents": 1702 },
+  "truncated": false
+}
+```
+
+- **Grouping.** By project (`project: null` groups the sources no project owns; that is every source while `PROJECTS_ENABLED` is off, with `projects_enabled: false`). Groups sort by project name, unowned last; sources sort by `(source, label)` in code-unit order.
+- **`source`** is the connector type as stored (`code`, `confluence`, `slack`, `github`, `webhook`, `agent-notes`, `conventions`, ...). **`label`** is the container key (repository, space, channel, webhook container), or the source name for documents indexed before container stamping.
+- **`documents`** counts documents the caller can read, **`last_indexed_at`** is the newest update among them, **`last_sync_at`** the newest incremental or sweep completion from the connector runtime. **`sync_state`** is `ok`, `failing`, `quarantined` or `never_synced` (derived by `connectors/runtime`'s `deriveConnectorStatus`, `spec-connector-health.md` Decision 5) or `push` (the source receives or generates content and has no pull container). `error_class` is the server-side classification only (`spec-connector-health.md` Decision 3), never the raw error text. There is no `syncing` state: the runtime persists no in-flight flag. **`llm_enrichment`** (`on`, `off`, `mixed`) is the stored stamp over the counted documents; **`policy_tier`** is `project`, `container` or `tenant_default`, and `null` for unstamped documents.
+- **Coverage gaps are listed, not omitted.** A configured source that has never synced appears with `documents: 0` and `sync_state: "never_synced"`.
+- **Bounded, no pagination.** At most 500 sources; `truncated: true` says the list the caller may read was cut. The flag and every total are computed after visibility, so a source the caller cannot read never changes them.
+- **Closed field set.** No config, secrets, tokens, webhook tokens, URLs, document titles, project or source ids, or raw error text: the wire object is built field by field. Labels and names are untrusted data (stated in the description).
+
+**Authorization (query-time authorization is unchanged).** The caller is the resolved principal only (`tenantId`, `accessLevel`, and the viewer and group set, built by the same `buildQueryContext` the search tools use). Visibility is not reimplemented: `indexing/`'s `SourceCoverageReader` counts documents through the two predicates search uses, imported rather than copied: `viewerFilterSql` (audience: org, own private, own groups; unexpired) and `SENSITIVITY_FILTER_SQL` (a chunk's fact sensitivity within the caller's level), and a document counts only if it has such a chunk, i.e. only if search could return it. A source with no readable document is absent from the coverage read. The one addition is for sources with nothing readable yet (never synced, or everything above the caller): they are shown only when the sensitivity the operator declared for the container (project source, or env instance default with container override) is within the caller's level, the same comparison search applies to a fact. A container declared above the caller with nothing readable is dropped before any total is computed, so neither the list, a count, `truncated`, nor an error difference reveals it. A backing read that fails fails the whole call (no partial list). Tenant isolation is the `tenant_id` predicate plus Postgres RLS, as for every indexing read.
+
+**Where it lives (`spec-modules.md`).** `mcp-server/app` owns `SourceCatalogPort` (plain DTOs) and the thin handler that maps it to the wire and groups it. `indexing/` owns the data and exposes the new `SourceCoverageReader` port (`PgSourceCoverageReader`). The join across `indexing/` (coverage, container policy list), `connectors/runtime` (`ListConnectorHealth`, the instance list) and `projects/` (`ProjectAdmin.list`) is a read model with no data of its own, composed in `apps/server/src/sources-runtime/source-catalog.ts`, the same place and shape as `createProjectCatalog` and `ListProjectSourceStatuses`: no module may read another's tables (rule 11) and `mcp-server/` may import none of them (rule 5), so no module-graph edge is added. It reads `connector_sync_state` only through `ListConnectorHealth`, which is already open to every member of the tenant in the management plane (`spec-connector-health.md` Decision 2); this tool extends that read to query credentials, narrowed by the rules above.
+
+**Deferred.** Chunk counts (an extra join per source, not needed to tell a gap from a miss); webhook-container health (`parkedCount`, `lastError`): webhook sources report `push`; per-source filtering; a `syncing` state.
+
+**Verification.** Unit (handler and registration, catalog adapter, coverage reader), integration (`pg-source-coverage-reader.integration.test.ts`: real Postgres, viewer, sensitivity, chunkless, tenant, truncation), one E2E (`m37-sources.e2e.test.ts`, real MCP over HTTP), laws `sources_visibility` (database-backed, oracle plus six mutants each killed) and `sources_catalog_no_leak`, and `mcp_tool_allowlist`.
