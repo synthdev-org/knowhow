@@ -55,7 +55,7 @@ const ADMIN_GRANTS = [
   ["manage", "WebhookToken"], ["dismiss", "FactConflict"], ["revert", "FactConflict"], ["manage", "WikiConfluenceExportConfig"],
   ["manage", "OAuthClient"], ["manage", "EnrichmentLayerConfig"], ["manage", "MemoryCosting"], ["manage", "IndexingPolicy"],
   ["manage", "Project"], ["manage", "Group"], ["read", "ConventionRule"], ["manage", "ConventionRule"],
-  ["read", "ConnectorDiagnostics"],
+  ["read", "ConnectorDiagnostics"], ["manage", "AuditExport"],
 ] as const;
 
 /**

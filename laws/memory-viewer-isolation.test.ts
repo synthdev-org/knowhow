@@ -118,7 +118,7 @@ class MemoryViewerIsolationLaw extends Law {
     // Static liveness: every registry entry / scanned tool, route and wiki list is a registered probe name (scans not empty).
     const required = requiredProbes();
     const names = (r: string) => required.filter((x) => x.registry === r).map((x) => x.name).sort().join(",");
-    c.verify(names("mcpTools") === "knowhow_fetch,knowhow_my_memories,knowhow_reflect,knowhow_related,knowhow_search", `MCP tool scan found: ${names("mcpTools")}`);
+    c.verify(names("mcpTools") === "knowhow_fetch,knowhow_my_memories,knowhow_reflect,knowhow_related,knowhow_search,knowhow_sources", `MCP tool scan found: ${names("mcpTools")}`);
     c.verify(names("notesRoutes") === "list,note", `notes route scan found: ${names("notesRoutes")}`);
     for (const { registry, name } of required) c.verify((PROBES[registry] as readonly string[]).includes(name), `${registry}.${name} has no probe`);
     const problems = [...this.world.problems, ...this.world.liveness()];

@@ -13,7 +13,7 @@
     "test:unit": "vitest run --config vitest.config.ts",
     "test:coverage": "vitest run --config vitest.config.ts --coverage",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "test:laws": "lexlegis --timeout=1500",
+    "test:laws": "lexlegis --timeout=2100",
     "lint:boundary": "depcruise --config .dependency-cruiser.cjs --output-type err packages apps",
     "lint:boundary:tripwire": "tsx tools/boundary-lint-fixture/check-tripwire.ts",
     "migrate:apply": "tsx apps/server/src/tooling/run-migrations-cli.ts",

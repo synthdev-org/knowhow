@@ -147,10 +147,11 @@ describe("CompleteSsoLogin needs_resolution", () => {
   it("hands the role decision to the repository: the user it returns is the one linked and signed in", async () => {
     const t = build({ provision: async () => ANN({ id: "invited-admin", role: "admin" }) });
 
-    await t.useCase.execute(INPUT);
+    const result = await t.useCase.execute(INPUT);
 
     expect(t.sso.linkIdentity).toHaveBeenCalledWith(expect.objectContaining({ userId: "invited-admin" }));
     expect(t.sessionStore.insertCalls[0]).toMatchObject({ userId: "invited-admin" });
+    expect(result).toMatchObject({ ok: true, role: "admin" });
   });
 
   it("a failed link leaves no session, and the retry converges via the existing passwordless user", async () => {

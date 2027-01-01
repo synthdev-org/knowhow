@@ -38,6 +38,7 @@ import type { ResolveSession } from "../../app/resolve-session.js";
 import { ForbiddenError, ValidationError } from "../../domain/errors.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
+import type { AuditCapture } from "./audit-capture.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
 import {
   addProjectSourceRequestSchema,
@@ -84,6 +85,8 @@ export interface ProjectRouteContext {
   deps: ProjectHandlerDeps;
   rateLimiters: { projectDiscovery: RateLimiter };
   metrics: { rateLimitRejections?: Counter };
+  /** Set only when an audit plugin is installed: the GitHub App callbacks (GET, yet state-changing) emit explicit events through it. */
+  auditCapture?: AuditCapture;
 }
 
 /** Members see only the display fields; host paths, connection ids and token expiry stay admin-only. */

@@ -1,7 +1,7 @@
 # knowhow-client
 
 Python client (`pip install knowhow-client`, `import knowhow`) for a knowhow server: the MCP endpoint
-(`search`, `fetch`, `related`, `projects`) and the agent-notes REST API (`remember`, `forget`, `list_notes`).
+(`search`, `fetch`, `related`, `projects`, `sources`) and the agent-notes REST API (`remember`, `forget`, `list_notes`).
 Python 3.10+, one dependency (`httpx`), typed (`py.typed`). It speaks MCP streamable HTTP directly
 (JSON-RPC over POST, SSE or JSON replies); it does not use the `mcp` SDK. Redirects are never followed.
 

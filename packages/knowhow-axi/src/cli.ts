@@ -41,6 +41,7 @@ import { parseArgs } from "node:util";
 import type { RenderOptions, SearchArgs, SearchCommandDeps } from "./app/search-command.js";
 import type { FetchArgs, FetchCommandDeps } from "./app/fetch-command.js";
 import type { RelatedArgs, RelatedCommandDeps } from "./app/related-command.js";
+import type { SourcesCommandDeps } from "./app/sources-command.js";
 import type { SetupArgs, SetupCommandDeps } from "./app/setup-command.js";
 import type { InstallAction } from "./app/install-command.js";
 import type { McpClientPort } from "./adapters/mcp-client.js";
@@ -56,7 +57,7 @@ import { exitCodeFor } from "./domain/exit-codes.js";
 import { TOP_LEVEL_HELP, helpTextFor } from "./domain/help-text.js";
 import type { ConfigEnv, ConfigFlags, ResolvedConfig } from "./domain/config.js";
 
-const KNOWN_SUBCOMMANDS = ["search", "fetch", "related", "setup", "remember", "forget", "notes", "propose", "proposals", "install", "uninstall", "status", "hook"] as const;
+const KNOWN_SUBCOMMANDS = ["search", "fetch", "related", "sources", "setup", "remember", "forget", "notes", "propose", "proposals", "install", "uninstall", "status", "hook"] as const;
 type Subcommand = (typeof KNOWN_SUBCOMMANDS)[number];
 
 function isKnownSubcommand(value: string): value is Subcommand {
@@ -123,7 +124,7 @@ interface ParsedHookCommand {
 }
 
 interface ParsedQueryCommand {
-  subcommand: "search" | "fetch" | "related";
+  subcommand: "search" | "fetch" | "related" | "sources";
   positional: string;
   flags: ConfigFlags;
   renderOptions: RenderOptions;
@@ -220,6 +221,20 @@ function parseRelatedCommand(rest: string[]): ParseResult {
   };
 }
 
+function parseSourcesCommand(rest: string[]): ParseResult {
+  const parsed = parseArgs({ args: rest, options: GLOBAL_OPTIONS, allowPositionals: true, strict: true });
+  if (parsed.values.help) {
+    return { kind: "help", text: helpTextFor("sources") };
+  }
+  if (parsed.positionals.length > 0) {
+    return { kind: "error", message: 'knowhow-axi: "sources" takes no arguments' };
+  }
+  return {
+    kind: "command",
+    value: { subcommand: "sources", positional: "", flags: { mcpUrl: parsed.values["mcp-url"], timeoutMs: parsed.values["timeout-ms"] }, renderOptions: renderOptionsFrom(parsed.values) },
+  };
+}
+
 function parseSearchOrFetchCommand(subcommand: "search" | "fetch", rest: string[]): ParseResult {
   // `--repo` belongs to search only; `fetch` keeps strict rejection of it.
   const parsed = parseArgs({ args: rest, options: subcommand === "search" ? SEARCH_OPTIONS : GLOBAL_OPTIONS, allowPositionals: true, strict: true });
@@ -246,6 +261,7 @@ const SUBCOMMAND_PARSERS: Record<Subcommand, (rest: string[]) => ParseResult> = 
   status: (rest) => parseInstallCommand("status", rest),
   hook: parseHookCommand,
   related: parseRelatedCommand,
+  sources: parseSourcesCommand,
   remember: (rest) => parseNotesCommand("remember", rest),
   forget: (rest) => parseNotesCommand("forget", rest),
   notes: (rest) => parseNotesCommand("notes", rest),
@@ -307,6 +323,8 @@ export interface CliDeps {
     search: (args: SearchArgs, deps: SearchCommandDeps, options: RenderOptions) => Promise<CliCommandResult>;
     fetch: (args: FetchArgs, deps: FetchCommandDeps, options: RenderOptions) => Promise<CliCommandResult>;
     related: (args: RelatedArgs, deps: RelatedCommandDeps, options: RenderOptions) => Promise<CliCommandResult>;
+    /** Optional so a wiring that never reaches `sources` (setup-only, notes, agent) need not stub it. */
+    sources?: (deps: SourcesCommandDeps, options: RenderOptions) => Promise<CliCommandResult>;
     setup: (args: SetupArgs, deps: SetupCommandDeps) => Promise<CliCommandResult>;
   };
   mcpClient: (config: ResolvedConfig) => McpClientPort;
@@ -368,13 +386,14 @@ const COMMAND_HANDLERS: Readonly<Record<ParsedCommand["subcommand"], Handler>> =
   search: runQueryCommand,
   fetch: runQueryCommand,
   related: runQueryCommand,
+  sources: runQueryCommand,
 };
 
 function runCommand(parsed: ParsedCommand, deps: CliDeps): Promise<CliCommandResult> {
   return (COMMAND_HANDLERS[parsed.subcommand] as (p: ParsedCommand, d: CliDeps) => Promise<CliCommandResult>)(parsed, deps);
 }
 
-async function runQueryCommand(parsed: ParsedOf<"search" | "fetch" | "related">, deps: CliDeps): Promise<CliCommandResult> {
+async function runQueryCommand(parsed: ParsedOf<"search" | "fetch" | "related" | "sources">, deps: CliDeps): Promise<CliCommandResult> {
   const config = { flags: parsed.flags, env: deps.env };
 
   switch (parsed.subcommand) {
@@ -382,6 +401,9 @@ async function runQueryCommand(parsed: ParsedOf<"search" | "fetch" | "related">,
       return deps.commands.search({ query: parsed.positional, repo: parsed.repo }, { mcpClient: deps.mcpClient, config }, parsed.renderOptions);
     case "fetch":
       return deps.commands.fetch({ ref: parsed.positional }, { mcpClient: deps.mcpClient, config }, parsed.renderOptions);
+    case "sources":
+      if (deps.commands.sources === undefined) throw new Error("sources command missing");
+      return deps.commands.sources({ mcpClient: deps.mcpClient, config }, parsed.renderOptions);
     case "related":
       return deps.commands.related(
         {

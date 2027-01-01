@@ -82,6 +82,21 @@ export const WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 2
  * IdP URL (discovery), so a burst of 20 refilling one token per hour bounds outbound requests. */
 export const SSO_CONFIG_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
 
+/** Per tenant (keyed `tenant:<id>`), on the audit config writes (`PUT siem`, `PUT retention`) and the SIEM test (each can make the plugin do outbound work):
+ * a burst of 20, refilling one token per hour. Separate from the export and read buckets, so neither can lock an admin out of disabling a SIEM target (`DELETE siem` has its own bucket as well). */
+export const AUDIT_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
+
+/** Per tenant (keyed `tenant:<id>`), on `DELETE siem` alone: the way to stop pushing events must never be lockable by other admin writes (20 test sends or config saves),
+ * so it has its own bucket, a burst of 20, refilling one token per 10 minutes. */
+export const AUDIT_SIEM_DELETE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 600 };
+
+/** Per tenant (keyed `tenant:<id>`), on the NDJSON export only (bulk read, audited): a burst of 20, refilling one token per 3 minutes. */
+export const AUDIT_EXPORT_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 180 };
+
+/** Per tenant (keyed `tenant:<id>`), on the plain audit reads (`GET events`, `status`, `siem`, `retention`): generous (a burst of 60, one token a second) so a console
+ * polling never notices it, but one admin cannot hold the plugin's read path for every tenant. */
+export const AUDIT_READ_TENANT_LIMIT: TokenBucketConfig = { capacity: 60, refillPerSecond: 1 };
+
 /** Per tenant (keyed `tenant:<id>`), on `POST /agent-keys` (spec-agent-notes.md D13):
  * same shape as `APIKEY_ISSUE_TENANT_LIMIT`, a burst of 20, refilling one per hour. */
 export const AGENT_KEY_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };

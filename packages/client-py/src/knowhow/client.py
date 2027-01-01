@@ -12,6 +12,7 @@ from .config import Config
 from .errors import KnowhowResponseShapeError, KnowhowTransportError
 from .models import (
     FetchResponse, ForgetAllAccepted, Json, NoteAccepted, NoteState, NotesPage, ProjectsResource, RelatedResponse, SearchResponse,
+    SourcesResponse,
 )
 
 
@@ -67,6 +68,10 @@ class _Base:
             "entity_ref": entity_ref, "entity_type": entity_type, "depth": depth, "rel_filter": rel_filter,
             "full_context": full_context}))
         return RelatedResponse.from_wire(d)
+
+    def _f_sources(self) -> Flow:
+        d = yield from self._mcp().tool("knowhow_sources", {})
+        return SourcesResponse.from_wire(d)
 
     def _f_projects(self) -> Flow:
         d = yield from self._mcp().read_resource("knowhow://projects")
@@ -190,6 +195,9 @@ class Client(_Base):
     def projects(self) -> ProjectsResource:
         return self._run(self._f_projects())  # type: ignore[no-any-return]
 
+    def sources(self) -> SourcesResponse:
+        return self._run(self._f_sources())  # type: ignore[no-any-return]
+
     def remember(  # lizard forgives: public keyword-only note fields
             self, key: str, *, title: str, body: str, repo: str | None = None, tags: list[str] | None = None,
             paths: list[str] | None = None, commit: str | None = None,
@@ -281,6 +289,9 @@ class AsyncClient(_Base):
 
     async def projects(self) -> ProjectsResource:
         return await self._run(self._f_projects())  # type: ignore[no-any-return]
+
+    async def sources(self) -> SourcesResponse:
+        return await self._run(self._f_sources())  # type: ignore[no-any-return]
 
     async def remember(  # lizard forgives: public keyword-only note fields
             self, key: str, *, title: str, body: str, repo: str | None = None,
