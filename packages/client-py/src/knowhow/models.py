@@ -140,6 +140,24 @@ class ProjectsResource:
 
 
 @dataclass(frozen=True)
+class SourcesResponse:
+    """What is indexed for the caller (knowhow_sources). A project of None groups sources no project owns."""
+
+    projects_enabled: bool
+    projects: list[Json]
+    totals: Json
+    truncated: bool
+
+    @classmethod
+    def from_wire(cls, w: Any) -> SourcesResponse:
+        d = _obj(w, "sources response")
+        totals = d.get("totals")
+        if not isinstance(totals, dict) or not isinstance(d.get("truncated"), bool):
+            raise KnowhowResponseShapeError("sources response: missing totals/truncated")
+        return cls(bool(d.get("projects_enabled", False)), _list(d.get("projects"), "projects"), totals, d["truncated"])
+
+
+@dataclass(frozen=True)
 class NoteAccepted:
     status: str
     key: str

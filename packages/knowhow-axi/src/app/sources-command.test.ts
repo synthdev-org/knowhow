@@ -37,7 +37,7 @@ describe("sources command", () => {
   });
 
   it("exits with an auth failure and no stdout when the server rejects the credential", async () => {
-    const out = await execute(withClient({ callTool: () => Promise.reject(new AuthFailureError()) }));
+    const out = await execute(withClient({ callTool: () => Promise.reject(new AuthFailureError("rejected")) }));
     expect(out.exitCode).toBe(11);
     expect(out.stdout).toBeUndefined();
   });

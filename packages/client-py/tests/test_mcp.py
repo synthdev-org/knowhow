@@ -77,6 +77,20 @@ def test_projects_resource() -> None:
     assert m.bodies[2]["params"] == {"uri": "knowhow://projects"}
 
 
+def test_sources_tool() -> None:
+    wire = {"projects_enabled": True, "projects": [{"project": None, "enabled": True, "sources": []}],
+            "totals": {"sources": 0, "documents": 0}, "truncated": False}
+    m = Mcp(lambda b, i: tool_result(wire, i))
+    r = client(m).sources()
+    assert (r.projects_enabled, r.totals, r.truncated) == (True, {"sources": 0, "documents": 0}, False)
+    assert m.bodies[2]["params"] == {"name": "knowhow_sources", "arguments": {}}
+
+
+def test_sources_bad_shape() -> None:
+    with pytest.raises(KnowhowResponseShapeError):
+        client(Mcp(lambda b, i: tool_result({"projects": []}, i))).sources()
+
+
 def test_tool_errors() -> None:
     with pytest.raises(KnowhowToolError) as e:
         client(Mcp(lambda b, i: tool_error("AMBIGUOUS_REFERENCE", "many", i, candidates=[{"ref": "entity:1"}]))).related("x")

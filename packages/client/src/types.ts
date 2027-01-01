@@ -178,6 +178,29 @@ export type ProjectsResource =
   | { status: "unavailable"; reason: "projects_disabled" | "store_error" }
   | { status: "denied"; reason: "insufficient_access_level" };
 
+export interface SourceEntry {
+  source: string;
+  label: string;
+  enabled: boolean;
+  documents: number;
+  last_indexed_at: string | null;
+  last_sync_at: string | null;
+  /** `push`: the source receives content instead of pulling it. */
+  sync_state: "ok" | "failing" | "quarantined" | "never_synced" | "push";
+  error_class: string | null;
+  llm_enrichment: "on" | "off" | "mixed" | null;
+  policy_tier: "project" | "container" | "tenant_default" | null;
+}
+
+export interface SourcesResponse {
+  projects_enabled: boolean;
+  /** `project: null` groups the sources no project owns. */
+  projects: { project: string | null; enabled: boolean; sources: SourceEntry[] }[];
+  totals: { sources: number; documents: number };
+  /** The list the caller may read was cut at the server's cap. */
+  truncated: boolean;
+}
+
 // ---- notes (REST, separate listener and credential) ----
 
 export interface RememberInput {

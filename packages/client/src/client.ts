@@ -21,6 +21,7 @@ import type {
   SearchInput,
   SearchResponse,
   SearchResult,
+  SourcesResponse,
 } from "./types.js";
 
 export interface PageOptions extends CallOptions {
@@ -38,6 +39,8 @@ export interface KnowhowClient {
   /** `entity` is `entity:<uuid>` or a bare entity name. */
   related(entity: string, input?: RelatedInput, opts?: CallOptions): Promise<RelatedResponse>;
   projects(opts?: CallOptions): Promise<ProjectsResource>;
+  /** What is indexed for the caller (knowhow_sources): projects, sources, document counts and freshness. */
+  sources(opts?: CallOptions): Promise<SourcesResponse>;
   remember(key: string, input: RememberInput, opts?: CallOptions): Promise<RememberResult>;
   forget(key: string, opts?: CallOptions): Promise<ForgetResult>;
   /** Forgets every note the caller owns (never anyone else's). Accepted, not yet gone; repeat while `remaining` is set. */
@@ -138,6 +141,13 @@ export function createClient(options: ClientOptions): KnowhowClient {
     },
     async projects(opts) {
       return expect<ProjectsResource>(await mcp.readResource("knowhow://projects", opts), (r) => typeof r.status === "string", "projects resource lacks status");
+    },
+    async sources(opts) {
+      return expect<SourcesResponse>(
+        await mcp.callTool("knowhow_sources", {}, opts),
+        (r) => Array.isArray(r.projects) && isRecord(r.totals) && typeof r.truncated === "boolean",
+        "sources response lacks projects/totals/truncated",
+      );
     },
     ...notesApi(needNotes),
   };
