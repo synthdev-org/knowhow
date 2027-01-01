@@ -230,7 +230,7 @@ describe("audit routes and edge capture", () => {
     });
 
     it("an empty export bucket leaves config writes, the SIEM test and reads available", async () => {
-      const { call } = await start({ deps: { rateLimiters: { auditExportTenant: empty, auditTenant: open, auditReadTenant: open } } });
+      const { call } = await start({ deps: { rateLimiters: { auditExportTenant: empty, auditTenant: open, auditReadTenant: open, auditSiemDeleteTenant: open } } });
 
       expect((await call("GET", "/api/accounts/audit/events/export.ndjson")).status).toBe(429);
       expect((await call("DELETE", "/api/accounts/audit/siem")).status).toBe(204);
@@ -239,12 +239,29 @@ describe("audit routes and edge capture", () => {
     });
 
     it("an empty write bucket leaves the export and reads available", async () => {
-      const { call } = await start({ deps: { rateLimiters: { auditTenant: empty, auditExportTenant: open, auditReadTenant: open } } });
+      const { call } = await start({ deps: { rateLimiters: { auditTenant: empty, auditExportTenant: open, auditReadTenant: open, auditSiemDeleteTenant: open } } });
 
-      expect((await call("DELETE", "/api/accounts/audit/siem")).status).toBe(429);
+      expect((await call("PUT", "/api/accounts/audit/retention", { days: 90 })).status).toBe(429);
       expect((await call("POST", "/api/accounts/audit/siem/test")).status).toBe(429);
       expect((await call("GET", "/api/accounts/audit/events/export.ndjson")).status).toBe(200);
       expect((await call("GET", "/api/accounts/audit/status")).status).toBe(200);
+    });
+
+    it("DELETE siem draws only from its own bucket: an empty write bucket leaves it available", async () => {
+      const { call } = await start({ deps: { rateLimiters: { auditTenant: empty, auditSiemDeleteTenant: open, auditExportTenant: open, auditReadTenant: open } } });
+
+      expect((await call("PUT", "/api/accounts/audit/retention", { days: 90 })).status).toBe(429);
+      expect((await call("POST", "/api/accounts/audit/siem/test")).status).toBe(429);
+      expect((await call("DELETE", "/api/accounts/audit/siem")).status).toBe(204);
+    });
+
+    it("an empty siem-delete bucket answers 429 on DELETE siem alone and leaves the other writes available", async () => {
+      const { call, admin } = await start({ deps: { rateLimiters: { auditSiemDeleteTenant: empty, auditTenant: open, auditExportTenant: open, auditReadTenant: open } } });
+
+      expect((await call("DELETE", "/api/accounts/audit/siem")).status).toBe(429);
+      expect(admin.deleteSiem).not.toHaveBeenCalled();
+      expect((await call("PUT", "/api/accounts/audit/retention", { days: 90 })).status).toBe(200);
+      expect((await call("POST", "/api/accounts/audit/siem/test")).status).toBe(200);
     });
 
     it("draws no read token for a malformed events query or a member", async () => {

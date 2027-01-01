@@ -53,6 +53,7 @@ function defaultRateLimiters(): Required<AccountsRateLimiters> {
     auditTenant: permissiveRateLimiter(),
     auditExportTenant: permissiveRateLimiter(),
     auditReadTenant: permissiveRateLimiter(),
+    auditSiemDeleteTenant: permissiveRateLimiter(),
     authEmail: permissiveRateLimiter(),
     inviteTenant: permissiveRateLimiter(),
     joinIp: permissiveRateLimiter(),

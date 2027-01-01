@@ -72,7 +72,7 @@ export interface AuditRouteContext {
     /** Overrides for tests. */
     exportLimits?: { maxEvents: number; maxMs: number; stallMs?: number };
   };
-  rateLimiters: { auditTenant: RateLimiter; auditExportTenant: RateLimiter; auditReadTenant: RateLimiter };
+  rateLimiters: { auditTenant: RateLimiter; auditExportTenant: RateLimiter; auditReadTenant: RateLimiter; auditSiemDeleteTenant: RateLimiter };
   metrics: { rateLimitRejections?: Counter; auditExportInFlight?: UpDownCounter; auditExport?: Counter; auditExportDuration?: Histogram; auditExportEvents?: Counter; auditReply?: Counter };
 }
 
@@ -137,14 +137,15 @@ async function requireAdmin(req: IncomingMessage, res: ServerResponse, ctx: Audi
 }
 
 /**
- * Draws from one of the per-tenant buckets: `write` (config writes, SIEM test), `export` or `read` are separate, so a run of exports cannot lock an admin out of disabling a SIEM target
+ * Draws from one of the per-tenant buckets: `write` (config writes, SIEM test), `export`, `read` and `siem_delete` are separate, so neither a run of exports nor 20 other writes can lock an admin out of disabling a SIEM target
  * and reads cannot spend the write or export tokens. After the role check and after the input is validated, just before the port call, so refused or malformed requests cannot drain an admin's tokens.
  */
-type Bucket = "write" | "export" | "read";
-const BUCKET: Record<Bucket, { limiter: "auditTenant" | "auditExportTenant" | "auditReadTenant"; route: string }> = {
+type Bucket = "write" | "export" | "read" | "siem_delete";
+const BUCKET: Record<Bucket, { limiter: "auditTenant" | "auditExportTenant" | "auditReadTenant" | "auditSiemDeleteTenant"; route: string }> = {
   write: { limiter: "auditTenant", route: "audit" },
   export: { limiter: "auditExportTenant", route: "audit_export" },
   read: { limiter: "auditReadTenant", route: "audit_read" },
+  siem_delete: { limiter: "auditSiemDeleteTenant", route: "audit_siem_delete" },
 };
 function admit(res: ServerResponse, ctx: AuditRouteContext, session: AuthenticatedSession, bucket: Bucket = "write"): boolean {
   const key = `tenant:${session.tenantId}`;
@@ -463,7 +464,7 @@ async function handlePutSiem(req: IncomingMessage, res: ServerResponse, ctx: Aud
 
 async function handleDeleteSiem(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
   const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined || !admit(res, ctx, auth.session)) return;
+  if (auth === undefined || !admit(res, ctx, auth.session, "siem_delete")) return;
   const result = await auth.admin.deleteSiem(auth.session.tenantId);
   noteReply(ctx, req, "deleteSiem", !result.ok && result.reason !== "not_found" ? "plugin_unavailable" : "ok");
   if (!result.ok) {

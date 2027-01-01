@@ -16,7 +16,7 @@ import { lawTest } from "@quodlex/lexlegis/vitest";
 import type { AuditAdminPort, AuditEvent } from "@knowhow/tier1-ports";
 
 import { AUDIT_TICK_HARD_CEILING_MS, AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, AUDIT_TICK_WARN_WINDOW_MS } from "../apps/server/src/bootstrap/audit-tick.ts";
-import { AUDIT_EXPORT_TENANT_LIMIT, AUDIT_READ_TENANT_LIMIT, AUDIT_TENANT_LIMIT } from "../packages/accounts/src/adapters/http/rate-limiter.ts";
+import { AUDIT_EXPORT_TENANT_LIMIT, AUDIT_READ_TENANT_LIMIT, AUDIT_SIEM_DELETE_TENANT_LIMIT, AUDIT_TENANT_LIMIT } from "../packages/accounts/src/adapters/http/rate-limiter.ts";
 import { AUDIT_EXPORT_MAX_EVENTS, AUDIT_EXPORT_MAX_MS } from "../packages/accounts/src/adapters/http/audit-handlers.ts";
 import { AUDIT_ADMIN_BUDGET_MS, AUDIT_ADMIN_MAX_IN_FLIGHT, AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, AUDIT_ADMIN_RECLAIM_MS, AUDIT_TEST_BUDGET_MS, guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.ts";
 import { AUDIT_EMIT_BUDGET_MS, AUDIT_EMIT_RECLAIM_FACTOR, AUDIT_EMIT_RECLAIM_MS, AUDIT_MAX_IN_FLIGHT, AUDIT_WARN_WINDOW_MS, PluginAuditEmitter } from "../packages/accounts/src/app/plugin-audit-emitter.ts";
@@ -195,6 +195,7 @@ class AuditDefaultBudgetsLaw extends Law {
           "per-tenant in flight": [AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, 2], "admin in flight": [AUDIT_ADMIN_MAX_IN_FLIGHT, 8],
           "export bucket capacity": [AUDIT_EXPORT_TENANT_LIMIT.capacity, 20], "export bucket seconds per token": [Math.round(1 / AUDIT_EXPORT_TENANT_LIMIT.refillPerSecond), 180],
           "read bucket capacity": [AUDIT_READ_TENANT_LIMIT.capacity, 60], "read bucket seconds per token": [Math.round(1 / AUDIT_READ_TENANT_LIMIT.refillPerSecond), 1],
+          "siem delete bucket capacity": [AUDIT_SIEM_DELETE_TENANT_LIMIT.capacity, 20], "siem delete bucket seconds per token": [Math.round(1 / AUDIT_SIEM_DELETE_TENANT_LIMIT.refillPerSecond), 600],
         };
         for (const [name, [have, doc]] of Object.entries(want)) if (have !== doc) this.violations.push(`${name} is ${have}, the guide says ${doc}`);
       }),

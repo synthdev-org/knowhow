@@ -282,6 +282,14 @@ describe("audit host metrics", () => {
       expect(m.sum("knowhow.accounts.audit.export.events")).toEqual({ "{}": 0 });
     });
 
+    it("counts a rate-limited DELETE siem on the audit_siem_delete route", async () => {
+      const { call, m } = await start({}, { rateLimiters: { auditSiemDeleteTenant: { tryConsume: () => false } } as never });
+
+      expect((await call("DELETE", "siem")).status).toBe(429);
+
+      expect(m.sum("knowhow.accounts.rate_limit.rejections")).toEqual({ '{"route":"audit_siem_delete"}': 1 });
+    });
+
     it("counts a rate-limited config write on the audit route", async () => {
       const { call, m } = await start({}, { rateLimiters: { auditTenant: { tryConsume: () => false } } as never });
 

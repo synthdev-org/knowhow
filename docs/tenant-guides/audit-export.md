@@ -94,15 +94,16 @@ below make it visible.
 ## Admin routes
 
 All routes are under `/api/accounts/audit/`, need a session, and are admin only (`manage AuditExport`; a member gets 403). The tenant is
-always the session's. Invalid input is a 400 before the plugin is called. Each tenant has three separate rate-limit buckets, so one kind of request cannot use up another's tokens:
+always the session's. Invalid input is a 400 before the plugin is called. Each tenant has four separate rate-limit buckets, so one kind of request cannot use up another's tokens:
 
 | Bucket | Routes | Size | Counted on `knowhow.accounts.rate_limit.rejections` as |
 |---|---|---|---|
-| write | `PUT`/`DELETE siem`, `POST siem/test`, `PUT retention` | 20 tokens, one more per hour | `route="audit"` |
+| write | `PUT siem`, `POST siem/test`, `PUT retention` | 20 tokens, one more per hour | `route="audit"` |
+| siem delete | `DELETE siem` | 20 tokens, one more per 10 minutes | `route="audit_siem_delete"` |
 | export | `GET events/export.ndjson` | 20 tokens, one more per 3 minutes | `route="audit_export"` |
 | read | `GET events`, `GET status`, `GET siem`, `GET retention` | 60 tokens, one more per second | `route="audit_read"` |
 
-A run of exports therefore cannot lock an admin out of disabling a SIEM target, and one admin cannot hold the plugin's read path with a polling loop. An empty bucket answers 429 `rate_limited` and does not call the plugin. The token is drawn after the role check and after the input has been validated, just before the plugin is called, so a request refused as invalid (400), too large (413) or from a member costs nothing; a request that reaches the plugin costs one even if the plugin then fails.
+Neither a run of exports nor 20 other config writes or test sends can lock an admin out of disabling a SIEM target (`DELETE siem` has its own bucket), and one admin cannot hold the plugin's read path with a polling loop. An empty bucket answers 429 `rate_limited` and does not call the plugin. The token is drawn after the role check and after the input has been validated, just before the plugin is called, so a request refused as invalid (400), too large (413) or from a member costs nothing; a request that reaches the plugin costs one even if the plugin then fails.
 
 | Route | Purpose |
 |---|---|

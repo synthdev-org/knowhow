@@ -53,9 +53,9 @@ const AUDIT_ROUTES: Array<[string, string, string]> = [
   ["GET", "/events", "events"], ["GET", "/events/export.ndjson", "export"], ["GET", "/siem", "siemGet"], ["PUT", "/siem", "siemPut"], ["DELETE", "/siem", "siemDel"],
   ["POST", "/siem/test", "siemTest"], ["GET", "/retention", "retGet"], ["PUT", "/retention", "retPut"], ["GET", "/status", "status"],
 ];
-type BucketName = "write" | "export" | "read";
-const BUCKET_OF: Record<string, BucketName> = { events: "read", export: "export", siemGet: "read", siemPut: "write", siemDel: "write", siemTest: "write", retGet: "read", retPut: "write", status: "read" };
-const BUCKETS: BucketName[] = ["write", "export", "read"];
+type BucketName = "write" | "export" | "read" | "siem_delete";
+const BUCKET_OF: Record<string, BucketName> = { events: "read", export: "export", siemGet: "read", siemPut: "write", siemDel: "siem_delete", siemTest: "write", retGet: "read", retPut: "write", status: "read" };
+const BUCKETS: BucketName[] = ["write", "export", "read", "siem_delete"];
 const SIEM_KEYS = ["createdAt", "enabled", "hasBearerToken", "hasSecret", "updatedAt", "url"];
 // Every field of a stored event is held to the seam's bounds by the host, so hostile text can only arrive in a field that violates them: each is a `badPage` kind and never reaches a response.
 const BAD_KINDS = ["empty", "stuck", "tooMany", "action", "outcome", "status", "eventId", "occurredAt", "recordedAt", "actorId", "actorRole", "targets", "ip", "detail"] as const;
@@ -181,7 +181,7 @@ class AuditAdminRoutesLaw extends Law {
         resolveSession: resolveSession as never,
         logout: { execute: async () => undefined } as never,
         trustedProxyHops: 0,
-        rateLimiters: { authIp: open, authEmail: open, auditTenant: limiter, auditExportTenant: limiterOf("export"), auditReadTenant: limiterOf("read"), ssoConfigTenant: open, inviteTenant: open },
+        rateLimiters: { authIp: open, authEmail: open, auditTenant: limiter, auditExportTenant: limiterOf("export"), auditReadTenant: limiterOf("read"), auditSiemDeleteTenant: limiterOf("siem_delete"), ssoConfigTenant: open, inviteTenant: open },
         now: () => (this.clock += this.tickMs),
         audit: { emitter: { emit: (e: AuditEvent) => void this.emitted.push(e) }, admin: guardAuditAdmin(port, { timeoutMs: 40 }), exportLimits: this.limits },
         meter: { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.admin.reply" && n > 0 && this.replies.push(a)) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: () => ({ record: () => undefined }) } as never,
@@ -367,7 +367,7 @@ class AuditAdminRoutesLaw extends Law {
       const adminOf = tenant === "tenant-a" ? "adminA" : "adminB";
       const otherAdmin = tenant === "tenant-a" ? "adminB" : "adminA";
       const probes: Array<[BucketName, string, string, unknown?]> = [
-        ["write", "PUT", "/retention", { days: 90 }], ["write", "POST", "/siem/test"], ["export", "GET", "/events/export.ndjson"],
+        ["write", "PUT", "/retention", { days: 90 }], ["write", "POST", "/siem/test"], ["siem_delete", "DELETE", "/siem"], ["export", "GET", "/events/export.ndjson"],
         ["read", "GET", "/events"], ["read", "GET", "/status"], ["read", "GET", "/siem"], ["read", "GET", "/retention"],
       ];
       for (const [b, method, path, body] of probes) {
