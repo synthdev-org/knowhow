@@ -1182,3 +1182,34 @@ export interface HitSourceLookup {
   /** `visibility` (additive, plan-memory-reflect.md D7): the parent document's visibility, so a caller can tell a private source from an org one. */
   lookup(request: { tenantId: string; viewer: string | null; viewerGroups: readonly string[]; refs: readonly HitSourceLookupRef[] }): Promise<{ ref: HitSourceLookupRef; source: string; visibility?: "private" | "org" | "group"; groupId?: string }[]>;
 }
+
+// -----------------------------------------------------------------------
+// SourceCoverageReader (docs/specs/spec-mcp-server.md "knowhow_sources"): what is indexed, per (source, container), as
+// the CALLER may read it. Consumer-facing read port over `documents`; the caller is a query principal, so every row and
+// count is narrowed by the SAME two predicates search uses (the viewer filter and fact sensitivity vs. access level) and
+// a source the caller cannot read contributes nothing, not even to a count or to `truncated`.
+// -----------------------------------------------------------------------
+export interface SourceCoverageRow {
+  readonly source: string;
+  /** `null`: documents indexed before container stamping existed. */
+  readonly containerKey: string | null;
+  /** Documents the caller can read (at least one chunk within their access level, passing the viewer filter). */
+  readonly documentCount: number;
+  /** ISO-8601; newest `updated_at` among the counted documents. */
+  readonly lastIndexedAt: string;
+  /** The effective LLM-enrichment stamp over the counted documents. */
+  readonly llmEnrichment: "on" | "off" | "mixed";
+}
+
+export interface SourceCoverageRequest {
+  readonly tenantId: string;
+  readonly accessLevel: Sensitivity;
+  readonly viewer: string | null;
+  readonly viewerGroups: readonly string[];
+  readonly limit: number;
+}
+
+export interface SourceCoverageReader {
+  /** At most `limit` rows in (source, containerKey) order; `truncated` is computed over readable rows only. */
+  list(req: SourceCoverageRequest): Promise<{ rows: SourceCoverageRow[]; truncated: boolean }>;
+}

@@ -411,7 +411,7 @@ const SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL = temporalWindowPredicateSql("$3", "
 // arm's own `fc` alias and the SAME bound-param numbering both queries use
 // ($2 = accessLevel rank, $8 = includeSuperseded; the temporal window and
 // conflict join are the constants above). Editing one edits both arms.
-const SENSITIVITY_FILTER_SQL = `(
+export const SENSITIVITY_FILTER_SQL = `(
         CASE fc.sensitivity
           WHEN 'public' THEN 0 WHEN 'internal' THEN 1
           WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
