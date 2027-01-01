@@ -33,6 +33,8 @@ const actors = new WeakMap<IncomingMessage, AuditActor>();
 const explicitlyEmitted = new WeakSet<IncomingMessage>();
 // When the request began (the edge hook's first look at it): an event says when the action was asked for, not when the handler or the client got done.
 const startedAt = new WeakMap<IncomingMessage, number>();
+// The client address of a state-changing request, read at its start: an explicit event emitted after the client has gone would otherwise find no socket address.
+const clientIps = new WeakMap<IncomingMessage, string>();
 
 // Never reaches the request, but is not silent either. Error name only, and no tenant to name: the event was not built.
 function swallowed(capture: AuditCapture, error: unknown): void {
@@ -108,7 +110,7 @@ export function emitExplicitAuditEvent(capture: AuditCapture | undefined, req: I
   if (capture === undefined || edgeEmitted.has(req)) return;
   try {
     explicitlyEmitted.add(req);
-    capture.emitter.emit(build(startedAt.get(req) ?? capture.now(), ipOf(capture, req), actor, action, [], status));
+    capture.emitter.emit(build(startedAt.get(req) ?? capture.now(), clientIps.get(req) ?? ipOf(capture, req), actor, action, [], status));
   } catch (error) {
     swallowed(capture, error);
   }
@@ -132,6 +134,7 @@ function watch(capture: AuditCapture, req: IncomingMessage, res: ServerResponse,
   if (SAFE_METHODS.has(method)) return;
   // Read now: once the client has gone the socket no longer knows its address.
   const ip = ipOf(capture, req);
+  if (ip !== undefined) clientIps.set(req, ip);
   const emitFor = (actor: AuditActor, status: number): void => {
     try {
       if (explicitlyEmitted.has(req)) return;

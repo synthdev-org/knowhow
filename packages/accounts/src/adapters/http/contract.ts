@@ -21,7 +21,7 @@ import { normalizeDefaultScopes } from "@knowhow/identity/default-scopes";
 import { MIN_SIGNING_SECRET_LENGTH } from "@knowhow/connectors-webhook";
 import { MIN_API_TOKEN_LENGTH } from "@knowhow/wiki";
 
-import { ISO_UTC } from "../../domain/audit-event.js";
+import { isIsoUtcTimestamp } from "../../domain/audit-event.js";
 import { GROUPS_CLAIM_PATTERN } from "../../domain/groups-claim.js";
 import { MAX_CONTAINER_KEY_LENGTH } from "../../domain/indexing-policy-limits.js";
 
@@ -1466,11 +1466,7 @@ export const AUDIT_CURSOR_MAX_LENGTH = 512;
 // The plugin gets the canonical `toISOString()` form (always three fraction digits), so a plugin that compares text orders `...00Z` and `...00.500Z` correctly.
 const isoUtc = z
   .string()
-  .regex(ISO_UTC)
-  .refine((v) => {
-    const t = Date.parse(v);
-    return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v.slice(0, 10);
-  })
+  .refine(isIsoUtcTimestamp)
   .transform((v) => new Date(v).toISOString());
 
 /** Query of `GET audit/events` and `audit/events/export.ndjson` (the export ignores `limit` and does not parse it). Unknown params are ignored; bad ones are a 400. */
@@ -1492,16 +1488,19 @@ export function hasSpaceOrControl(v: string): boolean {
   return false;
 }
 
+/** True when `v` parses as a URL with the `https:` scheme. */
+export function isHttpsUrl(v: string): boolean {
+  try {
+    return new URL(v).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 /** Full replace. The plugin applies the stricter rules (secret length in bytes, host checks). */
 export const auditSiemRequestSchema = z.strictObject({
   // No whitespace or control character: `new URL` strips tabs and newlines and trims the ends, so the plugin would otherwise be handed (and may log) text the parser quietly changed.
-  url: z.string().max(2048).refine((v) => !hasSpaceOrControl(v)).refine((v) => {
-    try {
-      return new URL(v).protocol === "https:";
-    } catch {
-      return false;
-    }
-  }),
+  url: z.string().max(2048).refine((v) => !hasSpaceOrControl(v)).refine(isHttpsUrl),
   hmacSecret: z.string().min(16).max(256),
   bearerToken: z.string().min(1).max(512).optional(),
   enabled: z.boolean(),

@@ -23,6 +23,7 @@ import {
   auditRetentionRequestSchema,
   auditSiemRequestSchema,
   hasSpaceOrControl,
+  isHttpsUrl,
   type AuditEventDto,
   type AuditRetentionResponse,
   type AuditStatusResponse,
@@ -37,13 +38,6 @@ const PREFIX = "/api/accounts/audit/";
 const TEST_REASONS: ReadonlySet<string> = new Set(["not_configured", "ssrf_blocked", "timeout", "rejected", "unreachable", "unavailable"] satisfies AuditSiemTestReason[]);
 const LAST_ERROR_MAX = 64;
 const SIEM_URL_MAX = 2048;
-const isHttpsUrl = (v: string): boolean => {
-  try {
-    return new URL(v).protocol === "https:";
-  } catch {
-    return false;
-  }
-};
 /**
  * A SIEM view from the plugin is text on its way to a browser. One that is no object is `malformed`; a field of the wrong type or outside what the host accepts
  * is `out_of_bounds` (as for retention's `isDefault`): `url` an https URL of at most 2048 characters with no whitespace or control character (as PUT requires), the flags booleans, both timestamps full ISO 8601 UTC.
