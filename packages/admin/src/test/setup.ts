@@ -44,6 +44,9 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 if (!("__knowhowRectStubbed" in Element.prototype)) {
   Object.defineProperties(Element.prototype, {
     __knowhowRectStubbed: { value: true },
+    // recharts >= 3.11 measures `clientWidth`/`clientHeight`, not `getBoundingClientRect()`.
+    clientWidth: { configurable: true, get: () => 600 },
+    clientHeight: { configurable: true, get: () => 300 },
     getBoundingClientRect: {
       configurable: true,
       value: () => ({ width: 600, height: 300, top: 0, left: 0, right: 600, bottom: 300, x: 0, y: 0, toJSON() {} }),

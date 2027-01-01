@@ -11,6 +11,7 @@ import type { Clock } from "../domain/clock.js";
 import { EmailAlreadyInUseError } from "../domain/errors.js";
 import type { InvitationRepository } from "../domain/invitation-repository.js";
 import type { SecureTokenGenerator } from "../domain/secure-token-generator.js";
+import type { Role } from "../domain/role.js";
 import type { Session } from "../domain/session.js";
 import type { SessionStore } from "../domain/session-store.js";
 import type { User } from "../domain/user.js";
@@ -39,7 +40,7 @@ export interface CompleteSsoLoginInput {
   browserBinding: string | null;
 }
 
-export type CompleteSsoLoginResult = { ok: true; token: string; session: Session } | { ok: false; reason: SsoCompleteFailure };
+export type CompleteSsoLoginResult = { ok: true; token: string; session: Session; /** The user's role now, for the audit event: the session carries none. */ role: Role } | { ok: false; reason: SsoCompleteFailure };
 
 export class CompleteSsoLogin {
   private readonly deps: CompleteSsoLoginDeps;
@@ -86,7 +87,7 @@ export class CompleteSsoLogin {
     const { token, session } = await mintSession(user, this.deps);
     this.deps.metrics?.loginSuccesses?.add(1);
     await this.deps.directorySync?.execute({ tenantId: user.tenantId, userId: user.id });
-    return { ok: true, token, session };
+    return { ok: true, token, session, role: user.role };
   }
 
   /** An active user of this tenant (existing or just created), or null when the email belongs to anyone else. */

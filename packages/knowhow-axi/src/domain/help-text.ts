@@ -35,6 +35,7 @@ export const TOP_LEVEL_HELP =
   "  search <query>          Search the indexed knowledge base\n" +
   "  fetch <ref>              Fetch full detail for a doc:/chunk:/prop: ref\n" +
   "  related <entity_ref>     Find entities related to a given entity\n" +
+  "  sources                  List what is indexed: projects, sources, document counts and freshness\n" +
   "  setup                    Print (or --write) a ready-to-paste CLAUDE.md/AGENTS.md snippet\n" +
   "  remember <key>           Save a curated note for the team (needs KNOWHOW_NOTES_KEY)\n" +
   "  forget <key>|--all --confirm  Delete one of your own notes, or all of them\n" +
@@ -92,6 +93,20 @@ export const RELATED_HELP =
   "  --entity-type <type>  Disambiguate a bare entity name across entity types\n" +
   "  --depth <n>           Traversal depth, 1-5, default 1\n" +
   "  --rel-filter <rel>    Restrict to a relationship type (repeatable)";
+
+export const SOURCES_HELP =
+  "knowhow-axi sources — list what is indexed for you, grouped by project, to tell a retrieval miss from a coverage gap.\n\n" +
+  "Usage:\n" +
+  "  knowhow-axi sources [flags]\n\n" +
+  "Each source shows documents (how many you can read), last_indexed_at, last_sync_at, sync_state\n" +
+  "(ok, failing, quarantined, never_synced, unknown, undeclared, or push for sources that receive content), enabled, llm_enrichment\n" +
+  "and policy_tier. A source that has never synced is listed with 0 documents. Only sources you may read are\n" +
+  "listed, and counts cover only documents you can read. truncated: true means the list was cut at the server cap.\n\n" +
+  "Examples:\n" +
+  "  knowhow-axi sources\n" +
+  "  knowhow-axi sources --json\n\n" +
+  "Flags:\n" +
+  `${GLOBAL_FLAGS_BLOCK}`;
 
 // R7.1 (docs/specs/spec-knowhow-axi.md) — `setup` never talks to
 // `mcp-server/`, so unlike the three help texts above it does not carry
@@ -262,12 +277,13 @@ export const PROPOSALS_HELP =
   "  --json                JSON output instead of TOON\n" +
   "  --help, -h            Show this help";
 
-export type HelpSubcommand = "search" | "fetch" | "related" | "setup" | "remember" | "propose" | "proposals" | "forget" | "notes" | "install" | "uninstall" | "status" | "hook";
+export type HelpSubcommand = "search" | "fetch" | "related" | "sources" | "setup" | "remember" | "propose" | "proposals" | "forget" | "notes" | "install" | "uninstall" | "status" | "hook";
 
 const HELP_BY_SUBCOMMAND: Readonly<Record<HelpSubcommand, string>> = Object.freeze({
   search: SEARCH_HELP,
   fetch: FETCH_HELP,
   related: RELATED_HELP,
+  sources: SOURCES_HELP,
   setup: SETUP_HELP,
   remember: REMEMBER_HELP,
   propose: PROPOSE_HELP,

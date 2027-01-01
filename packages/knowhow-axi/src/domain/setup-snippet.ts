@@ -18,7 +18,8 @@ export const SETUP_SNIPPET =
   "token-efficient encoding.\n\n" +
   '- `knowhow-axi search "<query>"` — search the indexed knowledge base.\n' +
   "- `knowhow-axi fetch <ref>` — fetch full detail for a `doc:`/`chunk:`/`prop:` ref.\n" +
-  "- `knowhow-axi related <entity_ref>` — find entities related to a given entity.\n\n" +
+  "- `knowhow-axi related <entity_ref>` — find entities related to a given entity.\n" +
+  "- `knowhow-axi sources` — list which projects and sources are indexed, with document counts and freshness.\n\n" +
   `${REF_PREFIX_RULE}\n\n` +
   "### Team notes\n\n" +
   "- `knowhow-axi remember <key> --title T --body B` — save one curated conclusion for the team (never raw logs,\n" +

@@ -435,3 +435,7 @@ is an environment limit, not a spec defect.
    config, composition wiring, tests). Depends on the exact port names in 2a-2c and the DTOs in 1.
 4. `admin`: Decision 4 (client function, poll hook, `ActivityPanel`, `DashboardScreen` wiring,
    tests). Depends only on the DTOs in Decision 1.
+
+## Note 2026-12-30: audit events
+
+Activity is unchanged. An installed plugin may additionally record audit events; see `docs/tenant-guides/audit-export.md`.

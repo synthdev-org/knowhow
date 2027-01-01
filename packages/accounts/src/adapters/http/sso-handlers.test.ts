@@ -164,7 +164,7 @@ describe("SSO routes - HTTP mapping", () => {
   describe("GET /sso/callback", () => {
     it("on success sets the session cookie, clears the binding cookie and redirects to /admin", async () => {
       const sso = fakeSso({
-        completeSsoLogin: { execute: vi.fn(async () => ({ ok: true as const, token: "SESSION-TOKEN", session: { id: "s", userId: "u", tenantId: "t" } as never })), abandon: vi.fn(async () => true) },
+        completeSsoLogin: { execute: vi.fn(async () => ({ ok: true as const, token: "SESSION-TOKEN", session: { id: "s", userId: "u", tenantId: "t" } as never, role: "admin" as const })), abandon: vi.fn(async () => true) },
       });
       const call = await start({ sso });
 
@@ -178,6 +178,21 @@ describe("SSO routes - HTTP mapping", () => {
       expect(cookies.some((c) => c.startsWith("knowhow_session=SESSION-TOKEN"))).toBe(true);
       expect(cookies.some((c) => c.startsWith(`${ssoBindingCookieName(STATE_HASH)}=;`) && c.includes("Max-Age=0"))).toBe(true);
       expect(sso.completeSsoLogin.execute).toHaveBeenCalledWith({ state: "state-1", authorizationCode: "c", redirectUri: "https://kb.example.com/api/accounts/sso/callback", browserBinding: "BIND" });
+    });
+
+    it("records auth.sso_login with the role from the sign-in result and resolves no second session", async () => {
+      const sso = fakeSso({
+        completeSsoLogin: { execute: vi.fn(async () => ({ ok: true as const, token: "SESSION-TOKEN", session: { id: "s", userId: "u-9", tenantId: "t-9" } as never, role: "member" as const })), abandon: vi.fn(async () => true) },
+      });
+      const resolveSession = { execute: vi.fn(async () => { throw new Error("must not be called"); }) };
+      const emitted: Array<{ action: string; tenantId: string; actor: unknown; status: number }> = [];
+      const call = await start({ sso, resolveSession: resolveSession as never, audit: { emitter: { emit: (e) => void emitted.push(e) }, admin: {} as never } });
+
+      const res = await call("GET", "/api/accounts/sso/callback?code=c&state=state-1", undefined, { cookie: `${ssoBindingCookieName(STATE_HASH)}=BIND` });
+
+      expect(res.status).toBe(302);
+      expect(emitted).toEqual([expect.objectContaining({ action: "auth.sso_login", tenantId: "t-9", actor: { userId: "u-9", role: "member" }, status: 302 })]);
+      expect(resolveSession.execute).not.toHaveBeenCalled();
     });
 
     it.each([

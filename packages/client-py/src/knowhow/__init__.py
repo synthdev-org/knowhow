@@ -7,12 +7,12 @@ from .errors import (
 )
 from .models import (
     FetchResponse, ForgetAllAccepted, NoteAccepted, NoteState, NotesPage, ProjectsResource, RelatedEdge, RelatedResponse,
-    SearchResponse, SearchResult, SuggestedNext,
+    SearchResponse, SearchResult, SourcesResponse, SuggestedNext,
 )
 
 __all__ = [
     "AsyncClient", "Client", "Config", "FetchResponse", "ForgetAllAccepted", "KnowhowAuthError", "KnowhowConfigError", "KnowhowError",
     "KnowhowNotesError", "KnowhowRateLimitError", "KnowhowResponseShapeError", "KnowhowScopeError",
     "KnowhowServerError", "KnowhowToolError", "KnowhowTransportError", "NoteAccepted", "NoteState", "NotesPage",
-    "ProjectsResource", "RelatedEdge", "RelatedResponse", "SearchResponse", "SearchResult", "SuggestedNext",
+    "ProjectsResource", "RelatedEdge", "RelatedResponse", "SearchResponse", "SearchResult", "SourcesResponse", "SuggestedNext",
 ]

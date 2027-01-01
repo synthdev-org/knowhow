@@ -282,6 +282,20 @@ describe("POST /api/accounts/join", () => {
     expect(joinViaInviteLink.execute).toHaveBeenCalledWith(JOIN_BODY);
   });
 
+  it("records one auth.login for the new member, and none when the join is refused", async () => {
+    const emitted: Array<{ action: string; tenantId: string; status: number; actor: { userId: string; role: string } }> = [];
+    const audit = { emitter: { emit: (e: never) => void emitted.push(e) }, admin: undefined };
+    const joined = await call(server(useCases({ joinViaInviteLink: { execute: vi.fn().mockResolvedValue(ok) } }), { audit } as never), { url: "/api/accounts/join", method: "POST", headers: CSRF, body: JOIN_BODY });
+    expect(joined.status).toBe(201);
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatchObject({ action: "auth.login", tenantId: "tenant-1", status: 201, actor: { userId: "u-9", role: "member" } });
+
+    emitted.length = 0;
+    const refused = await call(server(useCases({ joinViaInviteLink: { execute: vi.fn().mockResolvedValue({ ok: false, reason: "invalid_or_expired_link" }) } }), { audit } as never), { url: "/api/accounts/join", method: "POST", headers: CSRF, body: JOIN_BODY });
+    expect(refused.status).toBe(410);
+    expect(emitted).toEqual([]);
+  });
+
   it.each([
     ["invalid_or_expired_link", 410],
     ["domain_not_allowed", 400],

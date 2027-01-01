@@ -43,6 +43,8 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   { role: "member", action: "manage", subject: "ConnectorHealth", allowed: false },
   { role: "member", action: "read", subject: "SsoConfig", allowed: true },
   { role: "member", action: "manage", subject: "SsoConfig", allowed: false },
+  { role: "member", action: "manage", subject: "AuditExport", allowed: false },
+  { role: "member", action: "read", subject: "AuditExport", allowed: false },
   { role: "member", action: "read", subject: "ConnectorDiagnostics", allowed: false },
   // spec-llm-usage-dashboard.md Decision 2 — read is unconditional (any
   // active member); no `manage` rule exists for this subject at all (this
@@ -89,6 +91,7 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   { role: "admin", action: "manage", subject: "ConnectorHealth", allowed: true },
   { role: "admin", action: "read", subject: "SsoConfig", allowed: true },
   { role: "admin", action: "manage", subject: "SsoConfig", allowed: true },
+  { role: "admin", action: "manage", subject: "AuditExport", allowed: true },
   { role: "admin", action: "read", subject: "LlmUsage", allowed: true },
   { role: "admin", action: "manage", subject: "WikiConfluenceExportConfig", allowed: true },
   { role: "admin", action: "manage", subject: "OAuthClient", allowed: true },

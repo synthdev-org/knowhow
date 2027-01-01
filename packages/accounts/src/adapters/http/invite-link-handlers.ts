@@ -12,6 +12,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { GetInviteLinkStatus, CreateInviteLink, RevokeInviteLink } from "../../app/manage-invite-link.js";
 import type { JoinViaInviteLink, PreviewInviteLink } from "../../app/join-via-invite-link.js";
 import { sendJson } from "./accounts-http-server.js";
+import { emitExplicitAuditEvent } from "./audit-capture.js";
 import { clientIpFrom } from "./client-ip.js";
 import {
   createInviteLinkRequestSchema,
@@ -244,6 +245,7 @@ export async function handleJoin(req: IncomingMessage, res: ServerResponse, ctx:
     console.info("accounts: invite link joined", { userId, tenantId, ip });
     const body: JoinResponse = { userId, tenantId, role: "member" };
     sendJson(res, 201, body, { "set-cookie": serializeSessionCookie(result.token, ctx.deps.sessionTtlMs) });
+    emitExplicitAuditEvent(ctx.deps.auditCapture, req, { userId, tenantId, role: "member" }, "auth.login", 201);
   } catch (error) {
     const outcome = joinErrorOutcome(error);
     if (outcome !== undefined) {

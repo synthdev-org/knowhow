@@ -464,13 +464,18 @@ describe("agent-notes over real use cases and real adapters (fake embedder only)
     const recorder = new PgUsageRecorder(pools, resolver);
     const query = new PgUsageQuery(pools, resolver);
     await setup.query("INSERT INTO llm_pricing (provider, model, input_cost_per_1k, output_cost_per_1k) VALUES ('p-obs', 'priced', 1, 1)");
-    const rec = (tenantId: string, callSite: "observations_grouping" | "observations_belief" | "layer5_hyde", model: string, inputTokens: number) =>
-      recorder.record({ tenantId, provider: "p-obs", model, host: "h", callSite, usage: { inputTokens, outputTokens: 0 }, latencyMs: 1, status: "success" });
+    // The ledger stamps `created_at` itself, so each row is moved to a fixed instant inside the fixed period the guard and the readout are asked about: no wall-clock read can race the insert.
+    const ROW_AT = "2026-06-15T12:00:00.000Z";
+    const fixedNow = (): Date => new Date("2026-06-20T12:00:00.000Z");
+    const rec = async (tenantId: string, callSite: "observations_grouping" | "observations_belief" | "layer5_hyde", model: string, inputTokens: number) => {
+      await recorder.record({ tenantId, provider: "p-obs", model, host: "h", callSite, usage: { inputTokens, outputTokens: 0 }, latencyMs: 1, status: "success" });
+      await setup.query("UPDATE llm_usage_log SET created_at = $1 WHERE provider = 'p-obs'", [ROW_AT]);
+    };
     await rec(tenantA, "observations_grouping", "priced", 1000); // 1 USD
     await rec(tenantA, "layer5_hyde", "priced", 5000); // another call site: never counted
-    const guard = new BudgetGuard(query, () => new Date());
+    const guard = new BudgetGuard(query, fixedNow);
     const readout = (tenantId: string) =>
-      new GetMemoryCostingSpend({ memoryCostingAdmin: costingStore, usageSummary: new GetUsageSummary(resolver, query) }).execute({ actingRole: "member", tenantId });
+      new GetMemoryCostingSpend({ memoryCostingAdmin: costingStore, usageSummary: new GetUsageSummary(resolver, query), now: fixedNow }).execute({ actingRole: "member", tenantId });
     const check = (tenantId: string, limitMicroUsd: number | null) => guard.checkBeforeCall({ tenantId, limitMicroUsd, period: "monthly", perRunTokenCap: 100, runTokensSoFar: 0 });
 
     expect(await readout(tenantA)).toMatchObject({ spendUsd: 1, unpriced: false, callCount: 1 });
