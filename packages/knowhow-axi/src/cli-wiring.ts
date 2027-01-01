@@ -65,16 +65,17 @@ export async function buildSetupOnlyCliDeps(): Promise<CliDeps> {
 }
 
 export async function buildQueryCliDeps(): Promise<CliDeps> {
-  const [{ execute: executeSearch }, { execute: executeFetch }, { execute: executeRelated }, { execute: executeSetup }, { createMcpClient }] =
+  const [{ execute: executeSearch }, { execute: executeFetch }, { execute: executeRelated }, { execute: executeSources }, { execute: executeSetup }, { createMcpClient }] =
     await Promise.all([
       import("./app/search-command.js"),
       import("./app/fetch-command.js"),
       import("./app/related-command.js"),
+      import("./app/sources-command.js"),
       import("./app/setup-command.js"),
       import("./adapters/mcp-client.js"),
     ]);
   return {
-    commands: { search: executeSearch, fetch: executeFetch, related: executeRelated, setup: executeSetup },
+    commands: { search: executeSearch, fetch: executeFetch, related: executeRelated, sources: executeSources, setup: executeSetup },
     mcpClient: createMcpClient,
     notes: UNREACHABLE_NOTES,
     env: readEnv(),

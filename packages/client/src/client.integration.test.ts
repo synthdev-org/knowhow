@@ -16,6 +16,8 @@ const NOTES_KEY = "test-notes-key";
 const DOC = "123e4567-e89b-12d3-a456-426614174000";
 const sent: { tool: string; args: unknown }[] = [];
 
+let sourcesWire: Record<string, unknown> | null = null;
+
 function result(r: { structured?: unknown; error?: unknown }) {
   if (r.error) return { isError: true, content: [{ type: "text", text: JSON.stringify(r.error) }] };
   return { structuredContent: r.structured as Record<string, unknown>, content: [{ type: "text", text: JSON.stringify(r.structured) }] };
@@ -48,6 +50,8 @@ function buildMcp(): Server {
         return result({ structured: { ref: args.ref, title: "T", source: "s", source_url: null, content: "full", updated_at: "now", conflict_flag: null } });
       case "knowhow_related":
         return result({ structured: { entity: { ref: `entity:${DOC}`, name: String(args.entity_ref), type: "service" }, related: [] } });
+      case "knowhow_sources":
+        return result({ structured: sourcesWire ?? { projects_enabled: false, projects: [{ project: null, enabled: true, sources: [] }], totals: { sources: 0, documents: 0 }, truncated: false } });
       default:
         return result({ error: { error_code: "INVALID_ARGUMENT", message: "unknown tool" } });
     }
@@ -149,6 +153,25 @@ describe("MCP tools over a real in-process server", () => {
   it("reads the projects resource", async () => {
     const p = await make().projects();
     expect(p.status === "ok" && p.projects[0]?.name).toBe("p");
+  });
+
+  it("lists what is indexed with knowhow_sources and sends no arguments", async () => {
+    sent.length = 0;
+    const r = await make().sources();
+    expect(r.totals).toEqual({ sources: 0, documents: 0 });
+    expect(sent.at(-1)).toEqual({ tool: "knowhow_sources", args: {} });
+  });
+
+  it("rejects a sources response without a boolean projects_enabled or with non-object projects", async () => {
+    const good = { projects_enabled: false, projects: [], totals: { sources: 0, documents: 0 }, truncated: false };
+    try {
+      for (const wire of [{ ...good, projects_enabled: undefined }, { ...good, projects_enabled: "no" }, { ...good, projects: [1] }]) {
+        sourcesWire = wire;
+        await expect(make().sources()).rejects.toThrow(/lacks projects_enabled/);
+      }
+    } finally {
+      sourcesWire = null;
+    }
   });
 
   it("surfaces tool errors as KnowhowToolError", async () => {

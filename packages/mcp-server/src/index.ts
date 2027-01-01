@@ -78,6 +78,10 @@ export type {
   ProjectCatalogEntry,
   ProjectCatalogPort,
   ProjectCatalogResult,
+  SourceCatalogCaller,
+  SourceCatalogEntry,
+  SourceCatalogPort,
+  SourceCatalogResult,
   ProjectsResourceOutcome,
   SearchQueryPort,
 } from "./app/ports.js";
