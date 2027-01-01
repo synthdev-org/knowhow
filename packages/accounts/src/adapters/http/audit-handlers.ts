@@ -70,7 +70,7 @@ export interface AuditRouteContext {
     /** Overrides for tests. */
     exportLimits?: { maxEvents: number; maxMs: number };
   };
-  rateLimiters: { auditTenant: RateLimiter };
+  rateLimiters: { auditTenant: RateLimiter; auditExportTenant: RateLimiter; auditReadTenant: RateLimiter };
   metrics: { rateLimitRejections?: Counter; auditExport?: Counter; auditExportDuration?: Histogram; auditExportEvents?: Counter; auditReply?: Counter };
 }
 
@@ -134,13 +134,23 @@ async function requireAdmin(req: IncomingMessage, res: ServerResponse, ctx: Audi
   return { session, admin: ctx.deps.admin };
 }
 
-/** Draws from the per-tenant bucket: after the role check and after the input is validated, just before the port call, so refused or malformed requests cannot drain an admin's tokens. */
-function admit(res: ServerResponse, ctx: AuditRouteContext, session: AuthenticatedSession): boolean {
+/**
+ * Draws from one of the per-tenant buckets: `write` (config writes, SIEM test), `export` or `read` are separate, so a run of exports cannot lock an admin out of disabling a SIEM target
+ * and reads cannot spend the write or export tokens. After the role check and after the input is validated, just before the port call, so refused or malformed requests cannot drain an admin's tokens.
+ */
+type Bucket = "write" | "export" | "read";
+const BUCKET: Record<Bucket, { limiter: "auditTenant" | "auditExportTenant" | "auditReadTenant"; route: string }> = {
+  write: { limiter: "auditTenant", route: "audit" },
+  export: { limiter: "auditExportTenant", route: "audit_export" },
+  read: { limiter: "auditReadTenant", route: "audit_read" },
+};
+function admit(res: ServerResponse, ctx: AuditRouteContext, session: AuthenticatedSession, bucket: Bucket = "write"): boolean {
   const key = `tenant:${session.tenantId}`;
-  if (ctx.rateLimiters.auditTenant.tryConsume(key)) return true;
-  ctx.metrics.rateLimitRejections?.add(1, { route: "audit" });
+  const { limiter, route } = BUCKET[bucket];
+  if (ctx.rateLimiters[limiter].tryConsume(key)) return true;
+  ctx.metrics.rateLimitRejections?.add(1, { route });
   // eslint-disable-next-line no-console
-  console.warn("accounts: rate limited", { route: "audit", key: logSafeKey(key) });
+  console.warn("accounts: rate limited", { route, key: logSafeKey(key) });
   sendJson(res, 429, { error: "rate_limited" } satisfies ErrorResponse);
   return false;
 }
@@ -220,7 +230,7 @@ async function handleListEvents(req: IncomingMessage, res: ServerResponse, ctx: 
   const auth = await requireAdmin(req, res, ctx);
   if (auth === undefined) return;
   const q = parseQuery(req, res);
-  if (q === undefined) return;
+  if (q === undefined || !admit(res, ctx, auth.session, "read")) return;
   const result = readPage(await auth.admin.list({ tenantId: auth.session.tenantId, limit: q.limit, ...(q.cursor && { cursor: q.cursor }), ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) }), auth.session.tenantId, q.limit, q.cursor, ctx, req);
   if (typeof result === "string") {
     if (result === "invalid_cursor") sendJson(res, 400, { error: "invalid_cursor" } satisfies ErrorResponse);
@@ -267,7 +277,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
     }
   };
   // A SameSite=Lax session cookie rides along on a cross-site top-level GET, so another site could start (and spend a rate-limit token on) an export for a signed-in admin.
-  // Browsers say where the request came from; `same-origin`, `same-site`, `none` (typed address, bookmark) and an absent header (non-browser clients) are allowed. The other audit GETs draw no token and their answer is unreadable cross-site.
+  // Browsers say where the request came from; `same-origin`, `same-site`, `none` (typed address, bookmark) and an absent header (non-browser clients) are allowed. The other audit GETs draw only from the separate read bucket and their answer is unreadable cross-site.
   if (req.headers["sec-fetch-site"] === "cross-site") {
     denied(req, 403, auth.session.role);
     count("rejected");
@@ -284,7 +294,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
     count("aborted");
     return;
   }
-  if (!admit(res, ctx, auth.session)) {
+  if (!admit(res, ctx, auth.session, "export")) {
     count("rate_limited");
     return;
   }
@@ -367,7 +377,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
 
 async function handleGetSiem(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
   const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined) return;
+  if (auth === undefined || !admit(res, ctx, auth.session, "read")) return;
   const result = await auth.admin.getSiem(auth.session.tenantId);
   if (!result.ok) {
     noteReply(ctx, req, "getSiem", "plugin_unavailable");
@@ -449,7 +459,7 @@ async function handleTestSiem(req: IncomingMessage, res: ServerResponse, ctx: Au
 
 async function handleGetRetention(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
   const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined) return;
+  if (auth === undefined || !admit(res, ctx, auth.session, "read")) return;
   const result = await auth.admin.getRetention(auth.session.tenantId);
   if (!result.ok || !validDays(result.days) || typeof result.isDefault !== "boolean") {
     noteReply(ctx, req, "getRetention", result.ok ? "out_of_bounds" : "plugin_unavailable");
@@ -484,7 +494,7 @@ async function handlePutRetention(req: IncomingMessage, res: ServerResponse, ctx
 
 async function handleStatus(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
   const auth = await requireAdmin(req, res, ctx);
-  if (auth === undefined) return;
+  if (auth === undefined || !admit(res, ctx, auth.session, "read")) return;
   const result = await auth.admin.status(auth.session.tenantId);
   if (!result.ok) {
     noteReply(ctx, req, "status", "plugin_unavailable");

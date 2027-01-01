@@ -11,7 +11,8 @@
 //    a plugin that fails after the first page ends the stream with an error line after the first full page;
 //  - paging through `events` with any limit visits every event of the tenant exactly once;
 //  - invalid input (limit out of range, malformed dates, empty cursor, from after to, strict-body extras, non-https url, short secret, bad retention days) is a 400 and the plugin is not called;
-//  - an exhausted tenant bucket is a 429 with no plugin call and does not affect the other tenant;
+//  - the tenant has three separate rate buckets: config writes and the SIEM test (`write`), the export (`export`) and the plain reads (`read`: events, status, GET siem, GET retention); each route draws exactly one token from its own bucket and only after validation;
+//    an exhausted bucket is a 429 (`rate_limited`) with no plugin call for the routes of that bucket, and affects neither the tenant's routes of the other two buckets nor the other tenant;
 //  - an HMAC secret or bearer token sent to the plugin never appears in any response or in any emitted audit event;
 //  - every route answers a member 403 and nobody 401 without reaching the plugin, answers an admin with the documented body (only the DTO fields), and passes
 //    each refusal of the plugin through as its documented status (invalid cursor, invalid input 400, no SIEM config 404, a failed probe a 200 with its reason);
@@ -52,7 +53,9 @@ const AUDIT_ROUTES: Array<[string, string, string]> = [
   ["GET", "/events", "events"], ["GET", "/events/export.ndjson", "export"], ["GET", "/siem", "siemGet"], ["PUT", "/siem", "siemPut"], ["DELETE", "/siem", "siemDel"],
   ["POST", "/siem/test", "siemTest"], ["GET", "/retention", "retGet"], ["PUT", "/retention", "retPut"], ["GET", "/status", "status"],
 ];
-const DRAWS = new Set(["export", "siemPut", "siemDel", "siemTest", "retPut"]);
+type BucketName = "write" | "export" | "read";
+const BUCKET_OF: Record<string, BucketName> = { events: "read", export: "export", siemGet: "read", siemPut: "write", siemDel: "write", siemTest: "write", retGet: "read", retPut: "write", status: "read" };
+const BUCKETS: BucketName[] = ["write", "export", "read"];
 const SIEM_KEYS = ["createdAt", "enabled", "hasBearerToken", "hasSecret", "updatedAt", "url"];
 // Every field of a stored event is held to the seam's bounds by the host, so hostile text can only arrive in a field that violates them: each is a `badPage` kind and never reaches a response.
 const BAD_KINDS = ["empty", "stuck", "tooMany", "action", "outcome", "status", "eventId", "occurredAt", "recordedAt", "actorId", "actorRole", "targets", "ip", "detail"] as const;
@@ -80,6 +83,7 @@ class AuditAdminRoutesLaw extends Law {
   emitted: AuditEvent[] = [];
   limiterKeys: string[] = [];
   blocked = new Set<string>();
+  drawn: string[] = [];
   responses: string[] = [];
   planted: string[] = [];
   violations: string[] = [];
@@ -105,7 +109,7 @@ class AuditAdminRoutesLaw extends Law {
 
   async given() {
     this.modesSeen = new Set(); this.replies = [];
-    this.mode = "ok"; this.store = { "tenant-a": this.events("tenant-a", 2100), "tenant-b": this.events("tenant-b", 1001) }; this.portCalls = []; this.emitted = []; this.limiterKeys = []; this.blocked = new Set();
+    this.mode = "ok"; this.store = { "tenant-a": this.events("tenant-a", 2100), "tenant-b": this.events("tenant-b", 1001) }; this.portCalls = []; this.emitted = []; this.limiterKeys = []; this.drawn = []; this.blocked = new Set();
     this.responses = []; this.planted = []; this.violations = []; this.n = 0;
     this.limits = { maxEvents: 5_000_000, maxMs: 600_000 }; this.clock = 1_700_000_000_000; this.tickMs = 0; this.closers = [];
     for (const k of ["warn", "error", "info"] as const) {
@@ -169,14 +173,15 @@ class AuditAdminRoutesLaw extends Law {
       status: (t: string) => gate("status", t, () => ({ ok: true, status: self.mode === "badCounts" ? self.counts : { backlog: 0, parkedRanges: 0 } })),
     } as unknown as AuditAdminPort;
     const resolveSession = { execute: async ({ token }: { token: string }) => Object.values(SESSIONS).find((x) => x.token === token)?.s ?? { ok: false } };
-    const limiter = { tryConsume: (key: string) => { this.limiterKeys.push(key); return !this.blocked.has(key); } };
+    const limiterOf = (bucket: BucketName) => ({ tryConsume: (key: string) => { this.limiterKeys.push(key); this.drawn.push(bucket); return !this.blocked.has(`${bucket}|${key}`); } });
+    const limiter = limiterOf("write");
     const open = { tryConsume: () => true };
     const server = createAccountsServer(
       buildDeps({
         resolveSession: resolveSession as never,
         logout: { execute: async () => undefined } as never,
         trustedProxyHops: 0,
-        rateLimiters: { authIp: open, authEmail: open, auditTenant: limiter, ssoConfigTenant: open, inviteTenant: open },
+        rateLimiters: { authIp: open, authEmail: open, auditTenant: limiter, auditExportTenant: limiterOf("export"), auditReadTenant: limiterOf("read"), ssoConfigTenant: open, inviteTenant: open },
         now: () => (this.clock += this.tickMs),
         audit: { emitter: { emit: (e: AuditEvent) => void this.emitted.push(e) }, admin: guardAuditAdmin(port, { timeoutMs: 40 }), exportLimits: this.limits },
         meter: { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.admin.reply" && n > 0 && this.replies.push(a)) }), createHistogram: () => ({ record: () => undefined }) } as never,
@@ -356,20 +361,23 @@ class AuditAdminRoutesLaw extends Law {
       }
     });
 
-    const exhaust = action("exhaust", { tenant: Gen.choice(["tenant-a", "tenant-b"]), reads: Gen.bool() }, async ({ tenant, reads }) => {
+    const exhaust = action("exhaust", { tenant: Gen.choice(["tenant-a", "tenant-b"]), bucket: Gen.choice(BUCKETS) }, async ({ tenant, bucket }) => {
       this.mode = "ok";
-      this.blocked.add(`tenant:${tenant}`);
+      this.blocked.add(`${bucket}|tenant:${tenant}`);
       const adminOf = tenant === "tenant-a" ? "adminA" : "adminB";
       const otherAdmin = tenant === "tenant-a" ? "adminB" : "adminA";
-      const calls = this.portCalls.length;
-      const blocked = await this.call(adminOf, "PUT", "/retention", { days: 90 });
-      const blockedExport = await this.call(adminOf, "GET", "/events/export.ndjson");
-      if (blocked.status !== 429 || blockedExport.status !== 429 || this.portCalls.length !== calls) this.violations.push(`exhaust ${tenant}: ${blocked.status}/${blockedExport.status}, ${this.portCalls.length - calls} plugin calls`);
-      const other = await this.call(otherAdmin, "PUT", "/retention", { days: 90 });
-      if (other.status !== 200) this.violations.push(`exhaust ${tenant}: the other tenant got ${other.status}`);
-      if (reads) {
-        const status = await this.call(adminOf, "GET", "/status");
-        if (status.status !== 200) this.violations.push(`exhaust ${tenant}: a status read is not rate limited but got ${status.status}`);
+      const probes: Array<[BucketName, string, string, unknown?]> = [
+        ["write", "PUT", "/retention", { days: 90 }], ["write", "POST", "/siem/test"], ["export", "GET", "/events/export.ndjson"],
+        ["read", "GET", "/events"], ["read", "GET", "/status"], ["read", "GET", "/siem"], ["read", "GET", "/retention"],
+      ];
+      for (const [b, method, path, body] of probes) {
+        const calls = this.portCalls.length;
+        const got = await this.call(adminOf, method, path, body);
+        const limited = b === bucket;
+        if (limited && (got.status !== 429 || !got.text.includes("rate_limited") || this.portCalls.length !== calls)) this.violations.push(`exhaust ${bucket} of ${tenant}: ${method} ${path} gave ${got.status} with ${this.portCalls.length - calls} plugin calls`);
+        if (!limited && got.status === 429) this.violations.push(`exhaust ${bucket} of ${tenant}: ${method} ${path} of the ${b} bucket was rate limited`);
+        const other = await this.call(otherAdmin, method, path, body);
+        if (other.status === 429) this.violations.push(`exhaust ${bucket} of ${tenant}: the other tenant was rate limited on ${path}`);
       }
       this.blocked.clear();
     });
@@ -461,7 +469,7 @@ class AuditAdminRoutesLaw extends Law {
       this.checkTenants(label, calls, this.tenantFor(who)!);
       const pages = name === "export" && mode === "ok" ? Math.max(1, Math.ceil((this.store[this.tenantFor(who)!]?.length ?? 0) / 1000)) : 1;
       if (this.portCalls.length !== calls + pages) this.violations.push(`${label}: ${this.portCalls.length - calls} plugin calls, expected ${pages}`);
-      if (this.limiterKeys.length !== keys + (DRAWS.has(name) ? 1 : 0)) this.violations.push(`${label}: ${this.limiterKeys.length - keys} bucket draws`);
+      if (this.limiterKeys.length !== keys + 1 || this.drawn[this.drawn.length - 1] !== BUCKET_OF[name]) this.violations.push(`${label}: ${this.limiterKeys.length - keys} bucket draws, last from ${this.drawn[this.drawn.length - 1]}, expected one from ${BUCKET_OF[name]}`);
       if (mode !== "ok") {
         // The plugin is down, throws or hangs: a clean 503 with a JSON body whatever the route.
         if (got.status !== 503 || !got.type.includes("json") || !got.text.includes("audit_unavailable")) this.violations.push(`${label} (${mode}): ${got.status} ${got.type} ${got.text.slice(0, 60)}`);

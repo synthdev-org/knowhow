@@ -63,6 +63,7 @@ const uid = (user: string): string => `00000000-0000-4000-8000-${Buffer.from(use
 const CAP = 32;
 const BUDGET = 30;
 const TOKEN_MS = 3_600_000; // the shipped refill: one token per hour
+// One limiter object backs both the write and the export bucket here, so the model below is one bucket (that they are separate buckets is pinned by audit_admin_routes); reads draw from an open read bucket.
 // A burst of 5, not the shipped 20 (audit-default-budgets.test.ts pins that), so a run of refused or unmetered calls empties the bucket.
 const BUCKET_TOKENS = 5;
 const BUCKET_MAX = BUCKET_TOKENS * TOKEN_MS;
@@ -300,7 +301,7 @@ class AuditHostSeamLaw extends Law {
         getActivity: { execute: async ({ tenantId, actingRole }: { tenantId: string; actingRole: string }) => ({ generatedAt: "2026-01-01T00:00:00.000Z", syncsInFlight: null, queries: null, indexing: null, llm: null, marker: `${tenantId}/${actingRole}` }) } as never,
         trustedProxyHops: 0,
         meter: { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.export" && n > 0 && self.exportOutcomes.push(String(a?.outcome))) }), createHistogram: (name: string) => ({ record: (_v: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.export.duration" && self.exportDurations.push(String(a?.outcome))) }) } as never,
-        rateLimiters: { authIp: open, authEmail: open, joinIp: open, auditTenant: counting, ssoConfigTenant: open, inviteTenant: open },
+        rateLimiters: { authIp: open, authEmail: open, joinIp: open, auditTenant: counting, auditExportTenant: counting, auditReadTenant: open, ssoConfigTenant: open, inviteTenant: open },
         ...(audit && { audit }),
       }),
     );

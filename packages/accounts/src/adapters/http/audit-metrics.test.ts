@@ -161,6 +161,16 @@ describe("audit host metrics", () => {
     ]);
   });
 
+  it("counts a rate-limited read on the audit_read route and never calls the plugin", async () => {
+    const status = vi.fn(async () => ({ ok: true, status: { backlog: 0, parkedRanges: 0 } }));
+    const { call, m } = await start({ status }, { rateLimiters: { auditReadTenant: { tryConsume: () => false } } as never });
+
+    expect((await call("GET", "status")).status).toBe(429);
+
+    expect(status).not.toHaveBeenCalled();
+    expect(m.sum("knowhow.accounts.rate_limit.rejections")).toEqual({ '{"route":"audit_read"}': 1 });
+  });
+
   describe("export", () => {
     const outcomes = (m: ReturnType<typeof meterOf>) => Object.fromEntries(Object.entries(m.sum("knowhow.accounts.audit.export")).filter(([, v]) => v > 0));
     const one = (outcome: string) => ({ [JSON.stringify({ outcome })]: 1 });
@@ -222,11 +232,12 @@ describe("audit host metrics", () => {
     });
 
     it("counts a rate-limited export", async () => {
-      const { call, m } = await start({}, { rateLimiters: { auditTenant: { tryConsume: () => false } } as never });
+      const { call, m } = await start({}, { rateLimiters: { auditExportTenant: { tryConsume: () => false } } as never });
 
       expect((await call("GET", "events/export.ndjson")).status).toBe(429);
 
       expect(outcomes(m)).toEqual(one("rate_limited"));
+      expect(m.sum("knowhow.accounts.rate_limit.rejections")).toEqual({ '{"route":"audit_export"}': 1 });
     });
   });
 });

@@ -1,5 +1,5 @@
-// lexlegis law (low level, pure, time): the per-tenant token bucket that guards the audit writes, the SIEM test and the export
-// (AUDIT_TENANT_LIMIT: a burst of 20, one token per hour; docs/tenant-guides/audit-export.md) and the other named buckets built on it.
+// lexlegis law (low level, pure, time): the per-tenant token buckets of the audit routes (AUDIT_TENANT_LIMIT: config writes and the SIEM test, a burst of 20, one token per hour;
+// AUDIT_EXPORT_TENANT_LIMIT: the export, 20 and one per 3 minutes; AUDIT_READ_TENANT_LIMIT: plain reads, 60 and one a second; docs/tenant-guides/audit-export.md) and the other named buckets built on it.
 // The REAL TokenBucketRateLimiter runs on a clock an action moves, next to a model in whole milliseconds (a token costs `1000 / refillPerSecond` ms of refill,
 // the bucket holds `capacity` tokens of it), so there is no rounding in the model: the limiter must agree with it exactly, at the hair before and after a
 // refill (msPerToken - 1, msPerToken, msPerToken + 1) and after the idle-bucket sweep (every 5 minutes) has run.
@@ -12,13 +12,14 @@ import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 
 import {
-  APIKEY_ISSUE_TENANT_LIMIT, AUDIT_TENANT_LIMIT, AUTH_EMAIL_LIMIT, AUTH_IP_LIMIT, CONNECTOR_ACTION_TENANT_LIMIT, INVITE_TENANT_LIMIT, LLM_USAGE_EXPORT_TENANT_LIMIT, TokenBucketRateLimiter,
+  APIKEY_ISSUE_TENANT_LIMIT, AUDIT_EXPORT_TENANT_LIMIT, AUDIT_READ_TENANT_LIMIT, AUDIT_TENANT_LIMIT, AUTH_EMAIL_LIMIT, AUTH_IP_LIMIT, CONNECTOR_ACTION_TENANT_LIMIT, INVITE_TENANT_LIMIT, LLM_USAGE_EXPORT_TENANT_LIMIT, TokenBucketRateLimiter,
   type TokenBucketConfig,
 } from "../packages/accounts/src/adapters/http/rate-limiter.ts";
 
 const CONFIGS: Array<[string, TokenBucketConfig]> = [
   ["audit", AUDIT_TENANT_LIMIT], ["audit", AUDIT_TENANT_LIMIT], ["audit", AUDIT_TENANT_LIMIT], ["auth-ip", AUTH_IP_LIMIT], ["auth-email", AUTH_EMAIL_LIMIT], ["invite", INVITE_TENANT_LIMIT],
   ["api-key", APIKEY_ISSUE_TENANT_LIMIT], ["connector", CONNECTOR_ACTION_TENANT_LIMIT], ["llm-export", LLM_USAGE_EXPORT_TENANT_LIMIT],
+  ["audit-export", AUDIT_EXPORT_TENANT_LIMIT], ["audit-read", AUDIT_READ_TENANT_LIMIT],
 ];
 const KEYS = ["tenant:a", "tenant:b", "tenant:c"];
 const SWEEP_MS = 5 * 60 * 1000;
@@ -76,7 +77,7 @@ class AuditRateLimitLaw extends Law {
           if (fresh) this.fresh[key] = this.clock;
         }
       }),
-      action("rebucket", { i: Gen.int(0, 8) }, ({ i }) => { this.checkWindow(); this.useBucket(i); }),
+      action("rebucket", { i: Gen.int(0, CONFIGS.length - 1) }, ({ i }) => { this.checkWindow(); this.useBucket(i); }),
       action("advance", { n: Gen.int(0, 10) }, ({ n }) => { this.clock += step(n); }),
       action("drain", { key: Gen.choice(KEYS) }, ({ key }) => {
         // The burst: a fresh or fully refilled key gives exactly `capacity` grants, the next is refused.

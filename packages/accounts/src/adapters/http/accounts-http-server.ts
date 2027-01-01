@@ -193,6 +193,8 @@ import {
   LOGIN_METHOD_IP_LIMIT,
   LLM_USAGE_EXPORT_TENANT_LIMIT,
   SSO_CONFIG_TENANT_LIMIT,
+  AUDIT_EXPORT_TENANT_LIMIT,
+  AUDIT_READ_TENANT_LIMIT,
   AUDIT_TENANT_LIMIT,
   TokenBucketRateLimiter,
   WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT,
@@ -304,8 +306,12 @@ export interface AccountsRateLimiters {
   llmUsageExportTenant?: RateLimiter;
   /** SSO config writes (`SSO_CONFIG_TENANT_LIMIT`). */
   ssoConfigTenant?: RateLimiter;
-  /** Audit writes, the SIEM test and the NDJSON export (`AUDIT_TENANT_LIMIT`). */
+  /** Audit config writes and the SIEM test (`AUDIT_TENANT_LIMIT`). */
   auditTenant?: RateLimiter;
+  /** The NDJSON export alone (`AUDIT_EXPORT_TENANT_LIMIT`). */
+  auditExportTenant?: RateLimiter;
+  /** Audit reads: events page, status, GET siem, GET retention (`AUDIT_READ_TENANT_LIMIT`). */
+  auditReadTenant?: RateLimiter;
   /** `GET /login-method` discovery, separate from the login buckets (`LOGIN_METHOD_IP_LIMIT`/`LOGIN_METHOD_EMAIL_LIMIT`). */
   loginMethodIp?: RateLimiter;
   loginMethodEmail?: RateLimiter;
@@ -574,6 +580,8 @@ function buildBuckets(deps: AccountsServerDeps, clock: () => number) {
     llmUsageExportTenant: mk(o?.llmUsageExportTenant, LLM_USAGE_EXPORT_TENANT_LIMIT),
     ssoConfigTenant: mk(o?.ssoConfigTenant, SSO_CONFIG_TENANT_LIMIT),
     auditTenant: mk(o?.auditTenant, AUDIT_TENANT_LIMIT),
+    auditExportTenant: mk(o?.auditExportTenant, AUDIT_EXPORT_TENANT_LIMIT),
+    auditReadTenant: mk(o?.auditReadTenant, AUDIT_READ_TENANT_LIMIT),
     loginMethodIp: mk(o?.loginMethodIp, LOGIN_METHOD_IP_LIMIT),
     loginMethodEmail: mk(o?.loginMethodEmail, LOGIN_METHOD_EMAIL_LIMIT),
   };
@@ -618,7 +626,7 @@ function buildAuditCapture(deps: AccountsServerDeps): AuditCapture | undefined {
 function buildAuditContext(deps: AccountsServerDeps, b: Buckets, m: Metrics, capture: AuditCapture | undefined): AuditRouteContext {
   return {
     deps: { resolveSession: deps.resolveSession, admin: deps.audit?.admin, capture, now: deps.now ?? (() => Date.now()), ...(deps.audit?.exportLimits && { exportLimits: deps.audit.exportLimits }) },
-    rateLimiters: { auditTenant: b.auditTenant },
+    rateLimiters: { auditTenant: b.auditTenant, auditExportTenant: b.auditExportTenant, auditReadTenant: b.auditReadTenant },
     metrics: { rateLimitRejections: m.rateLimitRejections, auditExport: m.auditExport, auditExportDuration: m.auditExportDuration, auditExportEvents: m.auditExportEvents, auditReply: m.auditReply },
   };
 }

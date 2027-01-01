@@ -215,6 +215,51 @@ describe("audit routes and edge capture", () => {
     });
   });
 
+  describe("separate rate-limit buckets", () => {
+    const empty = { tryConsume: () => false };
+    const open = { tryConsume: () => true };
+    const READS = ["events", "status", "siem", "retention"] as const;
+
+    it("an empty read bucket answers 429 on every read route without calling the plugin, and leaves writes and export available", async () => {
+      const { call, admin } = await start({ deps: { rateLimiters: { auditReadTenant: empty, auditTenant: open, auditExportTenant: open } } });
+
+      for (const r of READS) expect((await call("GET", `/api/accounts/audit/${r}`)).status).toBe(429);
+      expect([admin.list, admin.status, admin.getSiem, admin.getRetention].map((f) => (f as unknown as { mock: { calls: unknown[] } }).mock.calls.length)).toEqual([0, 0, 0, 0]);
+      expect((await call("PUT", "/api/accounts/audit/retention", { days: 90 })).status).toBe(200);
+      expect((await call("GET", "/api/accounts/audit/events/export.ndjson")).status).toBe(200);
+    });
+
+    it("an empty export bucket leaves config writes, the SIEM test and reads available", async () => {
+      const { call } = await start({ deps: { rateLimiters: { auditExportTenant: empty, auditTenant: open, auditReadTenant: open } } });
+
+      expect((await call("GET", "/api/accounts/audit/events/export.ndjson")).status).toBe(429);
+      expect((await call("DELETE", "/api/accounts/audit/siem")).status).toBe(204);
+      expect((await call("POST", "/api/accounts/audit/siem/test")).status).toBe(200);
+      for (const r of READS) expect((await call("GET", `/api/accounts/audit/${r}`)).status).toBe(200);
+    });
+
+    it("an empty write bucket leaves the export and reads available", async () => {
+      const { call } = await start({ deps: { rateLimiters: { auditTenant: empty, auditExportTenant: open, auditReadTenant: open } } });
+
+      expect((await call("DELETE", "/api/accounts/audit/siem")).status).toBe(429);
+      expect((await call("POST", "/api/accounts/audit/siem/test")).status).toBe(429);
+      expect((await call("GET", "/api/accounts/audit/events/export.ndjson")).status).toBe(200);
+      expect((await call("GET", "/api/accounts/audit/status")).status).toBe(200);
+    });
+
+    it("draws no read token for a malformed events query or a member", async () => {
+      let drawn = 0;
+      const auditReadTenant = { tryConsume: () => (drawn++, true) };
+      const a = await start({ deps: { rateLimiters: { auditReadTenant } } });
+      expect((await a.call("GET", "/api/accounts/audit/events?from=nope")).status).toBe(400);
+      await close?.();
+      const b = await start({ session: MEMBER, deps: { rateLimiters: { auditReadTenant } } });
+      expect((await b.call("GET", "/api/accounts/audit/status")).status).toBe(403);
+
+      expect(drawn).toBe(0);
+    });
+  });
+
   describe("rate-limit tokens and the plugin's replies", () => {
     it("draws no token for a request refused as invalid, too large or from a member, and one for the call that reaches the plugin", async () => {
       let drawn = 0;
