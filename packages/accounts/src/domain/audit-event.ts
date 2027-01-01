@@ -1,9 +1,9 @@
 // Pure rules for the audit events the host emits (the plugin stores them; see @knowhow/tier1-ports audit-export.ts).
 // The action is derived from the request path with a closed charset, so a hostile path can never put a newline, a quote or markup
 // into an export line, and no user-controlled text (note keys, names, tokens) ever reaches an event.
-import { isIP } from "node:net";
-
 import type { AuditOutcome } from "@knowhow/tier1-ports";
+
+import { isIpAddress } from "./ip-address.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // The static words of the accounts route table. A segment outside it is caller-controlled (a connector, a note key, a group name) and must not reach an event.
@@ -61,7 +61,7 @@ export function auditEventWithinBounds(e: unknown): boolean {
   if (!isRecord(actor) || !ACTOR_ROLES.includes(actor.role) || !(typeof actor.userId === "string" && (actor.userId === "system" || UUID.test(actor.userId)))) return false;
   if (!Array.isArray(targetIds) || targetIds.length > MAX_TARGET_IDS) return false;
   if (!targetIds.every((t) => typeof t === "string" && t.length >= 1 && t.length <= MAX_TARGET_ID_LENGTH && TARGET_ID_CHARS.test(t))) return false;
-  if (clientIp !== undefined && !(typeof clientIp === "string" && clientIp.length <= 45 && isIP(clientIp) !== 0)) return false;
+  if (clientIp !== undefined && !(typeof clientIp === "string" && isIpAddress(clientIp))) return false;
   if (detail !== undefined) {
     if (!isRecord(detail)) return false;
     const entries = Object.entries(detail);
