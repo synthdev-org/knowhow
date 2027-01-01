@@ -23,7 +23,9 @@ function ipv6(input: string): boolean {
   const groups = halves.map((h) => (h === "" ? [] : h.split(":")));
   const flat = groups.flat();
   let count = flat.length;
-  const last = flat[flat.length - 1];
+  // The dotted quad stands for the last 32 bits, so it counts only at the very end (`1.2.3.4::` has it before the `::` and is no address).
+  const lastHalf = groups[groups.length - 1] ?? [];
+  const last = lastHalf[lastHalf.length - 1];
   if (last !== undefined && last.includes(".")) {
     if (!ipv4(last)) return false;
     flat.pop();
