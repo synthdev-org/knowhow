@@ -52,9 +52,9 @@ export function auditEventWithinBounds(e: unknown): boolean {
   const { action, outcome, status, eventId, occurredAt, recordedAt, actor, targetIds, clientIp, detail } = e;
   // Every check is a pure boolean over one field, so all run and none can throw.
   return [
-    typeof action === "string" && action.length >= 1 && action.length <= MAX_ACTION_LENGTH && AUDIT_ACTION_PATTERN.test(action),
+    isAction(action),
     AUDIT_OUTCOMES.includes(outcome as AuditOutcome),
-    typeof status === "number" && Number.isInteger(status) && status >= 0 && status <= 599,
+    isHttpStatus(status),
     isUuid(eventId),
     isIsoUtcTimestamp(occurredAt),
     isIsoUtcTimestamp(recordedAt),
@@ -65,6 +65,8 @@ export function auditEventWithinBounds(e: unknown): boolean {
   ].every(Boolean);
 }
 
+const isAction = (v: unknown): boolean => typeof v === "string" && v.length >= 1 && v.length <= MAX_ACTION_LENGTH && AUDIT_ACTION_PATTERN.test(v);
+const isHttpStatus = (v: unknown): boolean => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 599;
 const isUuid = (v: unknown): boolean => typeof v === "string" && UUID.test(v);
 
 function actorWithinBounds(actor: unknown): boolean {
