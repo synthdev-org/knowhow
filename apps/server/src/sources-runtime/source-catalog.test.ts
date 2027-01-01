@@ -3,7 +3,7 @@ import type { SourceCoverageRow } from "@knowhow/indexing";
 import type { ProjectWithSources } from "@knowhow/projects";
 import { describe, expect, it, vi } from "vitest";
 
-import { createSourceCatalog, type SourceCatalogDeps } from "./source-catalog.js";
+import { createSourceCatalog, declaredContainers, pickHealth, resolveSyncState, syncFields, visible, type Declared, type SourceCatalogDeps } from "./source-catalog.js";
 
 const T = "t1";
 type Level = "public" | "internal" | "restricted" | "confidential";
@@ -194,5 +194,51 @@ describe("createSourceCatalog", () => {
     const { deps } = make();
     const catalog = createSourceCatalog({ ...deps, health: async () => Promise.reject(new Error("db down")) });
     await expect(catalog.list(caller())).rejects.toThrow("db down");
+  });
+});
+
+describe("source-catalog helpers", () => {
+  const h = (connectorInstance: string, over: Record<string, unknown> = {}) => ({ ...health(connectorInstance, "k", "healthy"), ...over }) as never;
+  const bySrc = new Map([["a", "github"], ["b", "github"], ["c", "slack"]]);
+
+  it("resolveSyncState maps each health status and falls back to unknown or never_synced by documents", () => {
+    const st = (status: string, documents = 0) => resolveSyncState({ health: { status } as never, declared: true, documents, source: "github" });
+    expect([st("healthy"), st("recent_error"), st("quarantined")]).toEqual(["ok", "failing", "quarantined"]);
+    expect([st("never_synced", 3), st("never_synced", 0)]).toEqual(["unknown", "never_synced"]);
+  });
+
+  it("resolveSyncState without a health row: declared is unsynced, undeclared push sources push, others undeclared", () => {
+    const st = (declared: boolean, documents: number, source: string) => resolveSyncState({ health: undefined, declared, documents, source });
+    expect([st(true, 2, "github"), st(true, 0, "github"), st(false, 2, "webhook"), st(false, 2, "github")]).toEqual(["unknown", "never_synced", "push", "undeclared"]);
+  });
+
+  it("pickHealth takes the latest sync, then the smaller instance name, whatever the order, and skips other sources", () => {
+    const old = h("a", { lastIncrementalAt: "2026-01-01T00:00:00.000Z", lastSweepAt: null });
+    const fresh = h("b", { lastIncrementalAt: "2026-02-01T00:00:00.000Z", lastSweepAt: null });
+    expect(pickHealth([old, fresh], bySrc, "github", "k")?.connectorInstance).toBe("b");
+    expect(pickHealth([fresh, old], bySrc, "github", "k")?.connectorInstance).toBe("b");
+    const tieB = h("b"), tieA = h("a");
+    expect(pickHealth([tieB, tieA], bySrc, "github", "k")?.connectorInstance).toBe("a");
+    expect(pickHealth([h("c")], bySrc, "github", "k")).toBeUndefined();
+    const never = h("a", { lastIncrementalAt: null, lastSweepAt: null });
+    expect(pickHealth([never, h("b", { lastIncrementalAt: "2026-01-01T00:00:00.000Z", lastSweepAt: null })], bySrc, "github", "k")?.connectorInstance).toBe("b");
+  });
+
+  it("visible hides only an unreadable declared container above the caller's level", () => {
+    const decl = (sensitivity: Level) => ({ sensitivity }) as Declared;
+    expect([visible(undefined, decl("restricted"), "internal"), visible(undefined, decl("internal"), "internal"), visible(cov("s", "k", 1), decl("restricted"), "internal"), visible(cov("s", "k", 1), undefined, "public")]).toEqual([false, true, true, true]);
+  });
+
+  it("syncFields reports the error class only for failing or quarantined", () => {
+    const row = h("a", { errorClass: "Boom" });
+    expect(syncFields(row, "failing").errorClass).toBe("Boom");
+    expect(syncFields(row, "ok").errorClass).toBeNull();
+    expect(syncFields(undefined, "failing")).toEqual({ lastSyncAt: null, syncState: "failing", errorClass: null });
+  });
+
+  it("declaredContainers lets a project row win over the instance, keeping the instance name, and drops other tenants", () => {
+    const d = declaredContainers([inst("gh", "github", ["x"]), inst("o", "github", ["y"], "internal", "other")], [proj("P", "active", [{ source: "github", containerKey: "x", sensitivity: "restricted" }])], T);
+    expect([...d.keys()]).toEqual(["github\0x"]);
+    expect(d.get("github\0x")).toMatchObject({ instance: "gh", sensitivity: "restricted", project: { name: "P", enabled: true } });
   });
 });

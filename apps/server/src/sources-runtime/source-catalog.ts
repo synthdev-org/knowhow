@@ -41,7 +41,7 @@ export interface SourceCatalogDeps {
   readonly timeoutMs?: number;
 }
 
-interface Declared {
+export interface Declared {
   readonly source: string;
   readonly containerKey: string;
   readonly instance: string | null;
@@ -50,27 +50,20 @@ interface Declared {
   readonly project: { name: string; enabled: boolean } | null;
 }
 
+type HealthRow = Awaited<ReturnType<SourceCatalogDeps["health"]>>[number];
+type SyncState = SourceCatalogEntry["syncState"];
+
 export function createSourceCatalog(deps: SourceCatalogDeps): SourceCatalogPort {
   const max = deps.maxSources ?? MAX_CATALOG_SOURCES;
   return {
-    async list(caller): Promise<SourceCatalogResult> {
-      return withTimeout(build(deps, caller, max), deps.timeoutMs ?? SOURCE_CATALOG_TIMEOUT_MS, "source catalog");
-    },
+    list: (caller) => withTimeout(build(deps, caller, max), deps.timeoutMs ?? SOURCE_CATALOG_TIMEOUT_MS, "source catalog"),
   };
 }
 
-async function build(deps: SourceCatalogDeps, caller: SourceCatalogCaller, max: number): Promise<SourceCatalogResult> {
-  const [coverage, health, instances, projects, policies] = await Promise.all([
-    deps.coverage.list({ tenantId: caller.tenantId, accessLevel: caller.accessLevel, viewer: caller.viewer, viewerGroups: caller.viewerGroups, limit: max }),
-    deps.health(caller.tenantId),
-    deps.instances(),
-    deps.projects.enabled ? deps.projects.list(caller.tenantId) : Promise.resolve([] as readonly ProjectWithSources[]),
-    deps.containerPolicies.list(caller.tenantId),
-  ]);
-
-  // What the operator declared, keyed (source, container). Project rows win over the env instance of the same container.
+/** What the operator declared, keyed (source, container). Project rows win over the env instance of the same container. */
+export function declaredContainers(instances: readonly ConnectorInstanceConfig[], projects: readonly ProjectWithSources[], tenantId: string): Map<string, Declared> {
   const declared = new Map<string, Declared>();
-  for (const inst of instances.filter((i) => i.tenantId === caller.tenantId)) {
+  for (const inst of instances.filter((i) => i.tenantId === tenantId)) {
     for (const c of inst.containers) {
       declared.set(keyOf(inst.source, c.containerKey), {
         source: inst.source,
@@ -95,19 +88,85 @@ async function build(deps: SourceCatalogDeps, caller: SourceCatalogCaller, max: 
       });
     }
   }
+  return declared;
+}
 
+const syncTime = (h: Pick<HealthRow, "lastIncrementalAt" | "lastSweepAt">): number => {
+  const t = latest(h.lastIncrementalAt, h.lastSweepAt);
+  return t === null ? -Infinity : new Date(t).getTime();
+};
+
+/**
+ * Several health rows can match one (source, container) pair (two instances of a source declaring the same key): the
+ * most recent last sync wins, ties broken by the smaller instance name, so the answer never depends on list order.
+ */
+export function pickHealth(health: readonly HealthRow[], instanceSource: ReadonlyMap<string, string>, source: string, containerKey: string): HealthRow | undefined {
+  return health
+    .filter((h) => h.containerKey === containerKey && instanceSource.get(h.connectorInstance) === source)
+    .sort((a, b) => syncTime(b) - syncTime(a) || cmp(a.connectorInstance, b.connectorInstance))[0];
+}
+
+const HEALTH_STATE: Readonly<Record<string, SyncState>> = { healthy: "ok", recent_error: "failing", quarantined: "quarantined" };
+
+export function resolveSyncState(input: { health: Pick<HealthRow, "status"> | undefined; declared: boolean; documents: number; source: string }): SyncState {
+  // A declared container with documents but no sync record is `unknown`, never `never_synced` with documents.
+  const unsynced: SyncState = input.documents > 0 ? "unknown" : "never_synced";
+  if (input.health) return HEALTH_STATE[input.health.status] ?? unsynced;
+  if (input.declared) return unsynced;
+  return PUSH_SOURCES.has(input.source) ? "push" : "undeclared";
+}
+
+function policyTier(containerKey: string | null, decl: Declared | undefined, inPolicies: boolean): SourceCatalogEntry["policyTier"] {
+  if (containerKey === null) return null;
+  return decl?.project ? "project" : inPolicies ? "container" : "tenant_default";
+}
+
+/** A source with nothing the caller can read is shown only when its declared level is within the caller's. */
+export function visible(row: SourceCoverageRow | undefined, decl: Declared | undefined, level: SourceCatalogCaller["accessLevel"]): boolean {
+  return row !== undefined || decl === undefined || RANK[decl.sensitivity] <= RANK[level];
+}
+
+const coverageFields = (row: SourceCoverageRow | undefined) => ({
+  documents: row?.documentCount ?? 0,
+  lastIndexedAt: row?.lastIndexedAt ?? null,
+  llmEnrichment: row?.llmEnrichment ?? null,
+});
+
+const declaredFields = (decl: Declared | undefined) => ({ project: decl?.project ?? null, enabled: decl?.enabled ?? true });
+
+export function syncFields(h: HealthRow | undefined, syncState: SyncState): Pick<SourceCatalogEntry, "lastSyncAt" | "syncState" | "errorClass"> {
+  const failed = syncState === "failing" || syncState === "quarantined";
+  return { lastSyncAt: h ? latest(h.lastIncrementalAt, h.lastSweepAt) : null, syncState, errorClass: failed ? (h?.errorClass ?? null) : null };
+}
+
+function toEntry(a: { row: SourceCoverageRow | undefined; decl: Declared | undefined; health: readonly HealthRow[]; instanceSource: ReadonlyMap<string, string>; inPolicies: boolean }): SourceCatalogEntry {
+  const { row, decl } = a;
+  const source = (row?.source ?? decl?.source) as string;
+  const containerKey = row ? row.containerKey : (decl?.containerKey ?? null);
+  const h = decl && containerKey !== null ? pickHealth(a.health, a.instanceSource, source, containerKey) : undefined;
+  const cover = coverageFields(row);
+  const syncState = resolveSyncState({ health: h, declared: decl !== undefined, documents: cover.documents, source });
+  return {
+    source,
+    label: containerKey ?? source,
+    ...declaredFields(decl),
+    ...cover,
+    ...syncFields(h, syncState),
+    policyTier: policyTier(containerKey, decl, a.inPolicies),
+  };
+}
+
+async function build(deps: SourceCatalogDeps, caller: SourceCatalogCaller, max: number): Promise<SourceCatalogResult> {
+  const [coverage, health, instances, projects, policies] = await Promise.all([
+    deps.coverage.list({ tenantId: caller.tenantId, accessLevel: caller.accessLevel, viewer: caller.viewer, viewerGroups: caller.viewerGroups, limit: max }),
+    deps.health(caller.tenantId),
+    deps.instances(),
+    deps.projects.enabled ? deps.projects.list(caller.tenantId) : Promise.resolve([] as readonly ProjectWithSources[]),
+    deps.containerPolicies.list(caller.tenantId),
+  ]);
+  const declared = declaredContainers(instances, projects, caller.tenantId);
   // instance -> source, so a sync row can be attached to its (source, container) entry
   const instanceSource = new Map(instances.filter((i) => i.tenantId === caller.tenantId).map((i) => [i.connectorInstance, i.source]));
-  // Several health rows can match one (source, container) pair (two instances of a source declaring the same key): the
-  // most recent last sync wins, ties broken by the smaller instance name, so the answer never depends on list order.
-  const syncTime = (h: { lastIncrementalAt: string | null; lastSweepAt: string | null }): number => {
-    const t = latest(h.lastIncrementalAt, h.lastSweepAt);
-    return t === null ? -Infinity : new Date(t).getTime();
-  };
-  const healthFor = (source: string, containerKey: string) =>
-    health
-      .filter((h) => h.containerKey === containerKey && instanceSource.get(h.connectorInstance) === source)
-      .sort((a, b) => syncTime(b) - syncTime(a) || cmp(a.connectorInstance, b.connectorInstance))[0];
   const policyKeys = new Set(policies.map((p) => keyOf(p.source, p.containerKey)));
   const covered = new Map<string, SourceCoverageRow>(coverage.rows.map((r) => [keyOf(r.source, r.containerKey), r]));
 
@@ -115,30 +174,8 @@ async function build(deps: SourceCatalogDeps, caller: SourceCatalogCaller, max: 
   for (const k of new Set([...covered.keys(), ...declared.keys()])) {
     const row = covered.get(k);
     const decl = declared.get(k);
-    // A source with nothing the caller can read is shown only when its declared level is within the caller's.
-    if (row === undefined && decl !== undefined && !(RANK[decl.sensitivity] <= RANK[caller.accessLevel])) continue;
-    const source = (row?.source ?? decl?.source) as string;
-    const containerKey = row ? row.containerKey : (decl?.containerKey ?? null);
-    const h = decl && containerKey !== null ? healthFor(source, containerKey) : undefined;
-    const documents = row?.documentCount ?? 0;
-    // A declared container with documents but no sync record is `unknown`, never `never_synced` with documents.
-    const unsynced: SourceCatalogEntry["syncState"] = documents > 0 ? "unknown" : "never_synced";
-    const syncState: SourceCatalogEntry["syncState"] = h
-      ? h.status === "healthy" ? "ok" : h.status === "recent_error" ? "failing" : h.status === "quarantined" ? "quarantined" : unsynced
-      : decl ? unsynced : PUSH_SOURCES.has(source) ? "push" : "undeclared";
-    entries.push({
-      source,
-      label: containerKey ?? source,
-      project: decl?.project ?? null,
-      enabled: decl?.enabled ?? true,
-      documents,
-      lastIndexedAt: row?.lastIndexedAt ?? null,
-      lastSyncAt: h ? latest(h.lastIncrementalAt, h.lastSweepAt) : null,
-      syncState,
-      errorClass: syncState === "failing" || syncState === "quarantined" ? (h?.errorClass ?? null) : null,
-      llmEnrichment: row?.llmEnrichment ?? null,
-      policyTier: containerKey === null ? null : decl?.project ? "project" : policyKeys.has(k) ? "container" : "tenant_default",
-    });
+    if (!visible(row, decl, caller.accessLevel)) continue;
+    entries.push(toEntry({ row, decl, health, instanceSource, inPolicies: policyKeys.has(k) }));
   }
   entries.sort((a, b) => cmp(a.source, b.source) || cmp(a.label, b.label));
   return { sources: entries.slice(0, max), projectsEnabled: deps.projects.enabled, truncated: coverage.truncated || entries.length > max };
