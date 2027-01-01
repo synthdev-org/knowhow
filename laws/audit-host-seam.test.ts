@@ -300,7 +300,7 @@ class AuditHostSeamLaw extends Law {
         } as never,
         getActivity: { execute: async ({ tenantId, actingRole }: { tenantId: string; actingRole: string }) => ({ generatedAt: "2026-01-01T00:00:00.000Z", syncsInFlight: null, queries: null, indexing: null, llm: null, marker: `${tenantId}/${actingRole}` }) } as never,
         trustedProxyHops: 0,
-        meter: { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.export" && n > 0 && self.exportOutcomes.push(String(a?.outcome))) }), createHistogram: (name: string) => ({ record: (_v: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.export.duration" && self.exportDurations.push(String(a?.outcome))) }) } as never,
+        meter: { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.export" && n > 0 && self.exportOutcomes.push(String(a?.outcome))) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: (name: string) => ({ record: (_v: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.export.duration" && self.exportDurations.push(String(a?.outcome))) }) } as never,
         rateLimiters: { authIp: open, authEmail: open, joinIp: open, auditTenant: counting, auditExportTenant: counting, auditReadTenant: open, ssoConfigTenant: open, inviteTenant: open },
         ...(audit && { audit }),
       }),
@@ -811,7 +811,12 @@ class AuditHostSeamLaw extends Law {
     for (const o of Object.keys(tally)) if (!["sent", "failed", "timeout", "dropped"].includes(o)) this.violations.push(`outcome ${o}`);
     // Every export ends in one outcome from the closed set, with one duration of the same outcome.
     for (const o of this.exportOutcomes) if (!["ok", "truncated_events", "truncated_time", "aborted", "failed_first_page", "failed_midstream", "rejected", "rate_limited"].includes(o)) this.violations.push(`export outcome ${o}`);
-    if (JSON.stringify(this.exportDurations) !== JSON.stringify(this.exportOutcomes)) this.violations.push(`export outcomes ${JSON.stringify(this.exportOutcomes)} but durations ${JSON.stringify(this.exportDurations)}`);
+    // The duration histogram measures streams only: one sample for every export that ended after the 200 went out (ok, truncated, failed midstream), none for a refusal (rejected, rate_limited, failed_first_page), and at most one for an abort (before or after the headers).
+    const streamed = ["ok", "truncated_events", "truncated_time", "failed_midstream"];
+    const count = (xs: string[], o: string) => xs.filter((x) => x === o).length;
+    for (const o of ["rejected", "rate_limited", "failed_first_page"]) if (count(this.exportDurations, o) !== 0) this.violations.push(`a ${o} export recorded a duration`);
+    for (const o of streamed) if (count(this.exportDurations, o) !== count(this.exportOutcomes, o)) this.violations.push(`export outcome ${o}: ${count(this.exportOutcomes, o)} counted but ${count(this.exportDurations, o)} durations`);
+    if (count(this.exportDurations, "aborted") > count(this.exportOutcomes, "aborted")) this.violations.push("more aborted durations than aborted exports");
     if (this.counted.length !== this.recorded.length) this.violations.push(`${this.recorded.length} events emitted, ${this.counted.length} counted (${JSON.stringify(tally)})`);
     const delivered = this.received.flatMap((r) => r.events.map((e) => e.eventId));
     if (new Set(delivered).size !== delivered.length) this.violations.push("an event reached the plugin twice");

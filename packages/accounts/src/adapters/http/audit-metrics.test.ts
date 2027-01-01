@@ -17,6 +17,7 @@ function meterOf() {
   const adds: Array<[string, number, Record<string, string> | undefined]> = [];
   const records: Array<[string, number, Record<string, string> | undefined]> = [];
   const meter = {
+    createUpDownCounter: (name: string) => ({ add: (n: number, a?: Record<string, string>) => void adds.push([name, n, a]) }),
     createCounter: (name: string) => ({ add: (n: number, a?: Record<string, string>) => void adds.push([name, n, a]) }),
     createHistogram: (name: string) => ({ record: (n: number, a?: Record<string, string>) => void records.push([name, n, a]) }),
   };
@@ -238,6 +239,55 @@ describe("audit host metrics", () => {
 
       expect(outcomes(m)).toEqual(one("rate_limited"));
       expect(m.sum("knowhow.accounts.rate_limit.rejections")).toEqual({ '{"route":"audit_export"}': 1 });
+    });
+
+    it("records the duration only for exports whose stream started, and keeps the counter for every outcome", async () => {
+      const refused = await start({}, { rateLimiters: { auditExportTenant: { tryConsume: () => false } } as never });
+      await refused.call("GET", "events/export.ndjson");
+      await refused.call("GET", "events/export.ndjson?cursor=" + "x".repeat(600));
+      expect(refused.m.records.filter(([n]) => n === "knowhow.accounts.audit.export.duration")).toEqual([]);
+      expect(outcomes(refused.m)).toEqual({ '{"outcome":"rate_limited"}': 1, '{"outcome":"rejected"}': 1 });
+      await close?.();
+
+      const failedFirst = await start({ list: async () => ({ ok: false, reason: "unavailable" }) });
+      await failedFirst.call("GET", "events/export.ndjson");
+      expect(failedFirst.m.records).toEqual([]);
+      await close?.();
+
+      const ok = await start();
+      await (await ok.call("GET", "events/export.ndjson")).text();
+      await vi.waitFor(() => expect(ok.m.records).toEqual([["knowhow.accounts.audit.export.duration", expect.any(Number), { outcome: "ok" }]]));
+    });
+
+    it("counts an export in flight from the admin check until it ends, whatever the outcome", async () => {
+      const inFlight = (m: ReturnType<typeof meterOf>) => m.adds.filter(([n]) => n === "knowhow.accounts.audit.export.in_flight").map(([, v]) => v);
+      const ok = await start();
+      await (await ok.call("GET", "events/export.ndjson")).text();
+      await vi.waitFor(() => expect(inFlight(ok.m)).toEqual([1, -1]));
+      await close?.();
+
+      const broken = await start({ list: async () => ({ ok: false, reason: "unavailable" }) });
+      expect((await broken.call("GET", "events/export.ndjson")).status).toBe(503);
+      await vi.waitFor(() => expect(inFlight(broken.m)).toEqual([1, -1]));
+      await close?.();
+
+      const member = await start({}, { session: { ...ADMIN, role: "member" } });
+      expect((await member.call("GET", "events/export.ndjson")).status).toBe(403);
+      expect(inFlight(member.m)).toEqual([]);
+    });
+
+    it("seeds the export events counter at 0", async () => {
+      const { m } = await start();
+
+      expect(m.sum("knowhow.accounts.audit.export.events")).toEqual({ "{}": 0 });
+    });
+
+    it("counts a rate-limited config write on the audit route", async () => {
+      const { call, m } = await start({}, { rateLimiters: { auditTenant: { tryConsume: () => false } } as never });
+
+      expect((await call("PUT", "retention", { days: 90 })).status).toBe(429);
+
+      expect(m.sum("knowhow.accounts.rate_limit.rejections")).toEqual({ '{"route":"audit"}': 1 });
     });
   });
 });

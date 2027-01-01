@@ -10,6 +10,8 @@
 //  - each started call is counted exactly once, as ok, failed or timeout, at the moment it settles or its 25 s are up, whichever is first, and a late settle is not counted again;
 //  - a call still unsettled 250 s after it started is counted `reclaimed` once (on top of its `timeout`) with one warn line, and the next boundary starts a new call; a call that settles
 //    before the 250 s is never reclaimed, and the late settle of a reclaimed call neither frees the slot of the call that replaced it nor is counted;
+//  - every call that settles (however late, even after the timeout or the reclaim) records its real duration once on the duration histogram, and a call that never settles records none;
+//  - a failing tick is logged at most once per 60 s (`outcome`, `elapsedMs`, and `suppressed`, the lines held back since the last one), never more lines than failures, and the first failure is always logged;
 //  - the plugin is called with no arguments;
 //  - after stop no new call starts, the timers of the scheduler are gone, and stop twice is harmless;
 //  - with no audit facet nothing is scheduled at all and stopping it is harmless;
@@ -47,6 +49,8 @@ class AuditTickLaw extends Law {
   counted: string[] = [];
   seeded: string[] = [];
   logged: unknown[][] = [];
+  loggedAt: number[] = [];
+  durations: number[] = [];
   violations: string[] = [];
   restore: Array<() => void> = [];
 
@@ -56,15 +60,15 @@ class AuditTickLaw extends Law {
   given() {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     this.mode = "ok"; this.duration = 0; this.now = Date.now(); this.stopped = undefined; this.calls = []; this.actualCalls = []; this.counted = []; this.seeded = [];
-    this.logged = []; this.violations = []; this.skipped = 0; this.lastWarnAt = -Infinity; this.expectedWarns = []; this.warned = [];
+    this.logged = []; this.loggedAt = []; this.durations = []; this.violations = []; this.skipped = 0; this.lastWarnAt = -Infinity; this.expectedWarns = []; this.warned = [];
     this.nextBoundary = this.now + AUDIT_TICK_INTERVAL_MS;
     this.slotFreeAt = -Infinity;
     const orig = console.error;
-    console.error = (...a: unknown[]) => void this.logged.push(a);
+    console.error = (...a: unknown[]) => void (this.logged.push(a), this.loggedAt.push(Date.now()));
     const origWarn = console.warn;
     console.warn = (...a: unknown[]) => void this.warned.push(a);
     this.restore.push(() => { console.error = orig; console.warn = origWarn; });
-    const meter = { createCounter: () => ({ add: (v: number, a?: Record<string, string>) => void (v > 0 ? this.counted : this.seeded).push(String(a?.outcome)) }) };
+    const meter = { createCounter: () => ({ add: (v: number, a?: Record<string, string>) => void (v > 0 ? this.counted : this.seeded).push(String(a?.outcome)) }), createHistogram: () => ({ record: (v: number) => void this.durations.push(v) }) };
     const self = this;
     // A plain function, so a call with arguments is visible.
     const tick = function (this: unknown, ...args: unknown[]): Promise<void> {
@@ -165,6 +169,9 @@ class AuditTickLaw extends Law {
     const reclaimed = this.counted.filter((o) => o === "reclaimed").length;
     if (reclaimWarns !== reclaimed) this.violations.push(`${label}: ${reclaimWarns} reclaim warn lines for ${reclaimed} reclaimed calls`);
     if (JSON.stringify(warns) !== JSON.stringify(this.expectedWarns)) this.violations.push(`${label}: warned ${JSON.stringify(warns)}, model says ${JSON.stringify(this.expectedWarns)}`);
+    const wantDurations = this.calls.filter((k) => k.settleAt <= this.now).map((k) => (k.settleAt - k.start) / 1000).sort((a, b) => a - b);
+    const haveDurations = [...this.durations].sort((a, b) => a - b);
+    if (JSON.stringify(wantDurations) !== JSON.stringify(haveDurations)) this.violations.push(`${label}: durations ${JSON.stringify(haveDurations)}, model says ${JSON.stringify(wantDurations)}`);
     if (this.actualCalls.length !== this.calls.length) this.violations.push(`${label}: ${this.actualCalls.length} plugin calls, model says ${this.calls.length}`);
     else this.actualCalls.forEach((c, i) => { if (c.at !== this.calls[i]!.start) this.violations.push(`${label}: call ${i} started at ${c.at}, model says ${this.calls[i]!.start}`); });
   }
@@ -178,7 +185,13 @@ class AuditTickLaw extends Law {
     for (const line of this.logged) if (line[0] !== "audit: tick failed") this.violations.push(`unexpected log line ${String(line[0])}`);
     for (const line of this.warned) if ((line[0] !== "audit: plugin tick still outstanding" && line[0] !== RECLAIM_WARN) || JSON.stringify(line).includes("PLANTED")) this.violations.push(`unexpected warn line ${String(line[0])}`);
     const failures = this.counted.filter((o) => o === "failed" || o === "timeout").length;
-    if (this.logged.length !== failures) this.violations.push(`${this.logged.length} log lines for ${failures} failed or timed-out ticks`);
+    const fields = this.logged.map((l) => l[1] as { outcome?: string; elapsedMs?: number; suppressed?: number });
+    const held = fields.reduce((n, f) => n + (f.suppressed ?? 0), 0);
+    if (fields.length + held > failures) this.violations.push(`${fields.length} log lines holding back ${held} for ${failures} failed or timed-out ticks`);
+    if (failures > 0 && fields.length === 0) this.violations.push("failures were counted but none was logged");
+    if (fields.length > 0 && fields[0]!.suppressed !== 0) this.violations.push("the first failure line held lines back");
+    for (const f of fields) if ((f.outcome !== "failed" && f.outcome !== "timeout") || typeof f.elapsedMs !== "number" || typeof f.suppressed !== "number") this.violations.push(`a failure line lacks outcome, elapsedMs or suppressed: ${JSON.stringify(f)}`);
+    for (let i = 1; i < this.loggedAt.length; i++) if (this.loggedAt[i]! - this.loggedAt[i - 1]! < AUDIT_TICK_WARN_WINDOW_MS) this.violations.push("two failure lines less than the warn window apart");
     c.verify(this.violations.length === 0, this.violations.slice(0, 5).join("; "));
   }
 }

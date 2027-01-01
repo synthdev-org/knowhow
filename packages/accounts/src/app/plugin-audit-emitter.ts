@@ -6,7 +6,7 @@
 import type { AuditEvent, AuditSinkPort } from "@knowhow/tier1-ports";
 
 import type { AuditEmitter } from "../domain/audit-emitter.js";
-import type { MetricCounter } from "../domain/authentication-method.js";
+import type { MetricCounter, MetricHistogram } from "../domain/authentication-method.js";
 import { AUDIT_WARN_WINDOW_MS, createWarnWindow } from "./warn-window.js";
 
 export const AUDIT_EMIT_BUDGET_MS = 3000;
@@ -29,6 +29,8 @@ export interface PluginAuditEmitterDeps {
   counter?: MetricCounter;
   /** Counts a call that never settled and had its slot reclaimed. Separate from `counter`, so the outcomes there sum to the events offered. */
   reclaimedCounter?: MetricCounter;
+  /** Seconds each plugin call really took, by `result` = ok | failed, recorded when it settles, including a settle after the time budget ran out (that call's `timeout` count hides how it ended). */
+  durationHistogram?: MetricHistogram;
   // eslint-disable-next-line no-unused-vars -- parameter names in a type signature
   warn?: (message: string, fields: Record<string, unknown>) => void;
 }
@@ -75,6 +77,14 @@ export class PluginAuditEmitter implements AuditEmitter {
     // Read before anything is started: an event that cannot be read must fail here, not leave a slot taken.
     const input = { tenantId: event.tenantId, events: [event] };
     this.inFlight += 1;
+    const startedAt = Date.now();
+    const recordDuration = (result: "ok" | "failed"): void => {
+      try {
+        this.deps.durationHistogram?.record(Math.max(0, Date.now() - startedAt) / 1000, { result });
+      } catch {
+        // A broken meter must not reach the request.
+      }
+    };
     let counted = false;
     // True only for the first outcome of a call: a late settle after a timeout is neither counted nor warned about again.
     const countOnce = (outcome: string): boolean => {
@@ -109,9 +119,11 @@ export class PluginAuditEmitter implements AuditEmitter {
     Promise.resolve()
       .then(() => this.deps.sink.record(input))
       .then((result) => {
+        recordDuration(result.ok ? "ok" : "failed");
         if (countOnce(result.ok ? "sent" : "failed") && !result.ok) this.warn("failed", input.tenantId);
       })
       .catch((error: unknown) => {
+        recordDuration("failed");
         if (countOnce("failed")) this.warn("failed", input.tenantId, error);
       })
       .finally(() => {

@@ -603,17 +603,20 @@ function buildMetrics(deps: AccountsServerDeps) {
 }
 
 /** Audit export and reply instruments, created once with their closed series seeded at 0 (docs/tenant-guides/audit-export.md "Metrics"). */
-function buildAuditMetrics(deps: AccountsServerDeps): Pick<AuditRouteContext["metrics"], "auditExport" | "auditExportDuration" | "auditExportEvents" | "auditReply"> {
+function buildAuditMetrics(deps: AccountsServerDeps): Pick<AuditRouteContext["metrics"], "auditExport" | "auditExportDuration" | "auditExportEvents" | "auditExportInFlight" | "auditReply"> {
   const meter = deps.audit === undefined ? undefined : deps.meter;
   if (meter === undefined) return {};
   const auditExport = meter.createCounter("knowhow.accounts.audit.export", { description: "audit export requests by outcome" });
   const auditReply = meter.createCounter("knowhow.accounts.audit.admin.reply", { description: "audit admin port replies the host judged, by method and result (a guard throw or timeout is a plugin_unavailable here and also counts in knowhow.accounts.audit.admin)" });
   for (const outcome of AUDIT_EXPORT_OUTCOMES) auditExport.add(0, { outcome });
   for (const method of AUDIT_ADMIN_METHODS) for (const result of AUDIT_REPLY_RESULTS) auditReply.add(0, { method, result });
+  const auditExportEvents = meter.createCounter("knowhow.accounts.audit.export.events", { description: "events written to audit exports" });
+  auditExportEvents.add(0);
   return {
     auditExport,
     auditReply,
-    auditExportEvents: meter.createCounter("knowhow.accounts.audit.export.events", { description: "events written to audit exports" }),
+    auditExportEvents,
+    auditExportInFlight: meter.createUpDownCounter("knowhow.accounts.audit.export.in_flight", { description: "audit exports past the admin check that have not finished" }),
     auditExportDuration: meter.createHistogram("knowhow.accounts.audit.export.duration", { description: "audit export request duration by outcome", unit: "s", advice: { explicitBucketBoundaries: [0.1, 0.5, 1, 5, 15, 60, 300, 600] } }),
   };
 }
@@ -627,7 +630,7 @@ function buildAuditContext(deps: AccountsServerDeps, b: Buckets, m: Metrics, cap
   return {
     deps: { resolveSession: deps.resolveSession, admin: deps.audit?.admin, capture, now: deps.now ?? (() => Date.now()), ...(deps.audit?.exportLimits && { exportLimits: deps.audit.exportLimits }) },
     rateLimiters: { auditTenant: b.auditTenant, auditExportTenant: b.auditExportTenant, auditReadTenant: b.auditReadTenant },
-    metrics: { rateLimitRejections: m.rateLimitRejections, auditExport: m.auditExport, auditExportDuration: m.auditExportDuration, auditExportEvents: m.auditExportEvents, auditReply: m.auditReply },
+    metrics: { rateLimitRejections: m.rateLimitRejections, auditExport: m.auditExport, auditExportDuration: m.auditExportDuration, auditExportEvents: m.auditExportEvents, auditExportInFlight: m.auditExportInFlight, auditReply: m.auditReply },
   };
 }
 

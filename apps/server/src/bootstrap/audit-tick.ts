@@ -26,11 +26,16 @@ export function startAuditTick(tick: (() => Promise<void>) | undefined, meter: M
   } catch {
     // A broken meter must not stop the host starting.
   }
+  // Real duration of each plugin tick, recorded when its promise settles (a timeout only classifies it; a tick that never settles is not recorded).
+  const duration = meter.createHistogram("knowhow.accounts.audit.tick.duration", { description: "audit plugin tick duration", unit: "s", advice: { explicitBucketBoundaries: [1, 5, 10, 25, 60, 250] } });
   let outstandingSince: number | undefined;
   // Which run holds the slot: a settle from an abandoned run must not free the slot of the one that came after it.
   let runId = 0;
   let holder: number | undefined;
   let lastWarnAt = -Infinity;
+  // A failing plugin fails every 15 s: the failure line is limited to one per window, with the count held back.
+  let lastFailAt = -Infinity;
+  let failHeld = 0;
   const timer = setInterval(() => {
     if (outstandingSince !== undefined) {
       try {
@@ -46,13 +51,21 @@ export function startAuditTick(tick: (() => Promise<void>) | undefined, meter: M
       }
       return;
     }
-    outstandingSince = Date.now();
+    const startedAt = Date.now();
+    outstandingSince = startedAt;
     const run = ++runId;
     holder = run;
     const release = (): void => {
       if (holder !== run) return;
       holder = undefined;
       outstandingSince = undefined;
+    };
+    const recordDuration = (): void => {
+      try {
+        duration.record(Math.max(0, Date.now() - startedAt) / 1000);
+      } catch {
+        // A broken meter must not become an unhandled rejection.
+      }
     };
     let counted = false;
     // The error name only: a message could carry event content.
@@ -65,8 +78,16 @@ export function startAuditTick(tick: (() => Promise<void>) | undefined, meter: M
         // `finish("timeout")` runs from a timer callback: a throw here would be an uncaught exception.
       }
       if (outcome === "ok") return;
+      const now = Date.now();
+      if (now - lastFailAt < AUDIT_TICK_WARN_WINDOW_MS) {
+        failHeld += 1;
+        return;
+      }
+      lastFailAt = now;
+      const suppressed = failHeld;
+      failHeld = 0;
       // eslint-disable-next-line no-console
-      console.error("audit: tick failed", { error: outcome === "timeout" ? "TimeoutError" : error instanceof Error ? error.name : "unknown" });
+      console.error("audit: tick failed", { outcome, elapsedMs: now - startedAt, suppressed, error: outcome === "timeout" ? "TimeoutError" : error instanceof Error ? error.name : "unknown" });
     };
     const timeout = setTimeout(() => finish("timeout"), AUDIT_TICK_TIMEOUT_MS);
     timeout.unref();
@@ -86,8 +107,14 @@ export function startAuditTick(tick: (() => Promise<void>) | undefined, meter: M
     Promise.resolve()
       .then(() => tick())
       .then(
-        () => finish("ok"),
-        (error: unknown) => finish("failed", error),
+        () => {
+          recordDuration();
+          finish("ok");
+        },
+        (error: unknown) => {
+          recordDuration();
+          finish("failed", error);
+        },
       )
       .finally(() => {
         clearTimeout(timeout);

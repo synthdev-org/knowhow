@@ -2,7 +2,7 @@
 // A throwing, rejecting or hanging call answers `{ ok: false, reason: "unavailable" }`, which the routes map to 503 `audit_unavailable`.
 import type { AuditAdminPort } from "@knowhow/tier1-ports";
 
-import type { MetricCounter } from "../domain/authentication-method.js";
+import type { MetricCounter, MetricHistogram } from "../domain/authentication-method.js";
 import { createWarnWindow } from "./warn-window.js";
 
 export const AUDIT_ADMIN_BUDGET_MS = 5000;
@@ -14,7 +14,7 @@ export const AUDIT_TEST_BUDGET_MS = 8000;
  * settles, so a plugin that hangs cannot pile up abandoned calls; above the cap a call is answered `unavailable` at once and counted `saturated`.
  * Per method, so a hung `list` cannot starve `status`. A call that never settles gives its slot back after `AUDIT_ADMIN_RECLAIM_MS`.
  */
-export const AUDIT_ADMIN_MAX_IN_FLIGHT = 4;
+export const AUDIT_ADMIN_MAX_IN_FLIGHT = 8;
 /**
  * Within that cap, at most this many calls of one method may be running for one tenant, so one tenant's slow reads cannot fill the method for every other tenant.
  * Above it the call is answered `unavailable` and counted `saturated` at once, without calling the plugin and without taking a shared slot. Must stay below `AUDIT_ADMIN_MAX_IN_FLIGHT`.
@@ -32,7 +32,7 @@ class BudgetExceeded extends Error {}
 
 export const AUDIT_ADMIN_METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
 
-export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number; reclaimMs?: number; /** `method` is the closed port method name, `outcome` is failed | timeout | saturated | reclaimed. */ counter?: MetricCounter } = {}): AuditAdminPort {
+export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number; reclaimMs?: number; /** `method` is the closed port method name, `outcome` is failed | timeout | saturated | reclaimed. */ counter?: MetricCounter; /** Seconds each call really took, by `method`, recorded when the plugin's own promise settles (a call that overran its budget is recorded at its late settle; one that never settles is not recorded). */ durationHistogram?: MetricHistogram } = {}): AuditAdminPort {
   const guarded = {} as Record<string, unknown>;
   try {
     for (const name of AUDIT_ADMIN_METHODS) for (const outcome of AUDIT_ADMIN_OUTCOMES) options.counter?.add(0, { method: name, outcome });
@@ -96,7 +96,13 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
         }, reclaimMs);
         reclaim.unref();
         const call = Promise.resolve().then(() => method.apply(admin, args));
+        const startedAt = Date.now();
         const settle = (): void => {
+          try {
+            options.durationHistogram?.record(Math.max(0, Date.now() - startedAt) / 1000, { method: name });
+          } catch {
+            // a broken meter must not change anything
+          }
           clearTimeout(reclaim);
           release();
         };

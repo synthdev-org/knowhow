@@ -184,7 +184,7 @@ class AuditAdminRoutesLaw extends Law {
         rateLimiters: { authIp: open, authEmail: open, auditTenant: limiter, auditExportTenant: limiterOf("export"), auditReadTenant: limiterOf("read"), ssoConfigTenant: open, inviteTenant: open },
         now: () => (this.clock += this.tickMs),
         audit: { emitter: { emit: (e: AuditEvent) => void this.emitted.push(e) }, admin: guardAuditAdmin(port, { timeoutMs: 40 }), exportLimits: this.limits },
-        meter: { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.admin.reply" && n > 0 && this.replies.push(a)) }), createHistogram: () => ({ record: () => undefined }) } as never,
+        meter: { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, string>) => void (name === "knowhow.accounts.audit.admin.reply" && n > 0 && this.replies.push(a)) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: () => ({ record: () => undefined }) } as never,
       }),
     );
     await new Promise<void>((r) => server.server.listen(0, "127.0.0.1", r));

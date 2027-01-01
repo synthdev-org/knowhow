@@ -36,7 +36,7 @@ import { describeSearchSourceTypes, recordQueryOutcomeCount, recordResultSourceT
 // platform-bootstrap extension DDL itself, ahead of every module's own
 // migrations — seam K — so this file does not call that separately.)
 import { type ExtraMigrationModule, runMigrations } from "./bootstrap/migrate.js";
-import { startAuditTick } from "./bootstrap/audit-tick.js";
+import { AUDIT_TICK_INTERVAL_MS, startAuditTick } from "./bootstrap/audit-tick.js";
 import { registerAuditEmitInFlightGauge } from "./bootstrap/audit-emit-gauge.js";
 import { loadSsoPlugin } from "./bootstrap/sso-plugin.js";
 import { makePluginCounter, registerSsoPluginInfo } from "./bootstrap/sso-plugin-metrics.js";
@@ -560,6 +560,8 @@ import {
   UpdateEnrichmentLayerConfig,
   UpdateWikiConfluenceExportConfig,
   createAccountsServer,
+  AUDIT_EMIT_BUDGET_MS,
+  AUDIT_MAX_IN_FLIGHT,
   type AccountsServerDeps,
 } from "@knowhow/accounts";
 
@@ -1101,9 +1103,15 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     const audit: AccountsServerDeps["audit"] = deps.sso.audit
       ? ((facet) => {
           const emitCounter = accountsMeter.createCounter("knowhow.accounts.audit.emit");
-          const emitter = new PluginAuditEmitter({ sink: facet.sink, counter: emitCounter, reclaimedCounter: accountsMeter.createCounter("knowhow.accounts.audit.emit.reclaimed") });
+          const emitter = new PluginAuditEmitter({
+            sink: facet.sink,
+            counter: emitCounter,
+            reclaimedCounter: accountsMeter.createCounter("knowhow.accounts.audit.emit.reclaimed"),
+            durationHistogram: accountsMeter.createHistogram("knowhow.accounts.audit.emit.duration", { description: "seconds a plugin audit sink call really took, by result", unit: "s", advice: { explicitBucketBoundaries: [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 30] } }),
+          });
           registerAuditEmitInFlightGauge(accountsMeter, emitter);
-          return { emitter, emitCounter, admin: guardAuditAdmin(facet.admin, { counter: accountsMeter.createCounter("knowhow.accounts.audit.admin") }) };
+          console.info("accounts: audit export enabled", { emitBudgetMs: AUDIT_EMIT_BUDGET_MS, maxInFlight: AUDIT_MAX_IN_FLIGHT, tickIntervalMs: AUDIT_TICK_INTERVAL_MS });
+          return { emitter, emitCounter, admin: guardAuditAdmin(facet.admin, { counter: accountsMeter.createCounter("knowhow.accounts.audit.admin"), durationHistogram: accountsMeter.createHistogram("knowhow.accounts.audit.admin.duration", { description: "seconds a plugin audit management call really took, by port method", unit: "s", advice: { explicitBucketBoundaries: [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 8, 30, 50] } }) }) };
         })(deps.sso.audit)
       : undefined;
     const login = new Login({

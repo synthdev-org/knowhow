@@ -520,7 +520,7 @@ describe("audit routes and edge capture", () => {
 
     const exportWith = async (headers: Record<string, string>, path = "/api/accounts/audit/events/export.ndjson") => {
       const adds: Array<Record<string, unknown>> = [];
-      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push(a)) }), createHistogram: () => ({ record: () => undefined }) };
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push(a)) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: () => ({ record: () => undefined }) };
       const tryConsume = vi.fn(() => true);
       const list = pages(1);
       const s = await start({ admin: fakeAdmin({ list }), deps: { meter: meter as never, rateLimiters: { auditTenant: { tryConsume } } as never } });
@@ -552,7 +552,7 @@ describe("audit routes and edge capture", () => {
 
     it("counts aborted, not truncated, when the client leaves before the truncation line is written", async () => {
       const adds: Array<Record<string, unknown>> = [];
-      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push(a)) }), createHistogram: () => ({ record: () => undefined }) };
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push(a)) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: () => ({ record: () => undefined }) };
       const { port } = await start({ admin: fakeAdmin({ list: pages(5) }), exportLimits: { maxEvents: 2, maxMs: 60_000 }, deps: { meter: meter as never } });
       const { ServerResponse } = await import("node:http");
       const realWrite = ServerResponse.prototype.write;
@@ -575,7 +575,7 @@ describe("audit routes and edge capture", () => {
 
     it("counts an export exactly once as failed_midstream, with the events written so far, when a write throws on page 3 after the headers", async () => {
       const adds: Array<[string, number, Record<string, unknown> | undefined]> = [];
-      const meter = { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, unknown>) => void adds.push([name, n, a]) }), createHistogram: (name: string) => ({ record: (n: number, a?: Record<string, unknown>) => void adds.push([name, n, a]) }) };
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a?: Record<string, unknown>) => void adds.push([name, n, a]) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: (name: string) => ({ record: (n: number, a?: Record<string, unknown>) => void adds.push([name, n, a]) }) };
       const { port } = await start({ admin: fakeAdmin({ list: pages(5) }), deps: { meter: meter as never } });
       const { ServerResponse } = await import("node:http");
       const realWrite = ServerResponse.prototype.write;
@@ -601,7 +601,7 @@ describe("audit routes and edge capture", () => {
 
     it("keeps the one outcome it already counted when ending the response throws", async () => {
       const adds: Array<Record<string, unknown>> = [];
-      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push(a)) }), createHistogram: () => ({ record: () => undefined }) };
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push(a)) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: () => ({ record: () => undefined }) };
       const { port } = await start({ admin: fakeAdmin({ list: pages(1) }), deps: { meter: meter as never } });
       const { ServerResponse } = await import("node:http");
       vi.spyOn(ServerResponse.prototype, "end").mockImplementation((() => { throw new Error("end"); }) as never);
@@ -703,7 +703,7 @@ describe("audit routes and edge capture", () => {
         return { ok: true, events: [stored(1)], nextCursor: "1" };
       });
       const adds: Array<[number, Record<string, unknown>]> = [];
-      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push([n, a])) }), createHistogram: () => ({ record: () => undefined }) };
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push([n, a])) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: () => ({ record: () => undefined }) };
       const { port, events, server } = await start({ admin: fakeAdmin({ list }), deps: { meter: meter as never } });
 
       const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } });
@@ -739,7 +739,7 @@ describe("audit routes and edge capture", () => {
         return { ok: true, events: [] };
       });
       const adds: Array<[number, Record<string, unknown>]> = [];
-      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push([n, a])) }), createHistogram: () => ({ record: () => undefined }) };
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push([n, a])) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: () => ({ record: () => undefined }) };
       const { port, server } = await start({ admin: fakeAdmin({ list }), deps: { meter: meter as never } });
 
       const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } });
@@ -769,7 +769,7 @@ describe("audit routes and edge capture", () => {
         }),
       };
       const adds: Array<[number, Record<string, unknown>]> = [];
-      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push([n, a])) }), createHistogram: () => ({ record: () => undefined }) };
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push([n, a])) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: () => ({ record: () => undefined }) };
       const { port, admin, server } = await start({ deps: { resolveSession: resolveSession as never, meter: meter as never } });
 
       const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } });

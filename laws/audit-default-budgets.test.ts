@@ -1,5 +1,6 @@
 // lexlegis law (low level, time): the budgets and caps the host ships with, on a fake clock (docs/tenant-guides/audit-export.md). The other laws shrink these
 // to a few milliseconds to run fast; this one runs the REAL defaults, so a changed constant or a budget that is not applied is seen.
+//  - the emitter records the real duration of every call that settles once, even after its budget ran out, and none for one that never settles;
 //  - the emitter gives the plugin 3 s per event: an answer at 2.999 s is `sent`, one at 3.001 s (or never) is `timeout`, never both, and a late answer is not counted again;
 //  - at most 32 events are with the plugin at once, however long they hang: the 33rd and every later one is `dropped` without a sink call, even after the budgets have run out
 //    (a slot is held until the plugin call settles), and one answer frees exactly one slot;
@@ -37,8 +38,10 @@ class AuditDefaultBudgetsLaw extends Law {
       // One event at the budget's edge.
       action("emit at the edge", { delay: Gen.choice([0, 1, AUDIT_EMIT_BUDGET_MS - 1, AUDIT_EMIT_BUDGET_MS + 1, 2 * AUDIT_EMIT_BUDGET_MS, -1]) }, async ({ delay }) => {
         const counts: string[] = [];
+        const durations: number[] = [];
         let calls = 0;
         const emitter = new PluginAuditEmitter({
+          durationHistogram: { record: (v: number) => void durations.push(v) },
           sink: { record: () => { calls++; return delay < 0 ? new Promise<never>(() => undefined) : new Promise((r) => setTimeout(() => r({ ok: true as const }), delay)); } },
           counter: { add: (v: number, a?: Record<string, string>) => void (v > 0 && counts.push(String(a?.outcome))) } as never,
         });
@@ -47,6 +50,8 @@ class AuditDefaultBudgetsLaw extends Law {
         const early = [...counts];
         await vi.advanceTimersByTimeAsync(3 * AUDIT_EMIT_BUDGET_MS);
         const want = delay >= 0 && delay < AUDIT_EMIT_BUDGET_MS ? ["sent"] : ["timeout"];
+        // The real duration is recorded once, at the settle, even when the settle came after the budget (and already counted `timeout`); a call that never settles records none.
+        if (JSON.stringify(durations) !== JSON.stringify(delay < 0 ? [] : [delay / 1000])) this.violations.push(`delay ${delay}: durations ${JSON.stringify(durations)}`);
         if (calls !== 1) this.violations.push(`delay ${delay}: ${calls} sink calls`);
         if (JSON.stringify(early) !== JSON.stringify(delay >= 0 && delay <= AUDIT_EMIT_BUDGET_MS - 2 ? ["sent"] : [])) this.violations.push(`delay ${delay}: counted ${JSON.stringify(early)} before the budget was up`);
         if (JSON.stringify(counts) !== JSON.stringify(want)) this.violations.push(`delay ${delay}: counted ${JSON.stringify(counts)}, expected ${JSON.stringify(want)}`);
@@ -137,7 +142,7 @@ class AuditDefaultBudgetsLaw extends Law {
         await vi.advanceTimersByTimeAsync(AUDIT_TEST_BUDGET_MS + 1);
       }),
 
-      // The management port's hard ceiling: 4 hung calls hold a method's slots for 50 s, then the plugin is called again.
+      // The management port's hard ceiling: 8 hung calls hold a method's slots for 50 s, then the plugin is called again.
       action("guard hang past the ceiling", { method: Gen.choice([...METHODS]) }, async ({ method }) => {
         const outcomes: string[] = [];
         let calls = 0;
@@ -187,7 +192,7 @@ class AuditDefaultBudgetsLaw extends Law {
         const want: Record<string, [number, number]> = {
           "tick interval": [AUDIT_TICK_INTERVAL_MS, 15_000], "tick timeout": [AUDIT_TICK_TIMEOUT_MS, 25_000], "tick warn window": [AUDIT_TICK_WARN_WINDOW_MS, 60_000], "tick hard ceiling": [AUDIT_TICK_HARD_CEILING_MS, 250_000], "emit budget": [AUDIT_EMIT_BUDGET_MS, 3000], "in flight": [AUDIT_MAX_IN_FLIGHT, 32], "reclaim ceiling": [AUDIT_EMIT_RECLAIM_MS, 30_000], "reclaim factor": [AUDIT_EMIT_RECLAIM_FACTOR, 10],
           "warn window": [AUDIT_WARN_WINDOW_MS, 60_000], "admin budget": [AUDIT_ADMIN_BUDGET_MS, 5000], "test budget": [AUDIT_TEST_BUDGET_MS, 8000], "admin reclaim ceiling": [AUDIT_ADMIN_RECLAIM_MS, 50_000], "export events": [AUDIT_EXPORT_MAX_EVENTS, 5_000_000], "export time": [AUDIT_EXPORT_MAX_MS, 600_000], "audit bucket capacity": [AUDIT_TENANT_LIMIT.capacity, 20], "audit bucket seconds per token": [Math.round(1 / AUDIT_TENANT_LIMIT.refillPerSecond), 3600],
-          "per-tenant in flight": [AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, 2], "admin in flight": [AUDIT_ADMIN_MAX_IN_FLIGHT, 4],
+          "per-tenant in flight": [AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, 2], "admin in flight": [AUDIT_ADMIN_MAX_IN_FLIGHT, 8],
           "export bucket capacity": [AUDIT_EXPORT_TENANT_LIMIT.capacity, 20], "export bucket seconds per token": [Math.round(1 / AUDIT_EXPORT_TENANT_LIMIT.refillPerSecond), 180],
           "read bucket capacity": [AUDIT_READ_TENANT_LIMIT.capacity, 60], "read bucket seconds per token": [Math.round(1 / AUDIT_READ_TENANT_LIMIT.refillPerSecond), 1],
         };

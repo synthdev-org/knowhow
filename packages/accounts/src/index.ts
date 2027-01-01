@@ -29,6 +29,7 @@ export {
   type AuthMethodKind,
   type AuthOutcome,
   type MetricCounter,
+  type MetricHistogram,
   type PasswordAuthenticationMethodDeps,
 } from "./domain/authentication-method.js";
 

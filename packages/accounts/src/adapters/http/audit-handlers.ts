@@ -3,7 +3,7 @@
 // from the session, never from the URL or a body. Plugin failures are 503 `audit_unavailable`; invalid input is a 400 before any port call.
 import { once } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Counter, Histogram } from "@opentelemetry/api";
+import type { Counter, Histogram, UpDownCounter } from "@opentelemetry/api";
 
 import type { AuditAdminPort, AuditSiemTestReason, StoredAuditEvent } from "@knowhow/tier1-ports";
 
@@ -71,7 +71,7 @@ export interface AuditRouteContext {
     exportLimits?: { maxEvents: number; maxMs: number };
   };
   rateLimiters: { auditTenant: RateLimiter; auditExportTenant: RateLimiter; auditReadTenant: RateLimiter };
-  metrics: { rateLimitRejections?: Counter; auditExport?: Counter; auditExportDuration?: Histogram; auditExportEvents?: Counter; auditReply?: Counter };
+  metrics: { rateLimitRejections?: Counter; auditExportInFlight?: UpDownCounter; auditExport?: Counter; auditExportDuration?: Histogram; auditExportEvents?: Counter; auditReply?: Counter };
 }
 
 /**
@@ -265,12 +265,33 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
   });
   const auth = await requireAdmin(req, res, ctx);
   if (auth === undefined) return;
+  // Exports past the admin check that have not finished: an export streams for up to 10 minutes, so a stuck or piled-up export shows here.
+  const inFlight = ctx.metrics.auditExportInFlight;
+  try {
+    inFlight?.add(1);
+  } catch {
+    // A broken meter must not change the answer.
+  }
+  try {
+    await runExport(req, res, ctx, auth, () => gone);
+  } finally {
+    try {
+      inFlight?.add(-1);
+    } catch {
+      // A broken meter must not change the answer.
+    }
+  }
+}
+
+async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext, auth: { session: AuthenticatedSession; admin: AuditAdminPort }, isGone: () => boolean): Promise<void> {
   const startedMs = ctx.deps.now();
   let sent = 0;
+  // The duration histogram measures streams only: a request refused before the 200 went out (rejected, rate_limited, failed_first_page, aborted before the headers) would drown the p95 in near-zero samples.
+  let streamStarted = false;
   const count = (outcome: (typeof AUDIT_EXPORT_OUTCOMES)[number]): void => {
     try {
       ctx.metrics.auditExport?.add(1, { outcome });
-      ctx.metrics.auditExportDuration?.record(Math.max(0, ctx.deps.now() - startedMs) / 1000, { outcome });
+      if (streamStarted) ctx.metrics.auditExportDuration?.record(Math.max(0, ctx.deps.now() - startedMs) / 1000, { outcome });
       if (sent > 0) ctx.metrics.auditExportEvents?.add(sent);
     } catch {
       // A broken meter must not change the answer.
@@ -290,7 +311,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
     return;
   }
   // Gone during the session lookup: no token is drawn and the plugin is not called.
-  if (gone) {
+  if (isGone()) {
     count("aborted");
     return;
   }
@@ -311,12 +332,13 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
     else unavailable(res);
     return;
   }
-  if (gone) {
+  if (isGone()) {
     count("aborted");
     return;
   }
   // The export is the one GET that reads sensitive data, so it is the one GET that is recorded.
   emitExplicitAuditEvent(ctx.deps.capture, req, auth.session, "audit.export", 200);
+  streamStarted = true;
   res.writeHead(200, { "content-type": "application/x-ndjson", "content-disposition": 'attachment; filename="audit-events.ndjson"', "cache-control": "no-store" });
 
   // From here the 200 is out, so the export is counted exactly once whatever happens: an exception that escapes (a throwing write, a throwing plugin reply) is a failure midstream.
@@ -331,7 +353,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
     let page = first;
     for (;;) {
       for (const event of page.events) {
-        if (!(await writeLine(res, `${JSON.stringify(event)}\n`, () => gone))) {
+        if (!(await writeLine(res, `${JSON.stringify(event)}\n`, isGone))) {
           countOnce("aborted");
           return;
         }
@@ -342,7 +364,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
       const byEvents = sent >= limits.maxEvents;
       if (byEvents || ctx.deps.now() - startedAt >= limits.maxMs) {
         // A client that left before the marker could be written is an abort, not a truncation it saw.
-        const marked = await writeLine(res, `${JSON.stringify({ truncated: true, nextCursor: next })}\n`, () => gone);
+        const marked = await writeLine(res, `${JSON.stringify({ truncated: true, nextCursor: next })}\n`, isGone);
         countOnce(!marked ? "aborted" : byEvents ? "truncated_events" : "truncated_time");
         res.end();
         return;
@@ -351,7 +373,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
       if (typeof more === "string") {
         // eslint-disable-next-line no-console
         console.warn("accounts: audit export cut short", { tenantId, sent });
-        await writeLine(res, `${JSON.stringify({ error: "unavailable" })}\n`, () => gone);
+        await writeLine(res, `${JSON.stringify({ error: "unavailable" })}\n`, isGone);
         countOnce("failed_midstream");
         res.end();
         return;
@@ -359,7 +381,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
       page = more;
     }
     // A client that left during the last list call (an empty final page writes nothing, so no write noticed) did not receive the whole export.
-    if (gone) {
+    if (isGone()) {
       countOnce("aborted");
       return;
     }

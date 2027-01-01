@@ -4,11 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUDIT_TICK_HARD_CEILING_MS, AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, startAuditTick } from "./audit-tick.js";
 
 function fakeMeter() {
+  const durations: Array<[string, number]> = [];
   const runs: Array<Record<string, string> | undefined> = [];
   const names: string[] = [];
   const seeded: Array<Record<string, string> | undefined> = [];
-  const meter = { createCounter: (name: string) => (names.push(name), { add: (v: number, a?: Record<string, string>) => void (v === 0 ? seeded : runs).push(a) }) } as unknown as Meter;
-  return { meter, runs, names, seeded };
+  const meter = { createCounter: (name: string) => (names.push(name), { add: (v: number, a?: Record<string, string>) => void (v === 0 ? seeded : runs).push(a) }), createHistogram: (name: string) => ({ record: (v: number) => void durations.push([name, v]) }) } as unknown as Meter;
+  return { meter, runs, names, seeded, durations };
 }
 
 describe("startAuditTick", () => {
@@ -187,7 +188,7 @@ describe("startAuditTick", () => {
   });
 
   it("survives a meter that throws when reclaimed is counted from the timer callback", async () => {
-    const meter = { createCounter: () => ({ add: (v: number, a?: { outcome: string }) => { if (v > 0 && a?.outcome === "reclaimed") throw new Error("meter down"); } }) } as unknown as Meter;
+    const meter = { createCounter: () => ({ add: (v: number, a?: { outcome: string }) => { if (v > 0 && a?.outcome === "reclaimed") throw new Error("meter down"); } }), createHistogram: () => ({ record: () => undefined }) } as unknown as Meter;
     const stop = startAuditTick(() => new Promise<void>(() => undefined), meter);
 
     await expect(vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS + AUDIT_TICK_HARD_CEILING_MS + AUDIT_TICK_INTERVAL_MS)).resolves.not.toThrow();
@@ -210,7 +211,7 @@ describe("startAuditTick", () => {
   });
 
   it("survives a meter that throws when a skipped interval is counted", async () => {
-    const meter = { createCounter: () => ({ add: (v: number, a?: { outcome: string }) => { if (v > 0 && a?.outcome === "skipped") throw new Error("meter down"); } }) } as unknown as Meter;
+    const meter = { createCounter: () => ({ add: (v: number, a?: { outcome: string }) => { if (v > 0 && a?.outcome === "skipped") throw new Error("meter down"); } }), createHistogram: () => ({ record: () => undefined }) } as unknown as Meter;
     const stop = startAuditTick(() => new Promise<void>(() => undefined), meter);
 
     await expect(vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 3)).resolves.not.toThrow();
@@ -219,7 +220,7 @@ describe("startAuditTick", () => {
   });
 
   it("survives a meter that throws when a timeout is counted from the timer callback", async () => {
-    const meter = { createCounter: () => ({ add: (v: number) => { if (v > 0) throw new Error("meter down"); } }) } as unknown as Meter;
+    const meter = { createCounter: () => ({ add: (v: number) => { if (v > 0) throw new Error("meter down"); } }), createHistogram: () => ({ record: () => undefined }) } as unknown as Meter;
     const stop = startAuditTick(() => new Promise<void>(() => undefined), meter);
 
     await expect(vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS + AUDIT_TICK_TIMEOUT_MS + 1)).resolves.not.toThrow();
@@ -235,5 +236,32 @@ describe("startAuditTick", () => {
     await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 3);
 
     expect(tick).not.toHaveBeenCalled();
+  });
+
+  it("records the real duration of a tick when it settles, ok, failed or late after the timeout", async () => {
+    const m = fakeMeter();
+    const delays = [2000, 2000, 30_000];
+    let n = 0;
+    const stop = startAuditTick(() => new Promise<void>((resolve, reject) => setTimeout(() => (n === 2 ? reject(new Error("db")) : resolve()), delays[n++] ?? 0)), m.meter);
+
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 5);
+
+    expect(m.durations.slice(0, 3)).toEqual([["knowhow.accounts.audit.tick.duration", 2], ["knowhow.accounts.audit.tick.duration", 2], ["knowhow.accounts.audit.tick.duration", 30]]);
+    stop();
+  });
+
+  it("logs a failing tick once a minute with the outcome, elapsedMs and how many lines it held back", async () => {
+    const m = fakeMeter();
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const stop = startAuditTick(async () => { throw new Error("db"); }, m.meter);
+
+    await vi.advanceTimersByTimeAsync(AUDIT_TICK_INTERVAL_MS * 8); // failures at 15, 30, 45, 60, 75, 90, 105, 120 s
+
+    expect(m.runs.filter((r) => r?.outcome === "failed")).toHaveLength(8);
+    expect(error.mock.calls.map((c) => c[1])).toEqual([
+      { outcome: "failed", elapsedMs: 0, suppressed: 0, error: "Error" },
+      { outcome: "failed", elapsedMs: 0, suppressed: 3, error: "Error" },
+    ]);
+    stop();
   });
 });

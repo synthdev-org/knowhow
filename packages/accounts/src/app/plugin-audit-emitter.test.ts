@@ -212,4 +212,48 @@ describe("PluginAuditEmitter", () => {
     emitter.emit(event(2));
     expect(emitter.inFlightSlots).toBe(2);
   });
+
+  describe("duration histogram", () => {
+    const recorded = (record: Parameters<typeof setup>[0]) => {
+      const durations: Array<[number, unknown]> = [];
+      const emitter = new PluginAuditEmitter({ sink: { record }, warn: () => undefined, durationHistogram: { record: (v, a) => void durations.push([v, a]) } });
+      return { emitter, durations };
+    };
+
+    it("records how long a call really took, by result, on ok, failed and rejected calls", async () => {
+      const slow = (ok: boolean) => () => new Promise<never>((r) => setTimeout(() => r((ok ? { ok: true } : { ok: false, reason: "unavailable" }) as never), 500));
+      const okRun = recorded(slow(true));
+      okRun.emitter.emit(event());
+      await vi.advanceTimersByTimeAsync(500);
+      const failedRun = recorded(slow(false));
+      failedRun.emitter.emit(event());
+      await vi.advanceTimersByTimeAsync(500);
+      const rejected = recorded(() => Promise.reject(new Error("x")));
+      rejected.emitter.emit(event());
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(okRun.durations).toEqual([[0.5, { result: "ok" }]]);
+      expect(failedRun.durations).toEqual([[0.5, { result: "failed" }]]);
+      expect(rejected.durations).toEqual([[0, { result: "failed" }]]);
+    });
+
+    it("records the late settle of a call that already counted timeout, once", async () => {
+      const { emitter, durations } = recorded(() => new Promise((r) => setTimeout(() => r({ ok: true as const }), 5000)));
+
+      emitter.emit(event());
+      await vi.advanceTimersByTimeAsync(3001);
+      expect(durations).toEqual([]);
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(durations).toEqual([[5, { result: "ok" }]]);
+    });
+
+    it("survives a throwing histogram", async () => {
+      const emitter = new PluginAuditEmitter({ sink: { record: () => Promise.resolve({ ok: true as const }) }, durationHistogram: { record: () => { throw new Error("meter"); } } });
+
+      expect(() => emitter.emit(event())).not.toThrow();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(emitter.inFlightSlots).toBe(0);
+    });
+  });
 });

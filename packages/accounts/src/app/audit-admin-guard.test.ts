@@ -129,16 +129,31 @@ describe("guardAuditAdmin", () => {
     it("takes no shared slot for a refused call", async () => {
       const status = hung();
       const guarded = guardAuditAdmin(port({ status }), { timeoutMs: 100 });
-      const held = [...Array.from({ length: 2 * AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT }, () => guarded.status("A")), guarded.status("B")];
+      const others = ["B", "C", "D", "E", "F"];
+      const held = [...Array.from({ length: 2 * AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT }, () => guarded.status("A")), ...others.map((t) => guarded.status(t))];
       await vi.advanceTimersByTimeAsync(0);
-      // A holds its 2, B holds 1: the rest of A's calls were refused and left a shared slot for a fourth call.
-      const d = guarded.status("C");
+      // A holds its 2 (the rest were refused), B..F hold 1 each: one shared slot is left, so the next tenant is still served.
+      const last = guarded.status("G");
       await vi.advanceTimersByTimeAsync(0);
 
       expect(status).toHaveBeenCalledTimes(AUDIT_ADMIN_MAX_IN_FLIGHT);
-      expect(status).toHaveBeenLastCalledWith("C");
+      expect(status).toHaveBeenLastCalledWith("G");
       await vi.advanceTimersByTimeAsync(100);
-      await Promise.all([...held, d]);
+      await Promise.all([...held, last]);
+    });
+
+    it("needs more than two hostile tenants to fill a method for everyone else", async () => {
+      const status = hung();
+      const guarded = guardAuditAdmin(port({ status }), { timeoutMs: 100 });
+      const hostile = ["A", "B", "C"].flatMap((t) => [guarded.status(t), guarded.status(t)]);
+      await vi.advanceTimersByTimeAsync(0);
+      const victim = guarded.status("V");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(status).toHaveBeenLastCalledWith("V");
+      expect(AUDIT_ADMIN_MAX_IN_FLIGHT / AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT).toBe(4);
+      await vi.advanceTimersByTimeAsync(100);
+      await Promise.all([...hostile, victim]);
     });
 
     it("gives a tenant's slot back when the plugin's promise settles, and at the reclaim ceiling, each once", async () => {
@@ -354,6 +369,35 @@ describe("guardAuditAdmin", () => {
       for (let i = 0; i < AUDIT_ADMIN_MAX_IN_FLIGHT * 3; i++) await again.status("t");
 
       expect(adds.every((a) => (a as { outcome: string }).outcome === "failed")).toBe(true);
+    });
+  });
+
+  describe("duration histogram", () => {
+    it("records the real duration by method when the plugin settles, including a settle after the budget", async () => {
+      const durations: Array<[number, unknown]> = [];
+      const status = vi.fn(() => new Promise((r) => setTimeout(() => r({ ok: true }), 7000)));
+      const guarded = guardAuditAdmin(port({ status }), { timeoutMs: 100, durationHistogram: { record: (v, a) => void durations.push([v, a]) } });
+
+      expect(await (async () => { const p = guarded.status("A"); await vi.advanceTimersByTimeAsync(100); return p; })()).toEqual(UNAVAILABLE);
+      expect(durations).toEqual([]);
+      await vi.advanceTimersByTimeAsync(7000);
+
+      expect(durations).toEqual([[7, { method: "status" }]]);
+    });
+
+    it("records nothing for a call refused as saturated, and survives a throwing histogram", async () => {
+      const durations: unknown[] = [];
+      const list = vi.fn(() => new Promise(() => undefined));
+      const guarded = guardAuditAdmin(port({ list, status: async () => ({ ok: true, status: { backlog: 0, parkedRanges: 0 } }) }), { timeoutMs: 100, durationHistogram: { record: (v) => void durations.push(v) } });
+      const held = Array.from({ length: AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT }, () => guarded.list({ tenantId: "A", limit: 1 }));
+      await vi.advanceTimersByTimeAsync(0);
+      await guarded.list({ tenantId: "A", limit: 1 });
+      expect(durations).toEqual([]);
+
+      const broken = guardAuditAdmin(port({ status: async () => ({ ok: true, status: { backlog: 0, parkedRanges: 0 } }) }), { durationHistogram: { record: () => { throw new Error("meter"); } } });
+      expect(await broken.status("A")).toEqual({ ok: true, status: { backlog: 0, parkedRanges: 0 } });
+      await vi.advanceTimersByTimeAsync(100);
+      await Promise.all(held);
     });
   });
 });
