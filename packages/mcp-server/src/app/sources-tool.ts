@@ -1,8 +1,8 @@
 // `knowhow_sources` handler (spec-mcp-server.md "knowhow_sources"): what is indexed for the caller's tenant, grouped by
 // project, with coverage figures. A thin adapter: the caller's viewer/access level come from the resolved identity only
-// (the same `buildQueryContext` the search tools use), the join and every visibility decision live behind the port, and
+// (`sourceCatalogCaller`, built on the same `buildQueryContext` the search tools use), the join and every visibility decision live behind the port, and
 // this file only maps the port's plain DTOs to the wire shape and groups them. Nothing here filters or counts.
-import { buildQueryContext, type ResolvedIdentityForQuery } from "../domain/query-context.js";
+import { sourceCatalogCaller, type ResolvedIdentityForQuery } from "../domain/query-context.js";
 import type { SourceCatalogEntry, SourceCatalogPort } from "./ports.js";
 
 export interface WireSourceItem {
@@ -36,13 +36,7 @@ export interface WireSourcesOutput {
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export async function handleSourcesTool(identity: ResolvedIdentityForQuery, deps: { sourceCatalog: SourceCatalogPort }): Promise<WireSourcesOutput> {
-  const ctx = buildQueryContext(identity, undefined, false);
-  const result = await deps.sourceCatalog.list({
-    tenantId: ctx.tenantId,
-    accessLevel: ctx.accessLevel,
-    viewer: ctx.viewer ?? null,
-    viewerGroups: [...(ctx.viewerGroups ?? [])],
-  });
+  const result = await deps.sourceCatalog.list(sourceCatalogCaller(identity));
 
   const groups = new Map<string, WireSourceGroup>();
   for (const e of result.sources) {

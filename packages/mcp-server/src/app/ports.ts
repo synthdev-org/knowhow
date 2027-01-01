@@ -32,7 +32,9 @@ import type {
   MemoryVisibility,
   MemoryWriteAck,
 } from "../domain/memory-wire.js";
-import type { MemoryReadHooks } from "../domain/query-context.js";
+import type { MemoryReadHooks, SourceCatalogCaller } from "../domain/query-context.js";
+
+export type { SourceCatalogCaller };
 import type { ToonEncoderPort } from "../domain/toon-encoder.js";
 import type { FetchToolDeps } from "./fetch-tool.js";
 
@@ -122,13 +124,6 @@ export interface ReflectPort {
  * an entry the caller may not read is absent and contributes to no count, total or `truncated`. Secrets, connector config,
  * base URLs and raw error text are not part of the shape.
  */
-export interface SourceCatalogCaller {
-  tenantId: string;
-  accessLevel: AccessLevel;
-  /** `user:<memberId>`, or null (org-visible documents only). */
-  viewer: string | null;
-  viewerGroups: string[];
-}
 
 export interface SourceCatalogEntry {
   source: string;

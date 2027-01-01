@@ -11,7 +11,7 @@ import { action, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 
 const DIR = join(import.meta.dirname, "..", "packages/indexing/src/adapters/postgres");
-const READERS = ["pg-index-query.ts", "pg-document-catalog.ts", "pg-hit-source-lookup.ts", "pg-note-corpus-reader.ts"] as const;
+const READERS = ["pg-index-query.ts", "pg-document-catalog.ts", "pg-hit-source-lookup.ts", "pg-note-corpus-reader.ts", "pg-source-coverage-reader.ts"] as const;
 // Writer-side readers (class W) take no viewer by design, so the "scan sees a filter" liveness guard does not apply to them.
 const WRITER_ONLY: readonly string[] = ["pg-note-corpus-reader.ts"];
 
