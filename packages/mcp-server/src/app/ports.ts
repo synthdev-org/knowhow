@@ -116,6 +116,45 @@ export interface ReflectPort {
   execute(query: string, scope: "memory" | "all", memberId: string, queryContext: QueryContext): Promise<ReflectOutcome>;
 }
 
+/**
+ * spec-mcp-server.md "knowhow_sources": what is indexed for the caller, as plain data (rules 3, 10). The implementation
+ * (composition root) owns the join across indexing, the connector runtime and projects and EVERY visibility decision:
+ * an entry the caller may not read is absent and contributes to no count, total or `truncated`. Secrets, connector config,
+ * base URLs and raw error text are not part of the shape.
+ */
+export interface SourceCatalogCaller {
+  tenantId: string;
+  accessLevel: AccessLevel;
+  /** `user:<memberId>`, or null (org-visible documents only). */
+  viewer: string | null;
+  viewerGroups: string[];
+}
+
+export interface SourceCatalogEntry {
+  source: string;
+  label: string;
+  project: { name: string; enabled: boolean } | null;
+  enabled: boolean;
+  documents: number;
+  lastIndexedAt: string | null;
+  lastSyncAt: string | null;
+  /** `push`: fed by push or generated content, so there is no pull sync to report. */
+  syncState: "ok" | "failing" | "quarantined" | "never_synced" | "push";
+  errorClass: string | null;
+  llmEnrichment: "on" | "off" | "mixed" | null;
+  policyTier: "project" | "container" | "tenant_default" | null;
+}
+
+export interface SourceCatalogResult {
+  sources: SourceCatalogEntry[];
+  projectsEnabled: boolean;
+  truncated: boolean;
+}
+
+export interface SourceCatalogPort {
+  list(caller: SourceCatalogCaller): Promise<SourceCatalogResult>;
+}
+
 export interface McpServerDeps {
   search: SearchQueryPort;
   getRef: GetRefQueryPort;
@@ -208,6 +247,8 @@ export interface McpServerDeps {
    * rebuild (summary ids change every run).
    */
   onFetchOutcome?: FetchToolDeps["onFetchOutcome"];
+  /** absent = `knowhow_sources` is not registered. */
+  sourceCatalog?: SourceCatalogPort;
   /** Phase 3: absent = the resource reports `unavailable/projects_disabled`. Wired at the composition root. */
   projectCatalog?: ProjectCatalogPort;
   /** Phase 3 (Q7): minimum `access_level` to read `knowhow://projects`. Default `internal`. */
