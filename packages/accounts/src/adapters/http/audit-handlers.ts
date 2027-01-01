@@ -1,7 +1,6 @@
 // `/api/accounts/audit/*` (docs/tenant-guides/audit-export.md). The host owns HTTP, CSRF posture, rate limits, CASL and the session;
 // an installed plugin answers the port calls. With no plugin every route answers 404 `audit_unavailable`. The tenant always comes
 // from the session, never from the URL or a body. Plugin failures are 503 `audit_unavailable`; invalid input is a 400 before any port call.
-import { once } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Counter, Histogram, UpDownCounter } from "@opentelemetry/api";
 
@@ -13,7 +12,7 @@ import { auditEventWithinBounds, isIsoUtcTimestamp } from "../../domain/audit-ev
 import { AUDIT_ADMIN_KEYS } from "../../app/audit-admin-guard.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
-import { emitExplicitAuditEvent, type AuditCapture } from "./audit-capture.js";
+import type { AuditCapture } from "./audit-capture.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
 import {
   AUDIT_CURSOR_MAX_LENGTH,
@@ -32,6 +31,7 @@ import {
   type ListAuditEventsResponse,
   type TestAuditSiemResponse,
 } from "./contract.js";
+import { AUDIT_EXPORT_OUTCOMES, AUDIT_EXPORT_STALL_MS, streamExport, type ExportCount, type ExportPage, type ExportPlan, type ExportRun } from "./audit-export-stream.js";
 import { logSafeKey } from "./rate-limit-log.js";
 
 const PREFIX = "/api/accounts/audit/";
@@ -54,8 +54,6 @@ const validDays = (days: unknown): days is number | null => days === null || (Nu
 const EXPORT_PAGE = 1000;
 export const AUDIT_EXPORT_MAX_EVENTS = 5_000_000;
 export const AUDIT_EXPORT_MAX_MS = 10 * 60 * 1000;
-/** How long a connected client may leave a full socket undrained before the export is cut off. */
-export const AUDIT_EXPORT_STALL_MS = 60_000;
 
 /** The plugin port, plus the guard's separate allowance for the export's page fetches. */
 interface AuditAdminWithExport extends AuditAdminPort {
@@ -85,7 +83,7 @@ export interface AuditRouteContext {
 export type AuditReplyResult = "ok" | "plugin_unavailable" | "malformed" | "foreign_tenant" | "out_of_bounds";
 export const AUDIT_REPLY_RESULTS: readonly AuditReplyResult[] = ["ok", "plugin_unavailable", "malformed", "foreign_tenant", "out_of_bounds"];
 /** Closed outcome set of the export counter and its duration histogram. */
-export const AUDIT_EXPORT_OUTCOMES = ["ok", "truncated_events", "truncated_time", "aborted", "failed_first_page", "failed_midstream", "rejected", "rate_limited"] as const;
+export { AUDIT_EXPORT_OUTCOMES, AUDIT_EXPORT_STALL_MS };
 type AuditMethod = (typeof AUDIT_ADMIN_KEYS)[number];
 
 // A request whose reply is already counted: the catch in `routeAuditRoutes` must not count it a second time.
@@ -263,35 +261,6 @@ async function handleListEvents(req: IncomingMessage, res: ServerResponse, ctx: 
 
 // --- GET events/export.ndjson -------------------------------------------------------------------------------------
 
-/**
- * Writes one line, waiting for `drain` when the socket is full; false when the client has gone. A client that stays connected but stops reading is given
- * `stallMs` to drain, then cut off (and counted `aborted`), so it cannot hold the handler, its buffer and its in-flight count past the 10 minute export limit.
- */
-async function writeLine(res: ServerResponse, line: string, closed: () => boolean, stallMs: number): Promise<boolean> {
-  if (closed()) return false;
-  if (res.write(line)) return true;
-  // The abort removes whichever listener lost the race, so a long export under backpressure does not pile them up.
-  const stop = new AbortController();
-  const stall = { hit: false };
-  const timer = setTimeout(() => {
-    stall.hit = true;
-    stop.abort();
-  }, stallMs);
-  try {
-    await Promise.race([once(res, "drain", { signal: stop.signal }), once(res, "close", { signal: stop.signal })]);
-  } catch (error) {
-    if (!stall.hit) throw error;
-  } finally {
-    clearTimeout(timer);
-    stop.abort();
-  }
-  if (stall.hit) {
-    res.destroy();
-    return false;
-  }
-  return !closed();
-}
-
 async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<void> {
   // Registered before the first await (the session lookup): a client that leaves during any await below would otherwise never be noticed, and
   // `writeLine` would wait for a `drain` or `close` that has already happened, holding the handler forever.
@@ -319,24 +288,10 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
   }
 }
 
-interface ExportRun {
-  sent: number;
-  /** The duration histogram measures streams only: a request refused before the 200 went out (rejected, rate_limited, failed_first_page, aborted before the headers) would drown the p95 in near-zero samples. */
-  streamStarted: boolean;
-}
-type ExportOutcome = (typeof AUDIT_EXPORT_OUTCOMES)[number];
-type ExportCount = (outcome: ExportOutcome) => void;
 interface AdminGrant {
   session: AuthenticatedSession;
   admin: NonNullable<AuditRouteContext["deps"]["admin"]>;
 }
-interface ExportPlan {
-  tenantId: string;
-  limits: { maxEvents: number; maxMs: number; stallMs?: number };
-  /** One page fetch (the guard's own `exportList` allowance when there is one); no cursor is the first page. */
-  list: (cursor?: string) => Promise<ListReply>;
-}
-
 function exportCounter(ctx: AuditRouteContext, startedMs: number, run: ExportRun): ExportCount {
   return (outcome) => {
     try {
@@ -376,20 +331,20 @@ function exportQuery(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteC
   return q;
 }
 
-function exportPlan(ctx: AuditRouteContext, granted: AdminGrant, q: NonNullable<ReturnType<typeof parseQuery>>): ExportPlan {
+function exportPlan(req: IncomingMessage, ctx: AuditRouteContext, granted: AdminGrant, q: NonNullable<ReturnType<typeof parseQuery>>): ExportPlan {
   const { tenantId } = granted.session;
   const range = { ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) };
   const port = granted.admin.exportList ?? granted.admin.list;
   return {
     tenantId,
     limits: ctx.deps.exportLimits ?? { maxEvents: AUDIT_EXPORT_MAX_EVENTS, maxMs: AUDIT_EXPORT_MAX_MS },
-    list: (cursor) => port.call(granted.admin, { tenantId, limit: EXPORT_PAGE, ...(cursor && { cursor }), ...range }),
+    read: async (cursor) => readPage("exportList", await port.call(granted.admin, { tenantId, limit: EXPORT_PAGE, ...(cursor && { cursor }), ...range }), tenantId, EXPORT_PAGE, cursor, ctx, req),
   };
 }
 
 /** The first page is read before any header goes out, so a store that is down is a clean 503 rather than a half-written 200. Undefined when the request was answered (or dropped) here. */
-async function openExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext, plan: ExportPlan, requestedCursor: string | undefined, isGone: () => boolean, count: ExportCount): Promise<Page | undefined> {
-  const first = readPage("exportList", await plan.list(requestedCursor), plan.tenantId, EXPORT_PAGE, requestedCursor, ctx, req);
+async function openExport(res: ServerResponse, plan: ExportPlan, requestedCursor: string | undefined, isGone: () => boolean, count: ExportCount): Promise<ExportPage | undefined> {
+  const first = await plan.read(requestedCursor);
   if (typeof first === "string") {
     // A cursor the client made up is the client's mistake, not a failure of the store.
     count(first === "invalid_cursor" ? "rejected" : "failed_first_page");
@@ -410,77 +365,11 @@ async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRo
   const count = exportCounter(ctx, startedMs, run);
   const q = exportQuery(req, res, ctx, granted, isGone, count);
   if (q === undefined) return;
-  const plan = exportPlan(ctx, granted, q);
-  const first = await openExport(req, res, ctx, plan, q.cursor, isGone, count);
+  const plan = exportPlan(req, ctx, granted, q);
+  const first = await openExport(res, plan, q.cursor, isGone, count);
   if (first === undefined) return;
   run.streamStarted = true;
-  await streamExport(req, res, ctx, granted, plan, first, isGone, run, count);
-}
-
-/** From the 200 on, the export is counted exactly once whatever happens: an exception that escapes (a throwing writeHead or write, a throwing plugin reply) is a failure midstream. */
-async function streamExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext, granted: AdminGrant, plan: ExportPlan, first: Page, isGone: () => boolean, run: ExportRun, count: ExportCount): Promise<void> {
-  let counted = false;
-  const countOnce: ExportCount = (outcome) => {
-    if (counted) return;
-    counted = true;
-    count(outcome);
-  };
-  try {
-    res.writeHead(200, { "content-type": "application/x-ndjson", "content-disposition": 'attachment; filename="audit-events.ndjson"', "cache-control": "no-store" });
-    // The export is the one GET that reads sensitive data, so it is the one GET that is recorded: after the headers are committed, so a failed writeHead records no export that never left.
-    emitExplicitAuditEvent(ctx.deps.capture, req, granted.session, "audit.export", 200);
-    const outcome = await writePages(req, res, ctx, plan, first, isGone, run);
-    countOnce(outcome);
-    // An aborted export has no client left to end the response for.
-    if (outcome !== "aborted") res.end();
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.warn("accounts: audit export failed after the headers", { tenantId: plan.tenantId, sent: run.sent, error: error instanceof Error ? error.name : "unknown" });
-    countOnce("failed_midstream");
-    res.destroy();
-  }
-}
-
-/** Writes every event of a page; false when the client has gone (or stalled). */
-async function writeEvents(res: ServerResponse, events: readonly AuditEventDto[], isGone: () => boolean, stallMs: number, run: ExportRun): Promise<boolean> {
-  for (const event of events) {
-    if (!(await writeLine(res, `${JSON.stringify(event)}\n`, isGone, stallMs))) return false;
-    run.sent += 1;
-  }
-  return true;
-}
-
-/** Streams the pages and answers how the export ended (the caller counts it and ends the response). */
-async function writePages(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext, plan: ExportPlan, first: Page, isGone: () => boolean, run: ExportRun): Promise<ExportOutcome> {
-  const stallMs = plan.limits.stallMs ?? AUDIT_EXPORT_STALL_MS;
-  const startedAt = ctx.deps.now();
-  let page = first;
-  for (;;) {
-    if (!(await writeEvents(res, page.events, isGone, stallMs, run))) return "aborted";
-    const next = page.nextCursor;
-    if (next === undefined) break;
-    const byEvents = run.sent >= plan.limits.maxEvents;
-    if (byEvents || ctx.deps.now() - startedAt >= plan.limits.maxMs) {
-      // A client that left before the marker could be written is an abort, not a truncation it saw.
-      const marked = await writeLine(res, `${JSON.stringify({ truncated: true, nextCursor: next })}\n`, isGone, stallMs);
-      return truncationOutcome(marked, byEvents);
-    }
-    const more = readPage("exportList", await plan.list(next), plan.tenantId, EXPORT_PAGE, next, ctx, req);
-    if (typeof more === "string") {
-      // eslint-disable-next-line no-console
-      console.warn("accounts: audit export cut short", { tenantId: plan.tenantId, sent: run.sent });
-      await writeLine(res, `${JSON.stringify({ error: "unavailable" })}\n`, isGone, stallMs);
-      return "failed_midstream";
-    }
-    page = more;
-  }
-  // A client that left during the last list call (an empty final page writes nothing, so no write noticed) did not receive the whole export.
-  return isGone() ? "aborted" : "ok";
-}
-
-function truncationOutcome(marked: boolean, byEvents: boolean): ExportOutcome {
-  if (!marked) return "aborted";
-  return byEvents ? "truncated_events" : "truncated_time";
+  await streamExport({ req, res, plan, session: granted.session, capture: ctx.deps.capture, now: ctx.deps.now, isGone, run, count }, first);
 }
 
 // --- siem ---------------------------------------------------------------------------------------------------------
