@@ -28,6 +28,11 @@ export interface MetricCounter {
   add(value: number, attributes?: Record<string, string>): void;
 }
 
+/** The one method of an OTel `Histogram` the accounts code records with (same structural-typing reason as `MetricCounter`). */
+export interface MetricHistogram {
+  record(value: number, attributes?: Record<string, string>): void;
+}
+
 /** One port per credential kind; `accounts/app` dispatches by `credential.kind`. */
 export interface AuthenticationMethod<K extends AuthMethodKind> {
   readonly kind: K;

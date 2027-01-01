@@ -21,6 +21,7 @@ import { normalizeDefaultScopes } from "@knowhow/identity/default-scopes";
 import { MIN_SIGNING_SECRET_LENGTH } from "@knowhow/connectors-webhook";
 import { MIN_API_TOKEN_LENGTH } from "@knowhow/wiki";
 
+import { isIsoUtcTimestamp } from "../../domain/audit-event.js";
 import { GROUPS_CLAIM_PATTERN } from "../../domain/groups-claim.js";
 import { MAX_CONTAINER_KEY_LENGTH } from "../../domain/indexing-policy-limits.js";
 
@@ -1453,3 +1454,110 @@ export const renameGroupRequestSchema = z.object({ name: z.string() }).strict();
 export type RenameGroupRequest = z.infer<typeof renameGroupRequestSchema>;
 export const addGroupMemberRequestSchema = z.object({ userId: z.uuid() }).strict();
 export type AddGroupMemberRequest = z.infer<typeof addGroupMemberRequestSchema>;
+
+// --- audit (host routes under /api/accounts/audit/) --------------------------------------------------------------
+
+export const AUDIT_EVENTS_DEFAULT_LIMIT = 200;
+export const AUDIT_EVENTS_MAX_LIMIT = 1000;
+/** Longest cursor the host accepts back; a `nextCursor` the plugin hands out is held to it, or the client could not follow it. */
+export const AUDIT_CURSOR_MAX_LENGTH = 512;
+
+// The date part must survive a round trip: `Date.parse` rolls 2026-02-30 over to March 2 and reads 24:00:00 as the next day.
+// The plugin gets the canonical `toISOString()` form (always three fraction digits), so a plugin that compares text orders `...00Z` and `...00.500Z` correctly.
+const isoUtc = z
+  .string()
+  .refine(isIsoUtcTimestamp)
+  .transform((v) => new Date(v).toISOString());
+
+/** Query of `GET audit/events` and `audit/events/export.ndjson` (the export ignores `limit` and does not parse it). Unknown params are ignored; bad ones are a 400. */
+export const auditEventsQuerySchema = z
+  .object({
+    from: isoUtc.optional(),
+    to: isoUtc.optional(),
+    cursor: z.string().min(1).max(AUDIT_CURSOR_MAX_LENGTH).optional(),
+    limit: z.coerce.number().int().min(1).max(AUDIT_EVENTS_MAX_LIMIT).default(AUDIT_EVENTS_DEFAULT_LIMIT),
+  })
+  .refine((q) => q.from === undefined || q.to === undefined || Date.parse(q.from) <= Date.parse(q.to));
+
+/** True when `v` holds a space, a C0 control character (U+0000 to U+0020) or DEL (U+007F). A char-code scan, so no control character sits in a regex literal. */
+export function hasSpaceOrControl(v: string): boolean {
+  for (let i = 0; i < v.length; i++) {
+    const c = v.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7f) return true;
+  }
+  return false;
+}
+
+/** True when `v` parses as a URL with the `https:` scheme. */
+export function isHttpsUrl(v: string): boolean {
+  try {
+    return new URL(v).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** Full replace. The plugin applies the stricter rules (secret length in bytes, host checks). */
+export const auditSiemRequestSchema = z.strictObject({
+  // No whitespace or control character: `new URL` strips tabs and newlines and trims the ends, so the plugin would otherwise be handed (and may log) text the parser quietly changed.
+  url: z.string().max(2048).refine((v) => !hasSpaceOrControl(v)).refine(isHttpsUrl),
+  hmacSecret: z.string().min(16).max(256),
+  bearerToken: z.string().min(1).max(512).optional(),
+  enabled: z.boolean(),
+});
+
+export const AUDIT_RETENTION_MIN_DAYS = 30;
+export const AUDIT_RETENTION_MAX_DAYS = 3650;
+/** `null` keeps events forever. */
+export const auditRetentionRequestSchema = z.strictObject({ days: z.number().int().min(AUDIT_RETENTION_MIN_DAYS).max(AUDIT_RETENTION_MAX_DAYS).nullable() });
+
+export interface AuditEventDto {
+  schemaVersion: 1;
+  eventId: string;
+  occurredAt: string;
+  recordedAt: string;
+  tenantId: string;
+  actor: { userId: string; role: "admin" | "member" | "system" };
+  action: string;
+  outcome: "success" | "denied" | "failed";
+  status: number;
+  targetIds: string[];
+  clientIp?: string;
+  detail?: Record<string, number>;
+}
+
+export interface ListAuditEventsResponse {
+  events: AuditEventDto[];
+  nextCursor?: string;
+}
+
+export interface AuditSiemConfigDto {
+  url: string;
+  enabled: boolean;
+  hasSecret: boolean;
+  hasBearerToken: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GetAuditSiemResponse {
+  config: AuditSiemConfigDto | null;
+}
+
+export interface TestAuditSiemResponse {
+  ok: boolean;
+  status?: number;
+  reason?: string;
+}
+
+export interface AuditRetentionResponse {
+  days: number | null;
+  isDefault?: boolean;
+}
+
+export interface AuditStatusResponse {
+  backlog: number;
+  lastDeliveredAt?: string;
+  parkedRanges: number;
+  lastError?: string;
+}

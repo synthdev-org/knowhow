@@ -77,3 +77,7 @@ npm package that lives in a separate repository. This repo must not know its cod
 ## Amendment 2026-12-29: optional directory port (memory groups G5; built)
 
 The loaded plugin may expose an optional `directory?: GroupDirectoryPort` (one method, `listUserGroups`); `checkPlugin` validates it only when present (a `directory` that is not an object with that method aborts boot like any malformed port) and `SSO_PLUGIN_API_VERSION` stays 1. **Built as a pull, not a push:** the host calls `listUserGroups` after a successful SSO sign-in; `SsoCompleteResult.groups` and a plugin-held sink were NOT built (the plugin never writes `accounts`). No flag. See `spec-tier1-sso-extraction-port.md` and `docs/plans/plan-memory-groups.md` D9.
+
+## Amendment 2026-12-30: optional `audit` facet (additive)
+
+The loaded plugin may expose an optional `audit?: AuditPlugin` (`@knowhow/tier1-ports` `audit-export.ts`: a `sink` the host emits events to, an `admin` port behind the `/api/accounts/audit/*` routes, and a `tick()` the host calls about every 15 seconds). `checkPlugin` validates it only when present and a malformed facet aborts boot like any malformed port. `SSO_PLUGIN_API_VERSION` stays 1. It rides the same `KNOWHOW_SSO_PLUGIN` switch: no new environment namespace, no licence check. Guide: `docs/tenant-guides/audit-export.md`.

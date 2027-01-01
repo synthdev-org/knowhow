@@ -2,6 +2,7 @@
 // Every port method resolves and never throws; the host maps a throw or a timeout (3000 ms; 12000 ms for the IdP-calling completeLogin, configure and update) to the
 // fail-closed value (login-method => password, completeLogin => idp_unavailable, linkIdentity =>
 // unavailable, isSsoEnforced/isSsoConfigured/isDomainClaimedByOtherTenant => the host refuses the request with a 503 sso_unavailable, config ops => unavailable).
+import type { AuditPlugin } from "./audit-export.js";
 import type { GroupDirectoryPort } from "./group-directory.js";
 import type { SSO_PLUGIN_API_VERSION } from "./index.js";
 
@@ -110,6 +111,8 @@ export interface SsoPlugin {
   admin: SsoAdminPort;
   /** Optional (no API version bump): directory-to-group mapping. Absent means the fail-closed no-op default. */
   directory?: GroupDirectoryPort;
+  /** Optional (no API version bump): audit event recording, export and retention. Absent means nothing is recorded. */
+  audit?: AuditPlugin;
   purgeExpiredAttempts?(): Promise<void>;
 }
 

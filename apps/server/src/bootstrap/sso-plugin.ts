@@ -1,6 +1,7 @@
 // Loads the optional SSO plugin (docs/adr/0009-tier1-plugin-loading-mechanism.md). The plugin is trusted in-process code:
 // the only protection is that the operator's env var names it. No name means the no-op default and no import is attempted.
 // A named plugin that cannot load, fails the handshake or fails to initialise aborts boot.
+import { AUDIT_ADMIN_METHODS } from "@knowhow/accounts";
 import { withTimeout } from "@knowhow/timeouts";
 import { SSO_PLUGIN_API_VERSION, type SsoPlugin, type SsoPluginDeps, type SsoPluginModule } from "@knowhow/tier1-ports";
 
@@ -18,6 +19,7 @@ export interface LoadedSsoPlugin {
 const LOGIN_METHODS = ["resolveLoginMethod", "completeLogin", "linkIdentity", "abandonLogin", "isSsoEnforced", "isSsoConfigured", "isDomainClaimedByOtherTenant"];
 const ADMIN_METHODS = ["configure", "update", "getConfig", "disable"];
 const DIRECTORY_METHODS = ["listUserGroups"];
+const AUDIT_SINK_METHODS = ["record"];
 
 // guardSso binds every method, so a missing one would otherwise surface as an opaque TypeError after boot is under way.
 const hasMethods = (port: unknown, names: readonly string[]): boolean =>
@@ -56,6 +58,10 @@ function checkPlugin(plugin: SsoPlugin, name: string): string | null {
   }
   if (plugin.directory !== undefined && !hasMethods(plugin.directory, DIRECTORY_METHODS)) {
     return `sso-plugin: ${name} directory port lacks listUserGroups`;
+  }
+  const audit = plugin.audit;
+  if (audit !== undefined && (audit === null || typeof audit !== "object" || !hasMethods(audit.sink, AUDIT_SINK_METHODS) || !hasMethods(audit.admin, AUDIT_ADMIN_METHODS) || typeof audit.tick !== "function")) {
+    return `sso-plugin: ${name} audit facet needs sink.record, every admin method and tick`;
   }
   return null;
 }

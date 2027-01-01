@@ -25,6 +25,7 @@ import { ForbiddenError, ValidationError } from "../../domain/errors.js";
 import { ValidationError as ProjectsValidationError, SecretOpenError } from "@knowhow/projects";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { readBoundedJsonBody, sendJson, PayloadTooLargeError } from "./accounts-http-server.js";
+import { emitExplicitAuditEvent } from "./audit-capture.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
 import { startGithubConnectionRequestSchema, type ErrorResponse, type GithubConnectionDto, type GithubRepositoriesResponse, type ListGithubConnectionsResponse, type StartGithubConnectionResponse } from "./contract.js";
 import type { ProjectRouteContext } from "./project-handlers.js";
@@ -47,8 +48,37 @@ const back = (outcome: "connected" | "error" | "requested") => `/admin/projects?
 const toDto = (c: GithubConnection): GithubConnectionDto => ({ id: c.id, accountLogin: c.accountLogin, accountType: c.accountType, appSlug: c.appSlug, status: c.status, createdAt: c.createdAt });
 const acting = (s: AuthenticatedSession) => ({ actingRole: s.role, actingUserId: s.userId, tenantId: s.tenantId, sessionId: s.sessionId });
 
+// A GET never reaches the edge audit hook, so the two callbacks that record a GitHub App say so themselves.
+// The browser sees a redirect either way; a rejected callback is recorded as the 400 it amounts to, or the 403 (denied) when the caller was not allowed, as the edge hook would.
+const REJECTED = 400;
+const FORBIDDEN = 403;
+const rejectionStatus = (error: unknown): number => (error instanceof ForbiddenError ? FORBIDDEN : REJECTED);
+function audited(ctx: ProjectRouteContext, req: IncomingMessage, s: AuthenticatedSession, action: string, status: number): void {
+  emitExplicitAuditEvent(ctx.auditCapture, req, { userId: s.userId, tenantId: s.tenantId, role: s.role }, action, status);
+}
+
 function redirect(res: ServerResponse, location: string): void {
   res.writeHead(302, { location, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
+}
+
+/**
+ * Sends the callback's redirect, then records the one event. A redirect that cannot be written (a socket that died, a throwing `writeHead`)
+ * falls back to the error redirect and is recorded as the rejection it amounts to: the status is what was actually sent, never the success that was not.
+ */
+function finishCallback(ctx: ProjectRouteContext, req: IncomingMessage, res: ServerResponse, s: AuthenticatedSession, action: string, outcome: { status: number; location: string }): void {
+  let { status } = outcome;
+  try {
+    redirect(res, outcome.location);
+  } catch {
+    status = outcome.status === 302 ? REJECTED : outcome.status;
+    try {
+      redirect(res, back("error"));
+    } catch {
+      // Nothing can be written: close the connection so the browser is not left waiting. The event below still says nothing succeeded.
+      res.destroy();
+    }
+  }
+  audited(ctx, req, s, action, status);
 }
 
 function respondForError(res: ServerResponse, route: string, error: unknown): void {
@@ -125,14 +155,19 @@ const param = (url: URL, name: string): string => {
 export async function handleGithubManifestCallback(req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext, url: URL): Promise<void> {
   const s = await session(req, res, ctx, "github-manifest-callback", () => redirect(res, LOGIN_ROUTE));
   if (!s) return;
+  // One status, one event: `finishCallback` emits it once, after the redirect, so nothing that throws later can add a second.
+  let status = REJECTED;
+  let location = back("error");
   try {
     const { installUrl } = await github(ctx).completeAccountGithubManifest.execute({ ...acting(s), code: param(url, "code"), state: param(url, "state") });
-    redirect(res, installUrl);
+    status = 302;
+    location = installUrl;
   } catch (error) {
+    status = rejectionStatus(error);
     // eslint-disable-next-line no-console
     console.warn("accounts: github manifest callback rejected", error instanceof Error ? error.name : "error");
-    redirect(res, back("error"));
   }
+  finishCallback(ctx, req, res, s, "integrations.github_app.manifest_callback", { status, location });
 }
 
 export async function handleGithubSetupCallback(req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext, url: URL): Promise<void> {
@@ -143,6 +178,8 @@ export async function handleGithubSetupCallback(req: IncomingMessage, res: Serve
     redirect(res, back("requested"));
     return;
   }
+  let status = REJECTED;
+  let location = back("error");
   try {
     await github(ctx).completeAccountGithubInstall.execute({
       ...acting(s),
@@ -150,12 +187,14 @@ export async function handleGithubSetupCallback(req: IncomingMessage, res: Serve
       code: param(url, "code"),
       state: param(url, "state"),
     });
-    redirect(res, back("connected"));
+    status = 302;
+    location = back("connected");
   } catch (error) {
+    status = rejectionStatus(error);
     // eslint-disable-next-line no-console
     console.warn("accounts: github setup callback rejected", error instanceof Error ? error.name : "error");
-    redirect(res, back("error"));
   }
+  finishCallback(ctx, req, res, s, "integrations.github_app.setup_callback", { status, location });
 }
 
 export async function handleDisconnectGithub(req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext, connectionId: string): Promise<void> {

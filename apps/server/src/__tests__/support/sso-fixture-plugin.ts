@@ -4,7 +4,7 @@
 /* eslint-disable @typescript-eslint/require-await, @typescript-eslint/no-redundant-type-constituents -- the SsoPlugin ports are Promise-returning by contract; this in-memory fixture has nothing to await. Codacy runs without TS type info, so it also misreads the imported types as any */
 import { createHash, randomBytes } from "node:crypto";
 
-import { SSO_PLUGIN_API_VERSION, type SsoOidcConfig, type SsoPlugin, type SsoPluginDeps, type SsoPluginModule } from "@knowhow/tier1-ports";
+import { SSO_PLUGIN_API_VERSION, type AuditPlugin, type SsoOidcConfig, type StoredAuditEvent, type SsoPlugin, type SsoPluginDeps, type SsoPluginModule } from "@knowhow/tier1-ports";
 
 export const FIXTURE_GOOD_CODE = "fixture-good-code";
 export const FIXTURE_IDP = "https://idp.fixture.test";
@@ -14,6 +14,65 @@ export const FIXTURE_MIGRATION_SQL = `
   CREATE TABLE fixture_sso.marker (tenant_id UUID PRIMARY KEY REFERENCES tenancy.tenant(id) ON DELETE CASCADE);
 `;
 
+/** In-memory stand-in for the enterprise audit facet; the test owns the object so it can read what was recorded and make the sink misbehave. */
+export interface FixtureAudit {
+  events: StoredAuditEvent[];
+  /** How `sink.record` behaves: stores the event, throws, or never settles. */
+  recordMode: "ok" | "throw" | "hang";
+  retentionDays: number | null;
+  ticks: number;
+}
+
+export const createFixtureAudit = (): FixtureAudit => ({ events: [], recordMode: "ok", retentionDays: null, ticks: 0 });
+
+function fixtureAuditFacet(audit: FixtureAudit, now: () => string): AuditPlugin {
+  const view = { url: "https://siem.fixture.test/in", enabled: true, hasSecret: true, hasBearerToken: false, createdAt: now(), updatedAt: now() };
+  return {
+    sink: {
+      async record({ tenantId, events }) {
+        if (audit.recordMode === "throw") throw new Error("sink exploded");
+        if (audit.recordMode === "hang") return new Promise(() => undefined);
+        for (const e of events) audit.events.push({ ...e, tenantId, recordedAt: now() });
+        return { ok: true };
+      },
+    },
+    admin: {
+      async list({ tenantId, cursor, limit }) {
+        const mine = audit.events.filter((e) => e.tenantId === tenantId);
+        const start = cursor === undefined ? 0 : Number(cursor);
+        if (!Number.isInteger(start) || start < 0) return { ok: false, reason: "invalid_cursor" };
+        const page = mine.slice(start, start + limit);
+        return { ok: true, events: page, ...(start + limit < mine.length ? { nextCursor: String(start + limit) } : {}) };
+      },
+      async getSiem() {
+        return { ok: true, config: view };
+      },
+      async putSiem() {
+        return { ok: true, config: view };
+      },
+      async deleteSiem() {
+        return { ok: true };
+      },
+      async testSiem() {
+        return { ok: true, status: 204 };
+      },
+      async getRetention() {
+        return { ok: true, days: audit.retentionDays, isDefault: audit.retentionDays === null };
+      },
+      async putRetention({ days }) {
+        audit.retentionDays = days;
+        return { ok: true, days };
+      },
+      async status() {
+        return { ok: true, status: { backlog: 0, parkedRanges: 0 } };
+      },
+    },
+    async tick() {
+      audit.ticks += 1;
+    },
+  };
+}
+
 const sha256Hex = (value: string): string => createHash("sha256").update(value, "utf8").digest("hex");
 
 interface Attempt {
@@ -22,7 +81,8 @@ interface Attempt {
   bindingHash: string;
 }
 
-export function createFixtureModule(overrides: Partial<SsoPluginModule> = {}): SsoPluginModule {
+/** `options.audit` adds the in-memory audit facet; without it the plugin has none (the host must then register nothing). */
+export function createFixtureModule(overrides: Partial<SsoPluginModule> = {}, options: { audit?: FixtureAudit } = {}): SsoPluginModule {
   return {
     pluginApiVersion: SSO_PLUGIN_API_VERSION,
     manifest: { name: "@fixture/sso", version: "0.0.1" },
@@ -41,6 +101,7 @@ export function createFixtureModule(overrides: Partial<SsoPluginModule> = {}): S
       };
 
       return {
+        ...(options.audit && { audit: fixtureAuditFacet(options.audit, now) }),
         login: {
           async resolveLoginMethod({ email, redirectUri }) {
             const config = configForEmail(email);

@@ -16,6 +16,7 @@ import { logSafeKey } from "./rate-limit-log.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
+import { emitExplicitAuditEvent, type AuditCapture } from "./audit-capture.js";
 import { clientIpFrom } from "./client-ip.js";
 import {
   ssoConfigRequestSchema,
@@ -50,6 +51,8 @@ export interface SsoRouteContext {
     available: boolean;
     sessionTtlMs: number;
     trustedProxyHops: number;
+    /** Set only when an audit plugin is installed: a successful callback emits `auth.sso_login`. */
+    auditCapture?: AuditCapture;
   };
   rateLimiters: { authIp: RateLimiter; ssoConfigTenant: RateLimiter; loginMethodIp: RateLimiter; loginMethodEmail: RateLimiter };
   metrics: { rateLimitRejections?: Counter; ssoLoginFailures?: Counter; ssoCallbackErrors?: Counter };
@@ -284,6 +287,7 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
     console.info("accounts: sso session created", { userId: result.session.userId, tenantId: result.session.tenantId });
     res.writeHead(302, { ...CALLBACK_REDIRECT_HEADERS, location: ADMIN_DASHBOARD_ROUTE, "set-cookie": [serializeSessionCookie(result.token, ctx.deps.sessionTtlMs), clearBinding] });
     res.end();
+    emitExplicitAuditEvent(ctx.deps.auditCapture, req, { userId: result.session.userId, tenantId: result.session.tenantId, role: result.role }, "auth.sso_login", 302);
   } catch (error) {
     // A real top-level navigation: no JSON to answer with, so fold an infra failure into the generic redirect.
     // eslint-disable-next-line no-console
