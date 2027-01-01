@@ -104,10 +104,11 @@ function guardMethod(name: AuditAdminKey, admin: AuditAdminPort, options: AuditA
   const slots = createSlots(exportList ? AUDIT_EXPORT_LIST_MAX_IN_FLIGHT : AUDIT_ADMIN_MAX_IN_FLIGHT, exportList ? AUDIT_EXPORT_LIST_MAX_IN_FLIGHT_PER_TENANT : AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT);
   const portMethod = exportList ? "list" : name;
   const budget = name === "testSiem" ? (options.testTimeoutMs ?? AUDIT_TEST_BUDGET_MS) : (options.timeoutMs ?? AUDIT_ADMIN_BUDGET_MS);
-  const count = (outcome: string): void =>
+  const count = (outcome: string): void => {
     quietly(() => {
       options.counter?.add(1, { method: name, outcome });
     });
+  };
   // The tenant is named in the line because a metric label cannot carry it. Name only: a message could carry event content.
   const note = (window: ReturnType<typeof createWarnWindow>, key: string, tenantId: string, outcome: string, extra: Record<string, unknown> = {}): void => {
     const suppressed = window.admit(key);
