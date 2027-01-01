@@ -6,8 +6,3 @@ export interface AuditEmitter {
   // eslint-disable-next-line no-unused-vars -- parameter name in a type signature
   emit(event: AuditEvent): void;
 }
-
-/** No plugin, no audit facet: nothing is recorded and nothing is registered on the request path. */
-export const NoopAuditEmitter: AuditEmitter = {
-  emit: () => undefined,
-};
