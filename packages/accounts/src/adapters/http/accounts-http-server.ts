@@ -206,7 +206,7 @@ import type { AuditAdminPort } from "@knowhow/tier1-ports";
 import type { AuditEmitter } from "../../domain/audit-emitter.js";
 import type { MetricCounter } from "../../domain/authentication-method.js";
 import { AUDIT_EXPORT_OUTCOMES, AUDIT_REPLY_RESULTS, routeAuditRoutes, type AuditRouteContext } from "./audit-handlers.js";
-import { AUDIT_ADMIN_METHODS } from "../../app/audit-admin-guard.js";
+import { AUDIT_ADMIN_KEYS } from "../../app/audit-admin-guard.js";
 import { watchForAudit, type AuditCapture } from "./audit-capture.js";
 import { NoOpSsoAdminPort } from "../../domain/sso-noop.js";
 import { ConfigureSso, DisableSso, GetSsoConfig, UpdateSsoConfig } from "../../app/sso-config.js";
@@ -613,7 +613,7 @@ function buildAuditMetrics(deps: AccountsServerDeps): Pick<AuditRouteContext["me
   const auditExport = meter.createCounter("knowhow.accounts.audit.export", { description: "audit export requests by outcome" });
   const auditReply = meter.createCounter("knowhow.accounts.audit.admin.reply", { description: "audit admin port replies the host judged, by method and result (a guard throw or timeout is a plugin_unavailable here and also counts in knowhow.accounts.audit.admin)" });
   for (const outcome of AUDIT_EXPORT_OUTCOMES) auditExport.add(0, { outcome });
-  for (const method of AUDIT_ADMIN_METHODS) for (const result of AUDIT_REPLY_RESULTS) auditReply.add(0, { method, result });
+  for (const method of AUDIT_ADMIN_KEYS) for (const result of AUDIT_REPLY_RESULTS) auditReply.add(0, { method, result });
   const auditExportEvents = meter.createCounter("knowhow.accounts.audit.export.events", { description: "events written to audit exports" });
   auditExportEvents.add(0);
   return {

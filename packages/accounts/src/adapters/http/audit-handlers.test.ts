@@ -641,6 +641,35 @@ describe("audit routes and edge capture", () => {
       expect(JSON.stringify(warn.mock.calls)).not.toContain("PLANTED");
     });
 
+    it("fetches the export's pages through exportList when the guard provides it, and counts their replies under exportList", async () => {
+      const replies: Array<Record<string, unknown>> = [];
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.admin.reply" && n > 0 && replies.push(a)) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: () => ({ record: () => undefined }) };
+      const exportList = vi.fn(async () => ({ ok: true, events: [stored(1)] }));
+      const admin = fakeAdmin();
+      const { call } = await start({ admin: Object.assign(admin, { exportList }), deps: { meter: meter as never } });
+
+      await (await call("GET", "/api/accounts/audit/events/export.ndjson")).text();
+
+      expect(exportList).toHaveBeenCalledTimes(1);
+      expect(admin.list).not.toHaveBeenCalled();
+      expect(replies).toEqual([{ method: "exportList", result: "ok" }]);
+    });
+
+    it("records no audit.export and counts failed_midstream once when writeHead throws", async () => {
+      const adds: Array<Record<string, unknown>> = [];
+      const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push(a)) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: () => ({ record: () => undefined }) };
+      const { port, events } = await start({ admin: fakeAdmin({ list: pages(2) }), deps: { meter: meter as never } });
+      const { ServerResponse } = await import("node:http");
+      vi.spyOn(ServerResponse.prototype, "writeHead").mockImplementation((() => { throw new Error("PLANTED-HEAD"); }) as never);
+
+      const req = request({ port, path: "/api/accounts/audit/events/export.ndjson", headers: { cookie: "knowhow_session=tok" } }, (r) => void r.resume());
+      req.on("error", () => undefined);
+      req.end();
+
+      await vi.waitFor(() => expect(adds).toEqual([{ outcome: "failed_midstream" }]));
+      expect(events.map((e) => e.action)).not.toContain("audit.export");
+    });
+
     it("keeps the one outcome it already counted when ending the response throws", async () => {
       const adds: Array<Record<string, unknown>> = [];
       const meter = { createCounter: (name: string) => ({ add: (n: number, a: Record<string, unknown>) => void (name === "knowhow.accounts.audit.export" && n > 0 && adds.push(a)) }), createUpDownCounter: () => ({ add: () => undefined }), createHistogram: () => ({ record: () => undefined }) };

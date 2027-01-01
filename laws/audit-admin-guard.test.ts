@@ -6,8 +6,8 @@
 //  - arguments reach the plugin unchanged and with the plugin as `this`;
 //  - the slow answer (35 ms) is accepted by testSiem (longer budget) and refused by every other method;
 //  - a failure is counted once with exactly { method, outcome } where method is the closed method name and outcome is failed | timeout (`timeout` only when the host's own budget ran out: a plugin that rejects Error("timeout") is `failed`); an answer is not counted;
-//  - the warn line names the method, the tenant and the error name, never the error message (a planted secret in a message never leaves);
-//  - the guarded object has every method of the port;
+//  - the warn line names the method, the tenant and the error name, never the error message (a planted secret in a message never leaves); one line per method and outcome (failed | timeout) per minute, with `suppressed` the lines held back;
+//  - the guarded object has every method of the port, plus `exportList` (the export's own page-fetch allowance, see the audit_default_budgets law);
 //  - at most 8 calls of one method are unsettled at once (and, see below, 2 per tenant): a method whose plugin calls hang answers every further call `unavailable` at once, uncalled, counted exactly { method, outcome: "saturated" } and warned (one line per method per minute, carrying the count of the lines held back), whatever the plugin would answer;
 //  - within that, at most 2 calls of one method are unsettled for one tenant: a tenant whose calls hang is refused (same closed answer, uncalled, counted `saturated`) while every other tenant is still served until the method's own cap of 8 is reached;
 //  - a call that never settles gives its slot back once the hard ceiling has passed (here 5.1 s on the fake clock; the shipped ceiling is 10 admin budgets): before it the method stays saturated, after it a new call reaches the plugin again;
@@ -43,6 +43,8 @@ class AuditAdminGuardLaw extends Law {
   // The model of the saturated-warn window: fake milliseconds elapsed, and per method when it last warned and how many lines it has held back since.
   clockMs = 0;
   satWarn: Partial<Record<Name, { at: number; held: number }>> = {};
+  // The same for the failed and timeout lines, keyed `${method}:${outcome}`, by the fake-clock time the line was (or would have been) written: the call's start, plus its budget for a timeout.
+  failWarn: Record<string, { at: number; held: number }> = {};
   violations: string[] = [];
   port!: AuditAdminPort;
   guarded!: AuditAdminPort;
@@ -79,7 +81,7 @@ class AuditAdminGuardLaw extends Law {
     this.guarded = guardAuditAdmin(this.port, { timeoutMs: 15, testTimeoutMs: 80, reclaimMs: RECLAIM_MS, counter: { add: (v: number, a?: Record<string, string>) => { (a?.outcome === "reclaimed" && v > 0 ? this.reclaimCounts : this.counts).push({ v, a }); if (this.brokenMeter) throw new Error("PLANTED-METER"); } } as never });
     // Fake timers: the slow (35 ms) and late (120 ms) plugin answers and the guard's budgets all run on the same fake clock, advanced by the action.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    this.clockMs = 0; this.satWarn = {};
+    this.clockMs = 0; this.satWarn = {}; this.failWarn = {};
     const orig = console.warn;
     console.warn = (...a: unknown[]) => void ((a[1] as { outcome?: string } | undefined)?.outcome === "reclaimed" ? this.reclaimWarns : this.warns).push(a);
     this.restore.push(() => { console.warn = orig; vi.clearAllTimers(); vi.useRealTimers(); });
@@ -148,7 +150,17 @@ class AuditAdminGuardLaw extends Law {
       if (added.length !== 1 || added[0]?.v !== 1 || JSON.stringify(added[0]?.a) !== JSON.stringify({ method: name, outcome })) this.violations.push(`${label}: counter ${JSON.stringify(added)}`);
       const line = this.warns[this.warns.length - 1];
       const fields = line?.[1] as Record<string, unknown> | undefined;
-      if (this.warns.length !== warnsBefore + 1 || fields?.method !== name || fields?.tenantId !== tenant || fields?.outcome !== outcome) this.violations.push(`${label}: warn ${JSON.stringify(line)}`);
+      // One line per method and outcome per minute, carrying the count of the lines held back.
+      const key = `${name}:${outcome}`;
+      const at = start + (outcome === "timeout" ? (name === "testSiem" ? 80 : 15) : 0);
+      const prev = this.failWarn[key];
+      if (prev !== undefined && at - prev.at < 60_000) {
+        prev.held += 1;
+        if (this.warns.length !== warnsBefore) this.violations.push(`${label}: a ${outcome} warn inside the window`);
+        return;
+      }
+      if (this.warns.length !== warnsBefore + 1 || fields?.method !== name || fields?.tenantId !== tenant || fields?.outcome !== outcome || fields?.suppressed !== (prev?.held ?? 0)) this.violations.push(`${label}: warn ${JSON.stringify(line)}, expected suppressed ${prev?.held ?? 0}`);
+      this.failWarn[key] = { at, held: 0 };
     }
   }
 
@@ -184,7 +196,7 @@ class AuditAdminGuardLaw extends Law {
   }
 
   check(c: C) {
-    for (const name of METHODS) if (typeof this.guarded[name] !== "function") this.violations.push(`guard lacks ${name}`);
+    for (const name of [...METHODS, "exportList"] as const) if (typeof this.guarded[name] !== "function") this.violations.push(`guard lacks ${name}`);
     // Every hung call whose ceiling has passed is counted reclaimed once, per method; none earlier.
     for (const name of METHODS) {
       const want = this.held[name].filter((h) => this.clockMs - h.at >= RECLAIM_MS).length;

@@ -10,7 +10,7 @@ import type { AuditAdminPort, AuditSiemTestReason, StoredAuditEvent } from "@kno
 import type { ResolveSession } from "../../app/resolve-session.js";
 import { defineAbilityFor } from "../../domain/authorization.js";
 import { auditEventWithinBounds, isIsoUtcTimestamp } from "../../domain/audit-event.js";
-import { AUDIT_ADMIN_METHODS } from "../../app/audit-admin-guard.js";
+import { AUDIT_ADMIN_KEYS } from "../../app/audit-admin-guard.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
 import { emitExplicitAuditEvent, type AuditCapture } from "./audit-capture.js";
@@ -64,8 +64,8 @@ export const AUDIT_EXPORT_STALL_MS = 60_000;
 export interface AuditRouteContext {
   deps: {
     resolveSession: Pick<ResolveSession, "execute">;
-    /** Already wrapped fail-closed; undefined when no plugin has an audit facet. */
-    admin: AuditAdminPort | undefined;
+    /** Already wrapped fail-closed; undefined when no plugin has an audit facet. `exportList` is the guard's separate allowance for the export's page fetches (absent on an unguarded test port: `list` is used). */
+    admin: (AuditAdminPort & { exportList?: AuditAdminPort["list"] }) | undefined;
     /** For the `audit.export` event. */
     capture: AuditCapture | undefined;
     now: () => number;
@@ -85,7 +85,7 @@ export type AuditReplyResult = "ok" | "plugin_unavailable" | "malformed" | "fore
 export const AUDIT_REPLY_RESULTS: readonly AuditReplyResult[] = ["ok", "plugin_unavailable", "malformed", "foreign_tenant", "out_of_bounds"];
 /** Closed outcome set of the export counter and its duration histogram. */
 export const AUDIT_EXPORT_OUTCOMES = ["ok", "truncated_events", "truncated_time", "aborted", "failed_first_page", "failed_midstream", "rejected", "rate_limited"] as const;
-type AuditMethod = (typeof AUDIT_ADMIN_METHODS)[number];
+type AuditMethod = (typeof AUDIT_ADMIN_KEYS)[number];
 
 // A request whose reply is already counted: the catch in `routeAuditRoutes` must not count it a second time.
 const replyCounted = new WeakSet<IncomingMessage>();
@@ -109,7 +109,7 @@ function denied(req: IncomingMessage, status: number, role?: string): void {
   console.info("accounts: audit route denied", { route: "audit", method: req.method, status, ...(role === undefined ? {} : { role }) });
 }
 
-async function requireAdmin(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<{ session: AuthenticatedSession; admin: AuditAdminPort } | undefined> {
+async function requireAdmin(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext): Promise<{ session: AuthenticatedSession; admin: NonNullable<AuditRouteContext["deps"]["admin"]> } | undefined> {
   let session: AuthenticatedSession;
   try {
     session = await resolveAuthenticatedSession(req, ctx.deps.resolveSession);
@@ -189,7 +189,7 @@ type Page = { events: AuditEventDto[]; nextCursor?: string };
 type PageFault = "invalid_cursor" | "plugin_unavailable" | "malformed" | "foreign_tenant" | "out_of_bounds";
 
 /** The plugin is a remote caller: a reply of the wrong shape is "unavailable", and is found out before any response byte goes out. Counts the reply once. */
-function readPage(reply: ListReply, tenantId: string, limit: number, requestedCursor: string | undefined, ctx: AuditRouteContext, req: IncomingMessage): Page | PageFault {
+function readPage(method: AuditMethod, reply: ListReply, tenantId: string, limit: number, requestedCursor: string | undefined, ctx: AuditRouteContext, req: IncomingMessage): Page | PageFault {
   const fault = ((): Page | PageFault => {
     try {
       if (typeof reply !== "object" || reply === null) return "malformed";
@@ -207,7 +207,7 @@ function readPage(reply: ListReply, tenantId: string, limit: number, requestedCu
       return "malformed";
     }
   })();
-  noteReply(ctx, req, "list", typeof fault === "string" ? (fault === "invalid_cursor" ? "ok" : fault) : "ok");
+  noteReply(ctx, req, method, typeof fault === "string" ? (fault === "invalid_cursor" ? "ok" : fault) : "ok");
   return fault;
 }
 
@@ -234,7 +234,7 @@ async function handleListEvents(req: IncomingMessage, res: ServerResponse, ctx: 
   if (auth === undefined) return;
   const q = parseQuery(req, res);
   if (q === undefined || !admit(res, ctx, auth.session, "read")) return;
-  const result = readPage(await auth.admin.list({ tenantId: auth.session.tenantId, limit: q.limit, ...(q.cursor && { cursor: q.cursor }), ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) }), auth.session.tenantId, q.limit, q.cursor, ctx, req);
+  const result = readPage("list", await auth.admin.list({ tenantId: auth.session.tenantId, limit: q.limit, ...(q.cursor && { cursor: q.cursor }), ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) }), auth.session.tenantId, q.limit, q.cursor, ctx, req);
   if (typeof result === "string") {
     if (result === "invalid_cursor") sendJson(res, 400, { error: "invalid_cursor" } satisfies ErrorResponse);
     else unavailable(res);
@@ -301,7 +301,7 @@ async function handleExport(req: IncomingMessage, res: ServerResponse, ctx: Audi
   }
 }
 
-async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext, auth: { session: AuthenticatedSession; admin: AuditAdminPort }, isGone: () => boolean): Promise<void> {
+async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContext, auth: { session: AuthenticatedSession; admin: NonNullable<AuditRouteContext["deps"]["admin"]> }, isGone: () => boolean): Promise<void> {
   const startedMs = ctx.deps.now();
   let sent = 0;
   // The duration histogram measures streams only: a request refused before the 200 went out (rejected, rate_limited, failed_first_page, aborted before the headers) would drown the p95 in near-zero samples.
@@ -343,7 +343,8 @@ async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRo
   const range = { ...(q.from && { from: q.from }), ...(q.to && { to: q.to }) };
 
   // The first page is read before any header goes out, so a store that is down is a clean 503 rather than a half-written 200.
-  const first = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, ...(q.cursor && { cursor: q.cursor }), ...range }), tenantId, EXPORT_PAGE, q.cursor, ctx, req);
+  const exportList = (args: Parameters<AuditAdminPort["list"]>[0]): ReturnType<AuditAdminPort["list"]> => (auth.admin.exportList ?? auth.admin.list).call(auth.admin, args);
+  const first = readPage("exportList", await exportList({ tenantId, limit: EXPORT_PAGE, ...(q.cursor && { cursor: q.cursor }), ...range }), tenantId, EXPORT_PAGE, q.cursor, ctx, req);
   if (typeof first === "string") {
     // A cursor the client made up is the client's mistake, not a failure of the store.
     count(first === "invalid_cursor" ? "rejected" : "failed_first_page");
@@ -355,12 +356,9 @@ async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRo
     count("aborted");
     return;
   }
-  // The export is the one GET that reads sensitive data, so it is the one GET that is recorded.
-  emitExplicitAuditEvent(ctx.deps.capture, req, auth.session, "audit.export", 200);
   streamStarted = true;
-  res.writeHead(200, { "content-type": "application/x-ndjson", "content-disposition": 'attachment; filename="audit-events.ndjson"', "cache-control": "no-store" });
 
-  // From here the 200 is out, so the export is counted exactly once whatever happens: an exception that escapes (a throwing write, a throwing plugin reply) is a failure midstream.
+  // From here the export is counted exactly once whatever happens: an exception that escapes (a throwing writeHead or write, a throwing plugin reply) is a failure midstream.
   let counted = false;
   const countOnce = (outcome: (typeof AUDIT_EXPORT_OUTCOMES)[number]): void => {
     if (counted) return;
@@ -368,6 +366,9 @@ async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRo
     count(outcome);
   };
   try {
+    res.writeHead(200, { "content-type": "application/x-ndjson", "content-disposition": 'attachment; filename="audit-events.ndjson"', "cache-control": "no-store" });
+    // The export is the one GET that reads sensitive data, so it is the one GET that is recorded: after the headers are committed, so a failed writeHead records no export that never left.
+    emitExplicitAuditEvent(ctx.deps.capture, req, auth.session, "audit.export", 200);
     const startedAt = ctx.deps.now();
     let page = first;
     for (;;) {
@@ -388,7 +389,7 @@ async function runExport(req: IncomingMessage, res: ServerResponse, ctx: AuditRo
         res.end();
         return;
       }
-      const more = readPage(await auth.admin.list({ tenantId, limit: EXPORT_PAGE, cursor: next, ...range }), tenantId, EXPORT_PAGE, next, ctx, req);
+      const more = readPage("exportList", await exportList({ tenantId, limit: EXPORT_PAGE, cursor: next, ...range }), tenantId, EXPORT_PAGE, next, ctx, req);
       if (typeof more === "string") {
         // eslint-disable-next-line no-console
         console.warn("accounts: audit export cut short", { tenantId, sent });
@@ -566,7 +567,7 @@ type Handler = (req: IncomingMessage, res: ServerResponse, ctx: AuditRouteContex
 // Each route and the port method it calls, which is the `method` label of `audit.admin.reply`.
 const ROUTES: ReadonlyMap<string, { handler: Handler; method: AuditMethod }> = new Map([
   ["GET events", { handler: handleListEvents, method: "list" }],
-  ["GET events/export.ndjson", { handler: handleExport, method: "list" }],
+  ["GET events/export.ndjson", { handler: handleExport, method: "exportList" }],
   ["GET siem", { handler: handleGetSiem, method: "getSiem" }],
   ["PUT siem", { handler: handlePutSiem, method: "putSiem" }],
   ["DELETE siem", { handler: handleDeleteSiem, method: "deleteSiem" }],

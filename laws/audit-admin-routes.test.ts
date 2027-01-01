@@ -615,7 +615,7 @@ class AuditAdminRoutesLaw extends Law {
     if (out.includes("PLANTED-EXTRA-FIELD")) this.violations.push("an extra plugin field reached a response");
     for (const t of Object.values(SESSIONS).map((x) => x.token)) if (JSON.stringify(this.emitted).includes(t)) this.violations.push("a session token reached an event");
     // `audit.admin.reply`: closed labels, and each fault result only when the model made that fault (it never sends a reply of the wrong shape, and a throw or hang is `plugin_unavailable`).
-    const METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"];
+    const METHODS = ["list", "exportList", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"];
     const RESULTS = ["ok", "plugin_unavailable", "malformed", "foreign_tenant", "out_of_bounds"];
     for (const a of this.replies) {
       if (a === undefined || !METHODS.includes(a.method ?? "") || !RESULTS.includes(a.result ?? "") || Object.keys(a).length !== 2) this.violations.push(`reply counter attributes ${JSON.stringify(a)}`);

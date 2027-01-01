@@ -1,7 +1,7 @@
 import type { AuditAdminPort } from "@knowhow/tier1-ports";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AUDIT_ADMIN_BUDGET_MS, AUDIT_ADMIN_MAX_IN_FLIGHT, AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, AUDIT_ADMIN_RECLAIM_MS, guardAuditAdmin } from "./audit-admin-guard.js";
+import { AUDIT_ADMIN_BUDGET_MS, AUDIT_ADMIN_MAX_IN_FLIGHT, AUDIT_EXPORT_LIST_MAX_IN_FLIGHT, AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, AUDIT_ADMIN_RECLAIM_MS, guardAuditAdmin } from "./audit-admin-guard.js";
 import { AUDIT_WARN_WINDOW_MS } from "./warn-window.js";
 
 const spread = (i: number): string => `t${i >> 1}`; // two calls per tenant, under the per-tenant sub-cap
@@ -80,8 +80,8 @@ describe("guardAuditAdmin", () => {
 
     expect(adds).toEqual([{ method: "status", outcome: "failed" }, { method: "putRetention", outcome: "timeout" }]);
     expect(warn.mock.calls.map((c) => c[1])).toEqual([
-      { method: "status", tenantId: "t-7", outcome: "failed", error: "Error" },
-      { method: "putRetention", tenantId: "t-8", outcome: "timeout", error: "Error" },
+      { method: "status", tenantId: "t-7", outcome: "failed", error: "Error", suppressed: 0 },
+      { method: "putRetention", tenantId: "t-8", outcome: "timeout", error: "Error", suppressed: 0 },
     ]);
     expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-token-xyz");
   });
@@ -96,9 +96,86 @@ describe("guardAuditAdmin", () => {
     const seeded: Array<[number, unknown]> = [];
     guardAuditAdmin(port({}), { counter: { add: (n, a) => void seeded.push([n, a]) } });
 
-    expect(seeded).toHaveLength(32);
+    expect(seeded).toHaveLength(36);
     expect(seeded.every(([n]) => n === 0)).toBe(true);
-    expect(new Set(seeded.map(([, a]) => JSON.stringify(a))).size).toBe(32);
+    expect(new Set(seeded.map(([, a]) => JSON.stringify(a))).size).toBe(36);
+  });
+
+  it("logs a failed or timed-out call once per method and outcome per minute, with the count held back, and still counts every one", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const adds: unknown[] = [];
+    const guarded = guardAuditAdmin(port({ status: () => Promise.reject(new Error("x")), getSiem: () => new Promise(() => undefined) }), { timeoutMs: 100, counter: { add: (n, a) => void (n > 0 && adds.push(a)) } });
+    const lines = (): unknown[] => warn.mock.calls.map((c) => c[1]).filter((l) => (l as { outcome: string }).outcome !== "reclaimed");
+
+    for (let i = 0; i < 3; i++) await guarded.status("t");
+    const hung = Array.from({ length: 2 }, () => guarded.getSiem("t"));
+    await vi.advanceTimersByTimeAsync(100);
+    await Promise.all(hung);
+
+    expect(adds).toHaveLength(5);
+    expect(lines()).toEqual([
+      { method: "status", tenantId: "t", outcome: "failed", error: "Error", suppressed: 0 },
+      { method: "getSiem", tenantId: "t", outcome: "timeout", error: "Error", suppressed: 0 },
+    ]);
+
+    warn.mockClear();
+    await vi.advanceTimersByTimeAsync(AUDIT_WARN_WINDOW_MS);
+    await guarded.status("t");
+
+    expect(lines()).toEqual([{ method: "status", tenantId: "t", outcome: "failed", error: "Error", suppressed: 2 }]);
+  });
+
+  describe("exportList: the export's page fetches have their own allowance", () => {
+    const hangingList = () => vi.fn(() => new Promise(() => undefined));
+
+    it("is not refused while the tenant has its per-tenant limit of ordinary reads in flight, and calls the plugin's list", async () => {
+      const list = hangingList();
+      const guarded = guardAuditAdmin(port({ list }), { timeoutMs: 100 });
+      const reads = Array.from({ length: AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT }, () => guarded.list({ tenantId: "t", limit: 1 }));
+      await vi.advanceTimersByTimeAsync(0);
+
+      const page = guarded.exportList({ tenantId: "t", limit: 1000 });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(list).toHaveBeenCalledTimes(AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT + 1);
+      await vi.advanceTimersByTimeAsync(100);
+      await Promise.all([...reads, page]);
+    });
+
+    it("does not block ordinary reads when the export allowance is saturated", async () => {
+      const list = vi.fn((a: { limit: number }) => (a.limit === 1000 ? new Promise(() => undefined) : Promise.resolve({ ok: true, events: [] })));
+      const guarded = guardAuditAdmin(port({ list }), { timeoutMs: 100 });
+      const pages = Array.from({ length: AUDIT_EXPORT_LIST_MAX_IN_FLIGHT }, (_, i) => guarded.exportList({ tenantId: `t${i}`, limit: 1000 }));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await guarded.exportList({ tenantId: "other", limit: 1000 })).toEqual(UNAVAILABLE);
+      expect(await guarded.list({ tenantId: "t0", limit: 1 })).toEqual({ ok: true, events: [] });
+      await vi.advanceTimersByTimeAsync(100);
+      await Promise.all(pages);
+    });
+
+    it("refuses a second concurrent page fetch of one tenant, counted saturated under exportList and not under list", async () => {
+      const adds: unknown[] = [];
+      const list = hangingList();
+      const guarded = guardAuditAdmin(port({ list }), { timeoutMs: 100, counter: { add: (n, a) => void (n > 0 && adds.push(a)) } });
+      const first = guarded.exportList({ tenantId: "t", limit: 1000 });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await guarded.exportList({ tenantId: "t", limit: 1000 })).toEqual(UNAVAILABLE);
+
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(adds).toEqual([{ method: "exportList", outcome: "saturated" }]);
+      await vi.advanceTimersByTimeAsync(100);
+      await first;
+    });
+
+    it("records its durations under exportList", async () => {
+      const records: unknown[] = [];
+      const guarded = guardAuditAdmin(port({ list: () => Promise.resolve({ ok: true, events: [] }) }), { durationHistogram: { record: (_v, a) => void records.push(a) } });
+      await guarded.exportList({ tenantId: "t", limit: 1000 });
+
+      expect(records).toEqual([{ method: "exportList" }]);
+    });
   });
 
   describe("in-flight sub-cap per tenant", () => {

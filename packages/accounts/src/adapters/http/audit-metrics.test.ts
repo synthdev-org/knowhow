@@ -74,7 +74,7 @@ describe("audit host metrics", () => {
   it("seeds every closed series of the reply and export counters at 0", async () => {
     const { m } = await start();
 
-    expect(Object.keys(m.sum("knowhow.accounts.audit.admin.reply"))).toHaveLength(8 * 5);
+    expect(Object.keys(m.sum("knowhow.accounts.audit.admin.reply"))).toHaveLength(9 * 5);
     expect(Object.keys(m.sum("knowhow.accounts.audit.export"))).toHaveLength(8);
     expect(Object.values(m.sum("knowhow.accounts.audit.admin.reply")).every((v) => v === 0)).toBe(true);
   });

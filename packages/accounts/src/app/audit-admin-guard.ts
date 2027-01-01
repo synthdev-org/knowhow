@@ -30,26 +30,41 @@ export const AUDIT_ADMIN_OUTCOMES = ["failed", "timeout", "saturated", "reclaime
 /** Private to this file: only the guard's own timer makes one, so a plugin that rejects `Error("timeout")` is still `failed`. */
 class BudgetExceeded extends Error {}
 
+/** The plugin port's methods (what the loader checks for). */
 export const AUDIT_ADMIN_METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
+/**
+ * The guard's own keys, and the closed `method` label set of the admin metrics: the port methods plus `exportList`, the export's page fetches. `exportList` calls the plugin's `list`
+ * but has its own caps, so two reads from one tenant cannot make an export's next page refuse (killing the export midstream) and an export cannot starve ordinary reads.
+ */
+export const AUDIT_ADMIN_KEYS = [...AUDIT_ADMIN_METHODS, "exportList"] as const;
+/** `exportList` caps: one page fetch per tenant at a time, and a global cap of its own. A refused page fetch ends that export as `failed_midstream` (no retry), and shows as `exportList` + `saturated`, not as a plugin fault. */
+export const AUDIT_EXPORT_LIST_MAX_IN_FLIGHT = 4;
+export const AUDIT_EXPORT_LIST_MAX_IN_FLIGHT_PER_TENANT = 1;
+/** What `guardAuditAdmin` returns: the port, plus the export's own page fetch. */
+export type GuardedAuditAdmin = AuditAdminPort & { exportList: AuditAdminPort["list"] };
 
-export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number; reclaimMs?: number; /** `method` is the closed port method name, `outcome` is failed | timeout | saturated | reclaimed. */ counter?: MetricCounter; /** Seconds each call really took, by `method`, recorded when the plugin's own promise settles (a call that overran its budget is recorded at its late settle; one that never settles is not recorded). */ durationHistogram?: MetricHistogram } = {}): AuditAdminPort {
+export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: number; testTimeoutMs?: number; reclaimMs?: number; /** `method` is the closed port method name, `outcome` is failed | timeout | saturated | reclaimed. */ counter?: MetricCounter; /** Seconds each call really took, by `method`, recorded when the plugin's own promise settles (a call that overran its budget is recorded at its late settle; one that never settles is not recorded). */ durationHistogram?: MetricHistogram } = {}): GuardedAuditAdmin {
   const guarded = {} as Record<string, unknown>;
   try {
-    for (const name of AUDIT_ADMIN_METHODS) for (const outcome of AUDIT_ADMIN_OUTCOMES) options.counter?.add(0, { method: name, outcome });
+    for (const name of AUDIT_ADMIN_KEYS) for (const outcome of AUDIT_ADMIN_OUTCOMES) options.counter?.add(0, { method: name, outcome });
   } catch {
     // A broken meter must not stop the host starting.
   }
   // A saturated method answers every call at once, so under a hung plugin it would log once per request: one line per method per window, with the count held back.
   const saturatedWarn = createWarnWindow();
   const reclaimWarn = createWarnWindow();
+  const failWarn = createWarnWindow();
   const reclaimMs = options.reclaimMs ?? AUDIT_ADMIN_RECLAIM_MS;
-  for (const name of AUDIT_ADMIN_METHODS) {
+  for (const name of AUDIT_ADMIN_KEYS) {
+    const maxInFlight = name === "exportList" ? AUDIT_EXPORT_LIST_MAX_IN_FLIGHT : AUDIT_ADMIN_MAX_IN_FLIGHT;
+    const maxPerTenant = name === "exportList" ? AUDIT_EXPORT_LIST_MAX_IN_FLIGHT_PER_TENANT : AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT;
+    const portMethod = name === "exportList" ? "list" : name;
     const budget = name === "testSiem" ? (options.testTimeoutMs ?? AUDIT_TEST_BUDGET_MS) : (options.timeoutMs ?? AUDIT_ADMIN_BUDGET_MS);
     let inFlight = 0;
     const byTenant = new Map<string, number>();
     guarded[name] = async (...args: unknown[]): Promise<unknown> => {
       const tenant = tenantOf(args[0]);
-      if (inFlight >= AUDIT_ADMIN_MAX_IN_FLIGHT || (byTenant.get(tenant) ?? 0) >= AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT) {
+      if (inFlight >= maxInFlight || (byTenant.get(tenant) ?? 0) >= maxPerTenant) {
         try {
           options.counter?.add(1, { method: name, outcome: "saturated" });
         } catch {
@@ -68,7 +83,7 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
           }, budget);
           timer.unref();
         });
-        const method = admin[name] as (...a: unknown[]) => Promise<unknown>;
+        const method = admin[portMethod] as (...a: unknown[]) => Promise<unknown>;
         // The slot is held until the plugin's own promise settles, not until the budget runs out.
         inFlight += 1;
         byTenant.set(tenant, (byTenant.get(tenant) ?? 0) + 1);
@@ -115,16 +130,18 @@ export function guardAuditAdmin(admin: AuditAdminPort, options: { timeoutMs?: nu
         } catch {
           // a broken meter must not change the answer
         }
-        // The tenant is named here because a metric label cannot carry it. Name only: a message could carry event content.
+        // The tenant is named here because a metric label cannot carry it. Name only: a message could carry event content. One line per method and outcome per window, like the other outcomes.
+        const outcome = timedOut ? "timeout" : "failed";
+        const suppressed = failWarn.admit(`${name}:${outcome}`);
         // eslint-disable-next-line no-console
-        console.warn("accounts: audit admin call failed", { method: name, tenantId: tenant, outcome: timedOut ? "timeout" : "failed", error: error instanceof Error ? error.name : "unknown" });
+        if (suppressed !== undefined) console.warn("accounts: audit admin call failed", { method: name, tenantId: tenant, outcome, error: error instanceof Error ? error.name : "unknown", suppressed });
         return { ok: false, reason: "unavailable" };
       } finally {
         clearTimeout(timer);
       }
     };
   }
-  return guarded as unknown as AuditAdminPort;
+  return guarded as unknown as GuardedAuditAdmin;
 }
 
 // Every port method takes the tenant id itself or an object carrying it.

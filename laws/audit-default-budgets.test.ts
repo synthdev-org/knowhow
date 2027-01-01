@@ -18,7 +18,7 @@ import type { AuditAdminPort, AuditEvent } from "@knowhow/tier1-ports";
 import { AUDIT_TICK_HARD_CEILING_MS, AUDIT_TICK_INTERVAL_MS, AUDIT_TICK_TIMEOUT_MS, AUDIT_TICK_WARN_WINDOW_MS } from "../apps/server/src/bootstrap/audit-tick.ts";
 import { AUDIT_EXPORT_TENANT_LIMIT, AUDIT_READ_TENANT_LIMIT, AUDIT_SIEM_DELETE_TENANT_LIMIT, AUDIT_TENANT_LIMIT } from "../packages/accounts/src/adapters/http/rate-limiter.ts";
 import { AUDIT_EXPORT_MAX_EVENTS, AUDIT_EXPORT_MAX_MS } from "../packages/accounts/src/adapters/http/audit-handlers.ts";
-import { AUDIT_ADMIN_BUDGET_MS, AUDIT_ADMIN_MAX_IN_FLIGHT, AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, AUDIT_ADMIN_RECLAIM_MS, AUDIT_TEST_BUDGET_MS, guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.ts";
+import { AUDIT_ADMIN_BUDGET_MS, AUDIT_ADMIN_MAX_IN_FLIGHT, AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, AUDIT_ADMIN_RECLAIM_MS, AUDIT_EXPORT_LIST_MAX_IN_FLIGHT, AUDIT_EXPORT_LIST_MAX_IN_FLIGHT_PER_TENANT, AUDIT_TEST_BUDGET_MS, guardAuditAdmin } from "../packages/accounts/src/app/audit-admin-guard.ts";
 import { AUDIT_EMIT_BUDGET_MS, AUDIT_EMIT_RECLAIM_FACTOR, AUDIT_EMIT_RECLAIM_MS, AUDIT_MAX_IN_FLIGHT, AUDIT_WARN_WINDOW_MS, PluginAuditEmitter } from "../packages/accounts/src/app/plugin-audit-emitter.ts";
 
 const METHODS = ["list", "getSiem", "putSiem", "deleteSiem", "testSiem", "getRetention", "putRetention", "status"] as const;
@@ -188,11 +188,33 @@ class AuditDefaultBudgetsLaw extends Law {
         await vi.advanceTimersByTimeAsync(AUDIT_ADMIN_RECLAIM_MS * 2);
       }),
 
+      // The export's page fetches have their own allowance: a tenant at its ordinary per-tenant limit of hung reads still gets one page fetch, a second of the same tenant is refused (counted under exportList), and ordinary reads are unaffected.
+      action("guard export list allowance", {}, async () => {
+        let listCalls = 0;
+        const counts: Array<Record<string, string> | undefined> = [];
+        const port = Object.fromEntries(METHODS.map((m) => [m, () => { if (m === "list") listCalls++; return new Promise(() => undefined); }])) as unknown as AuditAdminPort;
+        const guarded = guardAuditAdmin(port, { counter: { add: (v: number, a?: Record<string, string>) => void (v > 0 && counts.push(a)) } as never });
+        for (let i = 0; i < AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT; i++) void guarded.list({ tenantId: "a", limit: 1 });
+        void guarded.exportList({ tenantId: "a", limit: 1000 });
+        await vi.advanceTimersByTimeAsync(0);
+        if (listCalls !== AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT + 1) this.violations.push(`a page fetch was refused while the tenant held its ordinary read allowance (${listCalls} plugin calls)`);
+        const second = await guarded.exportList({ tenantId: "a", limit: 1000 });
+        if ((second as { ok: boolean }).ok !== false || listCalls !== AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT + 1 || JSON.stringify(counts) !== JSON.stringify([{ method: "exportList", outcome: "saturated" }])) this.violations.push(`a second page fetch of one tenant: ${JSON.stringify(second)}, counted ${JSON.stringify(counts)}`);
+        for (let i = 1; i < AUDIT_EXPORT_LIST_MAX_IN_FLIGHT; i++) void guarded.exportList({ tenantId: `e${i}`, limit: 1000 });
+        await vi.advanceTimersByTimeAsync(0);
+        const before = listCalls;
+        const refused = await guarded.exportList({ tenantId: "z", limit: 1000 });
+        void guarded.list({ tenantId: "z", limit: 1 });
+        await vi.advanceTimersByTimeAsync(0);
+        if ((refused as { ok: boolean }).ok !== false || listCalls !== before + 1) this.violations.push(`above the export allowance: page fetch ${JSON.stringify(refused)}, ordinary read reached the plugin ${listCalls - before} times, expected 1`);
+        await vi.advanceTimersByTimeAsync(AUDIT_ADMIN_RECLAIM_MS * 2);
+      }),
+
       action("constants", {}, () => {
         const want: Record<string, [number, number]> = {
           "tick interval": [AUDIT_TICK_INTERVAL_MS, 15_000], "tick timeout": [AUDIT_TICK_TIMEOUT_MS, 25_000], "tick warn window": [AUDIT_TICK_WARN_WINDOW_MS, 60_000], "tick hard ceiling": [AUDIT_TICK_HARD_CEILING_MS, 250_000], "emit budget": [AUDIT_EMIT_BUDGET_MS, 3000], "in flight": [AUDIT_MAX_IN_FLIGHT, 32], "reclaim ceiling": [AUDIT_EMIT_RECLAIM_MS, 30_000], "reclaim factor": [AUDIT_EMIT_RECLAIM_FACTOR, 10],
           "warn window": [AUDIT_WARN_WINDOW_MS, 60_000], "admin budget": [AUDIT_ADMIN_BUDGET_MS, 5000], "test budget": [AUDIT_TEST_BUDGET_MS, 8000], "admin reclaim ceiling": [AUDIT_ADMIN_RECLAIM_MS, 50_000], "export events": [AUDIT_EXPORT_MAX_EVENTS, 5_000_000], "export time": [AUDIT_EXPORT_MAX_MS, 600_000], "audit bucket capacity": [AUDIT_TENANT_LIMIT.capacity, 20], "audit bucket seconds per token": [Math.round(1 / AUDIT_TENANT_LIMIT.refillPerSecond), 3600],
-          "per-tenant in flight": [AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, 2], "admin in flight": [AUDIT_ADMIN_MAX_IN_FLIGHT, 8],
+          "per-tenant in flight": [AUDIT_ADMIN_MAX_IN_FLIGHT_PER_TENANT, 2], "admin in flight": [AUDIT_ADMIN_MAX_IN_FLIGHT, 8], "export list in flight": [AUDIT_EXPORT_LIST_MAX_IN_FLIGHT, 4], "export list per-tenant in flight": [AUDIT_EXPORT_LIST_MAX_IN_FLIGHT_PER_TENANT, 1],
           "export bucket capacity": [AUDIT_EXPORT_TENANT_LIMIT.capacity, 20], "export bucket seconds per token": [Math.round(1 / AUDIT_EXPORT_TENANT_LIMIT.refillPerSecond), 180],
           "read bucket capacity": [AUDIT_READ_TENANT_LIMIT.capacity, 60], "read bucket seconds per token": [Math.round(1 / AUDIT_READ_TENANT_LIMIT.refillPerSecond), 1],
           "siem delete bucket capacity": [AUDIT_SIEM_DELETE_TENANT_LIMIT.capacity, 20], "siem delete bucket seconds per token": [Math.round(1 / AUDIT_SIEM_DELETE_TENANT_LIMIT.refillPerSecond), 600],
